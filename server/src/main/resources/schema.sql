@@ -164,5 +164,9 @@ INSERT INTO domain_category_mappings (domain, category) VALUES
     ('figma.com',                   'Design'),
     ('dribbble.com',                'Design'),
     ('behance.net',                 'Design'),
-    ('canva.com',                   'Design')
+    ('canva.com',                   'Design'),
+    -- Work infrastructure
+    ('docs.aws.amazon.com',         'Code'),
+    ('community.grafana.com',       'Code'),
+    ('notebooklm.google.com',       'Writing')
 ON CONFLICT (domain) DO NOTHING;
