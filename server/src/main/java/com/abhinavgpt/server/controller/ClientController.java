@@ -1,0 +1,61 @@
+package com.abhinavgpt.server.controller;
+
+import com.abhinavgpt.server.dto.ClientReportResponse;
+import com.abhinavgpt.server.dto.ClientRuleRequest;
+import com.abhinavgpt.server.entity.ClientRule;
+import com.abhinavgpt.server.service.ClientReportService;
+import com.abhinavgpt.server.service.ClientRuleService;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.List;
+
+@RestController
+@RequestMapping("/api/clients")
+public class ClientController {
+
+    private final ClientRuleService rules;
+    private final ClientReportService reports;
+
+    public ClientController(ClientRuleService rules, ClientReportService reports) {
+        this.rules = rules;
+        this.reports = reports;
+    }
+
+    @GetMapping("/rules")
+    public List<ClientRule> listRules() {
+        return rules.list();
+    }
+
+    @PostMapping("/rules")
+    public List<ClientRule> saveRules(@RequestBody List<ClientRuleRequest> requests) {
+        return rules.save(requests);
+    }
+
+    @DeleteMapping("/rules/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void deleteRule(@PathVariable Long id) {
+        rules.delete(id);
+    }
+
+    @GetMapping("/report")
+    public ClientReportResponse report(
+            @RequestParam LocalDate from,
+            @RequestParam LocalDate to,
+            @RequestParam(defaultValue = "0") int dayStartHour,
+            @RequestParam(defaultValue = "20") int unmatchedLimit) {
+        return reports.report(from, to, ZoneId.systemDefault(), Instant.now(),
+            Math.clamp(dayStartHour, 0, 23), Math.clamp(unmatchedLimit, 0, 200));
+    }
+}

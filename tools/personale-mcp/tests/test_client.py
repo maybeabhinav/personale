@@ -60,3 +60,17 @@ async def test_api_error_on_non_2xx() -> None:
 
     assert exc_info.value.status == 503
     assert exc_info.value.body == "maintenance"
+
+
+@pytest.mark.asyncio
+async def test_slow_answer_is_not_reported_as_offline() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("", request=request)
+
+    client = PersonaleClient(
+        Settings(base_url="http://personale.test"),
+        transport=httpx.MockTransport(handler),
+    )
+
+    with pytest.raises(PersonaleAPIError, match="no answer"):
+        await client.request("GET", "/api/clients/report")

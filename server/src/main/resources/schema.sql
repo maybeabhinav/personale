@@ -101,6 +101,24 @@ INSERT INTO category_mappings (bundle_id, category) VALUES
     ('com.openai.chat',                   'Code'),     -- ChatGPT Desktop
     ('com.postmanlabs.mac',               'Code'),     -- Postman
     ('com.t3tools.t3code',                'Code'),     -- T3 Code (Alpha)
+    -- Linux window classes
+    ('com.t3tools.T3Code',                'Code'),
+    ('code',                              'Code'),
+    ('foot',                              'Code'),
+    ('kitty',                             'Code'),
+    ('Alacritty',                         'Code'),
+    ('brave-browser',                     'Browsing'),
+    ('brave-origin',                      'Browsing'),
+    ('google-chrome',                     'Browsing'),
+    ('chromium',                          'Browsing'),
+    ('microsoft-edge',                    'Browsing'),
+    ('vivaldi-stable',                    'Browsing'),
+    ('librewolf',                         'Browsing'),
+    ('zen',                               'Browsing'),
+    ('firefox',                           'Browsing'),
+    ('Slack',                             'Communication'),
+    ('discord',                           'Communication'),
+    ('org.telegram.desktop',              'Communication'),
     -- Browsers
     ('com.apple.Safari',                  'Browsing'),
     ('com.google.Chrome',                 'Browsing'),
@@ -213,6 +231,25 @@ CREATE TABLE IF NOT EXISTS tracking_rules (
 );
 CREATE INDEX IF NOT EXISTS idx_tracking_rules_source_app
     ON tracking_rules (source, app_name);
+
+CREATE TABLE IF NOT EXISTS client_rules (
+    id          BIGSERIAL PRIMARY KEY,
+    client      TEXT NOT NULL,
+    project     TEXT,
+    keyword     TEXT NOT NULL,
+    app         TEXT,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_client_rules_keyword_app
+    ON client_rules (lower(keyword), lower(coalesce(app, '')));
+
+CREATE TABLE IF NOT EXISTS title_events (
+    id          BIGSERIAL PRIMARY KEY,
+    bundle_id   TEXT NOT NULL,
+    title       TEXT,
+    timestamp   TIMESTAMPTZ NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_title_events_timestamp ON title_events (timestamp, id);
 
 -- Browser navigation events (enriches "Browsing" app sessions with per-site detail)
 CREATE TABLE IF NOT EXISTS browser_events (

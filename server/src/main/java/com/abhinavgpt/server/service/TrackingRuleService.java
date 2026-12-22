@@ -1,8 +1,11 @@
 package com.abhinavgpt.server.service;
 
+import com.abhinavgpt.server.dto.TitleRecordingRequest;
 import com.abhinavgpt.server.dto.TrackingRuleRequest;
 import com.abhinavgpt.server.dto.TrackingRuleResponse;
+import com.abhinavgpt.server.entity.CategoryMapping;
 import com.abhinavgpt.server.entity.TrackingRule;
+import com.abhinavgpt.server.repository.CategoryMappingRepository;
 import com.abhinavgpt.server.repository.TrackingRuleRepository;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -11,6 +14,7 @@ import org.springframework.web.server.ResponseStatusException;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 
 @Service
@@ -19,9 +23,14 @@ public class TrackingRuleService {
     private static final Set<String> VALID_SOURCES = Set.of("macos", "browser");
 
     private final TrackingRuleRepository repo;
+    private final CategoryMappingRepository appCategories;
+    private final CategoryResolver categories;
 
-    public TrackingRuleService(TrackingRuleRepository repo) {
+    public TrackingRuleService(TrackingRuleRepository repo, CategoryMappingRepository appCategories,
+                               CategoryResolver categories) {
         this.repo = repo;
+        this.appCategories = appCategories;
+        this.categories = categories;
     }
 
     public List<TrackingRuleResponse> list() {
@@ -66,6 +75,30 @@ public class TrackingRuleService {
         if (req.trackTitles() != null) rule.setTrackTitles(req.trackTitles());
         if (req.trackFullUrls() != null) rule.setTrackFullUrls(req.trackFullUrls());
         return toResponse(repo.save(rule));
+    }
+
+    public void recordTitles(TitleRecordingRequest req) {
+        if (req.kind() == null || req.name() == null || req.name().isBlank() || req.enabled() == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "kind, name and enabled are required");
+        }
+        boolean isApp = req.kind() == TitleRecordingRequest.Kind.app;
+        String source = isApp ? "macos" : "browser";
+        String name = isApp ? req.name().trim() : req.name().trim().toLowerCase(Locale.ROOT);
+        TrackingRule rule = repo.findFirstBySourceAndAppNameIgnoreCase(source, name).orElse(null);
+        if (rule == null) {
+            if (req.enabled()) {
+                throw new ResponseStatusException(HttpStatus.NOT_FOUND, "titles of " + name + " were not turned off");
+            }
+            rule = new TrackingRule(source, name, null, isApp ? appCategory(name) : categories.categoryForDomain(name),
+                false, false, false, false, false, false);
+            rule.setCreatedAt(java.time.Instant.now());
+        }
+        rule.setTrackTitles(req.enabled());
+        repo.save(rule);
+    }
+
+    private String appCategory(String name) {
+        return appCategories.findFirstByBundleIdIgnoreCase(name).map(CategoryMapping::getCategory).orElse("Other");
     }
 
     public void delete(Long id) {

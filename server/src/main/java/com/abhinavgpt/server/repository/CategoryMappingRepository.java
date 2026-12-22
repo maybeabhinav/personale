@@ -8,4 +8,6 @@ import java.util.Optional;
 public interface CategoryMappingRepository extends CrudRepository<CategoryMapping, Long> {
 
     Optional<CategoryMapping> findByBundleId(String bundleId);
+
+    Optional<CategoryMapping> findFirstByBundleIdIgnoreCase(String bundleId);
 }

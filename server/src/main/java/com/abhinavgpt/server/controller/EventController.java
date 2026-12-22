@@ -2,6 +2,7 @@ package com.abhinavgpt.server.controller;
 
 import com.abhinavgpt.server.dto.AppSwitchEvent;
 import com.abhinavgpt.server.dto.CloseSessionRequest;
+import com.abhinavgpt.server.dto.TitleChangeEvent;
 import com.abhinavgpt.server.service.EventService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -44,6 +45,12 @@ public class EventController {
         Instant sessionStartedAt = request.sessionStartedAt() != null
             ? Instant.parse(request.sessionStartedAt()) : null;
         eventService.closeActiveSession(closedAt, request.bundleId(), sessionStartedAt);
+        return ResponseEntity.ok().build();
+    }
+
+    @PostMapping("/events/title")
+    public ResponseEntity<Void> titleChange(@RequestBody TitleChangeEvent event) {
+        eventService.saveTitleChange(event);
         return ResponseEntity.ok().build();
     }
 

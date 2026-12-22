@@ -139,3 +139,4 @@ async def test_interruptors_rejects_both_date_and_range() -> None:
             from_date="2026-06-01",
             to_date="2026-06-12",
         )
+

@@ -2,13 +2,13 @@
 # personale — single entrypoint for running the local stack.
 #
 # Subcommands:
-#   up         start postgres + backend + (build if stale) open the macOS app
+#   up         start postgres + backend + the macOS app or the Linux tracker
 #   down       quit the macOS app and stop the backend (postgres stays up)
 #   status     show health of each component
 #   build      rebuild the Swift app and backend jar
 #   logs       tail the backend log
-#   install    register backend + app with launchd so they autostart at login
-#   uninstall  remove the launchd agents
+#   install    autostart at login (launchd on macOS, systemd on Linux)
+#   uninstall  remove the autostart entries
 #   setup      one-time bootstrap: deps check + secret-scan hooks
 #   daylog     write yesterday's activity summary into the Obsidian daily note
 #   export     export app or browser data as JSON/CSV
@@ -17,6 +17,9 @@
 #   help       this message
 
 set -u
+
+IS_LINUX=0
+[[ "$(uname -s)" == Linux ]] && IS_LINUX=1
 
 # Resolve symlinks (a top-level ./personale → bin/personale link is supported).
 SCRIPT_PATH="${BASH_SOURCE[0]}"
@@ -32,6 +35,10 @@ BACKEND_PORT="${PERSONALE_PORT:-8696}"
 BACKEND_HEALTH="http://localhost:${BACKEND_PORT}/actuator/health"
 BACKEND_API="http://localhost:${BACKEND_PORT}/api"
 BACKEND_LOG="/tmp/personale-backend.log"
+TRACKER="$REPO_ROOT/linux/personale_tracker.py"
+TRACKER_LOG="${XDG_STATE_HOME:-$HOME/.local/state}/personale-tracker.log"
+SYSTEMD_USER="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
+if [[ $IS_LINUX -eq 1 ]]; then BACKEND_LOG="${XDG_STATE_HOME:-$HOME/.local/state}/personale-backend.log"; fi
 LAUNCH_AGENTS="$HOME/Library/LaunchAgents"
 BACKEND_PLIST_LABEL="com.abhinavgpt.personale-backend"
 APP_PLIST_LABEL="abhinavgpt.personale"
@@ -55,7 +62,10 @@ fail()    { printf '%s %s\n' "$(c_red '✗')" "$*" >&2; }
 
 is_backend_up() { curl -fsS -o /dev/null --max-time 2 "$BACKEND_HEALTH"; }
 is_postgres_up() { (cd "$SERVER_DIR" && docker compose ps --status running 2>/dev/null | grep -q postgres); }
-is_app_running() { pgrep -fl "personal.app/Contents/MacOS/personal" >/dev/null 2>&1; }
+is_app_running() {
+  if [[ $IS_LINUX -eq 1 ]]; then pgrep -f "$TRACKER" >/dev/null; return; fi
+  pgrep -fl "personal.app/Contents/MacOS/personal" >/dev/null 2>&1
+}
 is_docker_up() { docker info >/dev/null 2>&1; }
 
 ensure_docker() {
@@ -81,17 +91,28 @@ ensure_postgres() {
 start_backend() {
   if is_backend_up; then ok "Backend already up on :$BACKEND_PORT"; return 0; fi
   ensure_postgres || return 1
-  info "Starting backend on :$BACKEND_PORT (log: $BACKEND_LOG)..."
-  (cd "$SERVER_DIR" && nohup ./gradlew --no-daemon -q bootRun >"$BACKEND_LOG" 2>&1 &)
+  info "Starting backend on :$BACKEND_PORT..."
+  if has_backend_service; then
+    systemctl --user start personale-backend.service || return 1
+  else
+    mkdir -p "$(dirname "$BACKEND_LOG")"
+    (cd "$SERVER_DIR" && nohup ./gradlew --no-daemon -q bootRun >"$BACKEND_LOG" 2>&1 &)
+  fi
   for _ in $(seq 1 60); do
     sleep 1
     if is_backend_up; then ok "Backend up"; return 0; fi
   done
-  fail "Backend didn't come up in 60s — see $BACKEND_LOG"
+  fail "Backend didn't come up in 60s — run: personale logs"
   return 1
 }
 
+has_backend_service() { [[ $IS_LINUX -eq 1 && -f "$SYSTEMD_USER/personale-backend.service" ]]; }
+
 stop_backend() {
+  if has_backend_service; then
+    systemctl --user stop personale-backend.service && ok "Backend stopped"
+    return
+  fi
   # Find java process that's running the bootRun classpath
   local pids
   pids=$(pgrep -f "abhinavgpt.server.ServerApplication" 2>/dev/null)
@@ -133,6 +154,7 @@ app_is_stale() {
 
 open_app() {
   if is_app_running; then ok "App already running"; return 0; fi
+  if [[ $IS_LINUX -eq 1 ]]; then start_linux_tracker; return; fi
   if app_is_stale; then
     warn "App build is stale — rebuilding"
     build_app || return 1
@@ -143,10 +165,73 @@ open_app() {
 }
 
 close_app() {
+  if [[ $IS_LINUX -eq 1 ]]; then stop_linux_tracker; return; fi
   if ! is_app_running; then ok "App not running"; return 0; fi
   info "Quitting app..."
   osascript -e 'tell application "personal" to quit' 2>/dev/null || pkill -f "personal.app/Contents/MacOS/personal"
   ok "App closed"
+}
+
+start_linux_tracker() {
+  if [[ -f "$SYSTEMD_USER/personale-tracker.service" ]]; then
+    systemctl --user start personale-tracker.service || return 1
+  else
+    mkdir -p "$(dirname "$TRACKER_LOG")"
+    nohup python3 "$TRACKER" >"$TRACKER_LOG" 2>&1 &
+    sleep 1
+  fi
+  is_app_running && ok "Tracker started" || { fail "Tracker did not start, see $TRACKER_LOG"; return 1; }
+}
+
+stop_linux_tracker() {
+  systemctl --user stop personale-tracker.service 2>/dev/null
+  pkill -f "$TRACKER" 2>/dev/null
+  ok "Tracker stopped"
+}
+
+systemd_environment() {
+  local name value
+  for name in PATH $(compgen -e | grep '^PERSONALE_'); do
+    value="${!name//\\/\\\\}"
+    value="${value//\"/\\\"}"
+    printf 'Environment="%s=%s"\n' "$name" "${value//%/%%}"
+  done
+}
+
+write_systemd_unit() {
+  local name="$1" command="$2" target="$3"
+  cat >"$SYSTEMD_USER/$name.service" <<EOF
+[Unit]
+Description=Personale ${name#personale-}
+PartOf=$target
+After=$target
+
+[Service]
+ExecStart=$command
+$(systemd_environment)
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=$target
+EOF
+}
+
+install_linux() {
+  mkdir -p "$SYSTEMD_USER"
+  write_systemd_unit personale-backend "/usr/bin/env bash \"$SERVER_DIR/start.sh\"" default.target
+  write_systemd_unit personale-tracker "/usr/bin/env python3 \"$TRACKER\"" graphical-session.target
+  systemctl --user daemon-reload || return 1
+  systemctl --user enable --now personale-backend.service personale-tracker.service || return 1
+  ok "Installed. The backend and the tracker start at login."
+  info "Logs: journalctl --user -u personale-backend -u personale-tracker"
+}
+
+uninstall_linux() {
+  systemctl --user disable --now personale-backend.service personale-tracker.service 2>/dev/null
+  rm -f "$SYSTEMD_USER/personale-backend.service" "$SYSTEMD_USER/personale-tracker.service"
+  systemctl --user daemon-reload
+  ok "Services removed"
 }
 
 write_backend_plist() {
@@ -367,6 +452,7 @@ cmd_export() {
 }
 
 cmd_install() {
+  if [[ $IS_LINUX -eq 1 ]]; then install_linux; return; fi
   mkdir -p "$LAUNCH_AGENTS"
   [[ -d "$APP_BUILD_PRODUCT" ]] || { warn "App not built; running build first"; build_app || return 1; }
   info "Writing launchd plists..."
@@ -401,6 +487,7 @@ cmd_install() {
 }
 
 cmd_uninstall() {
+  if [[ $IS_LINUX -eq 1 ]]; then uninstall_linux; return; fi
   launchctl bootout gui/$(id -u)/${BACKEND_PLIST_LABEL} 2>/dev/null && ok "Backend agent unloaded"
   launchctl bootout gui/$(id -u)/${APP_PLIST_LABEL} 2>/dev/null && ok "App agent unloaded"
   launchctl bootout gui/$(id -u)/${DAYLOG_PLIST_LABEL} 2>/dev/null && ok "Daylog agent unloaded"
@@ -413,7 +500,7 @@ cmd_setup() {
   info "Checking dependencies..."
   command -v docker >/dev/null || { fail "docker not found — install Docker Desktop or Colima"; return 1; }
   command -v java >/dev/null || { fail "java not found"; return 1; }
-  command -v xcodebuild >/dev/null || { fail "xcodebuild not found — install Xcode"; return 1; }
+  [[ $IS_LINUX -eq 1 ]] || command -v xcodebuild >/dev/null || { fail "xcodebuild not found — install Xcode"; return 1; }
   ok "Dependencies OK"
 
   info "Installing secret-scan git hooks..."
@@ -447,9 +534,13 @@ cmd_status() {
     fail "Backend:   down"
   fi
   if is_app_running; then
-    ok "App:       running (pid $(pgrep -f "personal.app/Contents/MacOS/personal" | head -1))"
+    ok "App:       running"
   else
     warn "App:       not running"
+  fi
+  if [[ $IS_LINUX -eq 1 ]]; then
+    if [[ -f "$SYSTEMD_USER/personale-tracker.service" ]]; then ok "Autostart: installed"; else warn "Autostart: not installed (run: personale install)"; fi
+    return
   fi
   if [[ -f "$BACKEND_PLIST" ]]; then ok "Autostart: installed"; else warn "Autostart: not installed (run: personale install)"; fi
   if [[ -d "$APP_BUILD_PRODUCT" ]]; then
@@ -472,7 +563,10 @@ cmd_doctor() {
   fi
 }
 
-cmd_logs() { tail -F "$BACKEND_LOG"; }
+cmd_logs() {
+  if has_backend_service; then journalctl --user -f -u personale-backend -u personale-tracker; return; fi
+  tail -F "$BACKEND_LOG"
+}
 
 cmd_up() {
   start_backend || return 1
@@ -488,7 +582,7 @@ cmd_down() {
 
 cmd_build() {
   build_backend
-  build_app
+  [[ $IS_LINUX -eq 1 ]] || build_app
 }
 
 cmd_help() {

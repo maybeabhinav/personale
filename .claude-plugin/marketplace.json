@@ -1,0 +1,12 @@
+{
+  "name": "personale",
+  "description": "Plugins for the Personale activity tracker",
+  "owner": { "name": "Abhinav Gupta" },
+  "plugins": [
+    {
+      "name": "personale",
+      "source": "./tools/personale-mcp",
+      "description": "See where your time goes and split it by client, from your local Personale data"
+    }
+  ]
+}

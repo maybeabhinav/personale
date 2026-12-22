@@ -3,6 +3,7 @@ package com.abhinavgpt.server.service;
 import com.abhinavgpt.server.dto.AppSwitchEvent;
 import com.abhinavgpt.server.entity.AppSession;
 import com.abhinavgpt.server.repository.AppSessionRepository;
+import com.abhinavgpt.server.repository.TitleEventRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -26,6 +27,12 @@ class EventServiceTest {
 
     @Mock
     private AppSessionRepository repository;
+
+    @Mock
+    private TitleEventRepository titleEvents;
+
+    @Mock
+    private TitlePolicy titlePolicy;
 
     @InjectMocks
     private EventService eventService;

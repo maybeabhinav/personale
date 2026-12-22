@@ -2,12 +2,16 @@ spring:
   application:
     name: personale-backend
   datasource:
-    url: jdbc:postgresql://localhost:5432/personale
+    url: jdbc:postgresql://localhost:${PERSONALE_DB_PORT:5432}/personale
     username: ${DB_USERNAME:personale}
     password: ${DB_PASSWORD:personale}
   sql:
     init:
       mode: always
+  web:
+    error:
+      include-message: always
 
 server:
-  port: 8696
+  address: ${PERSONALE_BIND_ADDRESS:127.0.0.1}
+  port: ${PERSONALE_PORT:8696}

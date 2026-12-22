@@ -1,12 +1,14 @@
 # Personale
 
-A local-first macOS productivity tracker. Passively monitors which applications you use and for how long — all data stays on your machine.
+A local-first productivity tracker for macOS and Linux. It records which applications you use and for how long. The data is stored on your machine. AI summaries are optional: with an Anthropic key set, app names and window titles go to Anthropic to write them.
 
 ## Components
 
 - **personal/** — Swift macOS app (menu bar + dashboard window)
 - **server/** — Java Spring Boot backend with PostgreSQL
 - **extension/** — Chrome/Brave browser extension for per-site tracking
+- **linux/** — Linux tracker for Hyprland (Python standard library)
+- **tools/personale-mcp/** — Claude Code plugin and MCP server
 
 ## Quick Start
 
@@ -19,6 +21,14 @@ A local-first macOS productivity tracker. Passively monitors which applications 
 
 Run `./personale help` for the full subcommand list.
 
+### Linux
+
+The same commands work on Linux with Hyprland. You need Docker, Java 25 and Python 3. `./personale install` creates systemd user services.
+
+The tracker checks the active window every 2 seconds and stops counting after 3 minutes without input. Set `PERSONALE_IDLE_SECONDS` to change that. Other compositors need a window reader like `Hyprland` in `linux/personale_tracker.py`.
+
+If port 5432 is in use, set `PERSONALE_DB_PORT` before you start.
+
 ### Manual (no script)
 
 ```bash
@@ -26,6 +36,35 @@ cd server && docker compose up -d              # Postgres
 ./gradlew --no-daemon bootRun                  # backend on :8696
 open ../personal/personal.xcodeproj            # Xcode → Cmd+R
 ```
+
+## Time per client
+
+A client rule says: when the window title, page title or address contains a keyword, the time belongs to a client. Rules also apply to time that is already recorded, and they stay in your local database.
+
+### With Claude Code
+
+You need [uv](https://docs.astral.sh/uv/).
+
+```
+/plugin install personale --marketplace maybeabhinav/personale
+```
+
+Then ask, for example:
+
+- "Set up my client rules. My clients are Acme and Globex."
+- "How much time did Acme take this month?"
+- "Which time has no client yet?"
+- "Do not record the titles of my chat app."
+
+### With the API
+
+```bash
+curl -X POST localhost:8696/api/clients/rules -H 'Content-Type: application/json' \
+  -d '[{"client": "Acme", "keyword": "acme"}, {"client": "Globex", "project": "API", "keyword": "globex-api"}]'
+curl 'localhost:8696/api/clients/report?from=2026-01-01&to=2026-01-31'
+```
+
+Keywords match whole words, and the longest match wins. Set `app` to an app name, app id or website domain to limit a rule. The macOS app records a title only when you switch apps, so changes inside one app are split by client only on Linux and in the browser.
 
 ## Browser Extension
 
@@ -51,9 +90,16 @@ The macOS app has a settings page (gear icon in sidebar):
 
 ## API
 
+The backend listens on 127.0.0.1 only, because the API has no login. Set `PERSONALE_BIND_ADDRESS` to change that.
+
 - `POST /api/events` — Record an app switch
 - `POST /api/events/close` — Close the active session (sleep/idle)
 - `POST /api/events/browser` — Record a browser tab change
+- `POST /api/events/title` — Record a title change inside the active app
+- `GET /api/clients/rules` — List client rules
+- `POST /api/clients/rules` — Add or change client rules (a list)
+- `DELETE /api/clients/rules/{id}` — Delete a client rule
+- `GET /api/clients/report?from=&to=` — Time per client, and the largest activities without a client
 - `GET /api/stats/today` — Today's time-per-app stats
 - `GET /api/stats/day?date=` — Stats for a specific day
 - `GET /api/stats/timeline?date=` — Merged session blocks

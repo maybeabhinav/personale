@@ -8,6 +8,9 @@ import httpx
 from .config import Settings
 
 
+TIMEOUT_SECONDS = 60
+
+
 class PersonaleUnavailableError(Exception):
     """Raised when the local Personale backend cannot be reached."""
 
@@ -50,22 +53,26 @@ class PersonaleClient:
     async def get(self, path: str, **params: Any) -> Any:
         if "dayStartHour" not in params:
             params["dayStartHour"] = self.settings.day_start_hour
+        return await self.request("GET", path, params=params)
 
+    async def request(self, method: str, path: str, **options: Any) -> Any:
         try:
-            response = await self._ensure_http_client().get(path, params=params)
-        except (httpx.ConnectError, httpx.TimeoutException) as exc:
+            response = await self._ensure_http_client().request(method, path, **options)
+        except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
             raise PersonaleUnavailableError(str(exc)) from exc
+        except httpx.TimeoutException as exc:
+            raise PersonaleAPIError(504, f"no answer within {TIMEOUT_SECONDS} seconds") from exc
 
         if not 200 <= response.status_code < 300:
             raise PersonaleAPIError(response.status_code, response.text)
 
-        return response.json()
+        return response.json() if response.content else None
 
     def _ensure_http_client(self) -> httpx.AsyncClient:
         if self._http is None:
             self._http = httpx.AsyncClient(
                 base_url=self.settings.base_url.rstrip("/"),
-                timeout=5,
+                timeout=httpx.Timeout(TIMEOUT_SECONDS, connect=5),
                 transport=self._transport,
             )
         return self._http

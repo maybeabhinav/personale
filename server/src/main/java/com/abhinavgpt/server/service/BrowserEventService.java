@@ -15,9 +15,11 @@ public class BrowserEventService {
 
     private static final Logger log = LoggerFactory.getLogger(BrowserEventService.class);
     private final BrowserEventRepository repository;
+    private final TitlePolicy titlePolicy;
 
-    public BrowserEventService(BrowserEventRepository repository) {
+    public BrowserEventService(BrowserEventRepository repository, TitlePolicy titlePolicy) {
         this.repository = repository;
+        this.titlePolicy = titlePolicy;
     }
 
     @Transactional
@@ -31,16 +33,17 @@ public class BrowserEventService {
 
         Instant timestamp = Instant.parse(request.timestamp());
 
+        boolean hideTitle = titlePolicy.hidesWebsite(request.domain());
         BrowserEvent event = new BrowserEvent(
             request.domain(),
-            request.title(),
-            request.url(),
+            hideTitle ? null : request.title(),
+            hideTitle ? null : request.url(),
             request.browser(),
             timestamp
         );
 
         BrowserEvent saved = repository.save(event);
-        log.info("[{}] Browser event: {} — {}", request.timestamp(), request.domain(), request.title());
+        log.info("[{}] Browser event: {}", request.timestamp(), request.domain());
         return saved;
     }
 }
