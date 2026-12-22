@@ -10,7 +10,7 @@ BarWidget {
   implicitWidth: button.implicitWidth
   implicitHeight: button.implicitHeight
 
-  readonly property string baseUrl: setting("url", "http://localhost:8696")
+  readonly property string baseUrl: String(setting("url", "http://localhost:8696")).replace(/\/+$/, "")
   readonly property int dayStartHour: Number(setting("dayStartHour", 4))
   readonly property int maxRows: 7
   property bool popupOpen: false
@@ -29,6 +29,8 @@ BarWidget {
 
   function close() { popupOpen = false }
 
+  function oneLine(text) { return String(text).replace(/\s+/g, " ").slice(0, 120) }
+
   function duration(seconds) {
     const minutes = Math.floor(seconds / 60)
     const rest = String(minutes % 60)
@@ -40,7 +42,7 @@ BarWidget {
     const day = new Date(Date.now() - dayStartHour * 3600000)
     if (name === "week") day.setDate(day.getDate() - 6)
     if (name === "month") day.setDate(1)
-    return Qt.formatDate(day, "yyyy-MM-dd")
+    return [day.getFullYear(), day.getMonth() + 1, day.getDate()].map(part => String(part).padStart(2, "0")).join("-")
   }
 
   function reportUrl(name) {
@@ -50,26 +52,29 @@ BarWidget {
 
   function refresh() {
     load(todayRequest, "today")
-    if (popupOpen) load(rangeRequest, range)
+    if (popupOpen && range !== "today") load(rangeRequest, range)
   }
 
   function load(request, name) {
     request.running = false
-    request.command = ["curl", "-sf", "-m", "20", "--max-filesize", "1000000", reportUrl(name)]
+    request.command = ["curl", "-sf", "-m", "20", "--max-filesize", "1000000", "--proto", "=http,https", "--", reportUrl(name)]
     request.running = true
   }
 
   function parse(text) {
     try {
       const data = JSON.parse(text)
-      return Array.isArray(data.clients) && Array.isArray(data.unmatched) ? data : null
+      const valid = Array.isArray(data.clients) && Array.isArray(data.unmatched)
+        && typeof data.totalSeconds === "number" && typeof data.unmatchedSeconds === "number"
+      if (valid) data.unmatched = data.unmatched.slice(0, 3)
+      return valid ? data : null
     } catch (error) {
       return null
     }
   }
 
   onPopupOpenChanged: if (popupOpen) refresh()
-  onRangeChanged: if (popupOpen) load(rangeRequest, range)
+  onRangeChanged: refresh()
 
   Commons.Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
 
@@ -88,6 +93,7 @@ BarWidget {
         const data = root.parse(text)
         root.online = data !== null
         if (data) root.todaySeconds = data.totalSeconds
+        if (data && root.range === "today") root.report = data
       }
     }
   }
@@ -97,7 +103,7 @@ BarWidget {
     stdout: StdioCollector {
       onStreamFinished: {
         const data = root.parse(text)
-        if (data) root.report = data
+        if (data && root.range !== "today") root.report = data
       }
     }
   }
@@ -190,7 +196,7 @@ BarWidget {
               Label {
                 id: name
                 anchors { left: parent.left; right: time.left; rightMargin: Style.space(10) }
-                text: row.modelData.name
+                text: root.oneLine(row.modelData.name)
                 opacity: row.modelData.known ? 1 : 0.6
               }
               Label {
@@ -250,7 +256,7 @@ BarWidget {
             Label {
               id: what
               anchors { left: parent.left; right: spent.left; rightMargin: Style.space(10) }
-              text: String(item.modelData.detail || item.modelData.app).slice(0, 120)
+              text: root.oneLine(item.modelData.detail || item.modelData.app)
               font.pixelSize: Style.font.bodySmall
               opacity: 0.8
             }

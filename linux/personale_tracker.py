@@ -58,6 +58,7 @@ class Tracker:
         self.idle_since = None
         self.last_tick = None
         self.remote_at = None
+        self.closed_at = 0
 
     def tick(self, now, window):
         if self.idle_since is not None:
@@ -78,6 +79,8 @@ class Tracker:
         self.send("/api/events/title", self.describe(now))
 
     def open(self, now, window):
+        if self.window is not None:
+            self.closed_at = now
         self.window, self.started_at = window, now
         self.send("/api/events", self.describe(now))
 
@@ -88,14 +91,16 @@ class Tracker:
     def close(self, at):
         if self.window is None:
             return
-        self.send("/api/events/close", {"timestamp": iso(max(at, self.started_at)), "bundleId": self.window[0],
+        self.closed_at = max(at, self.started_at)
+        self.send("/api/events/close", {"timestamp": iso(self.closed_at), "bundleId": self.window[0],
                                         "sessionStartedAt": iso(self.started_at)})
         self.window = None
 
     def idled(self, since):
         if self.idle_since is None:
-            self.idle_since = min(since, self.last_tick or since)
-            self.close(self.idle_since)
+            at = min(since, self.last_tick or since)
+            self.close(at)
+            self.idle_since = max(at, self.closed_at)
 
     def resumed(self, now):
         if self.idle_since is None:
@@ -278,26 +283,35 @@ class Presence:
         self.remote = remote
         self.no_input_since = None
         self.next_remote_check = 0
+        self.last_error = None
 
     def update(self, now):
         for source, is_idle in self.idle.changes():
             if is_idle:
-                self.no_input_since = self.no_input_since or now - IDLE_SECONDS
+                if self.no_input_since is None:
+                    self.no_input_since = now - IDLE_SECONDS
                 if source == self.idle.PRESENCE:
-                    self.tracker.idled(self.no_input_since)
+                    self.tracker.idled(now - IDLE_SECONDS)
             elif source == self.idle.INPUT or not self.idle.has_input:
                 self.no_input_since = None
                 self.tracker.resumed(now)
+
+    def remote_actions(self):
+        try:
+            actions = self.remote.actions_since(self.no_input_since)
+            self.last_error = None
+            return actions
+        except sqlite3.Error as error:
+            if str(error) != self.last_error:
+                print(f"cannot read T3 Code: {error}", file=sys.stderr, flush=True)
+            self.last_error = str(error)
+            return []
 
     def check_remote(self, now):
         if self.no_input_since is None or now < self.next_remote_check:
             return
         self.next_remote_check = now + REMOTE_POLL_SECONDS
-        try:
-            actions = self.remote.actions_since(self.no_input_since)
-        except sqlite3.Error as error:
-            print(f"cannot read T3 Code: {error}", file=sys.stderr, flush=True)
-            return
+        actions = self.remote_actions()
         if actions:
             self.tracker.idled(self.no_input_since)
         if self.tracker.idle_since is not None:

@@ -1,3 +1,5 @@
+import contextlib
+import io
 import json
 import sqlite3
 import sys
@@ -109,21 +111,94 @@ class TrackerTest(unittest.TestCase):
 
 
 class PresenceTest(unittest.TestCase):
-    def test_remote_work_counts_while_a_video_keeps_this_machine_awake(self):
-        sent = []
-        tracker = pt.Tracker(lambda path, payload: sent.append((path.rsplit("/", 1)[-1], payload["timestamp"] if "timestamp" in payload else None)))
-        idle = SimpleNamespace(PRESENCE=1, INPUT=2, has_input=True, changes=lambda: [(2, True)])
-        actions = []
-        presence = pt.Presence(tracker, idle, SimpleNamespace(actions_since=lambda since: [a for a in actions if a[0] > since]))
-        tracker.tick(1000, ("player", "video"))
-        for now in range(1002, 1402, 2):
-            tracker.tick(now, ("player", "video"))
-        presence.update(1000 + pt.IDLE_SECONDS)
-        presence.check_remote(1300)
-        self.assertEqual([kind for kind, _ in sent], ["events"])
-        actions.append((1390, "work / acme"))
-        presence.check_remote(1400)
-        self.assertEqual(sent[1:], [("close", pt.iso(1000)), ("idle", None), ("events", pt.iso(1390))])
+    PRESENCE, INPUT = 1, 2
+
+    def setUp(self):
+        self.sent = []
+        self.changes = []
+        self.actions = []
+        self.tracker = pt.Tracker(lambda path, payload: self.sent.append((path.rsplit("/", 1)[-1], payload)))
+        idle = SimpleNamespace(PRESENCE=1, INPUT=2, has_input=True, changes=lambda: self.changes)
+        self.remote = SimpleNamespace(actions_since=lambda since: [a for a in self.actions if a[0] > since])
+        self.presence = pt.Presence(self.tracker, idle, self.remote)
+
+    def watch(self, start, end):
+        for now in range(start, end, 2):
+            self.tracker.tick(now, ("player", "video"))
+            if now == start + pt.IDLE_SECONDS:
+                self.idle(now, self.INPUT, True)
+            self.presence.check_remote(now)
+
+    def idle(self, now, source, is_idle):
+        self.changes = [(source, is_idle)]
+        self.presence.update(now)
+
+    def spans(self):
+        spans, start = [], None
+        for kind, p in self.sent:
+            if kind == "idle":
+                spans.append(("idle", p["startedAt"], p["endedAt"]))
+            elif kind in ("events", "close"):
+                if start:
+                    spans.append((*start, p["timestamp"]))
+                start = (p["bundleId"], p["timestamp"]) if kind == "events" else None
+        spans = sorted((span for span in spans if span[1] != span[2]), key=lambda span: span[1:])
+        for before, after in zip(spans, spans[1:]):
+            self.assertLessEqual(before[2], after[1], spans)
+        return spans
+
+    def test_a_video_counts_until_it_ends(self):
+        self.watch(1000, 1400)
+        self.idle(1398 + pt.IDLE_SECONDS, self.PRESENCE, True)
+        self.idle(2000, self.INPUT, False)
+        self.assertEqual(self.spans(), [("player", pt.iso(1000), pt.iso(1398)), ("idle", pt.iso(1398), pt.iso(2000))])
+
+    def test_remote_work_ends_a_short_video_at_the_last_local_input(self):
+        self.watch(1000, 1390)
+        self.actions = [(1391, "work / acme"), (1450, "work / acme")]
+        self.presence.check_remote(1460)
+        self.idle(1500, self.INPUT, False)
+        self.assertEqual(self.spans(), [
+            ("idle", pt.iso(1000), pt.iso(1391)), ("t3code-remote", pt.iso(1391), pt.iso(1450)), ("idle", pt.iso(1450), pt.iso(1500))])
+
+    def test_remote_work_after_a_long_video_never_overlaps_it(self):
+        self.watch(1000, 1000 + pt.HEARTBEAT_SECONDS + 50)
+        self.actions = [(1500, "work / acme"), (1700, "work / acme"), (1800, "work / acme")]
+        self.presence.check_remote(1810)
+        self.idle(1900, self.INPUT, False)
+        self.assertEqual(self.spans(), [
+            ("player", pt.iso(1000), pt.iso(1602)), ("idle", pt.iso(1602), pt.iso(1700)),
+            ("t3code-remote", pt.iso(1700), pt.iso(1800)), ("idle", pt.iso(1800), pt.iso(1900))])
+
+    def test_remote_work_right_after_a_window_switch_never_overlaps_it(self):
+        self.tracker.tick(1000, ("editor", "acme"))
+        self.tracker.idled(830)
+        self.tracker.remote(1100, [(900, "work / acme"), (1050, "work / acme"), (1090, "work / acme")])
+        self.tracker.resumed(1100)
+        self.assertEqual(self.spans()[1], ("t3code-remote", pt.iso(1050), pt.iso(1090)))
+
+    def test_long_remote_work_stays_whole_and_stops_at_the_last_action(self):
+        self.tracker.tick(1000, ("editor", "acme"))
+        self.tracker.idled(1000)
+        self.tracker.remote(4000, [(at, "work / acme") for at in range(1100, 3900, 300)])
+        self.tracker.stop(4000)
+        remote = [s for s in self.spans() if s[0] == "t3code-remote"]
+        self.assertEqual((remote[0][1], remote[-1][2]), (pt.iso(1100), pt.iso(3800)))
+        self.assertTrue(all(a[2] == b[1] for a, b in zip(remote, remote[1:])))
+
+    def test_an_unreadable_database_still_ends_remote_work(self):
+        self.watch(1000, 1200)
+        self.actions = [(1200, "work / acme"), (1300, "work / acme")]
+        self.presence.check_remote(1310)
+
+        def fail(since):
+            raise sqlite3.OperationalError("locked")
+        self.remote.actions_since = fail
+        with contextlib.redirect_stderr(io.StringIO()) as errors:
+            self.presence.check_remote(1500)
+            self.presence.check_remote(1301 + pt.REMOTE_GAP_SECONDS)
+        self.assertEqual(errors.getvalue().count("locked"), 1)
+        self.assertEqual(self.spans()[-1], ("t3code-remote", pt.iso(1200), pt.iso(1300)))
 
 
 class T3CodeTest(unittest.TestCase):

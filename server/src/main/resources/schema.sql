@@ -103,6 +103,7 @@ INSERT INTO category_mappings (bundle_id, category) VALUES
     ('com.t3tools.t3code',                'Code'),     -- T3 Code (Alpha)
     -- Linux window classes
     ('com.t3tools.T3Code',                'Code'),
+    ('t3code-remote',                     'Code'),
     ('code',                              'Code'),
     ('foot',                              'Code'),
     ('kitty',                             'Code'),

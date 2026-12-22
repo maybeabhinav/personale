@@ -54,3 +54,6 @@ __pycache__/
 anthropic.key
 *.key
 .personale/
+
+# Python builds
+tools/*/build/

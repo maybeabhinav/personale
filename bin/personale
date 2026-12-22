@@ -218,6 +218,15 @@ WantedBy=$target
 EOF
 }
 
+add_omarchy_widget() {
+  if [[ -e "$OMARCHY_WIDGET" && ! -L "$OMARCHY_WIDGET" ]]; then return; fi
+  export OMARCHY_PATH="${OMARCHY_PATH:-/usr/share/omarchy}"
+  mkdir -p "$(dirname "$OMARCHY_WIDGET")"
+  ln -sfn "$REPO_ROOT/linux/omarchy/abhinav.personale" "$OMARCHY_WIDGET"
+  omarchy-shell shell rescanPlugins >/dev/null 2>&1
+  omarchy bar put abhinav.personale && ok "The widget is on the Omarchy bar"
+}
+
 install_linux() {
   mkdir -p "$SYSTEMD_USER"
   write_systemd_unit personale-backend "/usr/bin/env bash \"$SERVER_DIR/start.sh\"" default.target
@@ -225,11 +234,7 @@ install_linux() {
   systemctl --user daemon-reload || return 1
   systemctl --user enable --now personale-backend.service personale-tracker.service || return 1
   ok "Installed. The backend and the tracker start at login."
-  if command -v omarchy >/dev/null && [[ ! -e "$OMARCHY_WIDGET" ]]; then
-    mkdir -p "$(dirname "$OMARCHY_WIDGET")"
-    ln -s "$REPO_ROOT/linux/omarchy/abhinav.personale" "$OMARCHY_WIDGET"
-    OMARCHY_PATH="${OMARCHY_PATH:-/usr/share/omarchy}" omarchy bar put abhinav.personale && ok "Widget added to the Omarchy bar"
-  fi
+  if command -v omarchy >/dev/null; then add_omarchy_widget; fi
   info "Logs: journalctl --user -u personale-backend -u personale-tracker"
 }
 
