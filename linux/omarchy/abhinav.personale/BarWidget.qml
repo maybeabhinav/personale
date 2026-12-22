@@ -112,7 +112,7 @@ BarWidget {
     id: button
     anchors.fill: parent
     bar: root.bar
-    text: root.online && !root.vertical ? "󱑎 " + root.duration(root.todaySeconds) : "󱑎"
+    text: root.online && !root.vertical ? "󰔟 " + root.duration(root.todaySeconds) : "󰔟"
     dimmed: !root.online
     tooltipText: root.online ? strings.t("tooltip") : strings.t("offline")
     onPressed: root.popupOpen = !root.popupOpen
