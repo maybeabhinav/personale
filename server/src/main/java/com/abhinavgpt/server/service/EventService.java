@@ -1,8 +1,12 @@
 package com.abhinavgpt.server.service;
 
 import com.abhinavgpt.server.dto.AppSwitchEvent;
+import com.abhinavgpt.server.dto.TitleChangeEvent;
 import com.abhinavgpt.server.entity.AppSession;
+import com.abhinavgpt.server.entity.TitleEvent;
 import com.abhinavgpt.server.repository.AppSessionRepository;
+import com.abhinavgpt.server.repository.TitleEventRepository;
+import com.abhinavgpt.server.repository.TrackingRuleRepository;
 import jakarta.annotation.PostConstruct;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -19,9 +23,14 @@ public class EventService {
 
     private static final Logger log = LoggerFactory.getLogger(EventService.class);
     private final AppSessionRepository repository;
+    private final TitleEventRepository titleEvents;
+    private final TrackingRuleRepository trackingRules;
 
-    public EventService(AppSessionRepository repository) {
+    public EventService(AppSessionRepository repository, TitleEventRepository titleEvents,
+                        TrackingRuleRepository trackingRules) {
         this.repository = repository;
+        this.titleEvents = titleEvents;
+        this.trackingRules = trackingRules;
     }
 
     // Cap recovered orphan sessions at this duration past their start.
@@ -96,6 +105,15 @@ public class EventService {
         return repository.save(AppSession.idleBlock(start, capped));
     }
 
+    private static final String APP_SOURCE = "macos";
+
+    @Transactional
+    public void saveTitleChange(TitleChangeEvent event) {
+        Instant at = Instant.parse(event.timestamp());
+        if (trackingRules.hidesTitles(APP_SOURCE, event.bundleId())) return;
+        titleEvents.save(new TitleEvent(null, event.bundleId(), event.windowTitle(), at));
+    }
+
     private static final long DEDUPE_WINDOW_SECONDS = 2;
 
     @Transactional
@@ -125,13 +143,14 @@ public class EventService {
         }
 
         // Open a new session — retry once if a concurrent request just inserted an active session
+        boolean hideTitle = trackingRules.hidesTitles(APP_SOURCE, event.bundleId());
         AppSession session = new AppSession(
             event.appName(),
             event.bundleId(),
-            event.windowTitle(),
+            hideTitle ? null : event.windowTitle(),
             eventTime
         );
-        session.setEnrichedContext(event.enrichedContext());
+        session.setEnrichedContext(hideTitle ? null : event.enrichedContext());
         try {
             return repository.save(session);
         } catch (DuplicateKeyException e) {

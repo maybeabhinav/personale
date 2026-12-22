@@ -50,16 +50,18 @@ class PersonaleClient:
     async def get(self, path: str, **params: Any) -> Any:
         if "dayStartHour" not in params:
             params["dayStartHour"] = self.settings.day_start_hour
+        return await self.request("GET", path, params=params)
 
+    async def request(self, method: str, path: str, **options: Any) -> Any:
         try:
-            response = await self._ensure_http_client().get(path, params=params)
+            response = await self._ensure_http_client().request(method, path, **options)
         except (httpx.ConnectError, httpx.TimeoutException) as exc:
             raise PersonaleUnavailableError(str(exc)) from exc
 
         if not 200 <= response.status_code < 300:
             raise PersonaleAPIError(response.status_code, response.text)
 
-        return response.json()
+        return response.json() if response.content else None
 
     def _ensure_http_client(self) -> httpx.AsyncClient:
         if self._http is None:

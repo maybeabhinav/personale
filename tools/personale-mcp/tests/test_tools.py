@@ -139,3 +139,45 @@ async def test_interruptors_rejects_both_date_and_range() -> None:
             from_date="2026-06-01",
             to_date="2026-06-12",
         )
+
+
+class RecordingClient(FakeClient):
+    def __init__(self, tracking_rules: list[dict[str, Any]]) -> None:
+        super().__init__()
+        self.tracking_rules = tracking_rules
+        self.writes: list[tuple[str, str, Any]] = []
+
+    async def request(self, method: str, path: str, **options: Any) -> Any:
+        if method != "GET":
+            self.writes.append((method, path, options.get("json")))
+        if path == "/api/tracking-rules":
+            return self.tracking_rules
+        if path == "/api/settings/categories":
+            return {"mappings": {"chat": "Communication"}}
+        return []
+
+
+@pytest.mark.asyncio
+async def test_hiding_titles_keeps_the_category_of_the_app(monkeypatch: pytest.MonkeyPatch) -> None:
+    client = RecordingClient([])
+    monkeypatch.setattr(server, "_client", client)
+
+    await server.set_title_recording("app", "chat", False)
+
+    assert client.writes == [
+        (
+            "POST",
+            "/api/tracking-rules",
+            {"source": "macos", "appName": "chat", "category": "Communication", "trackTitles": False},
+        )
+    ]
+
+
+@pytest.mark.asyncio
+async def test_hiding_titles_updates_an_existing_rule(monkeypatch: pytest.MonkeyPatch) -> None:
+    client = RecordingClient([{"id": 7, "source": "browser", "appName": "Bank.com"}])
+    monkeypatch.setattr(server, "_client", client)
+
+    await server.set_title_recording("website", "bank.com", False)
+
+    assert client.writes == [("PUT", "/api/tracking-rules/7", {"trackTitles": False})]
