@@ -60,7 +60,7 @@ public class ClientReportService {
         }
 
         String text() {
-            return Stream.of(title, context, domain, pageTitle, url)
+            return Stream.of(appName, title, context, domain, pageTitle, url)
                 .filter(Objects::nonNull).collect(Collectors.joining("\n"));
         }
 

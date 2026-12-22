@@ -38,6 +38,7 @@ BACKEND_LOG="/tmp/personale-backend.log"
 TRACKER="$REPO_ROOT/linux/personale_tracker.py"
 TRACKER_LOG="${XDG_STATE_HOME:-$HOME/.local/state}/personale-tracker.log"
 SYSTEMD_USER="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
+OMARCHY_WIDGET="${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/plugins/abhinav.personale"
 if [[ $IS_LINUX -eq 1 ]]; then BACKEND_LOG="${XDG_STATE_HOME:-$HOME/.local/state}/personale-backend.log"; fi
 LAUNCH_AGENTS="$HOME/Library/LaunchAgents"
 BACKEND_PLIST_LABEL="com.abhinavgpt.personale-backend"
@@ -217,6 +218,15 @@ WantedBy=$target
 EOF
 }
 
+add_omarchy_widget() {
+  if [[ -e "$OMARCHY_WIDGET" && ! -L "$OMARCHY_WIDGET" ]]; then return; fi
+  export OMARCHY_PATH="${OMARCHY_PATH:-/usr/share/omarchy}"
+  mkdir -p "$(dirname "$OMARCHY_WIDGET")"
+  ln -sfn "$REPO_ROOT/linux/omarchy/abhinav.personale" "$OMARCHY_WIDGET"
+  omarchy-shell shell reloadPlugins >/dev/null 2>&1
+  omarchy bar put abhinav.personale && ok "The widget is on the Omarchy bar"
+}
+
 install_linux() {
   mkdir -p "$SYSTEMD_USER"
   write_systemd_unit personale-backend "/usr/bin/env bash \"$SERVER_DIR/start.sh\"" default.target
@@ -224,6 +234,7 @@ install_linux() {
   systemctl --user daemon-reload || return 1
   systemctl --user enable --now personale-backend.service personale-tracker.service || return 1
   ok "Installed. The backend and the tracker start at login."
+  if command -v omarchy >/dev/null; then add_omarchy_widget; fi
   info "Logs: journalctl --user -u personale-backend -u personale-tracker"
 }
 
@@ -232,6 +243,9 @@ uninstall_linux() {
   rm -f "$SYSTEMD_USER/personale-backend.service" "$SYSTEMD_USER/personale-tracker.service"
   systemctl --user daemon-reload
   ok "Services removed"
+  if [[ -L "$OMARCHY_WIDGET" ]]; then
+    info "Remove the bar widget with: omarchy plugin remove abhinav.personale"
+  fi
 }
 
 write_backend_plist() {

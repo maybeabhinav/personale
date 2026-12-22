@@ -191,16 +191,18 @@ class ClientReportIntegrationTest {
     }
 
     @Test
-    void anUnreadCountInThePageTitleDoesNotLoseThePage() throws Exception {
+    void aKeywordMatchesTheAppNameAndAPageWithAnUnreadCount() throws Exception {
         send("/api/clients/rules", """
             [{"client":"Acme","keyword":"acme.com"}]
             """).andExpect(status().isOk());
+        open("acme.com", null, at(9, 0));
+        close(at(9, 30));
         open("google-chrome", "New Tab", at(10, 0));
         page("mail.acme.com", "(3) Inbox", at(10, 0));
         title("google-chrome", "Inbox - Chrome", at(10, 1));
         close(at(11, 0));
 
-        report().andExpect(jsonPath("$.clients[0].seconds").value(3600));
+        report().andExpect(jsonPath("$.clients[0].seconds").value(5400));
     }
 
     @Test

@@ -10,15 +10,20 @@ import re
 import select
 import signal
 import socket
+import sqlite3
 import struct
 import sys
 import time
 import urllib.error
 import urllib.request
 
+import t3code
+
 BASE_URL = os.environ.get("PERSONALE_BASE_URL", f"http://localhost:{os.environ.get('PERSONALE_PORT', '8696')}")
 IDLE_SECONDS = int(os.environ.get("PERSONALE_IDLE_SECONDS", "180"))
+REMOTE_GAP_SECONDS = 60 * int(os.environ.get("PERSONALE_REMOTE_GAP_MINUTES", "10"))
 POLL_SECONDS = 2
+REMOTE_POLL_SECONDS = 10
 SUSPEND_GAP_SECONDS = 30
 HEARTBEAT_SECONDS = 10 * 60
 MAX_PENDING_EVENTS = 20_000
@@ -30,6 +35,8 @@ TITLE_NOISE = re.compile(r"^(?:[^\w#@\"'(\[]+|\(\d+\+?\)\s*)+")
 
 
 def app_name(window_class):
+    if window_class == t3code.WINDOW_CLASS:
+        return t3code.APP
     match = WEB_APP.match(window_class) or REVERSE_DNS.match(window_class)
     return match.group(1) if match else window_class
 
@@ -50,22 +57,30 @@ class Tracker:
         self.started_at = None
         self.idle_since = None
         self.last_tick = None
+        self.remote_at = None
+        self.closed_at = 0
 
     def tick(self, now, window):
+        if self.idle_since is not None:
+            self.last_tick = now
+            return
         if self.last_tick is not None and now - self.last_tick > SUSPEND_GAP_SECONDS:
             self.close(self.last_tick)
         self.last_tick = now
-        if self.idle_since is not None:
-            return
         if window is None:
             self.close(now)
         elif self.window is None or window[0] != self.window[0] or now - self.started_at > HEARTBEAT_SECONDS:
             self.open(now, window)
         elif window[1] != self.window[1]:
-            self.window = window
-            self.send("/api/events/title", self.describe(now))
+            self.retitle(now, window)
+
+    def retitle(self, now, window):
+        self.window = window
+        self.send("/api/events/title", self.describe(now))
 
     def open(self, now, window):
+        if self.window is not None:
+            self.closed_at = now
         self.window, self.started_at = window, now
         self.send("/api/events", self.describe(now))
 
@@ -76,19 +91,57 @@ class Tracker:
     def close(self, at):
         if self.window is None:
             return
-        self.send("/api/events/close", {"timestamp": iso(max(at, self.started_at)), "bundleId": self.window[0],
+        self.closed_at = max(at, self.started_at)
+        self.send("/api/events/close", {"timestamp": iso(self.closed_at), "bundleId": self.window[0],
                                         "sessionStartedAt": iso(self.started_at)})
         self.window = None
 
-    def idled(self, now):
-        self.idle_since = min(now - IDLE_SECONDS, self.last_tick or now)
-        self.close(self.idle_since)
+    def idled(self, since):
+        if self.idle_since is None:
+            at = min(since, self.last_tick or since)
+            self.close(at)
+            self.idle_since = max(at, self.closed_at)
 
     def resumed(self, now):
         if self.idle_since is None:
             return
-        self.send("/api/events/idle", {"startedAt": iso(self.idle_since), "endedAt": iso(now)})
+        self.end_remote()
+        self.away_until(now)
         self.idle_since = None
+
+    def away_until(self, now):
+        self.send("/api/events/idle", {"startedAt": iso(self.idle_since), "endedAt": iso(now)})
+        self.idle_since = now
+
+    def remote(self, now, actions):
+        for at, title in actions:
+            if at <= max(self.idle_since, self.remote_at or 0) or at > now:
+                continue
+            self.end_remote_after_gap(at)
+            window = (t3code.WINDOW_CLASS, title)
+            if self.window is None:
+                self.away_until(at)
+                self.open(at, window)
+            elif at - self.started_at > HEARTBEAT_SECONDS:
+                self.open(at, window)
+            elif title != self.window[1]:
+                self.retitle(at, window)
+            self.remote_at = at
+        self.end_remote_after_gap(now)
+
+    def end_remote_after_gap(self, now):
+        if self.remote_at is not None and now - self.remote_at > REMOTE_GAP_SECONDS:
+            self.end_remote()
+
+    def end_remote(self):
+        if self.window is not None and self.remote_at is not None:
+            self.close(self.remote_at)
+            self.idle_since = self.remote_at
+        self.remote_at = None
+
+    def stop(self, now):
+        self.end_remote()
+        self.close(now)
 
 
 class Outbox:
@@ -148,7 +201,7 @@ class Hyprland:
 class WaylandIdle:
     """Minimal client for the ext-idle-notify-v1 protocol."""
 
-    DISPLAY, REGISTRY, SYNC, SEAT, NOTIFIER, NOTIFICATION = range(1, 7)
+    DISPLAY, REGISTRY, SYNC, SEAT, NOTIFIER, PRESENCE, INPUT = range(1, 8)
 
     def __init__(self, seconds):
         self.connection = socket.socket(socket.AF_UNIX)
@@ -157,12 +210,16 @@ class WaylandIdle:
         self.request(self.DISPLAY, 1, struct.pack("=I", self.REGISTRY))
         self.request(self.DISPLAY, 0, struct.pack("=I", self.SYNC))
         found = self.read_globals()
-        for interface, object_id in (("wl_seat", self.SEAT), ("ext_idle_notifier_v1", self.NOTIFIER)):
+        for interface, wanted, object_id in (("wl_seat", 1, self.SEAT), ("ext_idle_notifier_v1", 2, self.NOTIFIER)):
             if interface not in found:
                 raise RuntimeError(f"the compositor does not offer {interface}")
-            self.request(self.REGISTRY, 0, struct.pack("=I", found[interface]) + self.string(interface)
-                         + struct.pack("=II", 1, object_id))
-        self.request(self.NOTIFIER, 1, struct.pack("=III", self.NOTIFICATION, seconds * 1000, self.SEAT))
+            name, version = found[interface]
+            version = min(version, wanted)
+            self.request(self.REGISTRY, 0, struct.pack("=I", name) + self.string(interface)
+                         + struct.pack("=II", version, object_id))
+        self.has_input = version == 2
+        for opcode, notification in ((1, self.PRESENCE), (2, self.INPUT))[:version]:
+            self.request(self.NOTIFIER, opcode, struct.pack("=III", notification, seconds * 1000, self.SEAT))
 
     @staticmethod
     def socket_path():
@@ -208,12 +265,57 @@ class WaylandIdle:
                     return found
                 if (object_id, opcode) == (self.REGISTRY, 0):
                     name, length = struct.unpack_from("=II", body)
-                    found.setdefault(body[8:8 + length - 1].decode(), name)
+                    version, = struct.unpack_from("=I", body, len(body) - 4)
+                    found.setdefault(body[8:8 + length - 1].decode(), (name, version))
 
     def changes(self):
         for object_id, opcode, _ in self.messages():
-            if object_id == self.NOTIFICATION:
-                yield "idled" if opcode == 0 else "resumed"
+            if object_id in (self.PRESENCE, self.INPUT):
+                yield object_id, opcode == 0
+
+
+class Presence:
+    """Combines local input, idle inhibitors and remote work into one timeline."""
+
+    def __init__(self, tracker, idle, remote):
+        self.tracker = tracker
+        self.idle = idle
+        self.remote = remote
+        self.no_input_since = None
+        self.next_remote_check = 0
+        self.last_error = None
+
+    def update(self, now):
+        for source, is_idle in self.idle.changes():
+            if is_idle:
+                if self.no_input_since is None:
+                    self.no_input_since = now - IDLE_SECONDS
+                if source == self.idle.PRESENCE:
+                    self.tracker.idled(now - IDLE_SECONDS)
+            elif source == self.idle.INPUT or not self.idle.has_input:
+                self.no_input_since = None
+                self.tracker.resumed(now)
+
+    def remote_actions(self):
+        try:
+            actions = self.remote.actions_since(self.no_input_since)
+            self.last_error = None
+            return actions
+        except sqlite3.Error as error:
+            if str(error) != self.last_error:
+                print(f"cannot read T3 Code: {error}", file=sys.stderr, flush=True)
+            self.last_error = str(error)
+            return []
+
+    def check_remote(self, now):
+        if self.no_input_since is None or now < self.next_remote_check:
+            return
+        self.next_remote_check = now + REMOTE_POLL_SECONDS
+        actions = self.remote_actions()
+        if actions:
+            self.tracker.idled(self.no_input_since)
+        if self.tracker.idle_since is not None:
+            self.tracker.remote(now, actions)
 
 
 def stop(*_):
@@ -227,12 +329,13 @@ def main():
     tracker = Tracker(outbox.add)
     desktop = Hyprland()
     idle = WaylandIdle(IDLE_SECONDS)
+    presence = Presence(tracker, idle, t3code.T3Code())
     print(f"tracking to {BASE_URL}, idle after {IDLE_SECONDS}s", flush=True)
     try:
         while True:
             if select.select([idle], [], [], POLL_SECONDS)[0]:
-                for change in idle.changes():
-                    getattr(tracker, change)(time.time())
+                presence.update(time.time())
+            presence.check_remote(time.time())
             try:
                 window = desktop.active_window()
             except (OSError, ValueError):
@@ -240,7 +343,7 @@ def main():
             tracker.tick(time.time(), window)
             outbox.flush()
     finally:
-        tracker.close(time.time())
+        tracker.stop(time.time())
         outbox.flush(limit=MAX_PENDING_EVENTS)
 
 

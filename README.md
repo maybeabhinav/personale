@@ -29,6 +29,18 @@ The tracker checks the active window every 2 seconds and stops counting after 3 
 
 If port 5432 is in use, set `PERSONALE_DB_PORT` before you start.
 
+On [Omarchy](https://omarchy.org), `./personale install` also adds a bar widget. It shows the tracked time today. Click it for the time per client.
+
+#### Work from another device with T3 Code
+
+If you use [T3 Code](https://github.com/pingdotgg/t3code) on this machine from another computer or a phone, the tracker counts that work too. You do not need Personale on the other device.
+
+- It looks only while nobody uses this machine, so no minute counts twice.
+- It uses the times when you open a thread or send a prompt. Agent activity does not count.
+- Time between two of these actions counts when it is at most 10 minutes. Set `PERSONALE_REMOTE_GAP_MINUTES` to change that.
+- It stores the project and thread names, never the prompts. It opens the T3 Code database read-only.
+- Set `PERSONALE_T3CODE_DB=/dev/null/off` to turn it off.
+
 ### Manual (no script)
 
 ```bash
@@ -39,7 +51,7 @@ open ../personal/personal.xcodeproj            # Xcode → Cmd+R
 
 ## Time per client
 
-A client rule says: when the window title, page title or address contains a keyword, the time belongs to a client. Rules also apply to time that is already recorded, and they stay in your local database.
+A client rule says: when the app name, window title, page title or address contains a keyword, the time belongs to a client. Rules also apply to time that is already recorded, and they stay in your local database.
 
 ### With Claude Code
 

@@ -187,7 +187,7 @@ async def list_client_rules() -> list[dict[str, Any]] | str:
 
 @mcp.tool()
 async def save_client_rules(rules: list[ClientRule]) -> list[dict[str, Any]] | str:
-    """Add or change client rules, up to 500 at once. Time counts for `client` when the window title, page title or address contains `keyword` as a whole word. Optional: `project`, and `app` (app name, app id or website domain) to limit the rule. An existing keyword is moved to the new client. Rules also apply to past time. Returns all rules."""
+    """Add or change client rules, up to 500 at once. Time counts for `client` when the app name, window title, page title or address contains `keyword` as a whole word. Optional: `project`, and `app` (app name, app id or website domain) to limit the rule. An existing keyword is moved to the new client. Rules also apply to past time. Returns all rules."""
     client = _get_client()
     try:
         return await client.request("POST", "/api/clients/rules", json=rules)
