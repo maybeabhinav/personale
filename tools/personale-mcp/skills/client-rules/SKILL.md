@@ -5,7 +5,7 @@ description: Set up and improve the rules that split tracked time by client in P
 
 # Client rules
 
-Personale records the active window. A client rule says: when the window title, page title or address contains a keyword, the time belongs to a client. Rules also apply to time that is already recorded.
+Personale records the active window. A client rule says: when the app name, window title, page title or address contains a keyword, the time belongs to a client. Rules also apply to time that is already recorded.
 
 ## Set up rules
 

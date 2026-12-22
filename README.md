@@ -51,7 +51,7 @@ open ../personal/personal.xcodeproj            # Xcode → Cmd+R
 
 ## Time per client
 
-A client rule says: when the window title, page title or address contains a keyword, the time belongs to a client. Rules also apply to time that is already recorded, and they stay in your local database.
+A client rule says: when the app name, window title, page title or address contains a keyword, the time belongs to a client. Rules also apply to time that is already recorded, and they stay in your local database.
 
 ### With Claude Code
 

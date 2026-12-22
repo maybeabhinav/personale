@@ -228,7 +228,7 @@ install_linux() {
   if command -v omarchy >/dev/null && [[ ! -e "$OMARCHY_WIDGET" ]]; then
     mkdir -p "$(dirname "$OMARCHY_WIDGET")"
     ln -s "$REPO_ROOT/linux/omarchy/abhinav.personale" "$OMARCHY_WIDGET"
-    omarchy bar put abhinav.personale && ok "Widget added to the Omarchy bar"
+    OMARCHY_PATH="${OMARCHY_PATH:-/usr/share/omarchy}" omarchy bar put abhinav.personale && ok "Widget added to the Omarchy bar"
   fi
   info "Logs: journalctl --user -u personale-backend -u personale-tracker"
 }
