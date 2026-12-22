@@ -227,22 +227,14 @@ async def client_report(
 async def set_title_recording(
     kind: Literal["app", "website"], name: str, enabled: bool
 ) -> str:
-    """Turn the recording of window or page titles on or off for one app (its app id) or website (its domain). Time is still counted. Affects new activity only."""
-    source, default_category = ("macos", "Other") if kind == "app" else ("browser", "Browsing")
+    """Turn the recording of window or page titles on or off for one app or website. For an app, pass its exact name or bundleId from day_summary. For a website, pass its domain. Time is still counted. Affects new activity only. Hiding a website also stops the recording of browser window titles, because they contain page titles."""
     client = _get_client()
     try:
-        rules = await client.request("GET", "/api/tracking-rules")
-        existing = [r for r in rules if r["source"] == source and r["appName"].lower() == name.lower()]
-        for rule in existing:
-            await client.request("PUT", f"/api/tracking-rules/{rule['id']}", json={"trackTitles": enabled})
-        if not existing and not enabled:
-            settings = await client.request("GET", "/api/settings/categories")
-            category = settings["mappings"].get(name, default_category)
-            await client.request(
-                "POST",
-                "/api/tracking-rules",
-                json={"source": source, "appName": name, "category": category, "trackTitles": False},
-            )
+        await client.request(
+            "PUT",
+            "/api/tracking-rules/titles",
+            json={"kind": kind, "name": name, "enabled": enabled},
+        )
     except PersonaleUnavailableError:
         return _offline_message(client)
-    return f"Titles for {name} are {'recorded' if enabled else 'not recorded'} from now on."
+    return f"Titles for the {kind} {name} are {'recorded' if enabled else 'not recorded'} from now on."

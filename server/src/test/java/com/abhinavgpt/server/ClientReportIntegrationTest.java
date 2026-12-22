@@ -23,6 +23,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -140,23 +141,66 @@ class ClientReportIntegrationTest {
         assertThat(clientRules.count()).isZero();
     }
 
+    private void hideTitles(String kind, String name) throws Exception {
+        mockMvc.perform(put("/api/tracking-rules/titles").contentType(MediaType.APPLICATION_JSON).content("""
+            {"kind":"%s","name":"%s","enabled":false}
+            """.formatted(kind, name))).andExpect(status().isNoContent());
+    }
+
     @Test
-    void titlesAreNotStoredWhenTheUserTurnedThemOff() throws Exception {
-        send("/api/tracking-rules", """
-            {"source":"macos","appName":"chat","category":"Communication","trackTitles":false}
-            """).andExpect(status().isOk());
-        send("/api/tracking-rules", """
-            {"source":"browser","appName":"bank.com","category":"Browsing","trackTitles":false}
-            """).andExpect(status().isOk());
-        open("chat", "private", at(10, 0));
-        title("chat", "private too", at(10, 5));
-        page("www.bank.com", "Balance", at(10, 6));
-        page("notbank.com", "Public", at(10, 7));
+    void hiddenAppTitlesAreNotStoredByNameOrId() throws Exception {
+        hideTitles("app", "SLACK");
+        open("Slack", "private", at(10, 0));
+        title("Slack", "private too", at(10, 5));
 
         assertThat(sessions.findAll().iterator().next().getWindowTitle()).isNull();
         assertThat(titles.count()).isZero();
+        assertThat(trackingRules.findAll().iterator().next().getCategory()).isEqualTo("Communication");
+    }
+
+    @Test
+    void hiddenWebsiteTitlesAreNotStoredFromThePageOrTheBrowserWindow() throws Exception {
+        hideTitles("website", "mail.google.com");
+        open("google-chrome", "Inbox - Chrome", at(10, 0));
+        title("google-chrome", "Secret mail - Chrome", at(10, 5));
+        page("mail.google.com", "Secret mail", at(10, 6));
+        page("notmail.google.com", "Public", at(10, 7));
+        open("mail.google.com", "Secret mail", at(10, 8));
+
+        assertThat(sessions.findAll()).extracting("windowTitle").containsOnlyNulls();
+        assertThat(titles.count()).isZero();
         assertThat(pages.findAll()).extracting("title").containsExactlyInAnyOrder(null, "Public");
-        assertThat(pages.findAll()).extracting("url").contains((Object) null);
+        assertThat(trackingRules.findAll().iterator().next().getCategory()).isEqualTo("Communication");
+    }
+
+    @Test
+    void anUnreadCountInThePageTitleDoesNotLoseThePage() throws Exception {
+        send("/api/clients/rules", """
+            [{"client":"Acme","keyword":"acme.com"}]
+            """).andExpect(status().isOk());
+        open("google-chrome", "New Tab", at(10, 0));
+        page("mail.acme.com", "(3) Inbox", at(10, 0));
+        title("google-chrome", "Inbox - Chrome", at(10, 1));
+        close(at(11, 0));
+
+        report().andExpect(jsonPath("$.clients[0].seconds").value(3600));
+    }
+
+    @Test
+    void aSessionAcrossTheRangeStartKeepsItsLatestTitle() throws Exception {
+        send("/api/clients/rules", """
+            [{"client":"Acme","keyword":"acme"},{"client":"Globex","keyword":"globex"}]
+            """).andExpect(status().isOk());
+        String before = LocalDate.of(2026, 3, 6).atTime(23, 50).atZone(ZoneId.systemDefault()).toInstant().toString();
+        String later = LocalDate.of(2026, 3, 6).atTime(23, 55).atZone(ZoneId.systemDefault()).toInstant().toString();
+        open("foot", "acme", before);
+        title("foot", "globex", later);
+        close(at(0, 20));
+
+        report()
+            .andExpect(jsonPath("$.totalSeconds").value(1200))
+            .andExpect(jsonPath("$.clients.length()").value(1))
+            .andExpect(jsonPath("$.clients[0].client").value("Globex"));
     }
 
     @Test

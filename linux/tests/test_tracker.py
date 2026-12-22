@@ -44,7 +44,17 @@ class TrackerTest(unittest.TestCase):
         self.assertEqual(self.kinds(), ["events", "close", "events"])
         self.assertEqual(self.sent[1][1]["timestamp"], pt.iso(1000))
 
+    def test_idle_reported_first_after_suspend_does_not_count_the_sleep(self):
+        self.tracker.tick(1000, ("editor", "acme"))
+        self.tracker.tick(1002, ("editor", "acme"))
+        self.tracker.idled(9000)
+        self.tracker.tick(9000, ("editor", "acme"))
+        self.assertEqual(self.kinds(), ["events", "close"])
+        self.assertEqual(self.sent[1][1]["timestamp"], pt.iso(1002))
+
     def test_names_and_titles(self):
+        self.assertEqual(pt.app_name("org.telegram.desktop"), "telegram")
+        self.assertEqual(pt.app_name("com.spotify.client"), "spotify")
         self.assertEqual(pt.app_name("com.example.Editor"), "Editor")
         self.assertEqual(pt.app_name("brave-app.slack.com__client-Default"), "app.slack.com")
         self.assertEqual(pt.app_name("foot"), "foot")

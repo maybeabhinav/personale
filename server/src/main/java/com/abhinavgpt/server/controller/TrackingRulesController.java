@@ -1,5 +1,6 @@
 package com.abhinavgpt.server.controller;
 
+import com.abhinavgpt.server.dto.TitleRecordingRequest;
 import com.abhinavgpt.server.dto.TrackingRuleRequest;
 import com.abhinavgpt.server.dto.TrackingRuleResponse;
 import com.abhinavgpt.server.service.TrackingRuleService;
@@ -32,6 +33,12 @@ public class TrackingRulesController {
     public ResponseEntity<TrackingRuleResponse> update(@PathVariable Long id,
                                                        @RequestBody TrackingRuleRequest req) {
         return ResponseEntity.ok(service.update(id, req));
+    }
+
+    @PutMapping("/titles")
+    public ResponseEntity<Void> recordTitles(@RequestBody TitleRecordingRequest req) {
+        service.recordTitles(req);
+        return ResponseEntity.noContent().build();
     }
 
     @DeleteMapping("/{id}")

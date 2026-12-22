@@ -29,7 +29,7 @@ class TrackingRuleServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new TrackingRuleService(repo);
+        service = new TrackingRuleService(repo, null, null);
     }
 
     @Test

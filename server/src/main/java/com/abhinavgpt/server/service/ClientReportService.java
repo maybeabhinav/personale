@@ -28,6 +28,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Function;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -35,6 +36,8 @@ import java.util.stream.Stream;
 public class ClientReportService {
 
     private static final int MAX_DAYS = 366;
+    private static final Duration LONGEST_SESSION = Duration.ofHours(4);
+    private static final Pattern LEADING_NOISE = Pattern.compile("^(?:[^\\p{L}\\p{N}(]+|\\(\\d+\\+?\\)\\s*)+");
 
     private record Activity(String appName, String bundleId, String title, String context,
                             String domain, String pageTitle, String url) {
@@ -45,8 +48,8 @@ public class ClientReportService {
         }
 
         Activity withTitle(String newTitle) {
-            boolean samePage = pageTitle != null && !pageTitle.isBlank()
-                && newTitle != null && newTitle.contains(pageTitle);
+            String page = pageTitle == null ? "" : LEADING_NOISE.matcher(pageTitle).replaceFirst("").strip();
+            boolean samePage = !page.isEmpty() && newTitle != null && newTitle.contains(page);
             return samePage
                 ? new Activity(appName, bundleId, newTitle, null, domain, pageTitle, url)
                 : new Activity(appName, bundleId, newTitle, null, null, null, null);
@@ -127,21 +130,21 @@ public class ClientReportService {
     }
 
     private Map<Activity, Long> millisPerActivity(Instant start, Instant end, Instant now) {
-        List<BrowserEvent> pageEvents = pages.findByStartedAtBetween(start, end);
-        List<TitleEvent> titleEvents = titles.findInWindow(start, end);
+        Instant eventsFrom = start.minus(LONGEST_SESSION);
+        List<BrowserEvent> pageEvents = pages.findByStartedAtBetween(eventsFrom, end);
+        List<TitleEvent> titleEvents = titles.findInWindow(eventsFrom, end);
         Map<Activity, Long> millis = new HashMap<>();
         for (AppSession session : sessions.findSessionsOverlapping(start, end)) {
             if ("idle".equals(session.getKind())) continue;
-            Instant from = SessionMergeService.effectiveStart(session, start);
             Instant to = SessionMergeService.effectiveEnd(session, end, now);
             Activity activity = Activity.of(session);
-            Instant at = from;
-            for (Change change : changesDuring(session, from, to, titleEvents, pageEvents)) {
-                add(millis, activity, at, change.at());
+            Instant at = session.getStartedAt();
+            for (Change change : changesDuring(session, at, to, titleEvents, pageEvents)) {
+                add(millis, activity, latest(at, start), change.at());
                 activity = change.apply().apply(activity);
                 at = change.at();
             }
-            add(millis, activity, at, to);
+            add(millis, activity, latest(at, start), to);
         }
         return millis;
     }
@@ -182,6 +185,10 @@ public class ClientReportService {
     private static void add(Map<Activity, Long> millis, Activity activity, Instant from, Instant to) {
         long ms = Duration.between(from, to).toMillis();
         if (ms > 0) millis.merge(activity, ms, Long::sum);
+    }
+
+    private static Instant latest(Instant a, Instant b) {
+        return a.isAfter(b) ? a : b;
     }
 
     private static long sum(Map<Label, Long> millis) {

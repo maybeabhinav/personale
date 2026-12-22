@@ -6,14 +6,15 @@ import com.abhinavgpt.server.entity.AppSession;
 import com.abhinavgpt.server.entity.TitleEvent;
 import com.abhinavgpt.server.repository.AppSessionRepository;
 import com.abhinavgpt.server.repository.TitleEventRepository;
-import com.abhinavgpt.server.repository.TrackingRuleRepository;
 import jakarta.annotation.PostConstruct;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.http.HttpStatus;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -24,13 +25,13 @@ public class EventService {
     private static final Logger log = LoggerFactory.getLogger(EventService.class);
     private final AppSessionRepository repository;
     private final TitleEventRepository titleEvents;
-    private final TrackingRuleRepository trackingRules;
+    private final TitlePolicy titlePolicy;
 
     public EventService(AppSessionRepository repository, TitleEventRepository titleEvents,
-                        TrackingRuleRepository trackingRules) {
+                        TitlePolicy titlePolicy) {
         this.repository = repository;
         this.titleEvents = titleEvents;
-        this.trackingRules = trackingRules;
+        this.titlePolicy = titlePolicy;
     }
 
     // Cap recovered orphan sessions at this duration past their start.
@@ -105,12 +106,13 @@ public class EventService {
         return repository.save(AppSession.idleBlock(start, capped));
     }
 
-    private static final String APP_SOURCE = "macos";
-
     @Transactional
     public void saveTitleChange(TitleChangeEvent event) {
+        if (event.bundleId() == null || event.timestamp() == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "bundleId and timestamp are required");
+        }
         Instant at = Instant.parse(event.timestamp());
-        if (trackingRules.hidesTitles(APP_SOURCE, event.bundleId())) return;
+        if (titlePolicy.hidesApp(event.appName(), event.bundleId())) return;
         titleEvents.save(new TitleEvent(null, event.bundleId(), event.windowTitle(), at));
     }
 
@@ -143,7 +145,7 @@ public class EventService {
         }
 
         // Open a new session — retry once if a concurrent request just inserted an active session
-        boolean hideTitle = trackingRules.hidesTitles(APP_SOURCE, event.bundleId());
+        boolean hideTitle = titlePolicy.hidesApp(event.appName(), event.bundleId());
         AppSession session = new AppSession(
             event.appName(),
             event.bundleId(),

@@ -8,6 +8,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.text.Normalizer;
 import java.util.List;
 
 @Service
@@ -32,6 +33,7 @@ public class ClientRuleService {
             throw badRequest("send 1 to " + MAX_RULES_PER_REQUEST + " rules");
         }
         for (ClientRuleRequest r : requests) {
+            if (r == null) throw badRequest("a rule is empty");
             String keyword = required("keyword", r.keyword());
             if (keyword.length() < 2) throw badRequest("keyword needs at least 2 characters");
             repo.upsert(required("client", r.client()), optional("project", r.project()),
@@ -56,7 +58,7 @@ public class ClientRuleService {
     private static String optional(String field, String value) {
         if (value == null || value.isBlank()) return null;
         if (value.length() > MAX_LENGTH) throw badRequest(field + " is longer than " + MAX_LENGTH);
-        return value.trim();
+        return Normalizer.normalize(value.trim(), Normalizer.Form.NFC);
     }
 
     private static ResponseStatusException badRequest(String message) {

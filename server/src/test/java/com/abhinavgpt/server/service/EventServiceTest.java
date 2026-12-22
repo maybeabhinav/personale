@@ -4,7 +4,6 @@ import com.abhinavgpt.server.dto.AppSwitchEvent;
 import com.abhinavgpt.server.entity.AppSession;
 import com.abhinavgpt.server.repository.AppSessionRepository;
 import com.abhinavgpt.server.repository.TitleEventRepository;
-import com.abhinavgpt.server.repository.TrackingRuleRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -33,7 +32,7 @@ class EventServiceTest {
     private TitleEventRepository titleEvents;
 
     @Mock
-    private TrackingRuleRepository trackingRules;
+    private TitlePolicy titlePolicy;
 
     @InjectMocks
     private EventService eventService;

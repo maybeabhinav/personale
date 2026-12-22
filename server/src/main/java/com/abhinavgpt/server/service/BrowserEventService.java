@@ -3,7 +3,6 @@ package com.abhinavgpt.server.service;
 import com.abhinavgpt.server.dto.BrowserEventRequest;
 import com.abhinavgpt.server.entity.BrowserEvent;
 import com.abhinavgpt.server.repository.BrowserEventRepository;
-import com.abhinavgpt.server.repository.TrackingRuleRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -16,11 +15,11 @@ public class BrowserEventService {
 
     private static final Logger log = LoggerFactory.getLogger(BrowserEventService.class);
     private final BrowserEventRepository repository;
-    private final TrackingRuleRepository trackingRules;
+    private final TitlePolicy titlePolicy;
 
-    public BrowserEventService(BrowserEventRepository repository, TrackingRuleRepository trackingRules) {
+    public BrowserEventService(BrowserEventRepository repository, TitlePolicy titlePolicy) {
         this.repository = repository;
-        this.trackingRules = trackingRules;
+        this.titlePolicy = titlePolicy;
     }
 
     @Transactional
@@ -34,7 +33,7 @@ public class BrowserEventService {
 
         Instant timestamp = Instant.parse(request.timestamp());
 
-        boolean hideTitle = trackingRules.hidesTitles("browser", request.domain());
+        boolean hideTitle = titlePolicy.hidesWebsite(request.domain());
         BrowserEvent event = new BrowserEvent(
             request.domain(),
             hideTitle ? null : request.title(),

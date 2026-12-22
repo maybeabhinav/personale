@@ -91,9 +91,13 @@ ensure_postgres() {
 start_backend() {
   if is_backend_up; then ok "Backend already up on :$BACKEND_PORT"; return 0; fi
   ensure_postgres || return 1
-  info "Starting backend on :$BACKEND_PORT (log: $BACKEND_LOG)..."
-  mkdir -p "$(dirname "$BACKEND_LOG")"
-  (cd "$SERVER_DIR" && nohup ./gradlew --no-daemon -q bootRun >"$BACKEND_LOG" 2>&1 &)
+  info "Starting backend on :$BACKEND_PORT..."
+  if has_backend_service; then
+    systemctl --user start personale-backend.service || return 1
+  else
+    mkdir -p "$(dirname "$BACKEND_LOG")"
+    (cd "$SERVER_DIR" && nohup ./gradlew --no-daemon -q bootRun >"$BACKEND_LOG" 2>&1 &)
+  fi
   for _ in $(seq 1 60); do
     sleep 1
     if is_backend_up; then ok "Backend up"; return 0; fi
@@ -102,7 +106,13 @@ start_backend() {
   return 1
 }
 
+has_backend_service() { [[ $IS_LINUX -eq 1 && -f "$SYSTEMD_USER/personale-backend.service" ]]; }
+
 stop_backend() {
+  if has_backend_service; then
+    systemctl --user stop personale-backend.service && ok "Backend stopped"
+    return
+  fi
   # Find java process that's running the bootRun classpath
   local pids
   pids=$(pgrep -f "abhinavgpt.server.ServerApplication" 2>/dev/null)
@@ -155,8 +165,8 @@ open_app() {
 }
 
 close_app() {
-  if ! is_app_running; then ok "App not running"; return 0; fi
   if [[ $IS_LINUX -eq 1 ]]; then stop_linux_tracker; return; fi
+  if ! is_app_running; then ok "App not running"; return 0; fi
   info "Quitting app..."
   osascript -e 'tell application "personal" to quit' 2>/dev/null || pkill -f "personal.app/Contents/MacOS/personal"
   ok "App closed"
@@ -189,7 +199,8 @@ After=$target
 
 [Service]
 ExecStart=$command
-Environment=PATH=$PATH
+Environment="PATH=$PATH"
+$(env | sed -n 's/^\(PERSONALE_[A-Z_]*=.*\)$/Environment="\1"/p')
 Restart=on-failure
 RestartSec=10
 
@@ -544,7 +555,10 @@ cmd_doctor() {
   fi
 }
 
-cmd_logs() { tail -F "$BACKEND_LOG"; }
+cmd_logs() {
+  if has_backend_service; then journalctl --user -f -u personale-backend -u personale-tracker; return; fi
+  tail -F "$BACKEND_LOG"
+}
 
 cmd_up() {
   start_backend || return 1

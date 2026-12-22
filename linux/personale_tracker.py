@@ -16,14 +16,15 @@ import time
 import urllib.error
 import urllib.request
 
-BASE_URL = os.environ.get("PERSONALE_BASE_URL", "http://localhost:8696")
+BASE_URL = os.environ.get("PERSONALE_BASE_URL", f"http://localhost:{os.environ.get('PERSONALE_PORT', '8696')}")
 IDLE_SECONDS = int(os.environ.get("PERSONALE_IDLE_SECONDS", "180"))
 POLL_SECONDS = 2
 SUSPEND_GAP_SECONDS = 30
-HEARTBEAT_SECONDS = 30 * 60
+HEARTBEAT_SECONDS = 10 * 60
 MAX_PENDING_EVENTS = 20_000
+MAX_EVENTS_PER_FLUSH = 200
 
-REVERSE_DNS = re.compile(r"^(?:com|org|net|io|dev|app)\.(?:[^.]+\.)*([^.]+)$")
+REVERSE_DNS = re.compile(r"^(?:com|org|net|io|dev|app)\.(?:[^.]+\.)*?([^.]+)(?:\.(?:desktop|client|app))?$")
 WEB_APP = re.compile(r"^(?:brave|chrome|chromium|msedge)-(.+?)__")
 TITLE_NOISE = re.compile(r"^(?:[^\w#@\"'(\[]+|\(\d+\+?\)\s*)+")
 
@@ -62,12 +63,15 @@ class Tracker:
             self.open(now, window)
         elif window[1] != self.window[1]:
             self.window = window
-            self.send("/api/events/title", {"bundleId": window[0], "windowTitle": window[1], "timestamp": iso(now)})
+            self.send("/api/events/title", self.describe(now))
 
     def open(self, now, window):
         self.window, self.started_at = window, now
-        self.send("/api/events", {"appName": app_name(window[0]), "bundleId": window[0],
-                                  "windowTitle": window[1], "timestamp": iso(now)})
+        self.send("/api/events", self.describe(now))
+
+    def describe(self, now):
+        window_class, title = self.window
+        return {"appName": app_name(window_class), "bundleId": window_class, "windowTitle": title, "timestamp": iso(now)}
 
     def close(self, at):
         if self.window is None:
@@ -77,7 +81,7 @@ class Tracker:
         self.window = None
 
     def idled(self, now):
-        self.idle_since = now - IDLE_SECONDS
+        self.idle_since = min(now - IDLE_SECONDS, self.last_tick or now)
         self.close(self.idle_since)
 
     def resumed(self, now):
@@ -90,18 +94,19 @@ class Tracker:
 class Outbox:
     def __init__(self, base_url):
         self.base_url = base_url
+        self.http = urllib.request.build_opener(urllib.request.ProxyHandler({}))
         self.pending = collections.deque(maxlen=MAX_PENDING_EVENTS)
         self.online = True
 
     def add(self, path, payload):
         self.pending.append((path, json.dumps(payload).encode()))
 
-    def flush(self):
-        while self.pending:
+    def flush(self, limit=MAX_EVENTS_PER_FLUSH):
+        for _ in range(min(limit, len(self.pending))):
             path, body = self.pending[0]
             request = urllib.request.Request(self.base_url + path, body, {"Content-Type": "application/json"})
             try:
-                urllib.request.urlopen(request, timeout=2).close()
+                self.http.open(request, timeout=2).close()
             except urllib.error.HTTPError as error:
                 if error.code >= 500:
                     return self.report(False)
@@ -198,10 +203,10 @@ class WaylandIdle:
     def read_globals(self):
         found = {}
         while True:
-            for object_id, _, body in self.messages():
+            for object_id, opcode, body in self.messages():
                 if object_id == self.SYNC:
                     return found
-                if object_id == self.REGISTRY:
+                if (object_id, opcode) == (self.REGISTRY, 0):
                     name, length = struct.unpack_from("=II", body)
                     found.setdefault(body[8:8 + length - 1].decode(), name)
 
@@ -236,7 +241,7 @@ def main():
             outbox.flush()
     finally:
         tracker.close(time.time())
-        outbox.flush()
+        outbox.flush(limit=MAX_PENDING_EVENTS)
 
 
 if __name__ == "__main__":

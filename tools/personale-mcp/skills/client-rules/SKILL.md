@@ -24,7 +24,7 @@ Never guess a client from weak evidence. Leave that time unmatched and ask.
 - When several keywords match, the longest one wins.
 - Set `app` only when a keyword is ambiguous. It takes an app name, an app id or a website domain.
 - Use `project` to split one client into parts.
-- Saving a keyword again moves it to the new client.
+- Saving the same keyword for the same `app` moves it to the new client.
 - Use a client such as `Personal` or `Internal` for time that no client pays for.
 
 ## Import and export
@@ -40,4 +40,8 @@ Never guess a client from weak evidence. Leave that time unmatched and ask.
 
 ## Privacy
 
-Use `set_title_recording` when the user does not want the titles of an app or website stored. It affects new activity only.
+Use `set_title_recording` when the user does not want the titles of an app or website stored.
+
+- For an app, call `day_summary` first and pass the exact name or `bundleId` from there. If the app is not in the list, ask the user to open it once.
+- For a website, pass its domain. This also stops the recording of all browser window titles, because they contain page titles. The browser extension still records the pages of other websites.
+- It affects new activity only. Titles that are already stored stay.
