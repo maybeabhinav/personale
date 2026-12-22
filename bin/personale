@@ -223,7 +223,7 @@ add_omarchy_widget() {
   export OMARCHY_PATH="${OMARCHY_PATH:-/usr/share/omarchy}"
   mkdir -p "$(dirname "$OMARCHY_WIDGET")"
   ln -sfn "$REPO_ROOT/linux/omarchy/abhinav.personale" "$OMARCHY_WIDGET"
-  omarchy-shell shell rescanPlugins >/dev/null 2>&1
+  omarchy-shell shell reloadPlugins >/dev/null 2>&1
   omarchy bar put abhinav.personale && ok "The widget is on the Omarchy bar"
 }
 
