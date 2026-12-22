@@ -159,8 +159,25 @@ class ClientReportIntegrationTest {
     }
 
     @Test
+    void anAppIsHiddenByItsNameWhenTheIdDiffers() throws Exception {
+        hideTitles("app", "telegram");
+        send("/api/events", """
+            {"appName":"telegram","bundleId":"org.telegram.desktop","windowTitle":"private","timestamp":"%s"}
+            """.formatted(at(10, 0))).andExpect(status().isOk());
+        send("/api/events/title", """
+            {"appName":"telegram","bundleId":"org.telegram.desktop","windowTitle":"private","timestamp":"%s"}
+            """.formatted(at(10, 5))).andExpect(status().isOk());
+
+        assertThat(sessions.findAll().iterator().next().getWindowTitle()).isNull();
+        assertThat(titles.count()).isZero();
+        mockMvc.perform(put("/api/tracking-rules/titles").contentType(MediaType.APPLICATION_JSON).content("""
+            {"kind":"app","name":"org.telegram.desktop","enabled":true}
+            """)).andExpect(status().isNotFound());
+    }
+
+    @Test
     void hiddenWebsiteTitlesAreNotStoredFromThePageOrTheBrowserWindow() throws Exception {
-        hideTitles("website", "mail.google.com");
+        hideTitles("website", "Mail.Google.com");
         open("google-chrome", "Inbox - Chrome", at(10, 0));
         title("google-chrome", "Secret mail - Chrome", at(10, 5));
         page("mail.google.com", "Secret mail", at(10, 6));

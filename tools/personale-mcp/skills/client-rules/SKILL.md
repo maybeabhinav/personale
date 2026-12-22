@@ -42,6 +42,6 @@ Never guess a client from weak evidence. Leave that time unmatched and ask.
 
 Use `set_title_recording` when the user does not want the titles of an app or website stored.
 
-- For an app, call `day_summary` first and pass the exact name or `bundleId` from there. If the app is not in the list, ask the user to open it once.
+- For an app, call `day_summary` first and pass the `bundleId` from there. Pass the name only when there is no `bundleId`. If the app is not in the list, ask the user to open it once.
 - For a website, pass its domain. This also stops the recording of all browser window titles, because they contain page titles. The browser extension still records the pages of other websites.
 - It affects new activity only. Titles that are already stored stay.

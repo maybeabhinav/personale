@@ -227,7 +227,7 @@ async def client_report(
 async def set_title_recording(
     kind: Literal["app", "website"], name: str, enabled: bool
 ) -> str:
-    """Turn the recording of window or page titles on or off for one app or website. For an app, pass its exact name or bundleId from day_summary. For a website, pass its domain. Time is still counted. Affects new activity only. Hiding a website also stops the recording of browser window titles, because they contain page titles."""
+    """Turn the recording of window or page titles on or off for one app or website. For an app, pass its bundleId from day_summary, or its name if it has no bundleId. For a website, pass its domain. Time is still counted. Affects new activity only. Hiding a website also stops the recording of browser window titles, because they contain page titles."""
     client = _get_client()
     try:
         await client.request(

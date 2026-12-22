@@ -14,6 +14,7 @@ import org.springframework.web.server.ResponseStatusException;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 
 @Service
@@ -82,10 +83,12 @@ public class TrackingRuleService {
         }
         boolean isApp = req.kind() == TitleRecordingRequest.Kind.app;
         String source = isApp ? "macos" : "browser";
-        String name = req.name().trim();
+        String name = isApp ? req.name().trim() : req.name().trim().toLowerCase(Locale.ROOT);
         TrackingRule rule = repo.findFirstBySourceAndAppNameIgnoreCase(source, name).orElse(null);
         if (rule == null) {
-            if (req.enabled()) return;
+            if (req.enabled()) {
+                throw new ResponseStatusException(HttpStatus.NOT_FOUND, "titles of " + name + " were not turned off");
+            }
             rule = new TrackingRule(source, name, null, isApp ? appCategory(name) : categories.categoryForDomain(name),
                 false, false, false, false, false, false);
             rule.setCreatedAt(java.time.Instant.now());

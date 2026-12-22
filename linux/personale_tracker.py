@@ -24,7 +24,7 @@ HEARTBEAT_SECONDS = 10 * 60
 MAX_PENDING_EVENTS = 20_000
 MAX_EVENTS_PER_FLUSH = 200
 
-REVERSE_DNS = re.compile(r"^(?:com|org|net|io|dev|app)\.(?:[^.]+\.)*?([^.]+)(?:\.(?:desktop|client|app))?$")
+REVERSE_DNS = re.compile(r"^(?:com|org|net|io|dev|app)\.(?:[^.]+\.)*?([^.]+)(?:\.(?i:desktop|client|app))?$")
 WEB_APP = re.compile(r"^(?:brave|chrome|chromium|msedge)-(.+?)__")
 TITLE_NOISE = re.compile(r"^(?:[^\w#@\"'(\[]+|\(\d+\+?\)\s*)+")
 

@@ -54,7 +54,7 @@ class TrackerTest(unittest.TestCase):
 
     def test_names_and_titles(self):
         self.assertEqual(pt.app_name("org.telegram.desktop"), "telegram")
-        self.assertEqual(pt.app_name("com.spotify.client"), "spotify")
+        self.assertEqual(pt.app_name("com.spotify.Client"), "spotify")
         self.assertEqual(pt.app_name("com.example.Editor"), "Editor")
         self.assertEqual(pt.app_name("brave-app.slack.com__client-Default"), "app.slack.com")
         self.assertEqual(pt.app_name("foot"), "foot")

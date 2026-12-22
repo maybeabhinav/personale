@@ -102,7 +102,7 @@ start_backend() {
     sleep 1
     if is_backend_up; then ok "Backend up"; return 0; fi
   done
-  fail "Backend didn't come up in 60s — see $BACKEND_LOG"
+  fail "Backend didn't come up in 60s — run: personale logs"
   return 1
 }
 
@@ -189,6 +189,15 @@ stop_linux_tracker() {
   ok "Tracker stopped"
 }
 
+systemd_environment() {
+  local name value
+  for name in PATH $(compgen -e | grep '^PERSONALE_'); do
+    value="${!name//\\/\\\\}"
+    value="${value//\"/\\\"}"
+    printf 'Environment="%s=%s"\n' "$name" "${value//%/%%}"
+  done
+}
+
 write_systemd_unit() {
   local name="$1" command="$2" target="$3"
   cat >"$SYSTEMD_USER/$name.service" <<EOF
@@ -199,8 +208,7 @@ After=$target
 
 [Service]
 ExecStart=$command
-Environment="PATH=$PATH"
-$(env | sed -n 's/^\(PERSONALE_[A-Z_]*=.*\)$/Environment="\1"/p')
+$(systemd_environment)
 Restart=on-failure
 RestartSec=10
 

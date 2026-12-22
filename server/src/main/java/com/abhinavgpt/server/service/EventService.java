@@ -108,7 +108,7 @@ public class EventService {
 
     @Transactional
     public void saveTitleChange(TitleChangeEvent event) {
-        if (event.bundleId() == null || event.timestamp() == null) {
+        if (event.bundleId() == null || event.bundleId().isBlank() || event.timestamp() == null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "bundleId and timestamp are required");
         }
         Instant at = Instant.parse(event.timestamp());
