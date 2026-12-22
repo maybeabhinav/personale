@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "abhinav.personale",
+  "name": "Personale",
+  "version": "1.0.0",
+  "author": "Abhinav Gupta",
+  "description": "Tracked time today, and time per client",
+  "kinds": ["bar-widget"],
+  "entryPoints": { "barWidget": "BarWidget.qml" },
+  "barWidget": {
+    "displayName": "Personale",
+    "description": "Tracked time today, and time per client",
+    "category": "Info",
+    "allowMultiple": false,
+    "defaultSection": "right"
+  }
+}

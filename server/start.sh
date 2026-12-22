@@ -58,4 +58,8 @@ for i in $(seq 1 30); do
 done
 
 echo "Starting Personale backend on port 8696..."
+if [[ "$(uname -s)" == Linux ]]; then
+    ./gradlew --no-daemon -q bootJar
+    exec java -Xmx256m -jar build/libs/server-0.0.1-SNAPSHOT.jar
+fi
 exec ./gradlew --no-daemon bootRun

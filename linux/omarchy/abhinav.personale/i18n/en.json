@@ -1,0 +1,16 @@
+{
+  "tooltip": "Tracked time today",
+  "offline": "Personale is not running",
+  "offlineHint": "Start it with: personale up",
+  "empty": "No tracked time yet",
+  "today": "Today",
+  "week": "7 days",
+  "month": "Month",
+  "tracked": "tracked",
+  "noClient": "No client yet",
+  "largest": "Largest without a client",
+  "hours": "%1h %2m",
+  "minutes": "%1m",
+  "percent": "%1%",
+  "project": "%1 · %2"
+}
