@@ -5,10 +5,18 @@ import QtQuick.Templates as T
 Page {
     id: root
     property int days: 30
-    readonly property var narrative: Session.summaries[from + Session.today]
+    readonly property var narrative: Session.summaries[from + to]
     readonly property bool writing: Session.summarizing !== ""
     readonly property bool wide: width > 860
-    readonly property string from: Format.addDays(Session.today, 1 - days)
+    property string anchor
+    readonly property string to: anchor || Session.today
+    readonly property string from: Format.addDays(to, 1 - days)
+    readonly property bool isNow: to === Session.today
+
+    function step(direction) {
+        const next = direction === 0 ? Session.today : Format.addDays(to, direction * days)
+        anchor = next >= Session.today ? "" : next
+    }
     readonly property var overview: query.data
     readonly property bool isBlank: !query.ready
     readonly property string problem: query.error
@@ -29,12 +37,13 @@ Page {
 
     Query {
         id: query
-        path: Session.range("/api/insights/overview", root.from, Session.today)
+        live: root.isNow
+        path: Session.range("/api/insights/overview", root.from, root.to)
     }
 
     PageHeader {
         title: "Insights"
-        detail: Format.shortDate(root.from) + " – " + Format.shortDate(Session.today)
+        detail: Format.shortDate(root.from) + " – " + Format.shortDate(root.to)
         Segmented {
             options: [7, 30, 90].map(days => ({
                         label: days + " days",
@@ -42,6 +51,11 @@ Page {
                     }))
             value: String(root.days)
             onPicked: value => root.days = Number(value)
+        }
+        DateNavigator {
+            isNow: root.isNow
+            nowLabel: "Now"
+            onStepped: direction => root.step(direction)
         }
     }
 
@@ -159,6 +173,7 @@ Page {
                     readonly property string summary: Qt.formatDate(Format.parse(modelData.date), "ddd d MMM") + "   " + Format.duration(modelData.productiveSeconds) + " focus, " + Format.duration(modelData.totalSeconds) + " tracked"
                     focusPolicy: index === trend.current ? Qt.TabFocus : Qt.NoFocus
                     Accessible.name: summary
+                    Keys.onShortcutOverride: event => event.accepted = event.key === Qt.Key_Left || event.key === Qt.Key_Right
                     Keys.onLeftPressed: trend.move(-1)
                     Keys.onRightPressed: trend.move(1)
                     onClicked: {
@@ -205,11 +220,20 @@ Page {
                 font.pixelSize: Theme.small
             }
             Label {
-                text: "Today"
+                text: root.isNow ? "Today" : Format.shortDate(root.to)
                 color: Theme.muted
                 font.pixelSize: Theme.small
             }
         }
+    }
+
+    ClientDays {
+        visible: !root.isEmpty && query.ready && !Session.hasNoRules
+        Layout.fillWidth: true
+        from: root.from
+        to: root.to
+        live: root.isNow
+        tracked: root.overview?.totalTrackedSeconds ?? 0
     }
 
     GridLayout {
@@ -223,6 +247,15 @@ Page {
         Card {
             id: heat
             readonly property var cells: root.overview?.heatmap ?? []
+            property int current: 9
+            property int wanted: -1
+            function move(days, hours) {
+                const next = current + days * 24 + hours
+                if (next < 0 || next >= 168 || Math.floor(next / 24) !== Math.floor(current / 24) + days)
+                    return
+                current = next
+                wanted = next
+            }
             readonly property real strongest: Math.max(1, ...cells.map(cell => cell.productiveSeconds))
             Layout.fillWidth: true
             Layout.fillHeight: true
@@ -245,13 +278,33 @@ Page {
                         }
                         Repeater {
                             model: heat.cells.filter(cell => cell.weekday === line.index + 1)
-                            Rectangle {
+                            T.AbstractButton {
                                 id: cell
                                 required property var modelData
+                                required property int index
+                                readonly property bool isEmpty: modelData.totalSeconds === 0
+                                readonly property string summary: root.weekdays[line.index] + " " + String(modelData.hour).padStart(2, "0") + ":00   " + Format.duration(modelData.productiveSeconds) + " focus" + (isEmpty ? "" : "\nOpens the last " + root.weekdays[line.index])
+                                readonly property bool isWanted: line.index * 24 + index === heat.wanted
+                                onIsWantedChanged: if (isWanted)
+                                    forceActiveFocus(Qt.TabFocusReason)
+                                focusPolicy: line.index * 24 + index === heat.current ? Qt.TabFocus : Qt.NoFocus
+                                Accessible.name: summary
+                                Keys.onShortcutOverride: event => event.accepted = [Qt.Key_Left, Qt.Key_Right, Qt.Key_Up, Qt.Key_Down].includes(event.key)
+                                Keys.onLeftPressed: heat.move(0, -1)
+                                Keys.onRightPressed: heat.move(0, 1)
+                                Keys.onUpPressed: heat.move(-1, 0)
+                                Keys.onDownPressed: heat.move(1, 0)
+                                onClicked: if (!isEmpty)
+                                    root.openSlot(modelData)
                                 Layout.fillWidth: true
                                 Layout.preferredHeight: 18
-                                radius: 2
-                                color: Theme.raised
+                                background: Rectangle {
+                                    radius: 2
+                                    color: Theme.raised
+                                    FocusRing {
+                                        control: cell
+                                    }
+                                }
                                 Rectangle {
                                     anchors.fill: parent
                                     radius: 2
@@ -259,18 +312,13 @@ Page {
                                     opacity: cell.modelData.productiveSeconds / heat.strongest
                                 }
                                 HoverHandler {
-                                    id: cellHover
-                                    enabled: cell.modelData.totalSeconds > 0
+                                    enabled: !cell.isEmpty
                                     cursorShape: Qt.PointingHandCursor
                                 }
-                                TapHandler {
-                                    enabled: cell.modelData.totalSeconds > 0
-                                    onTapped: root.openSlot(cell.modelData)
-                                }
                                 Hint {
-                                    visible: cellHover.hovered
+                                    visible: cell.visualFocus || cell.hovered && !cell.isEmpty
                                     delay: 100
-                                    text: root.weekdays[line.index] + " " + String(cell.modelData.hour).padStart(2, "0") + ":00   " + Format.duration(cell.modelData.productiveSeconds) + " focus" + "\nOpens the last " + root.weekdays[line.index]
+                                    text: cell.summary
                                 }
                             }
                         }
@@ -472,7 +520,7 @@ Page {
         AppButton {
             text: root.writing ? "Writing…" : root.narrative ? "Write again" : "Write summary"
             enabled: !root.writing && Api.online
-            onClicked: Session.summarize(root.from, Session.today)
+            onClicked: Session.summarize(root.from, root.to)
         }
     }
 }

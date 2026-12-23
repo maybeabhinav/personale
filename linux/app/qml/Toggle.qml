@@ -23,7 +23,7 @@ T.Switch {
             width: 16
             height: 16
             radius: 8
-            color: Theme.primaryInk
+            color: toggle.checked ? Theme.primaryInk : Theme.text
             Behavior on x {
                 NumberAnimation {
                     duration: 120

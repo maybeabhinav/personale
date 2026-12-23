@@ -44,7 +44,7 @@ public class CategoryAssignmentService {
         }
         String name = request.name().strip();
         String source = request.kind() == Kind.app ? "macos" : "browser";
-        rules.findFirstBySourceAndAppNameIgnoreCase(source, name).ifPresent(rule -> {
+        rules.findBySourceAndAppNameIgnoreCase(source, name).forEach(rule -> {
             rule.setCategory(request.category());
             rules.save(rule);
         });

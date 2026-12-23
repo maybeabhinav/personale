@@ -483,7 +483,7 @@ private slots:
         QTRY_COMPARE(m_window->property("page").toString(), "focus");
         QTest::qWait(50);
         press(Qt::Key_Tab);
-        QCOMPARE(evaluate("focused?.text").toString(), "15 min");
+        QCOMPARE(evaluate("focused?.text").toString(), QString::fromUtf8("–"));
     }
 
     void enterOpensAPickerAndKeepsItOpen() {
@@ -546,7 +546,7 @@ private slots:
         press(Qt::Key_J);
         press(Qt::Key_M);
         QTRY_VERIFY(evaluate("menu.opened").toBool());
-        QCOMPARE(evaluate("activeFocusItem.text").toString(), "Globex");
+        QVERIFY(evaluate("menu.item.client !== activeFocusItem.text").toBool());
         for (int i = 0; i < 12 && evaluate("activeFocusItem.text").toString() != QString::fromUtf8("Assign only this time…"); ++i)
             press(Qt::Key_Down);
         press(Qt::Key_Return);
@@ -832,6 +832,46 @@ private slots:
         QVERIFY(evaluate("item === null && !!list.currentBreak").toBool());
         press(Qt::Key_S);
         QVERIFY(evaluate("view.queue.length === 0").toBool());
+    }
+
+    void aSelectedRowGetsAnExactTimeWithOneKey() {
+        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "activity"));
+        QTRY_VERIFY(evaluate("list?.count > 1").toBool());
+        evaluate("list.select(1)");
+        press(Qt::Key_X);
+        QCOMPARE(evaluate("list.marks.items.length").toInt(), 1);
+        press(Qt::Key_Escape);
+        QCOMPARE(evaluate("list.marks.items.length").toInt(), 0);
+        press(Qt::Key_X);
+        press(Qt::Key_0);
+        QTRY_COMPARE(m_server.writes.size(), 1);
+        QCOMPARE(m_server.writes[0].path, "/api/clients/blocks");
+        QVERIFY(m_server.writes[0].body.contains("Internal"));
+        QTRY_COMPARE(evaluate("list.marks.items.length").toInt(), 0);
+        press(Qt::Key_Z, Qt::ControlModifier);
+        QTRY_COMPARE(m_server.writes.size(), 2);
+    }
+
+    void aWrongDateIsNotOffered() {
+        QCOMPARE(evaluate("Format.readDate('2026-13-05') + Format.readDate('2026-00-15') + Format.readDate('31.02')").toString(), "");
+        QCOMPARE(evaluate("Format.readDate('Dec 15 2025')").toString(), "2025-12-15");
+        QCOMPARE(evaluate("Format.readDate('15 december 2025')").toString(), "2025-12-15");
+    }
+
+    void theReservedNameIsAlwaysNotClientWork() {
+        QCOMPARE(evaluate("[' not CLIENT work', 'internal', 'glObex'].map(Session.clientNamed).join()").toString(), "Internal,Internal,Globex");
+    }
+
+    void arrowsMoveInsideAChoice() {
+        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "insights"));
+        QTRY_VERIFY(evaluate("view?.days === 30").toBool());
+        QTest::qWait(50);
+        press(Qt::Key_Tab);
+        press(Qt::Key_Right);
+        QCOMPARE(evaluate("view.days").toInt(), 90);
+        press(Qt::Key_Left);
+        QCOMPARE(evaluate("view.days").toInt(), 30);
+        QVERIFY(evaluate("view.isNow").toBool());
     }
 
     void anArchivedClientHasNoKey() {

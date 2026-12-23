@@ -13,7 +13,9 @@ import signal
 import socket
 import sqlite3
 import struct
+import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -50,7 +52,7 @@ def minutes(settings, key):
 
 
 def apply_settings(settings):
-    global IDLE_SECONDS, REMOTE_GAP_SECONDS, IGNORED_APPS, REMOTE_WORK
+    global IDLE_SECONDS, REMOTE_GAP_SECONDS, IGNORED_APPS, REMOTE_WORK, ASK_SECONDS
     idle_minutes = minutes(settings, "idleMinutes")
     remote_gap_minutes = minutes(settings, "remoteGapMinutes")
     ignored = settings.get("ignoredApps")
@@ -58,6 +60,7 @@ def apply_settings(settings):
     IDLE_SECONDS = 60 * idle_minutes if idle_minutes else int(os.environ.get("PERSONALE_IDLE_SECONDS", "180"))
     REMOTE_GAP_SECONDS = 60 * (remote_gap_minutes or int(os.environ.get("PERSONALE_REMOTE_GAP_MINUTES", "10")))
     IGNORED_APPS = frozenset(app.casefold() for app in ignored if isinstance(app, str)) if isinstance(ignored, list) else frozenset()
+    ASK_SECONDS = 60 * (minutes(settings, "askAfterMinutes") or 0)
     REMOTE_WORK = remote_work if isinstance(remote_work, bool) else True
 
 
@@ -92,9 +95,29 @@ def iso(timestamp):
     return moment.isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
 
+def ask_about(started_at, ended_at):
+    """Asks once what the user did while away. A click opens the day review."""
+    if not ASK_SECONDS or ended_at - started_at < ASK_SECONDS:
+        return
+    start, end = (datetime.datetime.fromtimestamp(at).strftime("%H:%M") for at in (started_at, ended_at))
+    command = ["notify-send", "--app-name=Personale", "--icon=personale", "--expire-time=30000", "--action=add=Add work",
+               f"Away {start} – {end}", "Was it work, for example a call?"]
+
+    def ask():
+        try:
+            answer = subprocess.run(command, capture_output=True, text=True, timeout=600).stdout.strip()
+            if answer == "add":
+                subprocess.Popen(["personale-app", "review"], start_new_session=True)
+        except (OSError, subprocess.TimeoutExpired) as error:
+            print(f"cannot ask about a break: {error}", file=sys.stderr, flush=True)
+
+    threading.Thread(target=ask, daemon=True).start()
+
+
 class Tracker:
-    def __init__(self, send):
+    def __init__(self, send, returned=lambda started_at, ended_at: None):
         self.send = send
+        self.returned = returned
         self.window = None
         self.started_at = None
         self.idle_since = None
@@ -108,6 +131,9 @@ class Tracker:
             return
         if self.last_tick is not None and now - self.last_tick > SUSPEND_GAP_SECONDS:
             self.close(self.last_tick)
+            if now - self.last_tick >= IDLE_SECONDS:
+                self.idle_since = max(self.last_tick, self.closed_at)
+                self.resumed(now)
         self.last_tick = now
         if window is None:
             self.close(now)
@@ -148,6 +174,7 @@ class Tracker:
         if self.idle_since is None:
             return
         self.end_remote()
+        self.returned(self.idle_since, now)
         self.away_until(now)
         self.idle_since = None
 
@@ -459,7 +486,7 @@ def main():
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
     outbox = Outbox(BASE_URL, PENDING_PATH)
-    tracker = Tracker(outbox.add)
+    tracker = Tracker(outbox.add, ask_about)
     desktop = Hyprland()
     settings_seen = settings_version()
     presence = Presence(tracker, WaylandIdle(IDLE_SECONDS), remote_source())

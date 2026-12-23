@@ -26,9 +26,11 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.BiPredicate;
 import java.util.stream.Stream;
 
 @Service
@@ -45,6 +47,10 @@ public class ClientReportService {
 
     private record App(String name, String bundleId, String domain, String category) {}
 
+    private interface EachActivity {
+        void accept(LocalDate date, Activity activity, long millis);
+    }
+
     private final ActivityTimeService activities;
     private final ClientRuleRepository rules;
 
@@ -58,11 +64,17 @@ public class ClientReportService {
         ClientMatcher matcher = new ClientMatcher(rules.findAllSorted());
         Map<Client, Long> matched = new HashMap<>();
         Map<Unmatched, Long> unmatched = new HashMap<>();
-        activities.millis(from, to, zone, now, dayStartHour).forEach((activity, ms) ->
-            ownerOf(activity, matcher).ifPresentOrElse(
+        Map<Unmatched, LocalDate> lastDates = new HashMap<>();
+        Map<Activity, Optional<ClientRule>> owners = new HashMap<>();
+        eachDay(from, to, zone, now, dayStartHour, (date, activity, ms) ->
+            owners.computeIfAbsent(activity, key -> ownerOf(key, matcher)).ifPresentOrElse(
                 rule -> matched.merge(new Client(rule.client(), rule.project()), ms, Long::sum),
-                () -> unmatched.merge(new Unmatched(activity.appName(), activity.bundleId(), activity.domain(),
-                    activity.detail(), activities.categoryOf(activity)), ms, Long::sum)));
+                () -> {
+                    Unmatched row = new Unmatched(activity.appName(), activity.bundleId(), activity.domain(),
+                        activity.detail(), activities.categoryOf(activity));
+                    unmatched.merge(row, ms, Long::sum);
+                    lastDates.put(row, date);
+                }));
 
         long unmatchedMillis = sum(unmatched);
         long totalMillis = sum(matched) + unmatchedMillis;
@@ -74,28 +86,37 @@ public class ClientReportService {
             unmatchedMillis / 1000,
             largestFirst(unmatched).limit(unmatchedLimit)
                 .map(e -> new UnmatchedActivity(e.getKey().app(), e.getKey().bundleId(), e.getKey().domain(),
-                    e.getKey().detail(), e.getKey().category(), e.getValue() / 1000))
+                    e.getKey().detail(), e.getKey().category(), lastDates.get(e.getKey()).toString(), e.getValue() / 1000))
                 .toList());
     }
 
     public List<ClientActivity> activitiesOf(String client, String project, LocalDate from, LocalDate to, ZoneId zone, Instant now,
                                              int dayStartHour, int limit) {
+        return largest(from, to, zone, now, dayStartHour, limit, (activity, owner) -> owner.filter(rule -> rule.client().equals(client)
+            && (project == null || project.equals(Objects.requireNonNullElse(rule.project(), "")))).isPresent());
+    }
+
+    public List<ClientActivity> search(String text, LocalDate from, LocalDate to, ZoneId zone, Instant now, int dayStartHour, int limit) {
+        List<String> words = List.of(text.strip().toLowerCase(Locale.ROOT).split("\\s+"));
+        return largest(from, to, zone, now, dayStartHour, limit, (activity, owner) -> {
+            String known = activity.text().toLowerCase(Locale.ROOT);
+            return words.stream().allMatch(known::contains);
+        });
+    }
+
+    private List<ClientActivity> largest(LocalDate from, LocalDate to, ZoneId zone, Instant now, int dayStartHour, int limit,
+                                         BiPredicate<Activity, Optional<ClientRule>> wanted) {
         ClientMatcher matcher = new ClientMatcher(rules.findAllSorted());
         Map<ClientActivity, Long> millis = new HashMap<>();
         Map<ClientActivity, LocalDate> lastDates = new HashMap<>();
-        ActivityTimeService.checkRange(from, to);
-        from.datesUntil(to.plusDays(1)).forEach(date ->
-            activities.millis(date, date, zone, now, dayStartHour).forEach((activity, ms) ->
-                ownerOf(activity, matcher)
-                    .filter(rule -> rule.client().equals(client)
-                        && (project == null || project.equals(Objects.requireNonNullElse(rule.project(), ""))))
-                    .ifPresent(rule -> {
-                        ClientActivity row = new ClientActivity(activity.appName(), activity.bundleId(),
-                            activity.domain(), activity.detail(), activities.categoryOf(activity), rule.client(),
-                            rule.project(), rule.id(), rule.keyword(), null, 0);
-                        millis.merge(row, ms, Long::sum);
-                        lastDates.put(row, date);
-                    })));
+        Map<Activity, Optional<ClientActivity>> rows = new HashMap<>();
+        eachDay(from, to, zone, now, dayStartHour, (date, activity, ms) -> rows.computeIfAbsent(activity, key -> {
+            Optional<ClientRule> owner = ownerOf(key, matcher);
+            return wanted.test(key, owner) ? Optional.of(rowOf(key, owner)) : Optional.empty();
+        }).ifPresent(row -> {
+            millis.merge(row, ms, Long::sum);
+            lastDates.put(row, date);
+        }));
         return largestFirst(millis).limit(limit).map(e -> {
             ClientActivity a = e.getKey();
             return new ClientActivity(a.app(), a.bundleId(), a.domain(), a.detail(), a.category(), a.client(),
@@ -105,6 +126,7 @@ public class ClientReportService {
 
     public List<ClientDay> days(LocalDate from, LocalDate to, ZoneId zone, Instant now, int dayStartHour) {
         ActivityTimeService.checkRange(from, to);
+        activities.prepare(from, to, zone, now, dayStartHour);
         ClientMatcher matcher = new ClientMatcher(rules.findAllSorted());
         return from.datesUntil(to.plusDays(1)).flatMap(date -> {
             Map<Client, Long> millis = new HashMap<>();
@@ -117,13 +139,21 @@ public class ClientReportService {
     }
 
     public Optional<ClientActivity> current(Instant now) {
-        return activities.current(now).map(activity -> {
-            Optional<ClientRule> owner = ownerOf(activity, new ClientMatcher(rules.findAllSorted()));
-            return new ClientActivity(activity.appName(), activity.bundleId(), activity.domain(), activity.detail(),
-                activities.categoryOf(activity), owner.map(ClientRule::client).orElse(null),
-                owner.map(ClientRule::project).orElse(null), owner.map(ClientRule::id).orElse(null),
-                owner.map(ClientRule::keyword).orElse(null), null, 0);
-        });
+        return activities.current(now).map(activity -> rowOf(activity, ownerOf(activity, new ClientMatcher(rules.findAllSorted()))));
+    }
+
+    private ClientActivity rowOf(Activity activity, Optional<ClientRule> owner) {
+        return new ClientActivity(activity.appName(), activity.bundleId(), activity.domain(), activity.detail(),
+            activities.categoryOf(activity), owner.map(ClientRule::client).orElse(null),
+            owner.map(ClientRule::project).orElse(null), owner.map(ClientRule::id).orElse(null),
+            owner.map(ClientRule::keyword).orElse(null), null, 0);
+    }
+
+    private void eachDay(LocalDate from, LocalDate to, ZoneId zone, Instant now, int dayStartHour, EachActivity each) {
+        ActivityTimeService.checkRange(from, to);
+        activities.prepare(from, to, zone, now, dayStartHour);
+        from.datesUntil(to.plusDays(1)).forEach(date -> activities.millis(date, date, zone, now, dayStartHour)
+            .forEach((activity, ms) -> each.accept(date, activity, ms)));
     }
 
     public List<ActivitySpan> log(LocalDate date, ZoneId zone, Instant now, int dayStartHour) {

@@ -93,7 +93,7 @@ Page {
                 }
             }
             AppButton {
-                text: Session.label(Session.internalClient)
+                text: "0  " + Session.label(Session.internalClient)
                 onClicked: Session.assignClient(root.entry, Session.internalClient)
             }
             AppButton {

@@ -47,7 +47,8 @@ Item {
     signal breakRequested(var entry)
     signal ruleOpened(var rule)
     signal entryOpened(var item)
-    signal privacyRequested(var options)
+    signal privacyRequested(var options, var named)
+    signal serverEditRequested
     signal clientRenamed(string from, string to)
     signal activityRequested(string start)
     signal momentRequested(string date, string time)
@@ -160,6 +161,12 @@ Item {
 
     function label(client) {
         return client === internalClient ? "Not client work" : client ?? ""
+    }
+    function clientNamed(text) {
+        const typed = text.trim()
+        if ([internalClient, label(internalClient)].some(name => name.toLowerCase() === typed.toLowerCase()))
+            return internalClient
+        return clients.find(name => name.toLowerCase() === typed.toLowerCase()) ?? typed
     }
     function headingOf(block, reviews) {
         const review = (reviews ?? []).find(review => review.startTime === block.startTime && review.endTime === block.endTime)
@@ -342,7 +349,7 @@ Item {
                 }
                 answer(done, ok, data)
             })
-        put(from, to, before.map(name => name === from ? to : name), (ok, message) => {
+        put(from, to, [...new Set(before.map(name => name === from ? to : name))], (ok, message) => {
             if (ok)
                 session.toast(from + " is now " + to, done => put(to, from, before, done))
             done?.(ok, message)
@@ -372,10 +379,11 @@ Item {
         })
     }
 
-    function deleteRule(rule) {
+    function deleteRule(rule, done) {
         if (!rule)
             return
-        Api.send("DELETE", "/api/clients/rules/" + rule.id, undefined, ok => {
+        Api.send("DELETE", "/api/clients/rules/" + rule.id, undefined, (ok, data) => {
+            answer(done, ok, data)
             if (ok)
                 session.toast("Removed “" + rule.keyword + "” from " + label(rule.client), done => Api.send("POST", "/api/clients/rules", [
                         {
@@ -388,7 +396,7 @@ Item {
         })
     }
 
-    function preview(rules, replaces, done) {
+    function preview(rules, replaces, done, failed) {
         const year = lastYear()
         Api.ask("POST", "/api/clients/rules/preview", {
             from: year.from,
@@ -399,14 +407,105 @@ Item {
         }, (ok, answers) => {
             if (ok)
                 done(answers)
+            else
+                failed?.()
         })
+    }
+
+    function search(text, done) {
+        const year = lastYear()
+        Api.ask("GET", range("/api/clients/search", year.from, today, {
+            text: text,
+            limit: 12
+        }), undefined, (ok, items) => done(ok ? items : []))
     }
 
     function narrowest(answers) {
         return [...answers].filter(answer => answer.seconds > 0).sort((a, b) => a.seconds - b.seconds)[0]
     }
 
+    function wholeApp(item) {
+        return item.domain || (item.bundleId === "offline" ? "" : item.app ?? "")
+    }
+
+    function assignMany(marks, client) {
+        const items = marks.items.filter(item => item.client !== client)
+        const done = ok => {
+            if (ok)
+                marks.clear()
+        }
+        if (items.length === 0)
+            marks.clear()
+        else if (items[0].from)
+            assignBlocks(items, client, done)
+        else
+            assignRules(items, client, done)
+    }
+
+    function assignBlocks(items, client, done) {
+        const path = "/api/clients/blocks";
+        const ranges = items.map(item => ({
+                    from: item.from,
+                    to: item.to
+                }))
+        Api.send("PUT", path, ranges.map(range => Object.assign({
+                client: client
+            }, range)), (ok, replaced) => {
+            done(ok)
+            if (ok)
+                session.toast(Format.plural(items.length, "entry counts", "entries count") + " for " + label(client), done => Api.send("PUT", path, [...ranges, ...replaced], done))
+        })
+    }
+
+    function assignRules(items, client, done) {
+        const words = items.map(item => keywords(item).filter(word => word !== item.domain && word !== item.app))
+        const found = []
+        let waiting = items.length
+        let left = 0
+        const finish = () => {
+            if (found.length === 0) {
+                session.toast("Assign these one by one. Their words are too general or belong to another client", undefined)
+                return
+            }
+            Api.send("POST", "/api/clients/rules", found, ok => {
+                done(ok)
+                if (ok)
+                    session.toast(Format.plural(found.length, "rule", "rules") + " added for " + label(client) + (left ? ". " + left + " need a closer look" : ""), done => forgetRules(found, done))
+            })
+        }
+        words.forEach(choices => {
+            const next = answers => {
+                const best = narrowest(answers)
+                if (best && best.movedSeconds === 0 && !found.some(rule => rule.keyword.toLowerCase() === best.keyword.toLowerCase()))
+                    found.push({
+                        client: client,
+                        keyword: best.keyword
+                    })
+                else if (!best || best.movedSeconds > 0)
+                    left += 1
+                if (--waiting === 0)
+                    finish()
+            }
+            if (choices.length === 0)
+                next([])
+            else
+                preview(choices.map(word => ({
+                            client: client,
+                            keyword: word
+                        })), null, next, () => next([]))
+        })
+    }
+
+    function forgetRules(rules, done) {
+        if (rules.length === 0)
+            done(true)
+        else
+            forgetRule(rules[0], ok => ok ? forgetRules(rules.slice(1), done) : done(false))
+    }
+
     function assignClient(item, client) {
+        if (item.client === client)
+            return
         if (item.client && !item.ruleId && item.lastDate) {
             entryOpened(item)
             return
@@ -468,7 +567,7 @@ Item {
         setBreak(range, title, blocks, (ok, data) => {
             answer(done, ok, data)
             if (ok)
-                session.toast("“" + title + "” is recorded as offline work", done => setBreak(range, before.away === false ? before.detail : null, [block, ...data], done))
+                session.toast("“" + title + "” is recorded as offline work", done => setBreak(range, before.away === false ? before.detail : null, blocks.length ? [block, ...data] : [], done))
         })
     }
 

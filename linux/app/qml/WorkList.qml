@@ -20,6 +20,11 @@ Card {
     readonly property var hidden: showsSmall ? [] : [...large.slice(limit), ...known.filter(item => item.seconds < 60)]
     readonly property real total: !client ? report?.unmatchedSeconds ?? 0 : (report?.clients ?? []).filter(entry => entry.client === client && (project === undefined || (entry.project ?? "") === project)).reduce((sum, entry) => sum + entry.seconds, 0)
     readonly property real rest: Math.max(0, total - rows.reduce((sum, item) => sum + item.seconds, 0))
+    readonly property Marks marks: Marks {
+        rows: root.rows
+        keyOf: root.keyOf
+        enabled: root.client === ""
+    }
     readonly property Item currentRow: repeater.count ? repeater.itemAt(index) : null
     readonly property var current: rows[Math.min(index, rows.length - 1)]
 
@@ -59,6 +64,7 @@ Card {
     }
 
     onClientChanged: {
+        marks.clear()
         showsSmall = false
         select(0)
     }
@@ -124,7 +130,12 @@ Card {
             tint: Theme.muted
             assignable: true
             current: root.index === index
+            marked: root.marks.has(modelData)
             onPicked: root.select(index)
+            onMarkToggled: {
+                root.select(index)
+                root.marks.toggle(modelData)
+            }
             onActivated: {
                 root.select(index)
                 root.isByHand(modelData) ? Session.entryOpened(modelData) : Session.assignRequested(modelData)
@@ -140,10 +151,13 @@ Card {
     }
     EmptyState {
         visible: title !== "" && root.rows.length === 0 && root.hidden.length === 0
-        title: root.client ? (matched.ready ? "Nothing recorded" : "") : root.report ? "All time has a client" : ""
+        title: root.client ? (matched.ready ? "Nothing recorded" : "") : !root.report ? "" : root.report.totalSeconds ? "All time has a client" : "Nothing recorded"
+    }
+    MarkBar {
+        marks: root.marks
     }
     Flow {
-        visible: root.rows.length > 0 && Session.quickClients.length > 0
+        visible: root.rows.length > 0 && root.marks.items.length === 0
         Layout.fillWidth: true
         Layout.topMargin: 8
         spacing: 6
@@ -159,6 +173,14 @@ Card {
                 hint: "Assign the selected row"
                 onClicked: Session.assignClient(root.current, modelData)
             }
+        }
+        AppButton {
+            visible: root.client !== Session.internalClient
+            implicitHeight: 26
+            font.pixelSize: Theme.small
+            text: "0  " + Session.label(Session.internalClient)
+            hint: "Assign the selected row"
+            onClicked: Session.assignClient(root.current, Session.internalClient)
         }
         AppButton {
             implicitHeight: 26

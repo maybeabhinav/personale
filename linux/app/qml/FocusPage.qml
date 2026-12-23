@@ -58,14 +58,31 @@ Page {
             Layout.fillWidth: true
             Layout.maximumWidth: 420
             spacing: 14
-            Segmented {
+            RowLayout {
                 Layout.alignment: Qt.AlignHCenter
-                options: [15, 25, 50, 90].map(minutes => ({
-                            label: minutes + " min",
-                            value: String(minutes)
-                        }))
-                value: String(Settings.focusMinutes)
-                onPicked: value => Settings.focusMinutes = Number(value)
+                spacing: 6
+                AppButton {
+                    text: "–"
+                    hint: "5 minutes less"
+                    quiet: true
+                    enabled: Settings.focusMinutes > 5
+                    onClicked: Settings.focusMinutes = Math.max(5, Settings.focusMinutes - 5)
+                }
+                Segmented {
+                    options: [15, 25, 50, 90].map(minutes => ({
+                                label: minutes + " min",
+                                value: String(minutes)
+                            }))
+                    value: String(Settings.focusMinutes)
+                    onPicked: value => Settings.focusMinutes = Number(value)
+                }
+                AppButton {
+                    text: "+"
+                    hint: "5 minutes more"
+                    quiet: true
+                    enabled: Settings.focusMinutes < 180
+                    onClicked: Settings.focusMinutes = Math.min(180, Settings.focusMinutes + 5)
+                }
             }
             ColumnLayout {
                 Layout.fillWidth: true
@@ -105,6 +122,11 @@ Page {
                 text: "Finish now"
                 glyph: "check"
                 onClicked: FocusTimer.end(false)
+            }
+            AppButton {
+                text: "+5 min"
+                hint: "Continue a little longer"
+                onClicked: FocusTimer.extend(5)
             }
             AppButton {
                 text: "Discard"

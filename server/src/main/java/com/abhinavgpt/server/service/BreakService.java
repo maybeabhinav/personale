@@ -11,6 +11,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 
 @Service
 public class BreakService {
@@ -34,7 +35,7 @@ public class BreakService {
     }
 
     private void describe(long id, String title, Instant from, Instant to) {
-        AppSession session = sessions.findById(id).filter(BreakService::isBreak)
+        AppSession session = sessions.findById(id).filter(BreakService::isBreak).or(() -> breakAround(from, to))
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "no break with id " + id));
         if (session.getEndedAt() == null) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "this break has not ended yet");
@@ -60,6 +61,12 @@ public class BreakService {
         session.setWindowTitle(isWork ? text : null);
         if (!isWork) joinTouchingBreaks(session);
         sessions.save(session);
+    }
+
+    private Optional<AppSession> breakAround(Instant from, Instant to) {
+        if (from == null || to == null) return Optional.empty();
+        return sessions.findSessionsOverlapping(from, to).stream().filter(session -> isBreak(session)
+            && !session.getStartedAt().isAfter(from) && session.getEndedAt() != null && !session.getEndedAt().isBefore(to)).findFirst();
     }
 
     private void keepRest(AppSession session, Instant from, Instant to) {

@@ -13,5 +13,5 @@ public record ClientReportResponse(
     public record ClientTime(String client, String project, long seconds, double percent) {}
 
     public record UnmatchedActivity(String app, String bundleId, String domain, String detail, String category,
-                                    long seconds) {}
+                                    String lastDate, long seconds) {}
 }

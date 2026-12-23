@@ -19,6 +19,11 @@ BarWidget {
   property bool online: false
   property string range: "today"
   property real todaySeconds: 0
+  property var current: null
+  property real focusEndsAt: 0
+  property real now: Date.now()
+  readonly property real focusLeft: Math.max(0, Math.ceil((focusEndsAt - now) / 1000))
+  readonly property string barText: focusLeft > 0 ? Math.floor(focusLeft / 60) + ":" + String(focusLeft % 60).padStart(2, "0") : duration(todaySeconds)
   property var report: ({ totalSeconds: 0, clients: [], unmatchedSeconds: 0, unmatched: [] })
 
   readonly property var rows: {
@@ -49,25 +54,33 @@ BarWidget {
 
   function firstDay(name) {
     const day = new Date(Date.now() - dayStartHour * 3600000)
-    if (name === "week") day.setDate(day.getDate() - 6)
+    if (name === "week") day.setDate(day.getDate() - (day.getDay() + 6) % 7)
     if (name === "month") day.setDate(1)
     return [day.getFullYear(), day.getMonth() + 1, day.getDate()].map(part => String(part).padStart(2, "0")).join("-")
   }
 
   function reportUrl(name) {
-    return baseUrl + "/api/clients/report?from=" + firstDay(name) + "&to=" + firstDay("today")
+    return "/api/clients/report?from=" + firstDay(name) + "&to=" + firstDay("today")
       + "&dayStartHour=" + dayStartHour + "&unmatchedLimit=3"
   }
 
   function refresh() {
     load(todayRequest, "today")
     if (popupOpen && range !== "today") load(rangeRequest, range)
+    if (popupOpen) ask(currentRequest, "/api/clients/current")
+    ask(focusRequest, "/api/pomodoro?date=" + firstDay("today") + "&dayStartHour=" + dayStartHour)
   }
 
-  function load(request, name) {
+  function load(request, name) { ask(request, reportUrl(name)) }
+
+  function ask(request, path) {
     request.running = false
-    request.command = ["curl", "-sf", "-m", "20", "--max-filesize", "1000000", "--proto", "=http,https", "--", reportUrl(name)]
+    request.command = ["curl", "-sf", "-m", "20", "--max-filesize", "1000000", "--proto", "=http,https", "--", baseUrl + path]
     request.running = true
+  }
+
+  function json(text) {
+    try { return JSON.parse(text) } catch (error) { return null }
   }
 
   function parse(text) {
@@ -127,11 +140,35 @@ BarWidget {
     }
   }
 
+  Process {
+    id: currentRequest
+    stdout: StdioCollector { onStreamFinished: root.current = root.json(text) }
+  }
+
+  Process {
+    id: focusRequest
+    stdout: StdioCollector {
+      onStreamFinished: {
+        const sessions = root.json(text)
+        const running = Array.isArray(sessions) ? sessions.find(session => session.status === "running") : null
+        root.now = Date.now()
+        root.focusEndsAt = running ? Date.parse(running.startedAt) + running.targetSeconds * 1000 : 0
+      }
+    }
+  }
+
+  Timer {
+    interval: 1000
+    running: root.focusLeft > 0
+    repeat: true
+    onTriggered: root.now = Date.now()
+  }
+
   WidgetButton {
     id: button
     anchors.fill: parent
     bar: root.bar
-    text: root.online && !root.vertical ? "󰔟 " + root.duration(root.todaySeconds) : "󰔟"
+    text: root.online && !root.vertical ? "󰔟 " + root.barText : "󰔟"
     dimmed: !root.online
     tooltipText: root.online ? strings.t("tooltip") : strings.t("offline")
     onPressed: root.popupOpen = !root.popupOpen
@@ -194,6 +231,14 @@ BarWidget {
         fontSize: Style.font.bodySmall
         spacing: Style.space(6)
         onChanged: value => root.range = value
+      }
+
+      Label {
+        visible: root.online && !!root.current?.app
+        width: parent.width
+        opacity: 0.8
+        text: strings.t("now").arg(root.oneLine(root.current?.domain || root.current?.app || ""))
+          .arg(root.current?.client === "Internal" ? strings.t("notClient") : root.oneLine(root.current?.client || strings.t("noClient")))
       }
 
       Label {
@@ -281,6 +326,14 @@ BarWidget {
             required property var modelData
             width: parent.width
             height: what.implicitHeight
+
+            TapHandler {
+              onTapped: {
+                root.popupOpen = false
+                Quickshell.execDetached(["personale-app", "review"])
+              }
+            }
+            HoverHandler { cursorShape: Qt.PointingHandCursor }
 
             Label {
               id: what

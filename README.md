@@ -19,13 +19,14 @@ A local-first productivity tracker for macOS and Linux. It records which applica
 ./personale app       # open the app window (builds and installs it if stale)
 ./personale status    # see what's running
 ./personale install   # autostart backend + app at login (optional)
+./personale restore ~/personale-backups/<file>   # load a backup, the old database is kept
 ```
 
 Run `./personale help` for the full subcommand list.
 
 ### Linux
 
-The same commands work on Linux with Hyprland. You need Docker, Java 25 and Python 3. `./personale install` creates systemd user services.
+The same commands work on Linux with Hyprland. You need Docker, Java 25 and Python 3. `./personale install` creates systemd user services. The server saves a backup to `~/personale-backups` every day and keeps the last 14.
 
 The tracker follows the Hyprland event socket and stops counting after 3 minutes without input. Change that in the app settings. Other compositors need a window reader like `Hyprland` in `linux/personale_tracker.py`.
 
@@ -138,6 +139,15 @@ The backend listens on 127.0.0.1 only, because the API has no login. Set `PERSON
 - `PUT /api/tracking-rules/browsers` — Stop or start the storage of pages from one browser (`brave`, `chrome` or `edge`)
 - `PUT /api/categories/assignments` — Set the category of apps and websites
 - `GET /api/clients/report?from=&to=` — Time per client, and the largest activities without a client
+- `GET /api/clients/search?text=&from=&to=` — Recorded activities that contain all words, with the last day of each
+- `GET /api/clients/current` — What is recorded now, and for which client
+- `GET /api/clients/timesheet?client=&from=&to=` — Time per day and project, with descriptions
+- `GET /api/clients/billed` — Billed periods. `POST` fixes the hours of a client in a period, `DELETE /api/clients/billed/{id}` reopens it.
+- `POST /api/clients/entries` — Add time that no device recorded. It fills only free time. `POST /api/clients/entries/undo` takes the answer back.
+- `GET /api/clients/profiles` — Hourly rate, hours per month and archive state. `PUT` changes one.
+- `POST /api/pomodoro/{id}/extend?minutes=` — Make the running focus session longer
+- `GET /api/events/browsers` — The last page of each browser extension
+- `GET /api/backup` — The last backup. `POST` makes one now.
 - `GET /api/stats/today` — Today's time-per-app stats
 - `GET /api/stats/day?date=` — Stats for a specific day
 - `GET /api/stats/timeline?date=` — Merged session blocks

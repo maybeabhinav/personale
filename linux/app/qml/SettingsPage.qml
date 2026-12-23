@@ -9,6 +9,28 @@ Page {
 
     property bool backingUp: false
 
+    function editServer() {
+        address.text = Api.baseUrl
+        server.editing = true
+        address.forceActiveFocus()
+        Qt.callLater(root.reveal, address)
+    }
+
+    function makePrivate(name) {
+        const id = name.toLowerCase()
+        const known = root.apps.find(app => [app.app, app.bundleId, app.domain, Session.appName(app)].some(part => (part ?? "").toLowerCase() === id))
+        if (known ? known.domain : /^[^\s]+\.[a-z]{2,}$/.test(id))
+            Session.recordTitles(known ?? {
+                app: id,
+                domain: id
+            }, false)
+        else
+            Session.ignoreApp(known ?? {
+                app: name,
+                bundleId: name
+            }, true)
+    }
+
     Query {
         id: backup
         live: false
@@ -89,6 +111,23 @@ Page {
             }
         }
         SettingRow {
+            label: "Ask about breaks"
+            help: "A notification when you return, so a call or a meeting is not lost."
+            Picker {
+                readonly property var choices: [0, 15, 30, 60]
+                readonly property var name: minutes => minutes ? minutes + " min or more" : "Never"
+                implicitWidth: 150
+                model: choices.map(minutes => ({
+                            label: name(minutes),
+                            value: minutes
+                        }))
+                currentIndex: choices.indexOf(Settings.askAfterMinutes)
+                displayText: name(Settings.askAfterMinutes)
+                Accessible.name: "Ask about breaks"
+                onActivated: Settings.askAfterMinutes = currentValue
+            }
+        }
+        SettingRow {
             visible: Desktop.hasT3Code
             label: "Count T3 Code from other devices"
             help: "Counts the prompts you send while you are away from this computer."
@@ -133,7 +172,7 @@ Page {
                             label: "Hide titles of " + Session.appName(app),
                             glyph: "eye-off",
                             value: () => Session.recordTitles(app, false)
-                        }))])
+                        }))], root.makePrivate)
         }
         spacing: 4
         Label {
@@ -294,12 +333,7 @@ Page {
             AppButton {
                 visible: !server.editing
                 text: "Change"
-                onClicked: {
-                    address.text = Api.baseUrl
-                    server.editing = true
-                    address.forceActiveFocus()
-                    Qt.callLater(root.reveal, address)
-                }
+                onClicked: root.editServer()
             }
             Field {
                 id: address

@@ -54,6 +54,24 @@ T.ApplicationWindow {
             action()
     }
 
+    function assign(client) {
+        if (list.marks?.items.length)
+            Session.assignMany(list.marks, client)
+        else
+            onRow(() => Session.assignClient(item, client))
+    }
+
+    function markRow(step) {
+        const marks = list.marks
+        if (step === 0) {
+            marks.toggle(item)
+            return
+        }
+        marks.set(item, true)
+        list.step(step)
+        marks.set(item, true)
+    }
+
     function moveRow(step) {
         win.focusPage()
         list.step(step)
@@ -79,8 +97,9 @@ T.ApplicationWindow {
     function chooseClient(item) {
         if (!item)
             return
+        const marked = list?.marks?.items.length ?? 0
         chooser.choose({
-            placeholder: "Assign “" + (Session.title(item) || Session.appName(item)) + "” to…",
+            placeholder: marked ? "Assign " + marked + " rows to…" : "Assign “" + (Session.title(item) || Session.appName(item)) + "” to…",
             createLabel: "New client “%1”",
             options: [...Session.clients.map(name => ({
                             label: name,
@@ -93,7 +112,7 @@ T.ApplicationWindow {
                     color: Session.clientColor(Session.internalClient)
                 }
             ],
-            handler: client => Session.assignClient(item, client)
+            handler: client => marked ? win.assign(client) : Session.assignClient(item, client)
         })
     }
 
@@ -172,6 +191,12 @@ T.ApplicationWindow {
                 },
                 go("Review day", "review", "R", "check"),
                 {
+                    label: "Undo the last change",
+                    detail: "Ctrl Z",
+                    glyph: "undo",
+                    value: () => toast.undoLast()
+                },
+                {
                     label: "Add client rule",
                     glyph: "plus",
                     value: () => assignDialog.show({
@@ -187,6 +212,12 @@ T.ApplicationWindow {
                             glyph: "calendar",
                             value: () => win.openDate(date)
                         }))],
+            search: (text, done) => Session.search(text, items => done(items.map(item => ({
+                                label: Session.title(item) || Session.appName(item),
+                                detail: (item.client ? Session.label(item.client) + "  ·  " : "") + Format.duration(item.seconds) + "  ·  " + Format.shortDate(item.lastDate),
+                                color: item.client ? Session.clientColor(item.client) : Theme.strongBorder,
+                                value: () => Session.entryOpened(item)
+                            })))),
             handler: action => typeof action === "string" ? win.openDate(action) : action()
         })
     }
@@ -268,11 +299,16 @@ T.ApplicationWindow {
             Session.show("activity")
             win.view.search(Session.title(item) || item.app)
         }
-        function onPrivacyRequested(options) {
+        function onServerEditRequested() {
+            Session.show("settings")
+            win.view.editServer()
+        }
+        function onPrivacyRequested(options, named) {
             chooser.choose({
                 placeholder: "Which app or website is private?",
                 options: options,
-                handler: action => action()
+                createLabel: "Make “%1” private",
+                handler: action => typeof action === "string" ? named(action) : action()
             })
         }
         function onRuleOpened(rule) {
@@ -360,9 +396,29 @@ T.ApplicationWindow {
             Shortcut {
                 sequence: String(index + 1)
                 enabled: !win.typing && !!win.item && index < Session.quickClients.length
-                onActivated: win.onRow(() => Session.assignClient(win.item, Session.quickClients[index]))
+                onActivated: win.assign(Session.quickClients[index])
             }
         }
+    }
+    Shortcut {
+        sequence: "0"
+        enabled: !win.typing && !!win.item
+        onActivated: win.assign(Session.internalClient)
+    }
+    Shortcut {
+        sequence: "X"
+        enabled: !win.typing && !!win.item && !!win.list.marks
+        onActivated: win.markRow(0)
+    }
+    Shortcut {
+        sequences: ["Shift+J", "Shift+Down"]
+        enabled: !win.typing && !!win.item && !!win.list.marks
+        onActivated: win.markRow(1)
+    }
+    Shortcut {
+        sequences: ["Shift+K", "Shift+Up"]
+        enabled: !win.typing && !!win.item && !!win.list.marks
+        onActivated: win.markRow(-1)
     }
     Shortcut {
         sequence: "Ctrl+,"
@@ -484,7 +540,7 @@ T.ApplicationWindow {
     Shortcut {
         sequence: "Escape"
         enabled: !win.typing && !!win.view?.back
-        onActivated: win.view.back()
+        onActivated: win.list?.marks?.items.length ? win.list.marks.clear() : win.view.back()
     }
 
     Item {

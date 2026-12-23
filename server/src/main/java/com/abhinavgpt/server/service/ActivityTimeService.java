@@ -91,6 +91,21 @@ public class ActivityTimeService {
 
     public record Span(Activity activity, Long sessionId, Instant from, Instant to) {}
 
+    public record Recorded(List<AppSession> sessions, List<BrowserEvent> pages, List<TitleEvent> titles,
+                           List<ClientBlock> blocks, List<BilledPeriod> billed) {
+
+        Recorded during(Instant start, Instant end) {
+            Instant eventsFrom = start.minus(LONGEST_SESSION);
+            return new Recorded(
+                sessions.subList(0, firstAtOrAfter(sessions, AppSession::getStartedAt, end)).stream()
+                    .filter(session -> session.getEndedAt() == null || !session.getEndedAt().isBefore(start)).toList(),
+                between(pages, BrowserEvent::getTimestamp, eventsFrom, end),
+                between(titles, TitleEvent::timestamp, eventsFrom, end),
+                blocks.stream().filter(block -> block.startedAt().isBefore(end) && block.endedAt().isAfter(start)).toList(),
+                billed.stream().filter(period -> period.startedAt().isBefore(end) && period.endedAt().isAfter(start)).toList());
+        }
+    }
+
     private record Change(Instant at, Function<Activity, Activity> apply) {}
 
     private final AppSessionRepository sessions;
@@ -116,11 +131,26 @@ public class ActivityTimeService {
 
     public Map<Activity, Long> millis(LocalDate from, LocalDate to, ZoneId zone, Instant now, int dayStartHour) {
         checkRange(from, to);
+        prepare(from, to, zone, now, dayStartHour);
         Map<Activity, Long> millis = new HashMap<>();
         from.datesUntil(to.plusDays(1)).forEach(date -> closedDays.get("activities", date, zone, dayStartHour, now, () ->
             millisPerActivity(spans(date, zone, now, dayStartHour)))
             .forEach((activity, ms) -> millis.merge(activity, ms, Long::sum)));
         return millis;
+    }
+
+    void prepare(LocalDate from, LocalDate to, ZoneId zone, Instant now, int dayStartHour) {
+        closedDays.fill("activities", from, to, zone, dayStartHour, now,
+            (first, last) -> load(startOf(first, zone, dayStartHour), startOf(last.plusDays(1), zone, dayStartHour)),
+            (date, recorded) -> {
+                Instant start = startOf(date, zone, dayStartHour);
+                Instant end = startOf(date.plusDays(1), zone, dayStartHour);
+                return millisPerActivity(spans(recorded.during(start, end), start, end, now));
+            });
+    }
+
+    static Instant startOf(LocalDate date, ZoneId zone, int dayStartHour) {
+        return date.atStartOfDay(zone).plusHours(dayStartHour).toInstant();
     }
 
     static void checkRange(LocalDate from, LocalDate to) {
@@ -156,34 +186,44 @@ public class ActivityTimeService {
     }
 
     public List<Span> spans(LocalDate date, ZoneId zone, Instant now, int dayStartHour) {
-        Instant start = date.atStartOfDay(zone).plusHours(dayStartHour).toInstant();
-        Instant end = date.plusDays(1).atStartOfDay(zone).plusHours(dayStartHour).toInstant();
-        return spans(sessions.findSessionsOverlapping(start, end), start, end, now);
+        Instant start = startOf(date, zone, dayStartHour);
+        Instant end = startOf(date.plusDays(1), zone, dayStartHour);
+        return spans(load(start, end), start, end, now);
+    }
+
+    public Recorded load(Instant start, Instant end) {
+        return load(sessions.findSessionsOverlapping(start, end), start, end);
+    }
+
+    private Recorded load(List<AppSession> daySessions, Instant start, Instant end) {
+        Instant eventsFrom = start.minus(LONGEST_SESSION);
+        return new Recorded(daySessions.stream().sorted(Comparator.comparing(AppSession::getStartedAt)).toList(),
+            pages.findByStartedAtBetween(eventsFrom, end), titles.findInWindow(eventsFrom, end),
+            blocks.findOverlapping(start, end), billed.findOverlapping(start, end));
     }
 
     public List<Span> spans(List<AppSession> daySessions, Instant start, Instant end, Instant now) {
-        Instant eventsFrom = start.minus(LONGEST_SESSION);
-        List<BrowserEvent> pageEvents = pages.findByStartedAtBetween(eventsFrom, end);
-        List<TitleEvent> titleEvents = titles.findInWindow(eventsFrom, end);
-        List<ClientBlock> dayBlocks = blocks.findOverlapping(start, end);
+        return spans(load(daySessions, start, end), start, end, now);
+    }
+
+    public List<Span> spans(Recorded recorded, Instant start, Instant end, Instant now) {
         List<Span> spans = new ArrayList<>();
-        for (AppSession session : daySessions) {
+        for (AppSession session : recorded.sessions()) {
             if ("idle".equals(session.getKind())) continue;
             Instant to = SessionMergeService.effectiveEnd(session, end, now);
             Activity activity = Activity.of(session);
             Instant at = session.getStartedAt();
-            for (Change change : changesDuring(session, at, to, titleEvents, pageEvents, dayBlocks)) {
+            for (Change change : changesDuring(session, at, to, recorded)) {
                 add(spans, activity, session.getId(), latest(at, start), change.at());
                 activity = change.apply().apply(activity);
                 at = change.at();
             }
             add(spans, activity, session.getId(), latest(at, start), to);
         }
-        return markBilled(spans, start, end);
+        return markBilled(spans, recorded.billed());
     }
 
-    private List<Span> markBilled(List<Span> spans, Instant start, Instant end) {
-        List<BilledPeriod> periods = billed.findOverlapping(start, end);
+    private List<Span> markBilled(List<Span> spans, List<BilledPeriod> periods) {
         if (periods.isEmpty()) return spans;
         return spans.stream().map(span -> {
             Set<String> clients = periods.stream().filter(period -> period.covers(span.from(), span.to()))
@@ -194,26 +234,24 @@ public class ActivityTimeService {
 
     public Optional<Activity> current(Instant now) {
         return sessions.readActiveSession().filter(session -> !"idle".equals(session.getKind()))
-            .map(session -> spans(List.of(session), session.getStartedAt(), now.plusSeconds(1), now.plusSeconds(1)))
+            .map(session -> spans(load(List.of(session), session.getStartedAt(), now.plusSeconds(1)), session.getStartedAt(), now.plusSeconds(1), now.plusSeconds(1)))
             .filter(spans -> !spans.isEmpty()).map(spans -> spans.getLast().activity());
     }
 
-    private List<Change> changesDuring(AppSession session, Instant from, Instant to,
-                                       List<TitleEvent> titleEvents, List<BrowserEvent> pageEvents,
-                                       List<ClientBlock> dayBlocks) {
+    private List<Change> changesDuring(AppSession session, Instant from, Instant to, Recorded recorded) {
         List<Change> changes = new ArrayList<>();
-        for (ClientBlock block : dayBlocks) {
+        for (ClientBlock block : recorded.blocks()) {
             if (!block.startedAt().isBefore(to) || !block.endedAt().isAfter(from)) continue;
             changes.add(new Change(latest(block.startedAt(), from), a -> a.ownedBy(block)));
             if (block.endedAt().isBefore(to)) changes.add(new Change(block.endedAt(), a -> a.ownedBy(null)));
         }
-        for (TitleEvent e : between(titleEvents, TitleEvent::timestamp, from, to)) {
+        for (TitleEvent e : between(recorded.titles(), TitleEvent::timestamp, from, to)) {
             if (Objects.equals(e.bundleId(), session.getBundleId())) {
                 changes.add(new Change(e.timestamp(), a -> a.withTitle(e.title())));
             }
         }
         if (categories.isBrowserBundle(session.getBundleId())) {
-            for (BrowserEvent e : between(pageEvents, BrowserEvent::getTimestamp, from, to)) {
+            for (BrowserEvent e : between(recorded.pages(), BrowserEvent::getTimestamp, from, to)) {
                 changes.add(new Change(e.getTimestamp(), a -> a.withPage(e)));
             }
         }

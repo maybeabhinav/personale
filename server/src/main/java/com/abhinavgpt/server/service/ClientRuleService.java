@@ -37,7 +37,7 @@ public class ClientRuleService {
             if (r == null) throw badRequest("a rule is empty");
             String keyword = required("keyword", r.keyword());
             if (keyword.length() < 2) throw badRequest("keyword needs at least 2 characters");
-            repo.upsert(required("client", r.client()), optional("project", r.project()),
+            repo.upsert(ClientNames.clean(required("client", r.client())), optional("project", r.project()),
                 keyword, optional("app", r.app()));
         }
         return list();
@@ -47,7 +47,7 @@ public class ClientRuleService {
     public ClientRule replace(Long id, ClientRuleRequest request) {
         ClientRule old = repo.findById(id)
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "rule not found"));
-        ClientRule rule = new ClientRule(id, required("client", request.client()), optional("project", request.project()),
+        ClientRule rule = new ClientRule(id, ClientNames.clean(required("client", request.client())), optional("project", request.project()),
             required("keyword", request.keyword()), optional("app", request.app()), old.createdAt());
         if (rule.keyword().length() < 2) throw badRequest("keyword needs at least 2 characters");
         list().stream().filter(other -> !other.id().equals(id) && isSame(other, rule)).findFirst().ifPresent(other -> {

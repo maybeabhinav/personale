@@ -77,7 +77,7 @@ Item {
             required property var modelData
             required property int index
             readonly property bool isSelected: root.selected === modelData.block.startTime
-            readonly property string name: Session.headingOf(modelData.block, [])
+            readonly property string name: modelData.block.color ? "" : Session.headingOf(modelData.block, [])
             readonly property string summary: modelData.block.startTime + " – " + modelData.block.endTime + "   " + modelData.block.name + "   " + Format.duration(modelData.block.durationSeconds)
             x: root.at(modelData.start)
             width: Math.max(3, root.at(modelData.end) - x - 1)
@@ -94,7 +94,7 @@ Item {
             }
             background: Rectangle {
                 radius: 3
-                color: Theme.category(span.modelData.block.name)
+                color: span.modelData.block.color ?? Theme.category(span.modelData.block.name)
                 border.width: span.isSelected ? 2 : 0
                 border.color: Theme.text
                 FocusRing {

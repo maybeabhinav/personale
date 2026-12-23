@@ -57,7 +57,11 @@ class RealServerTest(unittest.TestCase):
         cls.addClassCleanup(server.wait)
         cls.addClassCleanup(server.terminate)
         wait_for(lambda: cls.get("/api/health"))
-        cls.record_a_day()
+
+    def setUp(self):
+        tables = "app_sessions, title_events, client_rules, client_blocks, billed_periods"
+        subprocess.run(["docker", "exec", self.container, "psql", "-q", "-U", "personale", "-c", f"TRUNCATE {tables}"], check=True)
+        self.record_a_day()
 
     @classmethod
     def request(cls, method, path, body):
@@ -121,7 +125,6 @@ class RealServerTest(unittest.TestCase):
     def test_a_number_key(self):
         self.undo("today", "1")
         self.check("today", "1", lambda before, after: after[0]["Acme"] == before[0]["Acme"] + 480 and after[1] == 0)
-        self.request("DELETE", f"/api/clients/rules/{next(rule['id'] for rule in self.get('/api/clients/rules') if rule['keyword'] == 'holiday plan')}", None)
 
     def test_part_of_a_break(self):
         self.undo("activity", "/ a w a y Return Return c a l l Tab g l o b e x Return")
@@ -135,13 +138,21 @@ class RealServerTest(unittest.TestCase):
     def test_a_client_name(self):
         self.undo("clients", "/ Tab Tab Return n e w Return")
 
+    def test_not_client_work(self):
+        self.undo("today", "0")
+
+    def test_several_rows(self):
+        self.undo("activity", "J X J Shift+J 2")
+
+    def test_added_time(self):
+        self.undo("activity", "N c a l l Tab g l o b e x Return")
+
     def test_one_block_of_time(self):
         row = next(row for row in self.get(f"/api/clients/log?date={TODAY}") if row["client"] == "Globex")
         self.request("PUT", "/api/clients/blocks", [{"from": row["from"], "to": row["to"], "client": "Acme"}])
         self.undo("activity", "/ c o n t r a c t Return 2 Return")
         self.check("activity", "/ c o n t r a c t Return 2 Return",
                    lambda before, after: after[0]["Globex"] == before[0].get("Globex", 0) + 360 and after[2] == before[2])
-        self.request("PUT", "/api/clients/blocks", [{"from": row["from"], "to": row["to"]}])
 
 
 if __name__ == "__main__":

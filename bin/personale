@@ -13,7 +13,8 @@
 #   setup      one-time bootstrap: deps check + secret-scan hooks
 #   daylog     write yesterday's activity summary into the Obsidian daily note
 #   export     export app or browser data as JSON/CSV
-#   backup     pg_dump the database to ~/personale-backups (run by the nightly agent)
+#   backup     pg_dump the database to ~/personale-backups (daily by itself)
+#   restore    load a backup file: personale restore <file>. The old database is kept
 #   doctor     diagnose common breakage
 #   help       this message
 
@@ -393,6 +394,17 @@ cmd_backup() {
   bash "$SERVER_DIR/backup.sh"
 }
 
+cmd_restore() {
+  [[ -f "${1:-}" ]] || { fail "Usage: personale restore <file from ~/personale-backups>"; return 1; }
+  ensure_postgres || return 1
+  local was_up=0 result=0
+  is_backend_up && was_up=1
+  stop_backend
+  bash "$SERVER_DIR/restore.sh" "$1" || result=1
+  if [[ $was_up -eq 1 ]]; then start_backend || return 1; fi
+  return $result
+}
+
 date_days_ago() {
   local days="$1"
   if date -v-"${days}"d +%F >/dev/null 2>&1; then
@@ -645,6 +657,7 @@ case "${1:-help}" in
   daylog)    shift; cmd_daylog "$@" ;;
   export)    shift; cmd_export "$@" ;;
   backup)    cmd_backup ;;
+  restore)   shift; cmd_restore "$@" ;;
   doctor)    cmd_doctor ;;
   help|-h|--help) cmd_help ;;
   *) fail "Unknown command: $1"; cmd_help; exit 1 ;;

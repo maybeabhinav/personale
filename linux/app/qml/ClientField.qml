@@ -6,8 +6,8 @@ ColumnLayout {
     property alias text: field.text
     property string label: "Client (optional)"
     readonly property string wanted: field.text.trim()
-    readonly property string client: Session.clients.find(name => name.toLowerCase() === wanted.toLowerCase()) ?? wanted
-    readonly property bool isNew: client !== "" && !Session.clients.includes(client)
+    readonly property string client: Session.clientNamed(wanted)
+    readonly property bool isNew: client !== "" && client !== Session.internalClient && !Session.clients.includes(client)
     readonly property var suggestions: Session.activeClients.filter(name => name !== client && name.toLowerCase().includes(wanted.toLowerCase())).slice(0, 5)
     signal edited
     signal accepted

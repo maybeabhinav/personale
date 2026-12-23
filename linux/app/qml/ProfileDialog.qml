@@ -43,10 +43,13 @@ Dialog {
             monthlyHours: hours,
             archived: archived.checked
         }
+        const before = Session.profileOf(client)
+        const isChanged = rate !== (before.rate ?? null) || hours !== (before.monthlyHours ?? null) || archived.checked !== before.archived
+        const saveRest = () => isChanged ? Session.saveProfile(profile, done) : done(true, "")
         if (name === client)
-            Session.saveProfile(profile, done)
+            saveRest()
         else
-            Session.renameClient(client, name, (ok, message) => ok ? Session.saveProfile(profile, done) : done(ok, message))
+            Session.renameClient(client, name, (ok, message) => ok ? saveRest() : done(ok, message))
     }
 
     Label {

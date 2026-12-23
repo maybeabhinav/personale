@@ -5,6 +5,7 @@ import org.springframework.data.jdbc.repository.query.Query;
 import org.springframework.data.repository.CrudRepository;
 import org.springframework.data.repository.query.Param;
 
+import java.util.List;
 import java.util.Optional;
 
 public interface TrackingRuleRepository extends CrudRepository<TrackingRule, Long> {
@@ -28,4 +29,6 @@ public interface TrackingRuleRepository extends CrudRepository<TrackingRule, Lon
                            @Param("isBrowser") boolean isBrowser);
 
     Optional<TrackingRule> findFirstBySourceAndAppNameIgnoreCase(String source, String appName);
+
+    List<TrackingRule> findBySourceAndAppNameIgnoreCase(String source, String appName);
 }

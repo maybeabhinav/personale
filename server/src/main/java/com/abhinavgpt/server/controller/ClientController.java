@@ -96,6 +96,17 @@ public class ClientController {
             Math.clamp(dayStartHour, 0, 23), Math.clamp(limit, 1, 500));
     }
 
+    @GetMapping("/search")
+    public List<ClientActivity> search(
+            @RequestParam String text,
+            @RequestParam LocalDate from,
+            @RequestParam LocalDate to,
+            @RequestParam(defaultValue = "0") int dayStartHour,
+            @RequestParam(defaultValue = "20") int limit) {
+        if (text.isBlank()) return List.of();
+        return reports.search(text, from, to, ZoneId.systemDefault(), Instant.now(), Math.clamp(dayStartHour, 0, 23), Math.clamp(limit, 1, 100));
+    }
+
     @GetMapping("/days")
     public List<ClientDay> days(
             @RequestParam LocalDate from,

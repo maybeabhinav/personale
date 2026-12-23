@@ -77,6 +77,11 @@ Item {
         })
     }
 
+    function extend(minutes) {
+        if (running && !ending)
+            Api.send("POST", "/api/pomodoro/" + running.id + "/extend?minutes=" + minutes, undefined, undefined)
+    }
+
     function toggle() {
         if (active)
             end(false)

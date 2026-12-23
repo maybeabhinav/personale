@@ -31,7 +31,7 @@ T.AbstractButton {
         }
         Label {
             Layout.fillWidth: true
-            text: "“" + option.text + "”"
+            text: option.text
         }
         Label {
             Layout.rightMargin: 8

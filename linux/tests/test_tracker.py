@@ -121,8 +121,9 @@ class TrackerTest(unittest.TestCase):
     def test_suspend_ends_the_session_at_the_last_tick(self):
         self.tracker.tick(1000, ("editor", "acme"))
         self.tracker.tick(5000, ("editor", "acme"))
-        self.assertEqual(self.kinds(), ["events", "close", "events"])
+        self.assertEqual(self.kinds(), ["events", "close", "idle", "events"])
         self.assertEqual(self.sent[1][1]["timestamp"], pt.iso(1000))
+        self.assertEqual(self.sent[2][1], {"startedAt": pt.iso(1000), "endedAt": pt.iso(5000)})
 
     def test_idle_reported_first_after_suspend_does_not_count_the_sleep(self):
         self.tracker.tick(1000, ("editor", "acme"))

@@ -38,6 +38,11 @@ public class PomodoroController {
         return ResponseEntity.ok(service.end(id, discard));
     }
 
+    @PostMapping("/{id}/extend")
+    public PomodoroSessionResponse extend(@PathVariable Long id, @RequestParam(defaultValue = "5") int minutes) {
+        return service.extend(id, minutes);
+    }
+
     @GetMapping
     public ResponseEntity<List<PomodoroSessionResponse>> list(
             @RequestParam String date,

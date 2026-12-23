@@ -127,4 +127,39 @@ class ClientBillingIntegrationTest {
             {"from":"2026-03-07","to":"2026-03-07","dayStartHour":0,"rules":[{"client":"Acme","project":"Checkout","keyword":"acme cart"}]}
             """).andExpect(jsonPath("$[0].seconds").value(1800)).andExpect(jsonPath("$[0].movedSeconds").value(0));
     }
+
+    @Test
+    void theReservedNameIsNeverAClient() throws Exception {
+        send("POST", "/api/clients/rules", "[{\"client\":\"not client work\",\"keyword\":\"holiday\"}]")
+            .andExpect(jsonPath("$[?(@.keyword == 'holiday')].client").value("Internal"));
+        send("PUT", "/api/clients/blocks", "[{\"from\":\"%s\",\"to\":\"%s\",\"client\":\"internal\"}]".formatted(at(10, 0), at(10, 10)))
+            .andExpect(status().isOk());
+        expectSeconds("Internal", 3600 + 600);
+    }
+
+    @Test
+    void timeWithoutRecordedWorkCannotGetAClient() throws Exception {
+        String body = "[{\"from\":\"%s\",\"to\":\"%s\",\"client\":\"Acme\"}]";
+        send("PUT", "/api/clients/blocks", body.formatted(at(14, 0), at(15, 0))).andExpect(status().isConflict());
+        send("PUT", "/api/clients/blocks", body.formatted(at(11, 30), at(15, 0))).andExpect(status().isOk());
+    }
+
+    @Test
+    void searchFindsRecordedTimeWithItsLastDay() throws Exception {
+        mockMvc.perform(get("/api/clients/search?text=plan holi&from=2026-01-01&to=2026-04-01"))
+            .andExpect(jsonPath("$.length()").value(1)).andExpect(jsonPath("$[0].lastDate").value("2026-03-07"))
+            .andExpect(jsonPath("$[0].seconds").value(3600));
+    }
+
+    @Test
+    void twoPartsOfABreakAreUndoneInOrder() throws Exception {
+        send("POST", "/api/events/idle", "{\"startedAt\":\"" + at(12, 0) + "\",\"endedAt\":\"" + at(13, 0) + "\"}");
+        String id = String.valueOf((int) JsonPath.<java.util.List<Integer>>read(mockMvc.perform(get("/api/clients/log?date=2026-03-07"))
+            .andReturn().getResponse().getContentAsString(), "$[?(@.away == true)].breakId").getFirst());
+        String part = "{\"title\":%s,\"from\":\"%s\",\"to\":\"%s\"}";
+        send("PUT", "/api/clients/breaks/" + id, part.formatted("\"Call\"", at(12, 5), at(12, 20))).andExpect(status().isOk());
+        send("PUT", "/api/clients/breaks/" + id, part.formatted("null", at(12, 5), at(12, 20))).andExpect(status().isOk());
+        send("PUT", "/api/clients/breaks/999999", part.formatted("\"Call\"", at(12, 5), at(12, 20))).andExpect(status().isOk());
+        mockMvc.perform(get("/api/clients/log?date=2026-03-07")).andExpect(jsonPath("$[?(@.detail == 'Call')].seconds").value(900));
+    }
 }

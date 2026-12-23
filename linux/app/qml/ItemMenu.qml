@@ -57,7 +57,7 @@ T.Popup {
             font.pixelSize: Theme.small
         }
         Repeater {
-            model: root.item.app ? Session.quickClients.slice(0, 4) : []
+            model: root.item.app ? Session.quickClients.filter(name => name !== root.item.client).slice(0, 4) : []
             MenuRow {
                 required property string modelData
                 swatch: Session.clientColor(modelData)

@@ -19,6 +19,8 @@ import java.util.List;
 @Service
 public class PomodoroService {
 
+    private static final int MAX_SECONDS = 12 * 3600;
+
     private final PomodoroSessionRepository repo;
 
     public PomodoroService(PomodoroSessionRepository repo) {
@@ -37,6 +39,17 @@ public class PomodoroService {
         } catch (DataIntegrityViolationException alreadyRunning) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "a focus session is already running");
         }
+    }
+
+    public PomodoroSessionResponse extend(Long id, int minutes) {
+        PomodoroSession session = repo.findById(id).filter(found -> "running".equals(found.getStatus())).orElseThrow(
+            () -> new ResponseStatusException(HttpStatus.NOT_FOUND, "no running session with this id"));
+        int target = session.getTargetSeconds() + minutes * 60;
+        if (minutes < 1 || target > MAX_SECONDS) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "a focus session can have at most 12 hours");
+        }
+        session.setTargetSeconds(target);
+        return toResponse(repo.save(session));
     }
 
     public PomodoroSessionResponse end(Long id, boolean discard) {

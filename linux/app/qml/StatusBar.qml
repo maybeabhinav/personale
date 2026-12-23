@@ -96,10 +96,11 @@ Rectangle {
         Label {
             visible: FocusTimer.active && root.width > 700
             Layout.preferredWidth: 160
-            text: FocusTimer.running?.goal ?? ""
+            text: [FocusTimer.running?.client, FocusTimer.running?.goal].filter(part => part).join("  ·  ")
             color: Theme.muted
         }
         AppButton {
+            visible: FocusTimer.active || Session.page !== "focus"
             glyph: FocusTimer.active ? "square" : "play"
             text: FocusTimer.active ? "End focus" : "Focus " + Settings.focusMinutes + " min"
             hint: "Ctrl+Enter"

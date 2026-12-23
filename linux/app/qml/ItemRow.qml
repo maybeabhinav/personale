@@ -11,11 +11,13 @@ T.AbstractButton {
     property real share: -1
     property color tint: Theme.category(item.category ?? "Other")
     property bool current: false
+    property bool marked: false
     property bool assignable: false
     property string verb: "Assign"
     signal picked
     property bool showsCategory: false
     signal activated
+    signal markToggled
 
     Layout.fillWidth: true
     implicitHeight: subheading ? 46 : 34
@@ -30,7 +32,14 @@ T.AbstractButton {
         picked()
     background: Rectangle {
         radius: Theme.controlRadius
-        color: row.current ? Theme.raised : row.hovered ? Theme.fade(Theme.raised, 0.6) : "transparent"
+        color: row.marked ? Theme.fade(Theme.primary, 0.28) : row.current ? Theme.raised : row.hovered ? Theme.fade(Theme.raised, 0.6) : "transparent"
+        Rectangle {
+            visible: row.marked && row.current
+            anchors.fill: parent
+            radius: parent.radius
+            color: "transparent"
+            border.color: Theme.primaryText
+        }
         FocusRing {
             control: row
         }
@@ -40,6 +49,11 @@ T.AbstractButton {
         activated()
     }
 
+    TapHandler {
+        acceptedModifiers: Qt.ControlModifier
+        gesturePolicy: TapHandler.ReleaseWithinBounds
+        onTapped: row.markToggled()
+    }
     TapHandler {
         acceptedButtons: Qt.RightButton
         onTapped: Session.menuRequested(row.item)

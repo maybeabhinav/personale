@@ -19,6 +19,8 @@ class Settings : public QObject {
     Q_PROPERTY(int rounding READ rounding WRITE setRounding NOTIFY changed)
     Q_PROPERTY(QString currency READ currency WRITE setCurrency NOTIFY changed)
     Q_PROPERTY(bool groupShort READ groupShort WRITE setGroupShort NOTIFY changed)
+    Q_PROPERTY(bool byClient READ byClient WRITE setByClient NOTIFY changed)
+    Q_PROPERTY(int askAfterMinutes READ askAfterMinutes WRITE setAskAfterMinutes NOTIFY trackerSettingsChanged)
     Q_PROPERTY(bool desktopColors READ desktopColors WRITE setDesktopColors NOTIFY changed)
     Q_PROPERTY(QString problem READ problem NOTIFY problemChanged)
     Q_PROPERTY(QString path READ path CONSTANT)
@@ -39,6 +41,8 @@ public:
     int rounding() const { return number("rounding", 0, 0, 60); }
     QString currency() const { return m_values.value("currency", "€").toString(); }
     bool groupShort() const { return m_values.value("groupShort", true).toBool(); }
+    bool byClient() const { return m_values.value("byClient").toBool(); }
+    int askAfterMinutes() const { return number("askAfterMinutes", 0, 0, 60); }
     bool desktopColors() const { return m_values.value("desktopColors").toBool(); }
     QString serverUrl() const;
     QString problem() const { return m_problem; }
@@ -58,6 +62,8 @@ public:
     void setRounding(int value) { set("rounding", value); }
     void setCurrency(const QString &value) { set("currency", value.trimmed()); }
     void setGroupShort(bool value) { set("groupShort", value); }
+    void setByClient(bool value) { set("byClient", value); }
+    void setAskAfterMinutes(int value) { set("askAfterMinutes", value); }
     void setDesktopColors(bool value) { set("desktopColors", value); }
     void setServerUrl(const QString &value) { set("serverUrl", withScheme(value.trimmed())); }
 

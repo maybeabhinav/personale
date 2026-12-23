@@ -9,6 +9,9 @@ T.Popup {
     property string createLabel
     property string dateLabel
     property var handler
+    property var search
+    property var results: []
+    property int asked: 0
     readonly property var matches: {
         const words = field.text.trim().toLowerCase().split(/\s+/)
         const found = options.filter(option => {
@@ -23,7 +26,8 @@ T.Popup {
                 glyph: "plus"
             })
         const date = dateLabel ? Format.readDate(typed) : ""
-        if (date && !found.some(option => option.detail === date))
+        found.push(...results)
+        if (date && date <= Session.today && !found.some(option => option.detail === date))
             found.unshift({
                 label: dateLabel.arg(Format.longDate(date)),
                 detail: date,
@@ -55,6 +59,8 @@ T.Popup {
         createLabel = settings.createLabel ?? ""
         dateLabel = settings.dateLabel ?? ""
         handler = settings.handler
+        search = settings.search
+        results = []
         field.text = ""
         list.currentIndex = 0
         open()
@@ -68,6 +74,22 @@ T.Popup {
     }
 
     onOpened: field.forceActiveFocus()
+
+    Timer {
+        id: later
+        interval: 180
+        onTriggered: {
+            const request = ++root.asked
+            const text = field.text.trim()
+            if (text.length < 2)
+                root.results = []
+            else
+                root.search(text, found => {
+                    if (request === root.asked)
+                        root.results = found
+                })
+        }
+    }
 
     contentItem: ColumnLayout {
         spacing: 0
@@ -83,7 +105,13 @@ T.Popup {
             font.pixelSize: 15
             selectionColor: Theme.primary
             Accessible.name: root.placeholder
-            onTextChanged: list.currentIndex = 0
+            onTextChanged: {
+                list.currentIndex = 0
+                root.asked++
+                root.results = []
+                if (root.search)
+                    later.restart()
+            }
             onAccepted: root.accept(root.matches[list.currentIndex])
             Keys.onDownPressed: list.incrementCurrentIndex()
             Keys.onUpPressed: list.decrementCurrentIndex()
@@ -114,6 +142,7 @@ T.Popup {
             clip: true
             model: root.matches
             boundsBehavior: Flickable.StopAtBounds
+            keyNavigationWraps: true
             highlightMoveDuration: 0
             T.ScrollBar.vertical: ScrollThumb {}
             delegate: Rectangle {

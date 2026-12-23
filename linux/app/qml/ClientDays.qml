@@ -8,6 +8,8 @@ Card {
     property string to
     property string client
     property bool live: false
+    property real tracked: 0
+    readonly property real total: bars.reduce((sum, bar) => sum + bar.total, 0)
     readonly property bool byMonth: Date.parse(to) - Date.parse(from) > 93 * 86400000
     readonly property var bars: {
         const map = {}
@@ -32,7 +34,7 @@ Card {
     property int current: bars.length - 1
 
     title: byMonth ? "Client hours per month" : "Client hours per day"
-    hint: client
+    hint: client || (tracked ? Format.duration(total) + ", " + Format.percent(total, tracked) + " of tracked time" : "")
 
     function move(step) {
         const next = Math.max(0, Math.min(bars.length - 1, current + step))

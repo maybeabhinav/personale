@@ -16,8 +16,8 @@ QtObject {
     readonly property color soft: follows ? readable(0.8, 6) : "#b4b4be"
     readonly property color muted: follows ? readable(0.62, 4.6) : "#92929e"
     readonly property color primaryHover: follows ? Qt.tint(primary, fade(text, 0.15)) : "#8a67dc"
-    readonly property color primaryText: follows ? primary : "#ab8ff2"
-    readonly property color primaryInk: follows && 0.3 * primary.r + 0.59 * primary.g + 0.11 * primary.b > 0.55 ? "#101014" : "#fafafa"
+    readonly property color primaryText: follows ? legible(primary) : "#ab8ff2"
+    readonly property color primaryInk: follows && contrast(primary, "#101014") > contrast(primary, "#fafafa") ? "#101014" : "#fafafa"
     readonly property color accent: follows ? primary : "#00ccb8"
     readonly property color success: "#2bab7c"
     readonly property color warning: "#f59f0a"
@@ -65,7 +65,8 @@ QtObject {
         return categories[name] ?? "#5b6372"
     }
 
-    function luminance(color) {
+    function luminance(value) {
+        const color = Qt.color(value)
         const part = value => value <= 0.03928 ? value / 12.92 : Math.pow((value + 0.055) / 1.055, 2.4)
         return 0.2126 * part(color.r) + 0.7152 * part(color.g) + 0.0722 * part(color.b)
     }
@@ -78,6 +79,12 @@ QtObject {
         while (at < 1 && contrast(mix(at), raised) < wanted)
             at += 0.02
         return mix(Math.min(1, at))
+    }
+    function legible(color) {
+        let at = 0
+        while (at < 1 && contrast(Qt.tint(color, fade(text, at)), raised) < 4.5)
+            at += 0.05
+        return Qt.tint(color, fade(text, at))
     }
     function mix(share) {
         return Qt.rgba(background.r + (text.r - background.r) * share, background.g + (text.g - background.g) * share, background.b + (text.b - background.b) * share, 1)

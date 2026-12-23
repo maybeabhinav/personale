@@ -30,7 +30,7 @@ Rectangle {
             visible: !(root.serverDown && !root.isLocal && Session.page === "settings") && (root.broken || !root.serverDown || !root.isLocal || Desktop.installed)
             enabled: !Desktop.busy
             text: root.broken ? "Open file" : root.stale ? "Try again" : !root.serverDown ? "Resume tracking" : root.isLocal ? "Start server" : "Change address"
-            onClicked: root.broken ? Desktop.openUrl("file://" + Settings.path) : root.stale ? Api.refresh() : !root.serverDown ? Desktop.startTracker() : root.isLocal ? Desktop.startBackend() : Session.show("settings")
+            onClicked: root.broken ? Desktop.openUrl("file://" + Settings.path) : root.stale ? Api.refresh() : !root.serverDown ? Desktop.startTracker() : root.isLocal ? Desktop.startBackend() : Session.serverEditRequested()
         }
     }
 }

@@ -6,8 +6,6 @@ import com.abhinavgpt.server.dto.InsightsOverviewResponse.*;
 import com.abhinavgpt.server.entity.AppSession;
 import com.abhinavgpt.server.entity.BrowserEvent;
 import com.abhinavgpt.server.entity.CategoryThreshold;
-import com.abhinavgpt.server.repository.AppSessionRepository;
-import com.abhinavgpt.server.repository.BrowserEventRepository;
 import com.abhinavgpt.server.repository.CategoryThresholdRepository;
 import org.springframework.stereotype.Service;
 
@@ -15,6 +13,8 @@ import java.time.*;
 import java.time.temporal.ChronoUnit;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
+
+import static com.abhinavgpt.server.service.ActivityTimeService.startOf;
 
 /**
  * Self-knowledge layer. Aggregates raw sessions over a date range into the
@@ -36,21 +36,15 @@ public class InsightsService {
     /// a legit deep-work window. Filter these out so the card shows real signal.
     private static final long LONGEST_FOCUS_MAX_SECONDS = 6 * 3600;
 
-    private final AppSessionRepository sessionRepo;
-    private final BrowserEventRepository browserEventRepo;
     private final ActivityTimeService activities;
     private final CategoryThresholdRepository thresholdRepo;
     private final SessionMergeService mergeService;
     private final ClosedDayCache closedDays;
 
-    public InsightsService(AppSessionRepository sessionRepo,
-                           BrowserEventRepository browserEventRepo,
-                           ActivityTimeService activities,
+    public InsightsService(ActivityTimeService activities,
                            CategoryThresholdRepository thresholdRepo,
                            SessionMergeService mergeService,
                            ClosedDayCache closedDays) {
-        this.sessionRepo = sessionRepo;
-        this.browserEventRepo = browserEventRepo;
         this.activities = activities;
         this.thresholdRepo = thresholdRepo;
         this.mergeService = mergeService;
@@ -61,6 +55,9 @@ public class InsightsService {
                                                 ZoneId zone, Instant now, int dayStartHour) {
         int shift = Math.max(0, Math.min(23, dayStartHour));
         Set<String> productive = productiveCategoryNames();
+        closedDays.fill("insights", from.minusDays(ChronoUnit.DAYS.between(from, to) + 1), to, zone, shift, now,
+            (first, last) -> activities.load(startOf(first, zone, shift), startOf(last.plusDays(1), zone, shift)),
+            (date, recorded) -> summarize(date, zone, now, shift, recorded.during(startOf(date, zone, shift), startOf(date.plusDays(1), zone, shift))));
         List<Day> days = from.datesUntil(to.plusDays(1)).map(date -> day(date, zone, now, shift)).toList();
 
         long[][] productiveGrid = new long[7][24];
@@ -129,11 +126,15 @@ public class InsightsService {
     }
 
     private Day loadDay(LocalDate date, ZoneId zone, Instant now, int dayStartHour) {
-        Instant start = date.atStartOfDay(zone).plusHours(dayStartHour).toInstant();
-        Instant end = date.plusDays(1).atStartOfDay(zone).plusHours(dayStartHour).toInstant();
-        List<AppSession> sessions = sessionRepo.findSessionsOverlapping(start, end).stream()
-            .sorted(Comparator.comparing(AppSession::getStartedAt)).toList();
-        List<BrowserEvent> pages = browserEventRepo.findByTimestampBetween(start, end);
+        return summarize(date, zone, now, dayStartHour,
+            activities.load(startOf(date, zone, dayStartHour), startOf(date.plusDays(1), zone, dayStartHour)));
+    }
+
+    private Day summarize(LocalDate date, ZoneId zone, Instant now, int dayStartHour, ActivityTimeService.Recorded recorded) {
+        Instant start = startOf(date, zone, dayStartHour);
+        Instant end = startOf(date.plusDays(1), zone, dayStartHour);
+        List<AppSession> sessions = recorded.sessions();
+        List<BrowserEvent> pages = recorded.pages().stream().filter(page -> !page.getTimestamp().isBefore(start)).toList();
 
         int switches = 0;
         int sessionCount = 0;
@@ -151,7 +152,7 @@ public class InsightsService {
         Map<String, Long> categories = new LinkedHashMap<>();
         Map<HourSlot, Long> slots = new LinkedHashMap<>();
         Map<String, AppTotal> apps = new LinkedHashMap<>();
-        for (ActivityTimeService.Span span : activities.spans(sessions, start, end, now)) {
+        for (ActivityTimeService.Span span : activities.spans(recorded, start, end, now)) {
             ActivityTimeService.Activity activity = span.activity();
             String category = activities.categoryOf(activity);
             String name = activity.domain() != null ? activity.domain() : activity.appName();

@@ -15,7 +15,7 @@ qmlformat -i qml/*.qml    # format, settings are in .qmlformat.ini
 
 | Key | Action |
 |---|---|
-| Ctrl+K | Search clients, pages, dates and actions |
+| Ctrl+K | Search clients, pages, dates, actions and the recorded time of 12 months |
 | Ctrl+1 to Ctrl+5 | Today, Activity, Clients, Focus, Insights |
 | Ctrl+, | Settings |
 | ← → | Earlier, later: a day, or the week, month or year on screen |
@@ -23,6 +23,8 @@ qmlformat -i qml/*.qml    # format, settings are in .qmlformat.ini
 | J K | Move in the list |
 | Enter | Assign the selected row to a client, or say what you did while away |
 | 1 to 9 | Assign it to client 1 to 9 |
+| 0 | It is not client work |
+| X, Shift+J, Shift+K, Ctrl+click | Select several rows, then use 1 to 9, 0 or C for all of them |
 | C, G | Choose a client, choose a category |
 | N | Add time that no device recorded |
 | R, S | Review the day, skip an item |
@@ -48,6 +50,9 @@ The colors, spacing and icons follow `design-system/`. These points differ from 
 - **A rule is checked against the last 12 months**, because it changes past time too.
 - **A billed period is fixed.** "Mark as billed" gives each matched minute to the client as exact time. Later rules cannot take it or add to it, and edits by hand are refused until you reopen the period.
 - **Added time never counts twice.** It fills only time without recorded work.
+- **Several rows are safe too.** In Activity they get exact time. In "Needs a client" they get one rule each, but only rules that take no time from another client. The others stay for a closer look.
+- **Nothing is selected in Activity until you move.** New entries arrive at the top, so a key could otherwise act on a row you did not choose.
+- **The timeline shows categories or clients.** Gray time has no client.
 - **A key acts only on a row you can see.** If the row is outside the window, the first press shows it.
 - **Undo is exact and has a history.** It restores the earlier value, up to 30 changes back.
 - **A private browser is private everywhere.** "Do not record" stops the tracker and also makes the server drop the pages that the browser extension sends.

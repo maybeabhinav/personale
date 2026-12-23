@@ -175,7 +175,7 @@ Page {
             rowSpacing: 10
             uniformCellWidths: true
             Repeater {
-                model: Session.categoryNames
+                model: Session.categoryNames.filter(name => name !== "Break")
                 RowLayout {
                     id: kind
                     required property string modelData

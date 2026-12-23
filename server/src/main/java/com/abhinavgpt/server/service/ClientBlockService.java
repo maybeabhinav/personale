@@ -3,6 +3,7 @@ package com.abhinavgpt.server.service;
 import com.abhinavgpt.server.dto.ClientBlockRequest;
 import com.abhinavgpt.server.entity.BilledPeriod;
 import com.abhinavgpt.server.entity.ClientBlock;
+import com.abhinavgpt.server.repository.AppSessionRepository;
 import com.abhinavgpt.server.repository.BilledPeriodRepository;
 import com.abhinavgpt.server.repository.ClientBlockRepository;
 import com.abhinavgpt.server.repository.ClientProfileRepository;
@@ -16,24 +17,23 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
-import java.util.Set;
 
 @Service
 public class ClientBlockService {
 
     private static final int MAX_BLOCKS = 200;
     private static final int MAX_NAME = 200;
-    private static final Set<String> RESERVED = Set.of("internal", "not client work");
     private static final Duration LONGEST = Duration.ofHours(48);
 
+    private final AppSessionRepository sessions;
     private final ClientBlockRepository blocks;
     private final ClientRuleRepository rules;
     private final BilledPeriodRepository billed;
     private final ClientProfileRepository profiles;
 
-    public ClientBlockService(ClientBlockRepository blocks, ClientRuleRepository rules, BilledPeriodRepository billed,
+    public ClientBlockService(AppSessionRepository sessions, ClientBlockRepository blocks, ClientRuleRepository rules, BilledPeriodRepository billed,
                               ClientProfileRepository profiles) {
+        this.sessions = sessions;
         this.billed = billed;
         this.profiles = profiles;
         this.blocks = blocks;
@@ -43,9 +43,9 @@ public class ClientBlockService {
     @Transactional
     public List<ClientBlockRequest> assign(List<ClientBlockRequest> requests) {
         if (requests.isEmpty() || requests.size() > MAX_BLOCKS) throw badRequest("send 1 to " + MAX_BLOCKS + " blocks");
+        rejectWithoutTime(requests);
         List<ClientBlockRequest> replaced = new ArrayList<>();
         for (ClientBlockRequest request : requests) {
-            check(request);
             rejectIfBilled(request.from(), request.to(), request.client());
             for (ClientBlock old : blocks.findOverlapping(request.from(), request.to())) {
                 Instant from = latest(old.startedAt(), request.from());
@@ -55,7 +55,7 @@ public class ClientBlockService {
                 save(old.startedAt(), from, old.client(), old.project());
                 save(to, old.endedAt(), old.client(), old.project());
             }
-            if (request.client() != null) save(request.from(), request.to(), request.client().strip(), request.project());
+            if (request.client() != null) save(request.from(), request.to(), ClientNames.clean(request.client()), request.project());
         }
         return replaced;
     }
@@ -64,7 +64,7 @@ public class ClientBlockService {
     public void rename(String from, String to) {
         if (from == null || to == null || to.isBlank() || to.length() > MAX_NAME) throw badRequest("send the old and the new name");
         String name = to.strip();
-        if (RESERVED.contains(name.toLowerCase(Locale.ROOT))) throw new ResponseStatusException(HttpStatus.CONFLICT, name + " is reserved");
+        if (ClientNames.isReserved(name)) throw new ResponseStatusException(HttpStatus.CONFLICT, name + " is reserved");
         boolean isTaken = !name.equalsIgnoreCase(from)
             && (rules.findAllSorted().stream().anyMatch(rule -> rule.client().equalsIgnoreCase(name)) || blocks.existsByClientIgnoreCase(name));
         if (isTaken) throw new ResponseStatusException(HttpStatus.CONFLICT, name + " already exists");
@@ -74,6 +74,18 @@ public class ClientBlockService {
         billed.findByClient(from).forEach(period -> billed.save(new BilledPeriod(period.id(), name, period.fromDate(),
             period.toDate(), period.startedAt(), period.endedAt(), period.seconds(), period.billedAt())));
         profiles.rename(from, name);
+    }
+
+    private void rejectWithoutTime(List<ClientBlockRequest> requests) {
+        requests.forEach(ClientBlockService::check);
+        boolean onlyGives = requests.stream().allMatch(request -> request.client() != null);
+        if (onlyGives && requests.stream().noneMatch(request -> hasTime(request.from(), request.to()))) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "No work is recorded at this time. Add time instead.");
+        }
+    }
+
+    private boolean hasTime(Instant from, Instant to) {
+        return sessions.findSessionsOverlapping(from, to).stream().anyMatch(session -> !"idle".equals(session.getKind()));
     }
 
     void rejectIfBilled(Instant from, Instant to, String newClient) {

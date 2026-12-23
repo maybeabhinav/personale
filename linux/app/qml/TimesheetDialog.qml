@@ -48,9 +48,12 @@ Dialog {
 
     function page() {
         const safe = text => String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
-        const cells = (values, tag) => "<tr>" + values.map((value, at) => "<" + tag + " align='" + (at > 2 ? "right" : "left") + "'>" + safe(value) + "</" + tag + ">").join("") + "</tr>"
+        const cells = (values, tag) => "<tr>" + values.map((value, at) => "<" + tag + " align='" + (at > (withProject ? 2 : 1) ? "right" : "left") + "' width='" + (widths[at] ?? "") + "'>" + safe(value) + "</" + tag + ">").join("") + "</tr>"
         const amount = value => rate ? [money(value * rate)] : []
-        return "<h1>" + safe(client) + "</h1><p>" + safe(period) + "</p><table width='100%' cellpadding='6' cellspacing='0'>" + cells(["Date", "Project", "Description", "Hours", ...(rate ? ["Amount"] : [])], "th") + rows.map(row => cells([Format.longDate(row.date), row.project, row.text, row.hours.toFixed(2), ...amount(row.hours)], "td")).join("") + cells(["Total", "", "", hours.toFixed(2), ...amount(hours)], "th") + "</table>"
+        const withProject = rows.some(row => row.project)
+        const widths = withProject ? ["15%", "15%", "42%"] : ["15%", "57%"]
+        const project = name => withProject ? [name] : []
+        return "<h1>" + safe(client) + "</h1><p>" + safe(period) + "</p><table width='100%' cellpadding='6' cellspacing='0'>" + cells(["Date", ...project("Project"), "Description", "Hours", ...(rate ? ["Amount"] : [])], "th") + rows.map(row => cells([Qt.formatDate(Format.parse(row.date), "ddd d MMM"), ...project(row.project), row.text, row.hours.toFixed(2), ...amount(row.hours)], "td")).join("") + cells(["Total", ...project(""), "", hours.toFixed(2), ...amount(hours)], "th") + "</table>"
     }
 
     function save(kind) {

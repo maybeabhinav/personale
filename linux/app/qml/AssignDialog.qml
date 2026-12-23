@@ -11,7 +11,8 @@ Dialog {
     property bool onlyApp: false
     property bool picked: false
     property int asked: 0
-    readonly property bool isGeneral: appLimit === ""
+    readonly property bool isGeneral: appLimit === "" || !!editing
+    readonly property string wholeApp: editing ? "" : Session.wholeApp(item)
     property var editing
     property bool once: false
     property bool saving: false
@@ -22,7 +23,8 @@ Dialog {
 
     function show(item) {
         root.item = item
-        keywords = Session.keywords(item)
+        editing = undefined
+        keywords = [...new Set([...Session.keywords(item), wholeApp])].filter(word => word.length >= 2)
         keyword = keywords[0] ?? ""
         customField.text = ""
         clientField.text = Session.label(item.newClient)
@@ -30,7 +32,6 @@ Dialog {
         appField.text = ""
         fromField.text = item.from ? Format.timeOf(item.from) : ""
         toField.text = item.to ? Format.timeOf(item.to) : ""
-        editing = undefined
         once = !!item.once || !!item.assigned
         preview = {}
         onlyApp = false
@@ -57,7 +58,7 @@ Dialog {
         projectField.text = saved.project ?? ""
         customField.text = saved.keyword
         keyword = saved.keyword
-        onlyApp = !!saved.app
+        appField.text = saved.app ?? ""
         loadPreview()
     }
 
@@ -68,10 +69,7 @@ Dialog {
     }
 
     function clientName() {
-        const typed = clientField.text.trim()
-        if (typed.toLowerCase() === Session.label(Session.internalClient).toLowerCase())
-            return Session.internalClient
-        return Session.clients.find(name => name.toLowerCase() === typed.toLowerCase()) ?? typed
+        return Session.clientNamed(clientField.text)
     }
 
     function rule(keyword) {
@@ -79,7 +77,7 @@ Dialog {
             client: clientName() || "?",
             project: projectField.text.trim() || null,
             keyword: keyword,
-            app: isGeneral ? appField.text.trim() || null : onlyApp ? appLimit : null
+            app: isGeneral ? appField.text.trim() || null : onlyApp || keyword === wholeApp ? appLimit : null
         }
     }
 
@@ -295,7 +293,7 @@ Dialog {
             model: root.keywords
             KeywordOption {
                 required property string modelData
-                text: modelData
+                text: modelData === root.wholeApp ? "All time in " + Session.appName(root.item) : "“" + modelData + "”"
                 effect: root.effect(modelData)
                 checked: root.keyword === modelData
                 onClicked: {
@@ -361,7 +359,7 @@ Dialog {
     }
 
     RowLayout {
-        visible: !root.isGeneral && !root.once
+        visible: !root.isGeneral && !root.once && root.keyword !== root.wholeApp
         Layout.fillWidth: true
         Label {
             Layout.fillWidth: true
@@ -384,9 +382,10 @@ Dialog {
             text: "Remove"
             danger: true
             quiet: true
+            enabled: Api.online && !root.saving
             onClicked: {
-                root.close()
-                Session.deleteRule(root.editing)
+                root.saving = true
+                Session.deleteRule(root.editing, root.finish)
             }
         },
         Label {

@@ -87,14 +87,16 @@ Desktop::Desktop(QObject *parent) : QObject(parent) {
         bus.connect(systemd, QString("/org/freedesktop/systemd1/unit/") + unit, "org.freedesktop.DBus.Properties",
                     "PropertiesChanged", this, SLOT(refreshSoon()));
     connect(&m_themes, &QFileSystemWatcher::directoryChanged, this, &Desktop::readColors);
+    connect(&m_themes, &QFileSystemWatcher::fileChanged, this, &Desktop::readColors);
     readColors();
     refresh();
 }
 
 void Desktop::readColors() {
     const QString folder = QStandardPaths::writableLocation(QStandardPaths::GenericStateLocation) + "/omarchy/current";
-    if (QFileInfo::exists(folder) && !m_themes.directories().contains(folder))
-        m_themes.addPath(folder);
+    for (const QString &path : {folder, folder + "/theme", folder + "/theme/colors.toml"})
+        if (QFileInfo::exists(path) && !m_themes.directories().contains(path) && !m_themes.files().contains(path))
+            m_themes.addPath(path);
     static const QRegularExpression color("^\\s*(\\w+)\\s*=\\s*\"?(#[0-9a-fA-F]{6})", QRegularExpression::MultilineOption);
     QVariantMap colors;
     QFile file(folder + "/theme/colors.toml");

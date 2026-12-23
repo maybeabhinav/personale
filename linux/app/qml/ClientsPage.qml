@@ -13,17 +13,23 @@ Page {
         span: span,
         anchor: isNow ? "" : anchor,
         client: work.client,
-        project: work.project
+        project: work.project,
+        from: customFrom,
+        to: customTo
     }
+    property string customFrom: Session.clientsView.from || Format.addDays(Session.today, -13)
+    property string customTo: Session.clientsView.to || Session.today
     readonly property bool wide: width > 860
     readonly property bool roomy: width > 1400
-    readonly property string from: start(anchor)
+    readonly property string from: span === "custom" ? customFrom : start(anchor)
     readonly property string to: {
+        if (span === "custom")
+            return customTo
         const last = Format.addDays(shift(from, 1), -1)
         return last > Session.today ? Session.today : last
     }
-    readonly property bool isNow: from === start(Session.today)
-    readonly property string period: span === "day" ? (isNow ? "Today" : Format.longDate(from)) : span === "week" ? Format.shortDate(from) + " – " + Format.shortDate(Format.addDays(from, 6)) : Qt.formatDate(Format.parse(from), span === "month" ? "MMMM yyyy" : "yyyy")
+    readonly property bool isNow: span === "custom" ? to === Session.today : from === start(Session.today)
+    readonly property string period: span === "day" ? (isNow ? "Today" : Format.longDate(from)) : span === "custom" ? Format.shortDate(from) + " – " + Format.shortDate(to) : span === "week" ? Format.shortDate(from) + " – " + Format.shortDate(Format.addDays(from, 6)) : Qt.formatDate(Format.parse(from), span === "month" ? "MMMM yyyy" : "yyyy")
     readonly property var report: reportQuery.data
     readonly property var billable: (report?.clients ?? []).filter(entry => entry.client !== Session.internalClient)
     readonly property real clientSeconds: billable.reduce((sum, entry) => sum + entry.seconds, 0)
@@ -64,7 +70,25 @@ Page {
         return Format.iso(day)
     }
 
+    function setRange(from, to) {
+        const [first, last] = [Format.readDate(from.trim()), Format.readDate(to.trim())]
+        const isValid = first && last && first <= last && last <= Session.today && Format.parse(last) - Format.parse(first) < 366 * 86400000
+        rangeProblem.visible = !isValid
+        if (isValid) {
+            customFrom = first
+            customTo = last
+        }
+    }
+
     function step(direction) {
+        if (span === "custom") {
+            const days = Math.round((Format.parse(customTo) - Format.parse(customFrom)) / 86400000) + 1
+            const wanted = direction === 0 ? Session.today : Format.addDays(customTo, direction * days)
+            const last = wanted > Session.today ? Session.today : wanted
+            customFrom = Format.addDays(last, 1 - days)
+            customTo = last
+            return
+        }
         const next = direction === 0 ? Session.today : shift(from, direction)
         anchor = next > Session.today ? Session.today : next
     }
@@ -107,8 +131,9 @@ Page {
                 return hours(Math.round(sums[key] / 36) * 36 - Math.round(before / 36) * 36)
             }
             const lines = days.filter(day => client ? client !== Session.internalClient && day.client === client && (project === undefined || (day.project ?? "") === project) : day.client && day.client !== Session.internalClient).map(day => [day.date, day.client, day.project ?? "", share(day)].join("\t"))
-            Desktop.copy(["Date\tClient\tProject\tHours", ...lines].join("\n"))
-            Session.toast("Copied " + Format.plural(lines.length, "row", "rows") + (client ? " for " + client : "") + ", " + period, undefined)
+            const filled = lines.filter(line => !line.endsWith("\t0.00"))
+            Desktop.copy(["Date\tClient\tProject\tHours", ...filled].join("\n"))
+            Session.toast("Copied " + Format.plural(filled.length, "row", "rows") + (client ? " for " + client : "") + ", " + period, undefined)
         })
     }
 
@@ -161,6 +186,10 @@ Page {
                 {
                     label: "Year",
                     value: "year"
+                },
+                {
+                    label: "Range",
+                    value: "custom"
                 }
             ]
             value: root.span
@@ -170,6 +199,44 @@ Page {
             isNow: root.isNow
             nowLabel: "Now"
             onStepped: direction => root.step(direction)
+        }
+    }
+
+    RowLayout {
+        visible: root.span === "custom"
+        Layout.fillWidth: true
+        spacing: 8
+        Label {
+            text: "From"
+            color: Theme.soft
+        }
+        Field {
+            id: firstDay
+            implicitWidth: 110
+            text: root.customFrom
+            Accessible.name: "First day"
+            onEditingFinished: root.setRange(text, lastDay.text)
+        }
+        Label {
+            text: "to"
+            color: Theme.soft
+        }
+        Field {
+            id: lastDay
+            implicitWidth: 110
+            text: root.customTo
+            Accessible.name: "Last day"
+            onEditingFinished: root.setRange(firstDay.text, text)
+        }
+        Label {
+            id: rangeProblem
+            Layout.fillWidth: true
+            visible: false
+            text: "Enter two dates, at most one year apart"
+            color: Theme.destructive
+        }
+        Item {
+            Layout.fillWidth: true
         }
     }
 
