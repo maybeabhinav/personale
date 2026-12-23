@@ -173,11 +173,12 @@ private slots:
 
     void everyPageLoadsWithoutWarnings() {
         QFETCH(QString, page);
-        for (const QSize size : {QSize(1280, 860), QSize(480, 700)}) {
+        for (const QSize size : {QSize(1280, 860), QSize(420, 700)}) {
             m_window->resize(size);
             QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, page));
             QTRY_COMPARE(m_window->property("page").toString(), page);
             QTest::qWait(120);
+            QVERIFY2(evaluate("view.contentItem ? view.contentItem.children[0].width <= view.width : true").toBool(), "page is wider than the window");
         }
         m_window->resize(1280, 860);
     }
@@ -325,6 +326,27 @@ private slots:
         QCOMPARE(evaluate("focused?.label").toString(), "Clients");
         press(Qt::Key_Return);
         QTRY_COMPARE(m_window->property("page").toString(), "clients");
+    }
+
+    void anAddedRuleHasAHeadingAndNoOldNumbers() {
+        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "clients"));
+        evaluate("assignDialog.preview = { x: { seconds: 1 } }");
+        evaluate("assignDialog.show({ app: '', detail: '' })");
+        QTRY_VERIFY(evaluate("assignDialog.visible").toBool());
+        QVERIFY(evaluate("assignDialog.isGeneral && Object.keys(assignDialog.preview).length === 0").toBool());
+        evaluate("assignDialog.close()");
+        QTRY_VERIFY(!evaluate("assignDialog.visible").toBool());
+    }
+
+    void theAppRecoversWhenTheServerReturns() {
+        const QString url = evaluate("Api.baseUrl").toString();
+        evaluate("Settings.serverUrl = 'http://127.0.0.1:1'");
+        QTRY_VERIFY(!evaluate("Api.online").toBool());
+        evaluate("Settings.serverUrl = ''");
+        QTRY_VERIFY(evaluate("Api.online").toBool());
+        QCOMPARE(evaluate("Api.baseUrl").toString(), url);
+        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "today"));
+        QTRY_VERIFY(evaluate("list?.rows?.length > 0").toBool());
     }
 
     void undoReachesBackPastTheLastMessage() {

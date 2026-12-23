@@ -103,7 +103,7 @@ public class ActivityTimeService {
     public String categoryOf(Activity activity) {
         return activity.domain() != null
             ? categories.categoryForDomain(activity.domain())
-            : categories.categoryForBundle(activity.bundleId());
+            : categories.categoryForBundle(activity.bundleId() != null ? activity.bundleId() : activity.appName());
     }
 
     private static Map<Activity, Long> millisPerActivity(List<Span> spans) {

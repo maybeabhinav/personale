@@ -55,7 +55,7 @@ Page {
         Layout.fillWidth: true
         title: "Apps & websites"
         spacing: 2
-        actions: Field { id: filter; glyph: "search"; placeholderText: "Filter"; implicitWidth: 200; implicitHeight: 28; Accessible.name: "Filter" }
+        actions: Field { id: filter; glyph: "search"; placeholderText: "Filter"; implicitWidth: Math.min(200, root.width * 0.35); implicitHeight: 28; Accessible.name: "Filter" }
         Repeater {
             model: root.rows
             RowLayout {
@@ -73,6 +73,7 @@ Page {
                 Label { text: Format.duration(row.modelData.seconds); color: Theme.muted }
                 Picker {
                     swatches: true
+                    implicitWidth: root.width > 560 ? 180 : 130
                     model: root.options
                     currentIndex: Session.categoryNames.indexOf(row.modelData.category)
                     Accessible.name: "Category of " + Session.appName(row.modelData)

@@ -102,7 +102,7 @@ public class InsightsService {
             trend.stream().mapToLong(DailyTrendPoint::productiveSeconds).sum(),
             trend.stream().mapToLong(DailyTrendPoint::contextSwitches).sum(),
             heatmap, dayOfWeek(from, trend), trend,
-            topDistractions(days.subList((int) Math.max(0, length - 7), (int) length), productive),
+            topDistractions(days, productive),
             longest, categoryBreakdown(days), categoryBreakdown(before), streaks(trend));
     }
 

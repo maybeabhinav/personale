@@ -38,7 +38,7 @@ T.Popup {
         MenuRow { visible: !!root.item.ruleId; glyph: "trash-2"; text: "Remove rule “" + (root.item.keyword ?? "") + "”"; onClicked: root.run(() => Session.deleteRule(Session.clientRules.find(rule => rule.id === root.item.ruleId))) }
         MenuRow { glyph: "tag"; text: "Change category…"; onClicked: root.run(() => Session.categoryRequested(root.item)) }
         Rectangle { width: parent.width; height: 1; color: Theme.strongBorder; opacity: 0.4 }
-        MenuRow { glyph: "eye-off"; text: "Stop recording titles"; onClicked: root.run(() => Session.recordTitles(root.item, false)) }
-        MenuRow { visible: root.canExclude; glyph: "monitor-off"; text: "Do not record this app"; onClicked: root.run(() => Session.ignoreApp(root.item, true)) }
+        MenuRow { glyph: "eye-off"; text: Session.isUntitled(root.item) ? "Record titles again" : "Stop recording titles"; onClicked: root.run(() => Session.recordTitles(root.item, Session.isUntitled(root.item))) }
+        MenuRow { visible: root.canExclude; glyph: "monitor-off"; text: Session.isIgnored(root.item) ? "Record this app again" : "Do not record this app"; onClicked: root.run(() => Session.ignoreApp(root.item, !Session.isIgnored(root.item))) }
     }
 }

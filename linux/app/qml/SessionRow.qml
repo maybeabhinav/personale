@@ -37,6 +37,6 @@ T.AbstractButton {
             }
         }
         Label { text: row.session.startTime + " – " + row.session.endTime; color: Theme.muted }
-        Label { Layout.preferredWidth: 60; horizontalAlignment: Text.AlignRight; text: Format.duration(row.session.durationSeconds); color: Theme.soft }
+        Label { Layout.preferredWidth: 70; horizontalAlignment: Text.AlignRight; text: Format.duration(row.session.durationSeconds); color: Theme.soft }
     }
 }

@@ -65,7 +65,7 @@ Rectangle {
             fill: row.tint
         }
         Label {
-            Layout.preferredWidth: 60
+            Layout.preferredWidth: 70
             horizontalAlignment: Text.AlignRight
             text: row.trailing
             color: Theme.soft

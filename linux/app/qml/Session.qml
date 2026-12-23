@@ -11,6 +11,8 @@ Item {
     property date clock: new Date()
     readonly property string internalClient: "Internal"
 
+    readonly property bool rulesReady: rulesQuery.ready
+    readonly property var untitled: (trackingQuery.data ?? []).filter(rule => !rule.trackTitles)
     readonly property bool hasNoRules: rulesQuery.ready && clientRules.length === 0
     readonly property var clientRules: rulesQuery.data ?? []
     readonly property var categoryNames: (categoriesQuery.data ?? []).map(category => category.name)
@@ -30,9 +32,10 @@ Item {
     signal menuRequested(var item)
     signal activityRequested(string start)
 
-    Query { id: rulesQuery; path: "/api/clients/rules" }
-    Query { id: categoriesQuery; path: "/api/categories" }
-    Query { id: monthQuery; path: session.range("/api/clients/report", session.lastMonth().from, session.today) }
+    Query { id: trackingQuery; live: false; path: "/api/tracking-rules" }
+    Query { id: rulesQuery; live: false; path: "/api/clients/rules" }
+    Query { id: categoriesQuery; live: false; path: "/api/categories" }
+    Query { id: monthQuery; live: false; path: session.range("/api/clients/report", session.lastMonth().from, session.today) }
 
     onTodayChanged: if (followToday) date = today
     onDateChanged: followToday = date === today
@@ -165,8 +168,16 @@ Item {
         })
     }
 
+    function isIgnored(item) { return Settings.ignoredApps.includes(item.bundleId || item.app) }
+
+    function isUntitled(item) {
+        const name = (target(item).name ?? "").toLowerCase()
+        return untitled.some(rule => rule.appName.toLowerCase() === name && (rule.source === "browser") === !!item.domain)
+    }
+
     function ignoreApp(item, ignored) {
         const id = item.bundleId || item.app
+        if (isIgnored(item) === ignored) return
         const before = [...Settings.ignoredApps]
         Settings.ignoredApps = ignored ? [...Settings.ignoredApps, id] : Settings.ignoredApps.filter(other => other !== id)
         if (Settings.ignoredApps.includes(id) !== ignored) return

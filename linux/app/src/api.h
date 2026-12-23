@@ -33,6 +33,7 @@ public:
                           const QJSValue &callback = {});
     Q_INVOKABLE void ask(const QString &method, const QString &path, const QVariant &body, const QJSValue &callback);
     Q_INVOKABLE void refresh();
+    Q_INVOKABLE void refreshLive();
 
     struct Entry {
         QByteArray raw;
@@ -54,6 +55,7 @@ private:
                   bool isWrite);
     QNetworkRequest request(const QString &path) const;
     void setOnline(bool online);
+    void probe();
     void deliver(const QString &path, const QString &error);
 
     QNetworkAccessManager m_network;
@@ -73,8 +75,11 @@ class Query : public QObject {
     Q_PROPERTY(QVariant data READ data NOTIFY dataChanged)
     Q_PROPERTY(bool ready READ ready NOTIFY dataChanged)
     Q_PROPERTY(QString error READ error NOTIFY errorChanged)
+    Q_PROPERTY(bool live MEMBER live)
 
 public:
+    bool live = true;
+
     explicit Query(QObject *parent = nullptr);
     ~Query() override;
 

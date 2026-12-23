@@ -15,7 +15,7 @@ Item {
         return { block: block, start: start, end: end }
     })
     readonly property real now: isToday ? offset(Qt.formatTime(Session.clock, "HH:mm")) : 0
-    readonly property real first: Math.floor(spans.length ? spans[0].start : offset("09:00"))
+    readonly property real first: Math.floor(Math.min(spans.length ? spans[0].start : offset("09:00"), isToday ? now : 24))
     readonly property real last: Math.min(24, Math.max(first + 8, Math.ceil(Math.max(now, ...spans.map(span => span.end)))))
     readonly property int step: (last - first) * 56 > width ? ((last - first) * 28 > width ? 4 : 2) : 1
 

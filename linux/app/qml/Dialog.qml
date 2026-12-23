@@ -12,8 +12,14 @@ T.Dialog {
     modal: true
     focus: true
     padding: 20
-    implicitHeight: column.implicitHeight + topPadding + bottomPadding
-    contentItem: ColumnLayout { id: column; spacing: 14 }
+    height: Math.min(column.implicitHeight + topPadding + bottomPadding, parent.height - 24)
+    contentItem: Flickable {
+        contentHeight: column.implicitHeight
+        boundsBehavior: Flickable.StopAtBounds
+        clip: contentHeight > height
+        T.ScrollBar.vertical: ScrollThumb {}
+        ColumnLayout { id: column; width: parent.width - (parent.parent.clip ? 12 : 0); spacing: 14 }
+    }
     background: Rectangle { color: Theme.card; border.color: Theme.strongBorder; radius: 12 }
     T.Overlay.modal: Rectangle { color: "#99000000" }
 }

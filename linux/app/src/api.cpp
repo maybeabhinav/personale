@@ -12,6 +12,7 @@ namespace {
 
 constexpr int maxCacheEntries = 200;
 constexpr int retryMs = 2000;
+constexpr int longestRetryMs = 10000;
 constexpr int readTimeoutMs = 15000;
 constexpr int writeTimeoutMs = 180000;
 
@@ -27,8 +28,9 @@ bool isUnreachable(QNetworkReply *reply) {
 } // namespace
 
 Api::Api(QObject *parent) : QObject(parent) {
+    m_retry.setSingleShot(true);
     m_retry.setInterval(retryMs);
-    connect(&m_retry, &QTimer::timeout, this, &Api::refresh);
+    connect(&m_retry, &QTimer::timeout, this, &Api::probe);
 }
 
 Api *Api::instance() {
@@ -51,6 +53,7 @@ void Api::setBaseUrl(const QString &url) {
         return;
     m_baseUrl = clean;
     m_cache.clear();
+    m_refetch.clear();
     emit baseUrlChanged();
     refresh();
 }
@@ -112,15 +115,39 @@ void Api::refresh() {
         fetch(path);
 }
 
+void Api::refreshLive() {
+    if (!m_online)
+        return;
+    QSet<QString> paths;
+    for (Query *query : std::as_const(m_queries))
+        if (query->live)
+            paths.insert(query->path());
+    for (const QString &path : std::as_const(paths))
+        fetch(path);
+}
+
+void Api::probe() {
+    QNetworkReply *reply = m_network.get(request("/api/health"));
+    connect(reply, &QNetworkReply::finished, this, [this, reply] {
+        reply->deleteLater();
+        setOnline(!isUnreachable(reply));
+    });
+}
+
 void Api::setOnline(bool online) {
-    if (online)
+    if (online) {
         m_retry.stop();
-    else if (!m_retry.isActive())
+        m_retry.setInterval(retryMs);
+    } else if (!m_retry.isActive()) {
         m_retry.start();
+        m_retry.setInterval(std::min(2 * m_retry.interval(), longestRetryMs));
+    }
     if (online == m_online)
         return;
     m_online = online;
     emit onlineChanged();
+    if (online)
+        refresh();
 }
 
 void Api::send(const QString &method, const QString &path, const QVariant &body, const QJSValue &callback) {

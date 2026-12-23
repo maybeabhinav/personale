@@ -4,6 +4,8 @@ import QtQuick.Layouts
 Page {
     id: root
     maximumWidth: 720
+    readonly property bool isBlank: !FocusTimer.ready
+    readonly property var past: FocusTimer.sessions.filter(session => session.status !== "running")
     readonly property var done: FocusTimer.sessions.filter(session => session.status === "completed")
 
     function start() { FocusTimer.start(goal.text, Settings.focusMinutes); goal.text = "" }
@@ -80,20 +82,20 @@ Page {
         title: "Today"
         spacing: 2
         Repeater {
-            model: FocusTimer.sessions.filter(session => session.status !== "running")
+            model: root.past
             RowLayout {
-                id: past
+                id: entry
                 required property var modelData
                 readonly property bool isDone: modelData.status === "completed"
                 Layout.fillWidth: true
                 Layout.preferredHeight: 34
                 spacing: 12
-                Icon { name: past.isDone ? "circle-check" : "x"; color: past.isDone ? Theme.success : Theme.muted }
-                Label { Layout.fillWidth: true; text: past.modelData.goal; color: past.isDone ? Theme.text : Theme.muted }
-                Label { text: Qt.formatTime(new Date(past.modelData.startedAt), "HH:mm"); color: Theme.muted }
-                Label { Layout.preferredWidth: 60; horizontalAlignment: Text.AlignRight; text: Format.duration(past.modelData.durationSeconds); color: Theme.soft }
+                Icon { name: entry.isDone ? "circle-check" : "x"; color: entry.isDone ? Theme.success : Theme.muted }
+                Label { Layout.fillWidth: true; text: entry.modelData.goal; color: entry.isDone ? Theme.text : Theme.muted }
+                Label { text: Qt.formatTime(new Date(entry.modelData.startedAt), "HH:mm"); color: Theme.muted }
+                Label { Layout.preferredWidth: 70; horizontalAlignment: Text.AlignRight; text: Format.duration(entry.modelData.durationSeconds); color: Theme.soft }
             }
         }
-        EmptyState { visible: root.done.length === 0; title: "No focus sessions yet"; minimumHeight: 80 }
+        EmptyState { visible: FocusTimer.ready && root.past.length === 0; title: "No focus sessions yet"; minimumHeight: 80 }
     }
 }

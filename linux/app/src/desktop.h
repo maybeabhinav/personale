@@ -2,6 +2,7 @@
 
 #include <QHash>
 #include <QObject>
+#include <QTimer>
 #include <QVariantMap>
 #include <functional>
 #include <qqmlregistration.h>
@@ -28,7 +29,6 @@ public:
     bool hasT3Code() const;
     void setAutostart(bool enabled);
 
-    Q_INVOKABLE void refresh();
     Q_INVOKABLE void startTracker() { systemctl({"start", trackerUnit}); }
     Q_INVOKABLE void stopTracker() { systemctl({"stop", trackerUnit}); }
     Q_INVOKABLE void startBackend() { systemctl({"restart", backendUnit}); }
@@ -36,6 +36,10 @@ public:
     Q_INVOKABLE void openUrl(const QString &url);
     Q_INVOKABLE void copy(const QString &text);
     Q_INVOKABLE QVariantMap app(const QString &id, const QString &name);
+
+public slots:
+    void refresh();
+    void refreshSoon() { m_soon.start(); }
 
 signals:
     void servicesChanged();
@@ -53,5 +57,7 @@ private:
 
     State m_tracker, m_backend;
     int m_busy = 0;
+    bool m_indexed = false;
+    QTimer m_soon;
     QHash<QString, QVariantMap> m_applications;
 };

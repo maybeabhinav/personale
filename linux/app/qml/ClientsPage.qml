@@ -55,7 +55,7 @@ Page {
             hint: Session.clientRules.length || ""
             spacing: 14
             actions: [
-                Field { id: filter; glyph: "search"; placeholderText: "Filter"; implicitWidth: 180; implicitHeight: 28; Accessible.name: "Filter rules" },
+                Field { id: filter; glyph: "search"; placeholderText: "Filter"; implicitWidth: Math.min(180, root.width * 0.3); implicitHeight: 28; Accessible.name: "Filter rules" },
                 AppButton { text: "Add rule"; glyph: "plus"; implicitHeight: 28; onClicked: Session.assignRequested({ app: "", detail: "" }) }
             ]
             Repeater {
@@ -66,7 +66,7 @@ Page {
                     Layout.fillWidth: true
                     spacing: 12
                     Rectangle { Layout.alignment: Qt.AlignTop; Layout.topMargin: 9; width: 8; height: 8; radius: 4; color: Session.clientColor(group.modelData.client) }
-                    Label { Layout.alignment: Qt.AlignTop; Layout.topMargin: 5; Layout.preferredWidth: 110; text: group.modelData.client; font.weight: Font.Medium }
+                    Label { Layout.alignment: Qt.AlignTop; Layout.topMargin: 5; Layout.preferredWidth: Math.min(110, root.width * 0.2); text: group.modelData.client; font.weight: Font.Medium }
                     Flow {
                         Layout.fillWidth: true
                         spacing: 6

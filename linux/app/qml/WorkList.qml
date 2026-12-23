@@ -73,7 +73,7 @@ Card {
         onClicked: root.showsSmall = true
     }
     EmptyState {
-        visible: root.rows.length === 0 && root.hidden.length === 0
+        visible: title !== "" && root.rows.length === 0 && root.hidden.length === 0
         title: root.client ? (matched.ready ? "Nothing recorded" : "") : root.report ? "All time has a client" : ""
     }
     Flow {

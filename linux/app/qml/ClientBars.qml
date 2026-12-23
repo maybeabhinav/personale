@@ -48,7 +48,7 @@ Card {
                     spacing: 12
                     Label { Layout.fillWidth: true; text: entry.modelData.name; color: entry.modelData.name === "No client" ? Theme.muted : Theme.text }
                     Label { text: Format.percent(entry.modelData.seconds, root.report.totalSeconds); color: Theme.muted }
-                    Label { Layout.preferredWidth: 60; horizontalAlignment: Text.AlignRight; text: Format.duration(entry.modelData.seconds); color: Theme.soft }
+                    Label { Layout.preferredWidth: 70; horizontalAlignment: Text.AlignRight; text: Format.duration(entry.modelData.seconds); color: Theme.soft }
                 }
                 Bar { Layout.fillWidth: true; Layout.leftMargin: 8; Layout.rightMargin: 8; value: entry.modelData.seconds / root.longest; fill: entry.modelData.color }
             }

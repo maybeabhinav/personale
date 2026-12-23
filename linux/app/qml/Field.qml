@@ -16,6 +16,10 @@ T.TextField {
     selectionColor: Theme.primary
     selectedTextColor: Theme.primaryInk
     selectByMouse: true
+    Keys.onEscapePressed: event => {
+        event.accepted = glyph === "search"
+        if (event.accepted) { text = ""; focus = false }
+    }
     background: Rectangle {
         radius: Theme.controlRadius
         color: Theme.raised

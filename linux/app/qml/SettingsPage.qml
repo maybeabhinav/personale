@@ -4,9 +4,7 @@ import QtQuick.Layouts
 Page {
     id: root
     maximumWidth: 720
-    readonly property var hidden: (rulesQuery.data ?? []).filter(rule => !rule.trackTitles)
-
-    Query { id: rulesQuery; path: "/api/tracking-rules" }
+    readonly property var hidden: Session.untitled
 
     PageHeader { title: "Settings" }
 
@@ -19,7 +17,7 @@ Page {
             help: "Work after midnight counts for the day before, until this time."
             Picker {
                 implicitWidth: 100
-                model: Array.from({ length: 13 }, (_, hour) => ({ label: String(hour).padStart(2, "0") + ":00", value: hour }))
+                model: Array.from({ length: 24 }, (_, hour) => ({ label: String(hour).padStart(2, "0") + ":00", value: hour }))
                 currentIndex: Settings.dayStartHour
                 Accessible.name: "Day starts at"
                 onActivated: Settings.dayStartHour = currentValue
@@ -115,7 +113,7 @@ Page {
         SettingRow {
             label: "Clients"
             help: "Decide which time belongs to which client."
-            Label { text: Format.plural(Session.clientRules.length, "rule", "rules"); color: Theme.muted }
+            Label { visible: Session.rulesReady; text: Format.plural(Session.clientRules.length, "rule", "rules"); color: Theme.muted }
             AppButton { text: "Open"; onClicked: Session.show("clients") }
         }
         SettingRow {
@@ -139,10 +137,11 @@ Page {
             id: server
             property bool editing: false
             label: "Server"
-            help: editing ? "Your activity is read from this address. The server has no login, so use only a machine you trust." : Api.baseUrl
+            help: editing ? "Your activity is read from this address. The server has no login, so use only a machine you trust. The tracker keeps its own address." : Api.baseUrl
             Label { visible: !server.editing; text: Api.online ? "Connected" : "Not reachable"; color: Api.online ? Theme.success : Theme.destructive }
             AppButton { visible: !server.editing; text: "Change"; onClicked: { address.text = Api.baseUrl; server.editing = true; address.forceActiveFocus() } }
-            Field { id: address; visible: server.editing; implicitWidth: 220; Accessible.name: "Server address"; onAccepted: useAddress.clicked() }
+            Field { id: address; visible: server.editing; implicitWidth: 220; Accessible.name: "Server address"; onAccepted: useAddress.clicked(); Keys.onEscapePressed: server.editing = false }
+            AppButton { visible: server.editing; text: "Cancel"; quiet: true; onClicked: server.editing = false }
             AppButton { id: useAddress; visible: server.editing; text: "Use"; primary: true; onClicked: { Settings.serverUrl = address.text; server.editing = false } }
         }
         SettingRow {

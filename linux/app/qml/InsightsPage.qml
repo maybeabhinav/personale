@@ -213,7 +213,7 @@ Page {
                     Label { Layout.preferredWidth: 120; text: part.modelData.category }
                     Bar { Layout.fillWidth: true; value: part.modelData.totalSeconds / mix.rows[0].totalSeconds; fill: Theme.category(part.modelData.category) }
                     Label { visible: mix.comparable; Layout.preferredWidth: 32; horizontalAlignment: Text.AlignRight; text: part.change > 0 ? "+" + part.change : part.change === 0 ? "–" : "−" + -part.change; color: Theme.muted }
-                    Label { Layout.preferredWidth: 60; horizontalAlignment: Text.AlignRight; text: Format.duration(part.modelData.totalSeconds); color: Theme.soft }
+                    Label { Layout.preferredWidth: 70; horizontalAlignment: Text.AlignRight; text: Format.duration(part.modelData.totalSeconds); color: Theme.soft }
                 }
             }
             Item { Layout.fillHeight: true }
@@ -241,9 +241,10 @@ Page {
                         anchors.rightMargin: 8
                         spacing: 10
                         Rectangle { width: 8; height: 8; radius: 4; color: Theme.category(longest.modelData.category) }
-                        Label { Layout.fillWidth: true; text: longest.modelData.category }
+                        Label { Layout.fillWidth: true; text: longest.modelData.label ? Session.appName({ app: longest.modelData.label }) : longest.modelData.category }
+                        Label { visible: root.width > 480; text: longest.modelData.category; color: Theme.muted; font.pixelSize: Theme.small }
                         Label { text: Format.shortDate(longest.modelData.date) + ", " + longest.modelData.startTime; color: Theme.muted }
-                        Label { Layout.preferredWidth: 60; horizontalAlignment: Text.AlignRight; text: Format.duration(longest.modelData.durationSeconds); color: Theme.soft }
+                        Label { Layout.preferredWidth: 70; horizontalAlignment: Text.AlignRight; text: Format.duration(longest.modelData.durationSeconds); color: Theme.soft }
                     }
                 }
             }

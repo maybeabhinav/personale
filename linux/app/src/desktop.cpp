@@ -3,6 +3,7 @@
 #include <QClipboard>
 #include <QDBusConnection>
 #include <QDBusMessage>
+#include <QDBusPendingCall>
 #include <QDesktopServices>
 #include <QDir>
 #include <QDirIterator>
@@ -68,7 +69,18 @@ QString readable(const QString &name) {
 
 } // namespace
 
-Desktop::Desktop(QObject *parent) : QObject(parent) { refresh(); }
+Desktop::Desktop(QObject *parent) : QObject(parent) {
+    constexpr auto systemd = "org.freedesktop.systemd1";
+    m_soon.setSingleShot(true);
+    m_soon.setInterval(200);
+    connect(&m_soon, &QTimer::timeout, this, &Desktop::refresh);
+    QDBusConnection bus = QDBusConnection::sessionBus();
+    bus.asyncCall(QDBusMessage::createMethodCall(systemd, "/org/freedesktop/systemd1", "org.freedesktop.systemd1.Manager", "Subscribe"));
+    for (const char *unit : {"personale_2dtracker_2eservice", "personale_2dbackend_2eservice"})
+        bus.connect(systemd, QString("/org/freedesktop/systemd1/unit/") + unit, "org.freedesktop.DBus.Properties",
+                    "PropertiesChanged", this, SLOT(refreshSoon()));
+    refresh();
+}
 
 void Desktop::run(const QStringList &arguments, const Done &done) {
     auto *process = new QProcess(this);
@@ -153,8 +165,9 @@ void Desktop::indexApplications() {
 }
 
 QVariantMap Desktop::app(const QString &id, const QString &name) {
-    if (m_applications.isEmpty())
+    if (!m_indexed)
         indexApplications();
+    m_indexed = true;
     for (const QString &key : {id.toLower(), name.toLower()})
         if (const auto it = m_applications.constFind(key); it != m_applications.constEnd())
             return *it;

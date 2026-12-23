@@ -5,6 +5,7 @@ import QtQuick.Templates as T
 Item {
     id: root
     property string mode: "day"
+    property string pane: "log"
     property string selected
     readonly property bool wide: width > 900
     readonly property var sessions: sessionsQuery.data ?? []
@@ -55,6 +56,12 @@ Item {
                 value: root.mode
                 onPicked: value => root.mode = value
             }
+            Segmented {
+                visible: !root.wide && root.mode === "day" && !root.session
+                options: [{ label: "Log", value: "log" }, { label: "Sessions", value: "sessions" }]
+                value: root.pane
+                onPicked: value => root.pane = value
+            }
             DateNavigator { app: Session; step: root.dateStep }
         }
 
@@ -85,12 +92,12 @@ Item {
             spacing: Theme.gap
 
             Card {
-                visible: root.wide || !root.session
+                visible: root.wide || !root.session && root.pane === "log"
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 title: root.session ? root.session.startTime + " – " + root.session.endTime : "Everything recorded"
                 hint: logQuery.ready ? Format.plural(root.log.length, "entry", "entries") : ""
-                actions: Field { id: filter; glyph: "search"; placeholderText: "Filter"; implicitWidth: 200; implicitHeight: 28; Accessible.name: "Filter"; Keys.onEscapePressed: { text = ""; root.forceActiveFocus() } }
+                actions: Field { id: filter; glyph: "search"; placeholderText: "Filter"; implicitWidth: Math.min(200, root.width * 0.3); implicitHeight: 28; Accessible.name: "Filter" }
 
                 ListView {
                     id: logList
@@ -138,8 +145,8 @@ Item {
                             spacing: 12
                             Label { text: entry.modelData.time.slice(0, 5); color: Theme.muted }
                             Rectangle { width: 8; height: 8; radius: 4; color: entry.isAway ? "transparent" : Theme.category(entry.modelData.category); border.width: entry.isAway ? 1 : 0; border.color: Theme.strongBorder }
-                            Label { Layout.preferredWidth: 130; text: entry.isAway ? "Away" : Session.appName(entry.item); color: entry.isAway ? Theme.muted : Theme.text }
-                            Label { Layout.fillWidth: true; text: entry.isAway ? "" : Session.title(entry.item); color: Theme.soft }
+                            Label { visible: root.width > 480 || entry.isAway; Layout.preferredWidth: Math.min(130, root.width * 0.24); text: entry.isAway ? "Away" : Session.appName(entry.item); color: entry.isAway ? Theme.muted : Theme.text }
+                            Label { Layout.fillWidth: true; text: entry.isAway ? "" : root.width > 480 ? Session.title(entry.item) : Session.title(entry.item) || Session.appName(entry.item); color: Theme.soft }
                             Rectangle { visible: !!entry.modelData.client; width: 6; height: 6; radius: 3; color: Session.clientColor(entry.modelData.client) }
                             Label { visible: root.width > 640; Layout.preferredWidth: 90; text: entry.modelData.client ?? ""; color: Theme.muted }
                             Label { Layout.preferredWidth: 56; horizontalAlignment: Text.AlignRight; text: Format.duration(entry.modelData.seconds); color: Theme.muted }
@@ -150,7 +157,7 @@ Item {
             }
 
             Flickable {
-                visible: root.wide || root.session !== undefined
+                visible: root.wide || root.session !== undefined || root.pane === "sessions"
                 Layout.fillHeight: true
                 Layout.fillWidth: !root.wide
                 Layout.preferredWidth: 400

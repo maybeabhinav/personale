@@ -10,6 +10,8 @@ Dialog {
     property var preview: ({})
     property bool onlyApp: false
     property bool picked: false
+    property int asked: 0
+    readonly property bool isGeneral: appLimit === ""
     readonly property string appLimit: item.domain || item.bundleId || item.app || ""
     readonly property var suggestions: Session.clients.filter(name => name.toLowerCase().includes(clientField.text.trim().toLowerCase())
         && name !== clientField.text.trim()).slice(0, 5)
@@ -21,6 +23,7 @@ Dialog {
         customField.text = ""
         clientField.text = item.newClient ?? ""
         projectField.text = ""
+        preview = {}
         onlyApp = false
         picked = false
         problem.text = ""
@@ -36,7 +39,9 @@ Dialog {
     function loadPreview() {
         const candidates = [...new Set([...keywords, customField.text.trim()])].filter(word => word.length >= 2)
         if (!visible || candidates.length === 0) return
+        const request = ++asked
         Session.preview(candidates.map(rule), answers => {
+            if (request !== asked) return
             const found = {}
             for (const answer of answers) found[answer.keyword] = answer
             preview = found
@@ -62,8 +67,8 @@ Dialog {
     ColumnLayout {
         spacing: 2
         Layout.fillWidth: true
-        Label { Layout.fillWidth: true; text: Session.title(root.item) || Session.appName(root.item); font.pixelSize: 15; font.weight: Font.DemiBold }
-        Label { Layout.fillWidth: true; text: Session.appName(root.item) + (root.item.seconds ? "  ·  " + Format.duration(root.item.seconds) : "") + (root.item.client ? "  ·  Now " + root.item.client : ""); color: Theme.muted }
+        Label { Layout.fillWidth: true; text: root.isGeneral ? "New client rule" : Session.title(root.item) || Session.appName(root.item); font.pixelSize: 15; font.weight: Font.DemiBold }
+        Label { Layout.fillWidth: true; visible: !root.isGeneral; text: Session.appName(root.item) + (root.item.seconds ? "  ·  " + Format.duration(root.item.seconds) : "") + (root.item.client ? "  ·  Now " + root.item.client : ""); color: Theme.muted }
     }
 
     ColumnLayout {
@@ -129,7 +134,7 @@ Dialog {
             Field {
                 id: customField
                 Layout.fillWidth: true
-                placeholderText: "Other words"
+                placeholderText: root.keywords.length ? "Other words" : "For example a project name"
                 Accessible.name: "Other words"
                 onTextEdited: { root.keyword = text; later.restart() }
                 onAccepted: root.save()
@@ -146,6 +151,7 @@ Dialog {
     }
 
     RowLayout {
+        visible: !root.isGeneral
         Layout.fillWidth: true
         Label { Layout.fillWidth: true; text: "Only in " + Session.appName(root.item); color: Theme.soft }
         Toggle { checked: root.onlyApp; Accessible.name: "Only in this app"; onToggled: { root.onlyApp = checked; root.loadPreview() } }

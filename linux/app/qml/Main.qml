@@ -38,7 +38,7 @@ T.ApplicationWindow {
             placeholder: "Assign “" + (Session.title(item) || Session.appName(item)) + "” to…",
             createLabel: "New client “%1”",
             options: [...Session.clients.map(name => ({ label: name, value: name, color: Session.clientColor(name) })),
-                      ...(Session.clients.includes(Session.internalClient) ? [] : [{ label: Session.internalClient, value: Session.internalClient, detail: "Not client work" }])],
+                      ...(Session.clients.includes(Session.internalClient) ? [] : [{ label: Session.internalClient, value: Session.internalClient, color: Theme.strongBorder, detail: "Not client work" }])],
             handler: client => Session.assignClient(item, client)
         })
     }
@@ -111,7 +111,7 @@ T.ApplicationWindow {
     }
     Connections { target: FocusTimer; function onFinished() { if (!win.visible) Qt.quit() } }
 
-    Timer { interval: 20000; repeat: true; running: win.active; onTriggered: win.refresh() }
+    Timer { interval: 20000; repeat: true; running: win.active; onTriggered: { Session.tick(); Settings.reload(); Api.refreshLive() } }
 
     Shortcut { sequence: "Ctrl+K"; onActivated: win.openPalette() }
     Repeater {
@@ -137,7 +137,7 @@ T.ApplicationWindow {
     Shortcut { sequence: "Ctrl+Q"; onActivated: Qt.quit() }
     Shortcut { sequence: "Ctrl+W"; onActivated: win.close() }
     Shortcut { sequence: "Ctrl+Z"; enabled: !win.typing; onActivated: toast.undoLast() }
-    Shortcut { sequence: "Ctrl+Return"; enabled: Api.online && !assignDialog.visible; onActivated: FocusTimer.toggle() }
+    Shortcut { sequence: "Ctrl+Return"; enabled: Api.online && !assignDialog.visible; onActivated: win.page === "focus" && !FocusTimer.active ? win.view.start() : FocusTimer.toggle() }
     Shortcut { sequences: ["?", "Ctrl+?", "F1"]; enabled: !win.typing; onActivated: shortcuts.open() }
     Shortcut { sequences: ["Left", "["]; enabled: !win.typing && !!win.view?.dateStep; onActivated: Session.moveDate(-win.view.dateStep) }
     Shortcut { sequences: ["Right", "]"]; enabled: !win.typing && !!win.view?.dateStep; onActivated: Session.moveDate(win.view.dateStep) }
@@ -170,7 +170,7 @@ T.ApplicationWindow {
                 Layout.fillHeight: true
                 focus: true
                 visible: !unreachable.visible
-                opacity: Api.online ? 1 : 0.55
+                opacity: Api.online || win.page === "settings" ? 1 : 0.55
                 source: win.page.charAt(0).toUpperCase() + win.page.slice(1) + "Page.qml"
             }
             EmptyState {
