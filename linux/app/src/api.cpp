@@ -225,6 +225,10 @@ void Query::setPath(const QString &path) {
         m_data = {};
         emit dataChanged();
     }
+    if (!m_error.isEmpty()) {
+        m_error.clear();
+        emit errorChanged();
+    }
     m_api->fetch(path);
 }
 

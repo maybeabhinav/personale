@@ -7,7 +7,10 @@ Page {
     readonly property var apps: query.data ?? []
     readonly property bool isBlank: !query.ready
     readonly property string problem: query.error
-    readonly property var options: Session.categoryNames.map(name => ({ label: name, value: name }))
+    readonly property var options: Session.categoryNames.map(name => ({
+                label: name,
+                value: name
+            }))
     readonly property var found: {
         const words = filter.text.trim().toLowerCase()
         return apps.filter(app => Session.appName(app).toLowerCase().includes(words))
@@ -21,21 +24,37 @@ Page {
         return Session.categoryNames.includes(category) ? category : ""
     }
 
-    function back() { filter.text = "" }
-    function focusFilter() { filter.forceActiveFocus() }
-
-    function acceptAll() {
-        const assignments = suggested.map(app => Object.assign({ category: guess(app) }, Session.target(app)))
-        Session.assignCategories(assignments, "Set " + Format.plural(assignments.length, "category", "categories"),
-            suggested.map(app => Object.assign({ category: "Other" }, Session.target(app))))
+    function back() {
+        filter.text = ""
+    }
+    function focusFilter() {
+        filter.forceActiveFocus()
     }
 
-    Query { id: query; live: false; path: Session.range("/api/clients/apps", Session.lastMonth().from, Session.today) }
+    function acceptAll() {
+        const assignments = suggested.map(app => Object.assign({
+                category: guess(app)
+            }, Session.target(app)))
+        Session.assignCategories(assignments, "Set " + Format.plural(assignments.length, "category", "categories"), suggested.map(app => Object.assign({
+                category: "Other"
+            }, Session.target(app))))
+    }
+
+    Query {
+        id: query
+        live: false
+        path: Session.range("/api/clients/apps", Session.lastMonth().from, Session.today)
+    }
 
     PageHeader {
         title: "Categories"
         detail: "Apps and websites, last 30 days"
-        AppButton { glyph: "chevron-left"; text: "Settings"; quiet: true; onClicked: Session.show("settings") }
+        AppButton {
+            glyph: "chevron-left"
+            text: "Settings"
+            quiet: true
+            onClicked: Session.show("settings")
+        }
     }
 
     Card {
@@ -50,7 +69,11 @@ Page {
                 text: root.suggested.slice(0, 4).map(app => Session.appName(app) + " → " + root.guess(app)).join(",  ") + (root.suggested.length > 4 ? "  and " + (root.suggested.length - 4) + " more" : "")
                 color: Theme.soft
             }
-            AppButton { text: "Accept " + Format.plural(root.suggested.length, "suggestion", "suggestions"); primary: true; onClicked: root.acceptAll() }
+            AppButton {
+                text: "Accept " + Format.plural(root.suggested.length, "suggestion", "suggestions")
+                primary: true
+                onClicked: root.acceptAll()
+            }
         }
     }
 
@@ -58,9 +81,25 @@ Page {
         Layout.fillWidth: true
         title: "Apps & websites"
         spacing: 2
-        actions: Field { id: filter; glyph: "search"; placeholderText: "Filter"; implicitWidth: Math.min(200, root.width * 0.35); implicitHeight: 28; Accessible.name: "Filter" }
+        actions: Field {
+            id: filter
+            glyph: "search"
+            placeholderText: "Filter"
+            implicitWidth: Math.min(200, root.width * 0.35)
+            implicitHeight: 28
+            Accessible.name: "Filter"
+        }
         Repeater {
-            model: [{ title: "Needs a category", name: "unsorted" }, { title: "Sorted", name: "sorted" }]
+            model: [
+                {
+                    title: "Needs a category",
+                    name: "unsorted"
+                },
+                {
+                    title: "Sorted",
+                    name: "sorted"
+                }
+            ]
             ColumnLayout {
                 id: group
                 required property var modelData
@@ -75,7 +114,10 @@ Page {
                     font.weight: Font.Medium
                 }
                 Repeater {
-                    model: Rows { keys: ["app", "bundleId", "domain"]; items: group.apps }
+                    model: Rows {
+                        keys: ["app", "bundleId", "domain"]
+                        items: group.apps
+                    }
                     RowLayout {
                         id: row
                         required property var modelData
@@ -87,21 +129,31 @@ Page {
                             label: Session.appName(row.modelData)
                             tint: Theme.category(row.modelData.category)
                         }
-                        Label { Layout.fillWidth: true; text: Session.appName(row.modelData) }
-                        Label { text: Format.duration(row.modelData.seconds); color: Theme.muted }
+                        Label {
+                            Layout.fillWidth: true
+                            text: Session.appName(row.modelData)
+                        }
+                        Label {
+                            text: Format.duration(row.modelData.seconds)
+                            color: Theme.muted
+                        }
                         Picker {
                             swatches: true
-                            implicitWidth: root.width > 560 ? 180 : 130
+                            implicitWidth: root.width > 560 ? 180 : 150
                             model: root.options
                             currentIndex: Session.categoryNames.indexOf(row.modelData.category)
                             Accessible.name: "Category of " + Session.appName(row.modelData)
-                            onActivated: if (currentValue !== row.modelData.category) Session.assignCategory(row.modelData, currentValue)
+                            onActivated: if (currentValue !== row.modelData.category)
+                                Session.assignCategory(row.modelData, currentValue)
                         }
                     }
                 }
             }
         }
-        EmptyState { visible: query.ready && root.found.length === 0; title: filter.text ? "No match" : "No apps yet" }
+        EmptyState {
+            visible: query.ready && root.found.length === 0
+            title: filter.text ? "No match" : "No apps yet"
+        }
     }
 
     Card {
@@ -120,8 +172,16 @@ Page {
                     required property string modelData
                     Layout.fillWidth: true
                     spacing: 8
-                    Rectangle { width: 8; height: 8; radius: 4; color: Theme.category(kind.modelData) }
-                    Label { Layout.fillWidth: true; text: kind.modelData }
+                    Rectangle {
+                        width: 8
+                        height: 8
+                        radius: 4
+                        color: Theme.category(kind.modelData)
+                    }
+                    Label {
+                        Layout.fillWidth: true
+                        text: kind.modelData
+                    }
                     Toggle {
                         checked: Session.focusCategories.includes(kind.modelData)
                         Accessible.name: kind.modelData + " counts as focus work"

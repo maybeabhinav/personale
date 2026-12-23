@@ -19,7 +19,8 @@ T.TextField {
     selectByMouse: true
     Keys.onEscapePressed: event => {
         event.accepted = leavesOnEscape
-        if (!leavesOnEscape) return
+        if (!leavesOnEscape)
+            return
         focus = false
     }
     background: Rectangle {

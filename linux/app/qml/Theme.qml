@@ -36,17 +36,39 @@ QtObject {
     readonly property int controlHeight: 32
 
     readonly property var categories: ({
-        "Code": "#7c5cfc", "Browsing": "#f5a623", "Communication": "#d64d8a", "Design": "#00ccbf",
-        "Writing": "#35a882", "Media": "#a3bf4b", "Utilities": "#6b7280", "Reading": "#3b82f6",
-        "Documenting": "#5bbd9a", "Learning": "#5aa2f7", "Email": "#e2719f", "Messaging": "#e88fb4",
-        "Meetings": "#c8577f", "In Person Meetings": "#b4567a", "Customer Support": "#d9738f",
-        "Admin": "#a3895d", "Finance": "#c2a14d", "Hiring": "#b88a6a", "Marketing": "#e0865a",
-        "Gaming": "#b565d8", "Entertainment": "#c58af0", "Break": "#7f9172"
-    })
+            "Code": "#7c5cfc",
+            "Browsing": "#f5a623",
+            "Communication": "#d64d8a",
+            "Design": "#00ccbf",
+            "Writing": "#35a882",
+            "Media": "#a3bf4b",
+            "Utilities": "#6b7280",
+            "Reading": "#3b82f6",
+            "Documenting": "#5bbd9a",
+            "Learning": "#5aa2f7",
+            "Email": "#e2719f",
+            "Messaging": "#e88fb4",
+            "Meetings": "#c8577f",
+            "In Person Meetings": "#b4567a",
+            "Customer Support": "#d9738f",
+            "Admin": "#a3895d",
+            "Finance": "#c2a14d",
+            "Hiring": "#b88a6a",
+            "Marketing": "#e0865a",
+            "Gaming": "#b565d8",
+            "Entertainment": "#c58af0",
+            "Break": "#7f9172"
+        })
     readonly property var clients: ["#7c5cfc", "#00ccbf", "#f5a623", "#d64d8a", "#3b82f6", "#35a882", "#e0865a", "#b565d8", "#5aa2f7", "#c2a14d", "#e2719f"]
 
-    function category(name) { return categories[name] ?? "#5b6372" }
+    function category(name) {
+        return categories[name] ?? "#5b6372"
+    }
 
-    function mix(share) { return Qt.rgba(background.r + (text.r - background.r) * share, background.g + (text.g - background.g) * share, background.b + (text.b - background.b) * share, 1) }
-    function fade(color, alpha) { return Qt.rgba(color.r, color.g, color.b, alpha) }
+    function mix(share) {
+        return Qt.rgba(background.r + (text.r - background.r) * share, background.g + (text.g - background.g) * share, background.b + (text.b - background.b) * share, 1)
+    }
+    function fade(color, alpha) {
+        return Qt.rgba(color.r, color.g, color.b, alpha)
+    }
 }

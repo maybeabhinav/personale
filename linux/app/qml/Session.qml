@@ -10,7 +10,12 @@ Item {
     property bool followToday: true
     property date clock: new Date()
     property var summaries: ({})
-    property var clientsView: ({ span: "month", anchor: "", client: "", project: undefined })
+    property var clientsView: ({
+            span: "month",
+            anchor: "",
+            client: "",
+            project: undefined
+        })
     property string summarizing
     property string writingSession
     readonly property string internalClient: "Internal"
@@ -23,7 +28,8 @@ Item {
     readonly property var focusCategories: (categoriesQuery.data ?? []).filter(category => category.focus).map(category => category.name)
     readonly property var clients: {
         const names = (monthQuery.data?.clients ?? []).map(entry => entry.client)
-        for (const rule of clientRules) names.push(rule.client)
+        for (const rule of clientRules)
+            names.push(rule.client)
         return [...new Set(names)].filter(name => name !== internalClient)
     }
     readonly property var sortedClients: [...clients].sort()
@@ -43,39 +49,81 @@ Item {
     signal clientRenamed(string from, string to)
     signal activityRequested(string start)
 
-    Query { id: trackingQuery; live: false; path: "/api/tracking-rules" }
-    Query { id: rulesQuery; live: false; path: "/api/clients/rules" }
-    Query { id: categoriesQuery; live: false; path: "/api/categories" }
-    Query { id: monthQuery; live: false; path: session.range("/api/clients/report", session.lastMonth().from, session.today) }
+    Query {
+        id: trackingQuery
+        live: false
+        path: "/api/tracking-rules"
+    }
+    Query {
+        id: rulesQuery
+        live: false
+        path: "/api/clients/rules"
+    }
+    Query {
+        id: categoriesQuery
+        live: false
+        path: "/api/categories"
+    }
+    Query {
+        id: monthQuery
+        live: false
+        path: session.range("/api/clients/report", session.lastMonth().from, session.today)
+    }
 
     Timer {
         interval: 1500
         running: Api.online
-        onTriggered: Api.ask("GET", session.range("/api/clients/report", session.lastYear().from, session.today, { unmatchedLimit: 0 }), undefined, () => {})
+        onTriggered: Api.ask("GET", session.range("/api/clients/report", session.lastYear().from, session.today, {
+            unmatchedLimit: 0
+        }), undefined, () => {})
     }
 
-    onTodayChanged: if (followToday) date = today
+    onTodayChanged: if (followToday)
+        date = today
     onDateChanged: followToday = date === today
 
     onClientsReadyChanged: Qt.callLater(numberClients)
     onClientsChanged: Qt.callLater(numberClients)
 
     function numberClients() {
-        if (!clientsReady || Settings.problem) return
+        if (!clientsReady || Settings.problem)
+            return
         const added = clients.filter(name => !Settings.clientOrder.includes(name))
-        if (added.length) Settings.clientOrder = [...Settings.clientOrder, ...added]
+        if (added.length)
+            Settings.clientOrder = [...Settings.clientOrder, ...added]
     }
 
-    function tick() { clock = new Date() }
+    function tick() {
+        clock = new Date()
+    }
 
-    function lastYear() { return { from: Format.addDays(today, -365), to: today } }
+    function lastYear() {
+        return {
+            from: Format.addDays(today, -365),
+            to: today
+        }
+    }
 
-    function lastMonth() { return { from: Format.addDays(today, -29), to: today } }
+    function lastMonth() {
+        return {
+            from: Format.addDays(today, -29),
+            to: today
+        }
+    }
 
-    function day(path) { return path + Format.query({ date: date, dayStartHour: Settings.dayStartHour }) }
+    function day(path) {
+        return path + Format.query({
+            date: date,
+            dayStartHour: Settings.dayStartHour
+        })
+    }
 
     function range(path, from, to, extra) {
-        return path + Format.query(Object.assign({ from: from, to: to, dayStartHour: Settings.dayStartHour }, extra))
+        return path + Format.query(Object.assign({
+            from: from,
+            to: to,
+            dayStartHour: Settings.dayStartHour
+        }, extra))
     }
 
     function stepDate(direction, days) {
@@ -83,14 +131,20 @@ Item {
         date = next > today ? today : next
     }
 
-    function show(name) { page = name }
+    function show(name) {
+        page = name
+    }
 
-    function label(client) { return client === internalClient ? "Not client work" : client ?? "" }
+    function label(client) {
+        return client === internalClient ? "Not client work" : client ?? ""
+    }
     function headingOf(block, reviews) {
         const review = (reviews ?? []).find(review => review.startTime === block.startTime && review.endTime === block.endTime)
         return review?.title || review?.aiTitle || ""
     }
-    function clientColor(name) { return name === internalClient ? Theme.muted : Theme.clients[Math.max(0, sortedClients.indexOf(name)) % Theme.clients.length] }
+    function clientColor(name) {
+        return name === internalClient ? Theme.muted : Theme.clients[Math.max(0, sortedClients.indexOf(name)) % Theme.clients.length]
+    }
 
     function appName(item) {
         return item.domain || Desktop.app(item.bundleId ?? "", item.app).name || item.app
@@ -111,33 +165,43 @@ Item {
 
     function keywords(item) {
         const text = title(item)
-        const parts = text.split(/\s+[-–—|·•:/]\s+/).map(part => part.trim().replace(/[….]+$/, ""))
-            .filter(part => part.length >= 3 && part.length <= 200 && !isAppName(item, part) && !/^\(?\d+\)?( new items?)?$/.test(part))
+        const parts = text.split(/\s+[-–—|·•:/]\s+/).map(part => part.trim().replace(/[….]+$/, "")).filter(part => part.length >= 3 && part.length <= 200 && !isAppName(item, part) && !/^\(?\d+\)?( new items?)?$/.test(part))
         const ranked = [...new Set(parts)].sort((a, b) => b.length - a.length).slice(0, 3)
-        if (item.domain && !ranked.includes(item.domain)) ranked.push(item.domain)
-        if (ranked.length === 0 && (item.app ?? "").length >= 2) ranked.push(item.app)
+        if (item.domain && !ranked.includes(item.domain))
+            ranked.push(item.domain)
+        if (ranked.length === 0 && (item.app ?? "").length >= 2)
+            ranked.push(item.app)
         return ranked
     }
 
     function saveReview(path, review, before, failed) {
         Api.send("PUT", path, review, ok => {
-            if (ok) session.toast("Session saved", done => Api.send("PUT", path, before, done))
-            else failed()
+            if (ok)
+                session.toast("Session saved", done => Api.send("PUT", path, before, done))
+            else
+                failed()
         })
     }
 
     function sameRule(rule, other) {
-        return rule.keyword.toLowerCase() === other.keyword.toLowerCase()
-            && (rule.app ?? "").toLowerCase() === (other.app ?? "").toLowerCase()
+        return rule.keyword.toLowerCase() === other.keyword.toLowerCase() && (rule.app ?? "").toLowerCase() === (other.app ?? "").toLowerCase()
     }
 
     function saveRule(rule, seconds) {
         const replaced = clientRules.find(saved => sameRule(saved, rule))
         Api.send("POST", "/api/clients/rules", [rule], ok => {
-            if (!ok) return
+            if (!ok)
+                return
             session.toast("“" + rule.keyword + "” counts for " + label(rule.client) + (seconds ? "  ·  " + Format.duration(seconds) + " in 12 months" : ""), done => {
                 if (replaced)
-                    Api.send("POST", "/api/clients/rules", [{ client: replaced.client, project: replaced.project, keyword: replaced.keyword, app: replaced.app }], done)
+                    Api.send("POST", "/api/clients/rules", [
+                        {
+                            client: replaced.client,
+                            project: replaced.project,
+                            keyword: replaced.keyword,
+                            app: replaced.app
+                        }
+                    ], done)
                 else
                     forgetRule(rule, done)
             })
@@ -147,57 +211,104 @@ Item {
     function forgetRule(rule, done) {
         Api.ask("GET", "/api/clients/rules", undefined, (ok, rules) => {
             const saved = ok ? rules.find(other => sameRule(other, rule)) : undefined
-            if (saved) Api.send("DELETE", "/api/clients/rules/" + saved.id, undefined, done)
-            else done(ok)
+            if (saved)
+                Api.send("DELETE", "/api/clients/rules/" + saved.id, undefined, done)
+            else
+                done(ok)
         })
     }
 
     function replaceRule(old, rule) {
         const path = "/api/clients/rules/" + old.id
-        const before = { client: old.client, project: old.project, keyword: old.keyword, app: old.app }
+        const before = {
+            client: old.client,
+            project: old.project,
+            keyword: old.keyword,
+            app: old.app
+        }
         Api.send("PUT", path, rule, ok => {
-            if (ok) session.toast("Rule saved", done => Api.send("PUT", path, before, done))
+            if (ok)
+                session.toast("Rule saved", done => Api.send("PUT", path, before, done))
         })
     }
 
     function renameClient(from, to) {
-        const path = "/api/clients/name"
+        const path = "/api/clients/name";
         const before = [...Settings.clientOrder]
         Settings.clientOrder = before.map(name => name === from ? to : name)
-        Api.send("PUT", path, { from: from, to: to }, ok => {
-            if (!ok) Settings.clientOrder = before
-            if (ok) clientRenamed(from, to)
-            if (ok) session.toast(from + " is now " + to, done => {
+        Api.send("PUT", path, {
+            from: from,
+            to: to
+        }, ok => {
+            if (!ok)
                 Settings.clientOrder = before
-                Api.send("PUT", path, { from: to, to: from }, ok => {
-                    if (ok) clientRenamed(to, from)
-                    done(ok)
+            if (ok)
+                clientRenamed(from, to)
+            if (ok)
+                session.toast(from + " is now " + to, done => {
+                    Settings.clientOrder = before
+                    Api.send("PUT", path, {
+                        from: to,
+                        to: from
+                    }, ok => {
+                        if (ok)
+                            clientRenamed(to, from)
+                        done(ok)
+                    })
                 })
-            })
         })
     }
 
     function assignBlock(from, to, client, project) {
-        const path = "/api/clients/blocks"
+        const path = "/api/clients/blocks";
         const time = Qt.formatTime(new Date(from), "HH:mm") + " – " + Qt.formatTime(new Date(to), "HH:mm")
-        Api.send("PUT", path, [{ from: from, to: to, client: client, project: project }], (ok, replaced) => {
-            if (ok) session.toast(time + (client ? " counts for " + label(client) : " follows the rules again"),
-                done => Api.send("PUT", path, [{ from: from, to: to, client: null }, ...replaced], done))
+        Api.send("PUT", path, [
+            {
+                from: from,
+                to: to,
+                client: client,
+                project: project
+            }
+        ], (ok, replaced) => {
+            if (ok)
+                session.toast(time + (client ? " counts for " + label(client) : " follows the rules again"), done => Api.send("PUT", path, [
+                        {
+                            from: from,
+                            to: to,
+                            client: null
+                        },
+                        ...replaced], done))
         })
     }
 
     function deleteRule(rule) {
-        if (!rule) return
+        if (!rule)
+            return
         Api.send("DELETE", "/api/clients/rules/" + rule.id, undefined, ok => {
-            if (ok) session.toast("Removed “" + rule.keyword + "” from " + label(rule.client), done =>
-                Api.send("POST", "/api/clients/rules", [{ client: rule.client, project: rule.project, keyword: rule.keyword, app: rule.app }], done))
+            if (ok)
+                session.toast("Removed “" + rule.keyword + "” from " + label(rule.client), done => Api.send("POST", "/api/clients/rules", [
+                        {
+                            client: rule.client,
+                            project: rule.project,
+                            keyword: rule.keyword,
+                            app: rule.app
+                        }
+                    ], done))
         })
     }
 
     function preview(rules, replaces, done) {
         const year = lastYear()
-        Api.ask("POST", "/api/clients/rules/preview", { from: year.from, to: today, dayStartHour: Settings.dayStartHour, rules: rules, replaces: replaces },
-            (ok, answers) => { if (ok) done(answers) })
+        Api.ask("POST", "/api/clients/rules/preview", {
+            from: year.from,
+            to: today,
+            dayStartHour: Settings.dayStartHour,
+            rules: rules,
+            replaces: replaces
+        }, (ok, answers) => {
+            if (ok)
+                done(answers)
+        })
     }
 
     function narrowest(answers) {
@@ -205,38 +316,77 @@ Item {
     }
 
     function assignClient(item, client) {
-        if (item.client && !item.ruleId && item.lastDate) { entryOpened(item); return }
-        if (item.client) { assignRequested(Object.assign({}, item, { newClient: client })); return }
+        if (item.client && !item.ruleId && item.lastDate) {
+            entryOpened(item)
+            return
+        }
+        if (item.client) {
+            assignRequested(Object.assign({}, item, {
+                newClient: client
+            }))
+            return
+        }
         const words = keywords(item)
-        const ask = () => assignRequested(Object.assign({}, item, { newClient: client }))
-        if (words.length === 0) { ask(); return }
-        preview(words.map(word => ({ client: client, keyword: word })), null, answers => {
+        const ask = () => assignRequested(Object.assign({}, item, {
+                newClient: client
+            }))
+        if (words.length === 0) {
+            ask()
+            return
+        }
+        preview(words.map(word => ({
+                    client: client,
+                    keyword: word
+                })), null, answers => {
             const best = narrowest(answers.filter(answer => answer.keyword !== item.domain && answer.keyword !== item.app))
-            if (best && best.movedSeconds === 0) saveRule({ client: client, keyword: best.keyword }, best.seconds)
-            else ask()
+            if (best && best.movedSeconds === 0)
+                saveRule({
+                    client: client,
+                    keyword: best.keyword
+                }, best.seconds)
+            else
+                ask()
         })
     }
 
     function assignCategories(assignments, message, previous) {
         Api.send("PUT", "/api/categories/assignments", assignments, ok => {
-            if (ok) session.toast(message, done => Api.send("PUT", "/api/categories/assignments", previous, done))
+            if (ok)
+                session.toast(message, done => Api.send("PUT", "/api/categories/assignments", previous, done))
         })
     }
 
     function setBreak(entry, title, blocks, done) {
-        Api.send("PUT", "/api/clients/breaks/" + entry.breakId, { title: title, from: entry.from, to: entry.to, blocks: blocks }, done)
+        Api.send("PUT", "/api/clients/breaks/" + entry.breakId, {
+            title: title,
+            from: entry.from,
+            to: entry.to,
+            blocks: blocks
+        }, done)
     }
 
     function describeBreak(entry, title, client) {
-        const block = { from: entry.from, to: entry.to }
-        setBreak(entry, title, client ? [Object.assign({ client: client }, block)] : [], ok => {
-            if (ok) session.toast("“" + title + "” is recorded as offline work", done => setBreak(entry, null, [block], done))
+        const block = {
+            from: entry.from,
+            to: entry.to
+        }
+        setBreak(entry, title, client ? [Object.assign({
+                client: client
+            }, block)] : [], ok => {
+            if (ok)
+                session.toast("“" + title + "” is recorded as offline work", done => setBreak(entry, null, [block], done))
         })
     }
 
     function clearBreak(item) {
-        setBreak(item, null, [{ from: item.from, to: item.to }], (ok, replaced) => {
-            if (ok) session.toast("Marked as away", done => setBreak(item, item.detail, replaced, done))
+        setBreak(item, null, [
+            {
+                from: item.from,
+                to: item.to
+            }
+        ], (ok, replaced) => {
+            if (ok)
+                session.toast("Marked as away", done => setBreak(item, item.detail, replaced, done))
         })
     }
 
@@ -245,7 +395,10 @@ Item {
         summarizing = key
         Api.ask("POST", range("/api/insights/narrative", from, to), undefined, (ok, answer) => {
             summarizing = ""
-            if (ok) summaries = Object.assign({}, summaries, { [key]: answer })
+            if (ok)
+                summaries = Object.assign({}, summaries, {
+                    [key]: answer
+                })
         })
     }
 
@@ -256,29 +409,54 @@ Item {
 
     function setFocus(category, focus) {
         const path = "/api/categories/" + encodeURIComponent(category)
-        Api.send("PUT", path, { focus: focus }, ok => {
-            if (ok) session.toast(category + (focus ? " counts as focus work" : " no longer counts as focus work"), done => Api.send("PUT", path, { focus: !focus }, done))
+        Api.send("PUT", path, {
+            focus: focus
+        }, ok => {
+            if (ok)
+                session.toast(category + (focus ? " counts as focus work" : " no longer counts as focus work"), done => Api.send("PUT", path, {
+                        focus: !focus
+                    }, done))
         })
     }
 
-    function target(item) { return { kind: item.domain ? "website" : "app", name: item.domain || item.bundleId || item.app } }
+    function target(item) {
+        return {
+            kind: item.domain ? "website" : "app",
+            name: item.domain || item.bundleId || item.app
+        }
+    }
 
     function assignCategory(item, category) {
-        if (category === item.category) return
-        assignCategories([Object.assign({ category: category }, target(item))], "All time in " + appName(item) + " is now " + category,
-            [Object.assign({ category: item.category || "Other" }, target(item))])
+        if (category === item.category)
+            return
+        assignCategories([Object.assign({
+                category: category
+            }, target(item))], "All time in " + appName(item) + " is now " + category, [Object.assign({
+                category: item.category || "Other"
+            }, target(item))])
     }
 
     function recordTitles(item, enabled) {
-        const rule = Object.assign({ enabled: !enabled }, target(item))
+        const rule = Object.assign({
+            enabled: !enabled
+        }, target(item))
         const what = item.domain ? "Titles of " + item.domain + " and of browser windows" : "Titles of " + appName(item)
-        Api.send("PUT", "/api/tracking-rules/titles", Object.assign({ enabled: enabled }, target(item)), ok => {
-            if (ok) session.toast(what + (enabled ? " are recorded again" : " are no longer recorded"),
-                done => Api.send("PUT", "/api/tracking-rules/titles", rule, done))
+        Api.send("PUT", "/api/tracking-rules/titles", Object.assign({
+            enabled: enabled
+        }, target(item)), ok => {
+            if (ok)
+                session.toast(what + (enabled ? " are recorded again" : " are no longer recorded"), done => Api.send("PUT", "/api/tracking-rules/titles", rule, done))
         })
     }
 
-    function isIgnored(item) { return Settings.ignoredApps.includes(item.bundleId || item.app) }
+    function canExclude(item) {
+        const isBrowser = [item.category, Desktop.app(item.bundleId ?? "", item.app ?? "").category].includes("Browsing")
+        return !!item.bundleId && !item.domain && !item.breakId && item.bundleId !== "offline" && !isBrowser
+    }
+
+    function isIgnored(item) {
+        return Settings.ignoredApps.includes(item.bundleId || item.app)
+    }
 
     function isUntitled(item) {
         const name = (target(item).name ?? "").toLowerCase()
@@ -287,11 +465,15 @@ Item {
 
     function ignoreApp(item, ignored) {
         const id = item.bundleId || item.app
-        if (isIgnored(item) === ignored) return
+        if (isIgnored(item) === ignored)
+            return
         const before = [...Settings.ignoredApps]
         Settings.ignoredApps = ignored ? [...Settings.ignoredApps, id] : Settings.ignoredApps.filter(other => other !== id)
-        if (Settings.ignoredApps.includes(id) !== ignored) return
-        session.toast(ignored ? appName(item) + " is no longer recorded" : appName(item) + " is recorded again",
-            done => { Settings.ignoredApps = before; done(Settings.ignoredApps.length === before.length) })
+        if (Settings.ignoredApps.includes(id) !== ignored)
+            return
+        session.toast(ignored ? appName(item) + " is no longer recorded" : appName(item) + " is recorded again", done => {
+            Settings.ignoredApps = before
+            done(Settings.ignoredApps.length === before.length)
+        })
     }
 }

@@ -26,7 +26,9 @@ Rectangle {
                 implicitHeight: Theme.controlHeight - 6
                 focusPolicy: Qt.TabFocus
                 onClicked: root.picked(modelData.value)
-                HoverHandler { cursorShape: Qt.PointingHandCursor }
+                HoverHandler {
+                    cursorShape: Qt.PointingHandCursor
+                }
                 contentItem: Label {
                     id: label
                     text: option.text
@@ -38,7 +40,9 @@ Rectangle {
                 background: Rectangle {
                     radius: Theme.controlRadius - 2
                     color: option.checked ? Theme.hover : "transparent"
-                    FocusRing { control: option }
+                    FocusRing {
+                        control: option
+                    }
                 }
             }
         }

@@ -17,8 +17,7 @@ Dialog {
     readonly property bool isNewClient: clientField.text.trim() !== "" && clientName() !== Session.internalClient && !Session.clients.includes(clientName())
     readonly property string heading: editing ? "Edit rule" : item.heading || (isGeneral ? "New client rule" : Session.title(item) || Session.appName(item))
     readonly property string appLimit: item.domain || item.bundleId || item.app || ""
-    readonly property var suggestions: Session.clients.filter(name => name.toLowerCase().includes(clientField.text.trim().toLowerCase())
-        && name !== clientField.text.trim()).slice(0, 5)
+    readonly property var suggestions: Session.clients.filter(name => name.toLowerCase().includes(clientField.text.trim().toLowerCase()) && name !== clientField.text.trim()).slice(0, 5)
 
     function show(item) {
         root.item = item
@@ -35,12 +34,19 @@ Dialog {
         problem.text = ""
         open()
         clientField.forceActiveFocus()
-        if (item.app || item.detail) loadPreview()
+        if (item.app || item.detail)
+            loadPreview()
     }
 
     function edit(saved) {
-        show({ app: "", detail: "" })
-        item = { app: saved.app ?? "", detail: "" }
+        show({
+            app: "",
+            detail: ""
+        })
+        item = {
+            app: saved.app ?? "",
+            detail: ""
+        }
         editing = saved
         keywords = []
         clientField.text = Session.label(saved.client)
@@ -59,58 +65,96 @@ Dialog {
 
     function clientName() {
         const typed = clientField.text.trim()
-        if (typed.toLowerCase() === Session.label(Session.internalClient).toLowerCase()) return Session.internalClient
+        if (typed.toLowerCase() === Session.label(Session.internalClient).toLowerCase())
+            return Session.internalClient
         return Session.clients.find(name => name.toLowerCase() === typed.toLowerCase()) ?? typed
     }
 
     function rule(keyword) {
-        return { client: clientName() || "?", project: projectField.text.trim() || null, keyword: keyword, app: onlyApp ? appLimit : null }
+        return {
+            client: clientName() || "?",
+            project: projectField.text.trim() || null,
+            keyword: keyword,
+            app: onlyApp ? appLimit : null
+        }
     }
 
     function loadPreview() {
         const candidates = [...new Set([...keywords, customField.text.trim()])].filter(word => word.length >= 2)
-        if (!visible || candidates.length === 0) return
+        if (!visible || candidates.length === 0)
+            return
         const request = ++asked
         Session.preview(candidates.map(rule), editing?.id ?? null, answers => {
-            if (request !== asked) return
+            if (request !== asked)
+                return
             const found = {}
-            for (const answer of answers) found[answer.keyword] = answer
+            for (const answer of answers)
+                found[answer.keyword] = answer
             preview = found
-            if (!picked && !customField.text) keyword = Session.narrowest(answers)?.keyword ?? keyword
+            if (!picked && !customField.text)
+                keyword = Session.narrowest(answers)?.keyword ?? keyword
         })
     }
 
     function effect(keyword) {
         const answer = preview[keyword]
-        if (!answer) return ""
+        if (!answer)
+            return ""
         const moved = answer.movedSeconds > 0 ? ", " + Format.duration(answer.movedSeconds) + " from " + answer.movedFrom.map(Session.label).join(", ") : ""
         const lost = answer.lostSeconds > 0 ? ", " + Format.duration(answer.lostSeconds) + " loses its client" : ""
         return Format.duration(editing ? answer.matchedSeconds : answer.seconds) + moved + (editing ? lost : "")
     }
 
     function save() {
-        if (!clientField.text.trim()) { problem.text = "Enter a client"; clientField.forceActiveFocus(); return }
+        if (!clientField.text.trim()) {
+            problem.text = "Enter a client"
+            clientField.forceActiveFocus()
+            return
+        }
         if (once) {
             Session.assignBlock(item.from, item.to, clientName(), projectField.text.trim() || null)
             close()
             return
         }
-        if (keyword.trim().length < 2) { problem.text = "Enter a word of at least 2 characters"; customField.forceActiveFocus(); return }
+        if (keyword.trim().length < 2) {
+            problem.text = "Enter a word of at least 2 characters"
+            customField.forceActiveFocus()
+            return
+        }
         const wanted = rule(keyword.trim())
         const other = editing ? Session.clientRules.find(saved => saved.id !== editing.id && Session.sameRule(saved, wanted)) : undefined
-        if (other) { problem.text = "This word already counts for " + Session.label(other.client); return }
-        if (editing) Session.replaceRule(editing, rule(keyword.trim()))
-        else Session.saveRule(rule(keyword.trim()), preview[keyword.trim()]?.seconds)
+        if (other) {
+            problem.text = "This word already counts for " + Session.label(other.client)
+            return
+        }
+        if (editing)
+            Session.replaceRule(editing, rule(keyword.trim()))
+        else
+            Session.saveRule(rule(keyword.trim()), preview[keyword.trim()]?.seconds)
         close()
     }
 
-    Timer { id: later; interval: 250; onTriggered: root.loadPreview() }
+    Timer {
+        id: later
+        interval: 250
+        onTriggered: root.loadPreview()
+    }
 
     ColumnLayout {
         spacing: 2
         Layout.fillWidth: true
-        Label { Layout.fillWidth: true; text: root.heading; font.pixelSize: 15; font.weight: Font.DemiBold }
-        Label { Layout.fillWidth: true; visible: !root.isGeneral && !root.editing; text: Session.appName(root.item) + (root.item.seconds ? "  ·  " + Format.duration(root.item.seconds) : "") + (root.item.client ? "  ·  Now " + Session.label(root.item.client) : ""); color: Theme.muted }
+        Label {
+            Layout.fillWidth: true
+            text: root.heading
+            font.pixelSize: 15
+            font.weight: Font.DemiBold
+        }
+        Label {
+            Layout.fillWidth: true
+            visible: !root.isGeneral && !root.editing
+            text: Session.appName(root.item) + (root.item.seconds ? "  ·  " + Format.duration(root.item.seconds) : "") + (root.item.client ? "  ·  Now " + Session.label(root.item.client) : "")
+            color: Theme.muted
+        }
     }
 
     ColumnLayout {
@@ -118,17 +162,30 @@ Dialog {
         spacing: 6
         RowLayout {
             Layout.fillWidth: true
-            Label { Layout.fillWidth: true; text: "Client"; color: Theme.soft }
-            Label { visible: root.isNewClient; text: "New client"; color: Theme.accent; font.pixelSize: Theme.small }
+            Label {
+                Layout.fillWidth: true
+                text: "Client"
+                color: Theme.soft
+            }
+            Label {
+                visible: root.isNewClient
+                text: "New client"
+                color: Theme.accent
+                font.pixelSize: Theme.small
+            }
         }
         Field {
             id: clientField
             Layout.fillWidth: true
             Accessible.name: "Client"
-            onTextEdited: { problem.text = ""; later.restart() }
+            onTextEdited: {
+                problem.text = ""
+                later.restart()
+            }
             onAccepted: root.save()
         }
         Flow {
+            visible: root.suggestions.length > 0 || clientField.text === ""
             Layout.fillWidth: true
             spacing: 6
             Repeater {
@@ -153,7 +210,16 @@ Dialog {
 
     Segmented {
         visible: !!root.item.from && !root.item.heading && !root.item.assigned
-        options: [{ label: "Everything that matches", value: "rule" }, { label: "Only this time", value: "once" }]
+        options: [
+            {
+                label: "Everything that matches",
+                value: "rule"
+            },
+            {
+                label: "Only this time",
+                value: "once"
+            }
+        ]
         value: root.once ? "once" : "rule"
         onPicked: value => root.once = value === "once"
     }
@@ -172,8 +238,16 @@ Dialog {
         RowLayout {
             Layout.fillWidth: true
             Layout.bottomMargin: 4
-            Label { Layout.fillWidth: true; text: "When the title or address contains"; color: Theme.soft }
-            Label { text: "Last 12 months"; color: Theme.muted; font.pixelSize: Theme.small }
+            Label {
+                Layout.fillWidth: true
+                text: "When the title or address contains"
+                color: Theme.soft
+            }
+            Label {
+                text: "Last 12 months"
+                color: Theme.muted
+                font.pixelSize: Theme.small
+            }
         }
         Repeater {
             model: root.keywords
@@ -182,7 +256,10 @@ Dialog {
                 text: modelData
                 effect: root.effect(modelData)
                 checked: root.keyword === modelData
-                onClicked: { root.picked = true; root.keyword = modelData }
+                onClicked: {
+                    root.picked = true
+                    root.keyword = modelData
+                }
             }
         }
         RowLayout {
@@ -194,31 +271,79 @@ Dialog {
                 Layout.fillWidth: true
                 placeholderText: root.keywords.length ? "Other words" : "For example a project name"
                 Accessible.name: "Other words"
-                onTextEdited: { root.keyword = text; later.restart() }
+                onTextEdited: {
+                    root.keyword = text
+                    later.restart()
+                }
                 onAccepted: root.save()
             }
-            Label { visible: text !== ""; text: customField.text ? root.effect(customField.text.trim()) : ""; color: Theme.muted }
+            Label {
+                visible: text !== ""
+                text: customField.text ? root.effect(customField.text.trim()) : ""
+                color: Theme.muted
+            }
         }
     }
 
     ColumnLayout {
         Layout.fillWidth: true
         spacing: 6
-        Label { text: "Project (optional)"; color: Theme.soft }
-        Field { id: projectField; Layout.fillWidth: true; Accessible.name: "Project"; onAccepted: root.save() }
+        Label {
+            text: "Project (optional)"
+            color: Theme.soft
+        }
+        Field {
+            id: projectField
+            Layout.fillWidth: true
+            Accessible.name: "Project"
+            onAccepted: root.save()
+        }
     }
 
     RowLayout {
         visible: !root.isGeneral && !root.once
         Layout.fillWidth: true
-        Label { Layout.fillWidth: true; text: "Only in " + Session.appName(root.item); color: Theme.soft }
-        Toggle { checked: root.onlyApp; Accessible.name: "Only in this app"; onToggled: { root.onlyApp = checked; root.loadPreview() } }
+        Label {
+            Layout.fillWidth: true
+            text: "Only in " + Session.appName(root.item)
+            color: Theme.soft
+        }
+        Toggle {
+            checked: root.onlyApp
+            Accessible.name: "Only in this app"
+            onToggled: {
+                root.onlyApp = checked
+                root.loadPreview()
+            }
+        }
     }
 
     buttons: [
-        AppButton { visible: !!root.editing; text: "Remove"; danger: true; quiet: true; onClicked: { root.close(); Session.deleteRule(root.editing) } },
-        Label { id: problem; Layout.fillWidth: true; color: Theme.destructive },
-        AppButton { text: "Cancel"; quiet: true; onClicked: root.close() },
-        AppButton { text: root.editing ? "Save" : root.isNewClient ? "Create and assign" : "Assign"; primary: true; enabled: Api.online && clientField.text.trim() !== ""; onClicked: root.save() }
+        AppButton {
+            visible: !!root.editing
+            text: "Remove"
+            danger: true
+            quiet: true
+            onClicked: {
+                root.close()
+                Session.deleteRule(root.editing)
+            }
+        },
+        Label {
+            id: problem
+            Layout.fillWidth: true
+            color: Theme.destructive
+        },
+        AppButton {
+            text: "Cancel"
+            quiet: true
+            onClicked: root.close()
+        },
+        AppButton {
+            text: root.editing ? "Save" : root.isNewClient ? "Create and assign" : "Assign"
+            primary: true
+            enabled: Api.online && clientField.text.trim() !== ""
+            onClicked: root.save()
+        }
     ]
 }

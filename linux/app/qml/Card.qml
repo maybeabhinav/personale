@@ -26,14 +26,19 @@ Rectangle {
             Layout.fillWidth: true
             Layout.minimumHeight: 20
             spacing: 8
-            SectionTitle { text: card.title }
+            SectionTitle {
+                text: card.title
+            }
             Label {
                 Layout.fillWidth: true
                 text: card.hint
                 color: Theme.muted
                 font.pixelSize: Theme.small
             }
-            RowLayout { id: actionRow; spacing: 8 }
+            RowLayout {
+                id: actionRow
+                spacing: 8
+            }
         }
         ColumnLayout {
             id: body

@@ -420,6 +420,7 @@ private slots:
         QCOMPARE(evaluate("Format.readDate('2026-02-03')").toString(), "2026-02-03");
         QCOMPARE(evaluate("Format.readDate('3 oct 2025')").toString(), "2025-10-03");
         QCOMPARE(evaluate("Format.readDate('globex')").toString(), "");
+        QCOMPARE(evaluate("Format.readDate('2026-02-31')").toString(), "");
         evaluate("openClient('Globex')");
         QTRY_COMPARE(evaluate("item?.keyword").toString(), "globex");
     }

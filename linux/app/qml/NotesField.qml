@@ -3,7 +3,7 @@ import QtQuick.Templates as T
 
 T.TextArea {
     id: field
-    signal edited()
+    signal edited
     implicitHeight: Math.max(76, contentHeight + topPadding + bottomPadding)
     leftPadding: 10
     rightPadding: 10
@@ -17,7 +17,8 @@ T.TextArea {
     selectionColor: Theme.primary
     selectedTextColor: Theme.primaryInk
     selectByMouse: true
-    onTextChanged: if (activeFocus) edited()
+    onTextChanged: if (activeFocus)
+        edited()
     Keys.onEscapePressed: focus = false
     Keys.onTabPressed: nextItemInFocusChain().forceActiveFocus(Qt.TabFocusReason)
     Keys.onBacktabPressed: nextItemInFocusChain(false).forceActiveFocus(Qt.BacktabFocusReason)

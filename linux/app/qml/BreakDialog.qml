@@ -19,15 +19,20 @@ Dialog {
         what.forceActiveFocus()
     }
 
-    function timeOf(instant) { return Qt.formatTime(new Date(instant), "HH:mm") }
+    function timeOf(instant) {
+        return Qt.formatTime(new Date(instant), "HH:mm")
+    }
 
     function instantOf(text, original) {
-        if (text.trim() === timeOf(original)) return original
+        if (text.trim() === timeOf(original))
+            return original
         const parts = text.trim().match(/^(\d{1,2}):(\d{2})$/)
-        if (!parts || parts[1] > 23 || parts[2] > 59) return ""
+        if (!parts || parts[1] > 23 || parts[2] > 59)
+            return ""
         const start = new Date(entry.from)
         const moment = new Date(start.getFullYear(), start.getMonth(), start.getDate(), Number(parts[1]), Number(parts[2]))
-        if (moment < start) moment.setDate(moment.getDate() + 1)
+        if (moment < start)
+            moment.setDate(moment.getDate() + 1)
         return moment <= new Date(entry.to) ? moment.toISOString() : ""
     }
 
@@ -43,7 +48,11 @@ Dialog {
             problem.text = "Use times from " + timeOf(entry.from) + " to " + timeOf(entry.to)
             return
         }
-        Session.describeBreak({ breakId: entry.breakId, from: from, to: to }, title, client)
+        Session.describeBreak({
+            breakId: entry.breakId,
+            from: from,
+            to: to
+        }, title, client)
         close()
     }
 

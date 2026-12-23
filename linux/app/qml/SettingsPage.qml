@@ -7,9 +7,15 @@ Page {
     readonly property var hidden: Session.untitled
     readonly property var apps: recent.data ?? []
 
-    Query { id: recent; live: false; path: Session.range("/api/clients/apps", Session.lastMonth().from, Session.today) }
+    Query {
+        id: recent
+        live: false
+        path: Session.range("/api/clients/apps", Session.lastMonth().from, Session.today)
+    }
 
-    PageHeader { title: "Settings" }
+    PageHeader {
+        title: "Settings"
+    }
 
     Card {
         Layout.fillWidth: true
@@ -20,7 +26,12 @@ Page {
             help: "Work after midnight counts for the day before, until this time."
             Picker {
                 implicitWidth: 100
-                model: Array.from({ length: 24 }, (_, hour) => ({ label: String(hour).padStart(2, "0") + ":00", value: hour }))
+                model: Array.from({
+                    length: 24
+                }, (_, hour) => ({
+                            label: String(hour).padStart(2, "0") + ":00",
+                            value: hour
+                        }))
                 currentIndex: Settings.dayStartHour
                 Accessible.name: "Day starts at"
                 onActivated: Settings.dayStartHour = currentValue
@@ -29,8 +40,19 @@ Page {
         SettingRow {
             label: "Daily target"
             help: "Tracked time you aim for. Breaks do not count."
-            Stepper { visible: Settings.targetHours > 0; value: Settings.targetHours; from: 1; to: 16; format: value => value + "h"; onMoved: value => Settings.targetHours = value }
-            Toggle { checked: Settings.targetHours > 0; Accessible.name: "Daily target"; onToggled: Settings.targetHours = checked ? 6 : 0 }
+            Stepper {
+                visible: Settings.targetHours > 0
+                value: Settings.targetHours
+                from: 1
+                to: 16
+                format: value => value + "h"
+                onMoved: value => Settings.targetHours = value
+            }
+            Toggle {
+                checked: Settings.targetHours > 0
+                Accessible.name: "Daily target"
+                onToggled: Settings.targetHours = checked ? 6 : 0
+            }
         }
     }
 
@@ -44,7 +66,10 @@ Page {
             Picker {
                 readonly property var choices: [1, 2, 3, 5, 10, 15]
                 implicitWidth: 100
-                model: choices.map(minutes => ({ label: minutes + " min", value: minutes }))
+                model: choices.map(minutes => ({
+                            label: minutes + " min",
+                            value: minutes
+                        }))
                 currentIndex: choices.indexOf(Settings.idleMinutes)
                 displayText: Settings.idleMinutes + " min"
                 Accessible.name: "Stop counting after"
@@ -55,7 +80,11 @@ Page {
             visible: Desktop.hasT3Code
             label: "Count T3 Code from other devices"
             help: "Counts the prompts you send while you are away from this computer."
-            Toggle { checked: Settings.remoteWork; Accessible.name: "Count T3 Code from other devices"; onToggled: Settings.remoteWork = checked }
+            Toggle {
+                checked: Settings.remoteWork
+                Accessible.name: "Count T3 Code from other devices"
+                onToggled: Settings.remoteWork = checked
+            }
         }
         SettingRow {
             visible: Desktop.hasT3Code && Settings.remoteWork
@@ -64,7 +93,10 @@ Page {
             Picker {
                 readonly property var choices: [5, 10, 15, 30]
                 implicitWidth: 100
-                model: choices.map(minutes => ({ label: minutes + " min", value: minutes }))
+                model: choices.map(minutes => ({
+                            label: minutes + " min",
+                            value: minutes
+                        }))
                 currentIndex: choices.indexOf(Settings.remoteGapMinutes)
                 displayText: Settings.remoteGapMinutes + " min"
                 Accessible.name: "Join T3 Code activity within"
@@ -81,9 +113,15 @@ Page {
             glyph: "plus"
             implicitHeight: 28
             enabled: recent.ready
-            onClicked: Session.privacyRequested([
-                ...root.apps.filter(app => !app.domain && app.category !== "Browsing" && !Session.isIgnored(app)).map(app => ({ label: "Do not record " + Session.appName(app), glyph: "monitor-off", value: () => Session.ignoreApp(app, true) })),
-                ...root.apps.filter(app => !Session.isUntitled(app)).map(app => ({ label: "Hide titles of " + Session.appName(app), glyph: "eye-off", value: () => Session.recordTitles(app, false) }))])
+            onClicked: Session.privacyRequested([...root.apps.filter(app => Session.canExclude(app) && !Session.isIgnored(app)).map(app => ({
+                            label: "Do not record " + Session.appName(app),
+                            glyph: "monitor-off",
+                            value: () => Session.ignoreApp(app, true)
+                        })), ...root.apps.filter(app => !Session.isUntitled(app)).map(app => ({
+                            label: "Hide titles of " + Session.appName(app),
+                            glyph: "eye-off",
+                            value: () => Session.recordTitles(app, false)
+                        }))])
         }
         spacing: 4
         Label {
@@ -94,19 +132,41 @@ Page {
             text: "You can also right-click an app or website on any page. This applies from now on. Recorded time does not change."
         }
         Repeater {
-            model: [
-                ...Settings.ignoredApps.map(id => ({ item: { app: id, bundleId: id }, effect: "Not recorded", ignored: true })),
-                ...root.hidden.map(rule => ({ item: rule.source === "browser" ? { app: rule.appName, domain: rule.appName } : { app: rule.appName, bundleId: rule.appName }, effect: "No titles", ignored: false }))
-            ]
+            model: [...Settings.ignoredApps.map(id => ({
+                            item: {
+                                app: id,
+                                bundleId: id
+                            },
+                            effect: "Not recorded",
+                            ignored: true
+                        })), ...root.hidden.map(rule => ({
+                            item: rule.source === "browser" ? {
+                                app: rule.appName,
+                                domain: rule.appName
+                            } : {
+                                app: rule.appName,
+                                bundleId: rule.appName
+                            },
+                            effect: "No titles",
+                            ignored: false
+                        }))]
             RowLayout {
                 id: entry
                 required property var modelData
                 Layout.fillWidth: true
                 Layout.preferredHeight: 34
                 spacing: 10
-                Icon { name: entry.modelData.ignored ? "monitor-off" : "eye-off" }
-                Label { Layout.fillWidth: true; text: Session.appName(entry.modelData.item) }
-                Label { text: entry.modelData.effect; color: Theme.muted }
+                Icon {
+                    name: entry.modelData.ignored ? "monitor-off" : "eye-off"
+                }
+                Label {
+                    Layout.fillWidth: true
+                    text: Session.appName(entry.modelData.item)
+                }
+                Label {
+                    text: entry.modelData.effect
+                    color: Theme.muted
+                }
                 AppButton {
                     glyph: "x"
                     quiet: true
@@ -115,7 +175,11 @@ Page {
                 }
             }
         }
-        Label { visible: Settings.ignoredApps.length + root.hidden.length === 0; text: "None"; color: Theme.soft }
+        Label {
+            visible: Settings.ignoredApps.length + root.hidden.length === 0
+            text: "None"
+            color: Theme.soft
+        }
     }
 
     Card {
@@ -125,13 +189,23 @@ Page {
         SettingRow {
             label: "Clients"
             help: "Decide which time belongs to which client."
-            Label { visible: Session.rulesReady; text: Format.plural(Session.clientRules.length, "rule", "rules"); color: Theme.muted }
-            AppButton { text: "Open"; onClicked: Session.show("clients") }
+            Label {
+                visible: Session.rulesReady
+                text: Format.plural(Session.clientRules.length, "rule", "rules")
+                color: Theme.muted
+            }
+            AppButton {
+                text: "Open"
+                onClicked: Session.show("clients")
+            }
         }
         SettingRow {
             label: "Categories"
             help: "Decide what kind of work each app or website is."
-            AppButton { text: "Open"; onClicked: Session.show("categories") }
+            AppButton {
+                text: "Open"
+                onClicked: Session.show("categories")
+            }
         }
     }
 
@@ -143,28 +217,75 @@ Page {
             visible: Desktop.installed
             label: "Start at login"
             help: "Starts the tracker and the server."
-            Toggle { checked: Desktop.autostart; enabled: !Desktop.busy; Accessible.name: "Start at login"; onToggled: Desktop.autostart = checked }
+            Toggle {
+                checked: Desktop.autostart
+                enabled: !Desktop.busy
+                Accessible.name: "Start at login"
+                onToggled: Desktop.autostart = checked
+            }
         }
         SettingRow {
             visible: Object.keys(Desktop.colors).length > 0
             label: "Use desktop colors"
             help: "Background, text and accent follow the Omarchy theme."
-            Toggle { checked: Settings.desktopColors; Accessible.name: "Use desktop colors"; onToggled: Settings.desktopColors = checked }
+            Toggle {
+                checked: Settings.desktopColors
+                Accessible.name: "Use desktop colors"
+                onToggled: Settings.desktopColors = checked
+            }
         }
         SettingRow {
             id: server
             property bool editing: false
             label: "Server"
             help: editing ? "Your activity is read from this address. The server has no login, so use only a machine you trust. The tracker keeps its own address." : Api.baseUrl
-            Label { visible: !server.editing; text: Api.online ? "Connected" : "Not reachable"; color: Api.online ? Theme.success : Theme.destructive }
-            AppButton { visible: !server.editing; text: "Change"; onClicked: { address.text = Api.baseUrl; server.editing = true; address.forceActiveFocus(); Qt.callLater(root.reveal, address) } }
-            Field { id: address; visible: server.editing; implicitWidth: Math.min(240, root.width - 200); Accessible.name: "Server address"; onAccepted: useAddress.clicked(); Keys.onEscapePressed: server.editing = false }
-            AppButton { visible: server.editing; text: "Cancel"; quiet: true; onClicked: server.editing = false }
-            AppButton { id: useAddress; visible: server.editing; text: "Use"; primary: true; onClicked: { Settings.serverUrl = address.text; server.editing = false } }
+            Label {
+                visible: !server.editing
+                text: Api.online ? "Connected" : "Not reachable"
+                color: Api.online ? Theme.success : Theme.destructive
+            }
+            AppButton {
+                visible: !server.editing
+                text: "Change"
+                onClicked: {
+                    address.text = Api.baseUrl
+                    server.editing = true
+                    address.forceActiveFocus()
+                    Qt.callLater(root.reveal, address)
+                }
+            }
+            Field {
+                id: address
+                visible: server.editing
+                implicitWidth: Math.min(240, root.width - 200)
+                Accessible.name: "Server address"
+                onAccepted: useAddress.clicked()
+                Keys.onEscapePressed: server.editing = false
+            }
+            AppButton {
+                visible: server.editing
+                text: "Cancel"
+                quiet: true
+                onClicked: server.editing = false
+            }
+            AppButton {
+                id: useAddress
+                visible: server.editing
+                text: "Use"
+                primary: true
+                onClicked: {
+                    Settings.serverUrl = address.text
+                    server.editing = false
+                }
+            }
         }
         SettingRow {
             label: "Keyboard shortcuts"
-            AppButton { text: "Show"; hint: "?"; onClicked: Session.show("shortcuts") }
+            AppButton {
+                text: "Show"
+                hint: "?"
+                onClicked: Session.show("shortcuts")
+            }
         }
     }
 }

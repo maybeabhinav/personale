@@ -12,6 +12,11 @@ Rectangle {
         height: parent.height
         radius: parent.radius
         color: bar.fill
-        Behavior on width { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+        Behavior on width {
+            NumberAnimation {
+                duration: 200
+                easing.type: Easing.OutCubic
+            }
+        }
     }
 }

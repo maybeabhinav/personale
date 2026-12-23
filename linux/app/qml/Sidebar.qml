@@ -6,17 +6,43 @@ Rectangle {
     id: root
     property bool compact: false
     readonly property var pages: [
-        { name: "today", label: "Today", glyph: "house" },
-        { name: "activity", label: "Activity", glyph: "activity" },
-        { name: "clients", label: "Clients", glyph: "briefcase" },
-        { name: "focus", label: "Focus", glyph: "timer" },
-        { name: "insights", label: "Insights", glyph: "sparkles" }
+        {
+            name: "today",
+            label: "Today",
+            glyph: "house"
+        },
+        {
+            name: "activity",
+            label: "Activity",
+            glyph: "activity"
+        },
+        {
+            name: "clients",
+            label: "Clients",
+            glyph: "briefcase"
+        },
+        {
+            name: "focus",
+            label: "Focus",
+            glyph: "timer"
+        },
+        {
+            name: "insights",
+            label: "Insights",
+            glyph: "sparkles"
+        }
     ]
-    signal search()
+    signal search
 
     implicitWidth: compact ? 52 : 184
     color: Theme.card
-    Rectangle { anchors.right: parent.right; width: 1; height: parent.height; color: Theme.border; opacity: 0.6 }
+    Rectangle {
+        anchors.right: parent.right
+        width: 1
+        height: parent.height
+        color: Theme.border
+        opacity: 0.6
+    }
 
     ColumnLayout {
         anchors.fill: parent
@@ -32,8 +58,16 @@ Rectangle {
             font.weight: Font.DemiBold
             font.letterSpacing: 3
         }
-        SidebarItem { compact: root.compact; label: "Search"; glyph: "search"; keys: "Ctrl K"; onClicked: root.search() }
-        Item { Layout.preferredHeight: 8 }
+        SidebarItem {
+            compact: root.compact
+            label: "Search"
+            glyph: "search"
+            keys: "Ctrl K"
+            onClicked: root.search()
+        }
+        Item {
+            Layout.preferredHeight: 8
+        }
         Repeater {
             model: root.pages
             SidebarItem {
@@ -47,7 +81,9 @@ Rectangle {
                 onClicked: Session.show(modelData.name)
             }
         }
-        Item { Layout.fillHeight: true }
+        Item {
+            Layout.fillHeight: true
+        }
         SidebarItem {
             compact: root.compact
             label: "Settings"

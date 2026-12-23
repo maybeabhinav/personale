@@ -22,10 +22,18 @@ Card {
     readonly property var current: rows[Math.min(index, rows.length - 1)]
 
     title: client ? Session.label(client) + (project ? " · " + project : "") : "Needs a client"
-    hint: client ? (matched.ready ? Format.duration(known.reduce((sum, item) => sum + item.seconds, 0)) : "")
-        : report?.unmatchedSeconds ? Format.duration(report.unmatchedSeconds) : ""
+    hint: client ? (matched.ready ? Format.duration(known.reduce((sum, item) => sum + item.seconds, 0)) : "") : report?.unmatchedSeconds ? Format.duration(report.unmatchedSeconds) : ""
 
-    Query { id: matched; live: root.to === Session.today; path: root.client ? Session.range("/api/clients/activities", root.from, root.to, project === undefined ? { client: root.client } : { client: root.client, project: root.project }) : "" }
+    Query {
+        id: matched
+        live: root.to === Session.today
+        path: root.client ? Session.range("/api/clients/activities", root.from, root.to, project === undefined ? {
+            client: root.client
+        } : {
+            client: root.client,
+            project: root.project
+        }) : ""
+    }
     spacing: 2
 
     onRowsChanged: {
@@ -33,8 +41,12 @@ Card {
         select(at >= 0 ? at : index)
     }
 
-    function isByHand(row) { return root.client !== "" && !row.ruleId }
-    function keyOf(row) { return row ? [row.app, row.domain, row.detail].join("\n") : "" }
+    function isByHand(row) {
+        return root.client !== "" && !row.ruleId
+    }
+    function keyOf(row) {
+        return row ? [row.app, row.domain, row.detail].join("\n") : ""
+    }
     function select(at) {
         index = Math.max(0, Math.min(rows.length - 1, at))
         chosen = keyOf(rows[index])
@@ -44,7 +56,10 @@ Card {
         page.reveal(repeater.itemAt(index))
     }
 
-    onClientChanged: { showsSmall = false; select(0) }
+    onClientChanged: {
+        showsSmall = false
+        select(0)
+    }
     onProjectChanged: select(0)
 
     function show(name, part) {
@@ -54,13 +69,30 @@ Card {
     }
 
     actions: [
-        AppButton { visible: root.showsSmall; text: "Show less"; quiet: true; implicitHeight: 24; onClicked: root.showsSmall = false },
-        AppButton { visible: root.client !== ""; glyph: "x"; quiet: true; hint: "Close  Esc"; implicitHeight: 24; implicitWidth: 24; onClicked: root.client = "" }
+        AppButton {
+            visible: root.showsSmall
+            text: "Show less"
+            quiet: true
+            implicitHeight: 24
+            onClicked: root.showsSmall = false
+        },
+        AppButton {
+            visible: root.client !== ""
+            glyph: "x"
+            quiet: true
+            hint: "Close  Esc"
+            implicitHeight: 24
+            implicitWidth: 24
+            onClicked: root.client = ""
+        }
     ]
 
     Repeater {
         id: repeater
-        model: Rows { keys: ["app", "bundleId", "domain", "detail", "ruleId"]; items: root.rows }
+        model: Rows {
+            keys: ["app", "bundleId", "domain", "detail", "ruleId"]
+            items: root.rows
+        }
         ItemRow {
             required property var modelData
             required property int index
@@ -72,15 +104,17 @@ Card {
             assignable: true
             current: root.index === index
             onPicked: root.select(index)
-            onActivated: { root.select(index); root.isByHand(modelData) ? Session.entryOpened(modelData) : Session.assignRequested(modelData) }
+            onActivated: {
+                root.select(index)
+                root.isByHand(modelData) ? Session.entryOpened(modelData) : Session.assignRequested(modelData)
+            }
         }
     }
     AppButton {
         visible: root.hidden.length > 0
         Layout.fillWidth: true
         quiet: true
-        text: Format.plural(root.hidden.length, "smaller item", "smaller items") + "  ·  "
-            + Format.duration(root.hidden.reduce((sum, item) => sum + item.seconds, 0))
+        text: Format.plural(root.hidden.length, "smaller item", "smaller items") + "  ·  " + Format.duration(root.hidden.reduce((sum, item) => sum + item.seconds, 0))
         onClicked: root.showsSmall = true
     }
     EmptyState {

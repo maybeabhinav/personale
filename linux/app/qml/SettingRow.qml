@@ -14,8 +14,22 @@ GridLayout {
     ColumnLayout {
         Layout.fillWidth: true
         spacing: 3
-        Label { Layout.fillWidth: true; text: row.label; wrapMode: Text.WordWrap }
-        Label { Layout.fillWidth: true; visible: text !== ""; text: row.help; color: Theme.muted; font.pixelSize: 12; wrapMode: Text.WordWrap }
+        Label {
+            Layout.fillWidth: true
+            text: row.label
+            wrapMode: Text.WordWrap
+        }
+        Label {
+            Layout.fillWidth: true
+            visible: text !== ""
+            text: row.help
+            color: Theme.muted
+            font.pixelSize: 12
+            wrapMode: Text.WordWrap
+        }
     }
-    RowLayout { id: control; spacing: 8 }
+    RowLayout {
+        id: control
+        spacing: 8
+    }
 }

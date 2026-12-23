@@ -11,7 +11,10 @@ Card {
     spacing: 0
 
     Repeater {
-        model: Rows { keys: ["app", "bundleId", "domain"]; items: root.rows }
+        model: Rows {
+            keys: ["app", "bundleId", "domain"]
+            items: root.rows
+        }
         ItemRow {
             required property var modelData
             item: modelData
@@ -28,5 +31,7 @@ Card {
         text: root.showsAll ? "Show less" : (root.apps.length - 8) + " more"
         onClicked: root.showsAll = !root.showsAll
     }
-    Item { Layout.fillHeight: true }
+    Item {
+        Layout.fillHeight: true
+    }
 }

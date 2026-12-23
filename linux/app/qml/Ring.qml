@@ -14,9 +14,12 @@ Shape {
         strokeColor: Theme.secondary
         fillColor: "transparent"
         PathAngleArc {
-            centerX: ring.width / 2; centerY: ring.height / 2
-            radiusX: (ring.width - ring.thickness) / 2; radiusY: radiusX
-            startAngle: 0; sweepAngle: 360
+            centerX: ring.width / 2
+            centerY: ring.height / 2
+            radiusX: (ring.width - ring.thickness) / 2
+            radiusY: radiusX
+            startAngle: 0
+            sweepAngle: 360
         }
     }
     ShapePath {
@@ -25,9 +28,12 @@ Shape {
         fillColor: "transparent"
         capStyle: ShapePath.RoundCap
         PathAngleArc {
-            centerX: ring.width / 2; centerY: ring.height / 2
-            radiusX: (ring.width - ring.thickness) / 2; radiusY: radiusX
-            startAngle: -90; sweepAngle: 360 * Math.min(1, ring.value)
+            centerX: ring.width / 2
+            centerY: ring.height / 2
+            radiusX: (ring.width - ring.thickness) / 2
+            radiusY: radiusX
+            startAngle: -90
+            sweepAngle: 360 * Math.min(1, ring.value)
         }
     }
 }

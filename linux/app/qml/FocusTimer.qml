@@ -14,13 +14,24 @@ Item {
     readonly property real remaining: Math.max(0, (endsAt - now) / 1000)
     readonly property real progress: active ? 1 - remaining / target : 0
     property bool ending: false
+    property bool starting: false
     property int announced: -1
     property real nextTry: 0
-    signal finished()
+    signal finished
 
-    Query { id: query; path: "/api/pomodoro" + Format.query({ date: Session.today, dayStartHour: Settings.dayStartHour }) }
+    Query {
+        id: query
+        path: "/api/pomodoro" + Format.query({
+            date: Session.today,
+            dayStartHour: Settings.dayStartHour
+        })
+    }
 
-    onActiveChanged: { now = Date.now(); ending = false; nextTry = 0 }
+    onActiveChanged: {
+        now = Date.now()
+        ending = false
+        nextTry = 0
+    }
 
     Timer {
         interval: 1000
@@ -29,29 +40,46 @@ Item {
         triggeredOnStart: true
         onTriggered: {
             root.now = Date.now()
-            if (root.remaining > 0 || root.ending || root.now < root.nextTry) return
-            if (root.announced !== root.running.id) Desktop.notify("Focus session finished", root.running.goal)
+            if (root.remaining > 0 || root.ending || root.now < root.nextTry)
+                return
+            if (root.announced !== root.running.id)
+                Desktop.notify("Focus session finished", root.running.goal)
             root.announced = root.running.id
             root.nextTry = root.now + 30000
             root.end(false)
         }
     }
 
-    function start(goal, minutes) {
-        Api.send("POST", "/api/pomodoro/start", { goal: goal, targetSeconds: minutes * 60 })
+    function start(goal, minutes, done) {
+        if (starting || active)
+            return
+        starting = true
+        Api.send("POST", "/api/pomodoro/start", {
+            goal: goal,
+            targetSeconds: minutes * 60
+        }, ok => {
+            starting = false
+            if (ok)
+                done?.()
+        })
     }
 
     function end(discard) {
-        if (!running || ending) return
+        if (!running || ending)
+            return
         ending = true
         Api.send("POST", "/api/pomodoro/" + running.id + "/end?discard=" + discard, undefined, ok => {
-            if (ok) finished()
-            else ending = false
+            if (ok)
+                finished()
+            else
+                ending = false
         })
     }
 
     function toggle() {
-        if (active) end(false)
-        else start("", Settings.focusMinutes)
+        if (active)
+            end(false)
+        else
+            start("", Settings.focusMinutes)
     }
 }

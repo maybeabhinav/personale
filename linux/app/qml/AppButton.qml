@@ -18,7 +18,9 @@ T.Button {
     focusPolicy: Qt.TabFocus
     font.pixelSize: Theme.body
     Accessible.name: text || hint
-    HoverHandler { cursorShape: Qt.PointingHandCursor }
+    HoverHandler {
+        cursorShape: Qt.PointingHandCursor
+    }
 
     contentItem: Item {
         Row {
@@ -44,11 +46,13 @@ T.Button {
     }
     background: Rectangle {
         radius: Theme.controlRadius
-        color: button.primary ? (button.hovered ? Theme.primaryHover : Theme.primary)
-             : button.down || button.checked ? Theme.hover
-             : button.hovered ? (button.quiet ? Theme.secondary : Theme.hover)
-             : button.quiet ? "transparent" : Theme.secondary
-        FocusRing { control: button }
+        color: button.primary ? (button.hovered ? Theme.primaryHover : Theme.primary) : button.down || button.checked ? Theme.hover : button.hovered ? (button.quiet ? Theme.secondary : Theme.hover) : button.quiet ? "transparent" : Theme.secondary
+        FocusRing {
+            control: button
+        }
     }
-    Hint { text: button.hint; visible: button.hovered && button.hint !== "" }
+    Hint {
+        text: button.hint
+        visible: button.hovered && button.hint !== ""
+    }
 }

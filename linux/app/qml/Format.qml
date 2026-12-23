@@ -4,7 +4,8 @@ import QtQuick
 QtObject {
     function duration(seconds) {
         const minutes = Math.floor(seconds / 60)
-        if (seconds > 0 && minutes === 0) return "<1m"
+        if (seconds > 0 && minutes === 0)
+            return "<1m"
         return minutes < 60 ? minutes + "m" : Math.floor(minutes / 60) + "h " + String(minutes % 60).padStart(2, "0") + "m"
     }
 
@@ -15,7 +16,9 @@ QtObject {
         return hours ? hours + ":" + rest : rest
     }
 
-    function percent(part, whole) { return whole > 0 ? Math.round(part * 100 / whole) + "%" : "0%" }
+    function percent(part, whole) {
+        return whole > 0 ? Math.round(part * 100 / whole) + "%" : "0%"
+    }
 
     function iso(date) {
         return [date.getFullYear(), date.getMonth() + 1, date.getDate()].map(n => String(n).padStart(2, "0")).join("-")
@@ -38,21 +41,31 @@ QtObject {
         const month = short ? "janfebmaraprmayjunjulaugsepoctnovdec".indexOf(short[2]) / 3 : -1
         const now = new Date()
         let date = full ? new Date(full[1], full[2] - 1, full[3]) : Number.isInteger(month) && month >= 0 ? new Date(short[3] ?? now.getFullYear(), month, short[1]) : null
-        if (!date || isNaN(date)) return ""
-        if (short && !short[3] && date > now) date.setFullYear(date.getFullYear() - 1)
+        if (!date || isNaN(date) || date.getDate() !== Number(full ? full[3] : short[1]))
+            return ""
+        if (short && !short[3] && date > now)
+            date.setFullYear(date.getFullYear() - 1)
         return Format.iso(date)
     }
 
-    function yearOf(iso) { return Number(iso.slice(0, 4)) === new Date().getFullYear() ? "" : " yyyy" }
-    function longDate(iso) { return Qt.formatDate(parse(iso), "dddd, d MMMM" + yearOf(iso)) }
-    function shortDate(iso) { return Qt.formatDate(parse(iso), "d MMM" + yearOf(iso)) }
+    function yearOf(iso) {
+        return Number(iso.slice(0, 4)) === new Date().getFullYear() ? "" : " yyyy"
+    }
+    function longDate(iso) {
+        return Qt.formatDate(parse(iso), "dddd, d MMMM" + yearOf(iso))
+    }
+    function shortDate(iso) {
+        return Qt.formatDate(parse(iso), "d MMM" + yearOf(iso))
+    }
 
     function hours(time) {
         const parts = time.split(":").map(Number)
         return parts[0] + parts[1] / 60 + (parts[2] ?? 0) / 3600
     }
 
-    function plural(count, one, many) { return count + " " + (count === 1 ? one : many) }
+    function plural(count, one, many) {
+        return count + " " + (count === 1 ? one : many)
+    }
 
     function query(values) {
         return "?" + Object.keys(values).map(key => key + "=" + encodeURIComponent(values[key])).join("&")

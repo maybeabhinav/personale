@@ -17,9 +17,19 @@ T.Popup {
         })
         const typed = field.text.trim()
         if (createLabel && typed && !options.some(option => option.label.toLowerCase() === typed.toLowerCase()))
-            found.push({ label: createLabel.arg(typed), value: typed, glyph: "plus" })
+            found.push({
+                label: createLabel.arg(typed),
+                value: typed,
+                glyph: "plus"
+            })
         const date = dateLabel ? Format.readDate(typed) : ""
-        if (date && !found.some(option => option.detail === date)) found.unshift({ label: dateLabel.arg(Format.longDate(date)), detail: date, value: date, glyph: "calendar" })
+        if (date && !found.some(option => option.detail === date))
+            found.unshift({
+                label: dateLabel.arg(Format.longDate(date)),
+                detail: date,
+                value: date,
+                glyph: "calendar"
+            })
         return found
     }
 
@@ -30,8 +40,14 @@ T.Popup {
     height: Math.min(parent.height - y - 24, 52 + Math.max(1, Math.min(matches.length, 9)) * 36 + 12)
     modal: true
     focus: true
-    T.Overlay.modal: Rectangle { color: "#99000000" }
-    background: Rectangle { color: Theme.card; border.color: Theme.strongBorder; radius: 12 }
+    T.Overlay.modal: Rectangle {
+        color: "#99000000"
+    }
+    background: Rectangle {
+        color: Theme.card
+        border.color: Theme.strongBorder
+        radius: 12
+    }
 
     function choose(settings) {
         options = settings.options
@@ -45,7 +61,8 @@ T.Popup {
     }
 
     function accept(option) {
-        if (!option) return
+        if (!option)
+            return
         close()
         handler(option.value)
     }
@@ -70,10 +87,25 @@ T.Popup {
             onAccepted: root.accept(root.matches[list.currentIndex])
             Keys.onDownPressed: list.incrementCurrentIndex()
             Keys.onUpPressed: list.decrementCurrentIndex()
-            Icon { name: "search"; x: 16; anchors.verticalCenter: parent.verticalCenter }
-            Label { x: 44; anchors.verticalCenter: parent.verticalCenter; visible: field.text === ""; text: root.placeholder; color: Theme.muted; font.pixelSize: 15 }
+            Icon {
+                name: "search"
+                x: 16
+                anchors.verticalCenter: parent.verticalCenter
+            }
+            Label {
+                x: 44
+                anchors.verticalCenter: parent.verticalCenter
+                visible: field.text === ""
+                text: root.placeholder
+                color: Theme.muted
+                font.pixelSize: 15
+            }
         }
-        Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: Theme.border }
+        Rectangle {
+            Layout.fillWidth: true
+            Layout.preferredHeight: 1
+            color: Theme.border
+        }
         ListView {
             id: list
             Layout.fillWidth: true
@@ -92,20 +124,47 @@ T.Popup {
                 height: 36
                 radius: Theme.controlRadius
                 color: ListView.isCurrentItem ? Theme.secondary : "transparent"
-                HoverHandler { onHoveredChanged: if (hovered) list.currentIndex = option.index; cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: root.accept(option.modelData) }
+                HoverHandler {
+                    onHoveredChanged: if (hovered)
+                        list.currentIndex = option.index
+                    cursorShape: Qt.PointingHandCursor
+                }
+                TapHandler {
+                    onTapped: root.accept(option.modelData)
+                }
                 RowLayout {
                     anchors.fill: parent
                     anchors.leftMargin: 10
                     anchors.rightMargin: 12
                     spacing: 12
-                    Icon { visible: name !== ""; name: option.modelData.glyph ?? "" }
-                    Rectangle { visible: option.modelData.color !== undefined; width: 8; height: 8; radius: 4; color: option.modelData.color ?? "transparent" }
-                    Label { Layout.fillWidth: true; text: option.modelData.label }
-                    Label { text: option.modelData.detail ?? ""; color: Theme.muted; font.pixelSize: Theme.small }
+                    Icon {
+                        visible: name !== ""
+                        name: option.modelData.glyph ?? ""
+                    }
+                    Rectangle {
+                        visible: option.modelData.color !== undefined
+                        width: 8
+                        height: 8
+                        radius: 4
+                        color: option.modelData.color ?? "transparent"
+                    }
+                    Label {
+                        Layout.fillWidth: true
+                        text: option.modelData.label
+                    }
+                    Label {
+                        text: option.modelData.detail ?? ""
+                        color: Theme.muted
+                        font.pixelSize: Theme.small
+                    }
                 }
             }
-            Label { anchors.centerIn: parent; visible: list.count === 0; text: "No match"; color: Theme.muted }
+            Label {
+                anchors.centerIn: parent
+                visible: list.count === 0
+                text: "No match"
+                color: Theme.muted
+            }
         }
     }
 }

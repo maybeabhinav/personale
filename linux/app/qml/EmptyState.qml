@@ -7,13 +7,15 @@ ColumnLayout {
     property string detail
     property string action
     property int minimumHeight: 120
-    signal triggered()
+    signal triggered
 
     Layout.fillWidth: true
     Layout.fillHeight: true
     Layout.minimumHeight: minimumHeight
     spacing: 6
-    Item { Layout.fillHeight: true }
+    Item {
+        Layout.fillHeight: true
+    }
     Label {
         Layout.fillWidth: true
         horizontalAlignment: Text.AlignHCenter
@@ -39,5 +41,7 @@ ColumnLayout {
         text: root.action
         onClicked: root.triggered()
     }
-    Item { Layout.fillHeight: true }
+    Item {
+        Layout.fillHeight: true
+    }
 }

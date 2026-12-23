@@ -7,7 +7,9 @@ T.Switch {
     implicitHeight: 24
     focusPolicy: Qt.TabFocus
     opacity: enabled ? 1 : 0.5
-    HoverHandler { cursorShape: Qt.PointingHandCursor }
+    HoverHandler {
+        cursorShape: Qt.PointingHandCursor
+    }
     indicator: Rectangle {
         y: 2
         width: 36
@@ -22,8 +24,16 @@ T.Switch {
             height: 16
             radius: 8
             color: Theme.primaryInk
-            Behavior on x { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
+            Behavior on x {
+                NumberAnimation {
+                    duration: 120
+                    easing.type: Easing.OutCubic
+                }
+            }
         }
-        FocusRing { control: toggle; radius: 12 }
+        FocusRing {
+            control: toggle
+            radius: 12
+        }
     }
 }

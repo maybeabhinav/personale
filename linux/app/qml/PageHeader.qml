@@ -18,8 +18,19 @@ GridLayout {
     RowLayout {
         Layout.fillWidth: true
         spacing: 12
-        Label { id: heading; text: root.title; font.pixelSize: Theme.title; font.weight: Font.DemiBold }
-        Label { id: details; Layout.fillWidth: true; Layout.topMargin: 5; text: root.detail; color: Theme.muted }
+        Label {
+            id: heading
+            text: root.title
+            font.pixelSize: Theme.title
+            font.weight: Font.DemiBold
+        }
+        Label {
+            id: details
+            Layout.fillWidth: true
+            Layout.topMargin: 5
+            text: root.detail
+            color: Theme.muted
+        }
     }
     Flow {
         id: controls

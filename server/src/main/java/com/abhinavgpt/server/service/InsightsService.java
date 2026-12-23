@@ -151,7 +151,7 @@ public class InsightsService {
         Map<String, Long> categories = new LinkedHashMap<>();
         Map<HourSlot, Long> slots = new LinkedHashMap<>();
         Map<String, AppTotal> apps = new LinkedHashMap<>();
-        for (ActivityTimeService.Span span : activities.spans(date, zone, now, dayStartHour)) {
+        for (ActivityTimeService.Span span : activities.spans(sessions, start, end, now)) {
             ActivityTimeService.Activity activity = span.activity();
             String category = activities.categoryOf(activity);
             String name = activity.domain() != null ? activity.domain() : activity.appName();

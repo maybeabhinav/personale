@@ -142,12 +142,16 @@ public class ActivityTimeService {
     public List<Span> spans(LocalDate date, ZoneId zone, Instant now, int dayStartHour) {
         Instant start = date.atStartOfDay(zone).plusHours(dayStartHour).toInstant();
         Instant end = date.plusDays(1).atStartOfDay(zone).plusHours(dayStartHour).toInstant();
+        return spans(sessions.findSessionsOverlapping(start, end), start, end, now);
+    }
+
+    public List<Span> spans(List<AppSession> daySessions, Instant start, Instant end, Instant now) {
         Instant eventsFrom = start.minus(LONGEST_SESSION);
         List<BrowserEvent> pageEvents = pages.findByStartedAtBetween(eventsFrom, end);
         List<TitleEvent> titleEvents = titles.findInWindow(eventsFrom, end);
         List<ClientBlock> dayBlocks = blocks.findOverlapping(start, end);
         List<Span> spans = new ArrayList<>();
-        for (AppSession session : sessions.findSessionsOverlapping(start, end)) {
+        for (AppSession session : daySessions) {
             if ("idle".equals(session.getKind())) continue;
             Instant to = SessionMergeService.effectiveEnd(session, end, now);
             Activity activity = Activity.of(session);

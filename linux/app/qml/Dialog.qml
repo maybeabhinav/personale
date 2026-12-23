@@ -27,13 +27,29 @@ T.Dialog {
             boundsBehavior: Flickable.StopAtBounds
             clip: contentHeight > height
             T.ScrollBar.vertical: ScrollThumb {}
-            ColumnLayout { id: column; width: parent.width - (parent.parent.clip ? 12 : 0); spacing: 14 }
+            ColumnLayout {
+                id: column
+                width: parent.width - (parent.parent.clip ? 12 : 0)
+                spacing: 14
+            }
         }
-        RowLayout { id: foot; visible: children.length > 0; Layout.fillWidth: true; spacing: 8 }
+        RowLayout {
+            id: foot
+            visible: children.length > 0
+            Layout.fillWidth: true
+            spacing: 8
+        }
     }
-    background: Rectangle { color: Theme.card; border.color: Theme.strongBorder; radius: 12 }
+    background: Rectangle {
+        color: Theme.card
+        border.color: Theme.strongBorder
+        radius: 12
+    }
     function press() {
-        if (pane.focused?.visualFocus) pane.focused.click()
+        if (pane.focused?.visualFocus)
+            pane.focused.click()
     }
-    T.Overlay.modal: Rectangle { color: "#99000000" }
+    T.Overlay.modal: Rectangle {
+        color: "#99000000"
+    }
 }

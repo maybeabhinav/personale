@@ -23,18 +23,24 @@ T.ApplicationWindow {
     color: Theme.background
 
     function open(name) {
-        if (pages.includes(name)) Session.show(name)
+        if (pages.includes(name))
+            Session.show(name)
         show()
         requestActivate()
     }
 
-    function focusPage() { if (view && !typing) view.forceActiveFocus() }
+    function focusPage() {
+        if (view && !typing)
+            view.forceActiveFocus()
+    }
 
     function firstControl(item) {
         for (const child of item.children) {
-            if (!child.visible || !child.enabled) continue
+            if (!child.visible || !child.enabled)
+                continue
             const found = child.activeFocusOnTab ? child : firstControl(child)
-            if (found) return found
+            if (found)
+                return found
         }
         return null
     }
@@ -62,54 +68,109 @@ T.ApplicationWindow {
     }
 
     function chooseClient(item) {
-        if (!item) return
+        if (!item)
+            return
         chooser.choose({
             placeholder: "Assign “" + (Session.title(item) || Session.appName(item)) + "” to…",
             createLabel: "New client “%1”",
-            options: [...Session.clients.map(name => ({ label: name, value: name, color: Session.clientColor(name) })),
-                      { label: Session.label(Session.internalClient), value: Session.internalClient, color: Session.clientColor(Session.internalClient) }],
+            options: [...Session.clients.map(name => ({
+                            label: name,
+                            value: name,
+                            color: Session.clientColor(name)
+                        })),
+                {
+                    label: Session.label(Session.internalClient),
+                    value: Session.internalClient,
+                    color: Session.clientColor(Session.internalClient)
+                }
+            ],
             handler: client => Session.assignClient(item, client)
         })
     }
 
     function chooseCategory(item) {
-        if (!item) return
+        if (!item)
+            return
         chooser.choose({
             placeholder: "Category of all time in " + Session.appName(item),
-            options: Session.categoryNames.map(name => ({ label: name, value: name, color: Theme.category(name), detail: name === item.category ? "Now" : "" })),
+            options: Session.categoryNames.map(name => ({
+                        label: name,
+                        value: name,
+                        color: Theme.category(name),
+                        detail: name === item.category ? "Now" : ""
+                    })),
             handler: category => Session.assignCategory(item, category)
         })
     }
 
     function openDate(date) {
         Session.date = date > Session.today ? Session.today : date
-        if (Session.page !== "activity") Session.show("today")
+        if (Session.page !== "activity")
+            Session.show("today")
     }
 
     function openPalette() {
-        const go = (label, page, detail, glyph) => ({ label: label, detail: detail, glyph: glyph, value: () => Session.show(page) })
+        const go = (label, page, detail, glyph) => ({
+                    label: label,
+                    detail: detail,
+                    glyph: glyph,
+                    value: () => Session.show(page)
+                })
         const onRow = item ? [
-            { label: "Assign “" + (Session.title(item) || Session.appName(item)) + "” to a client", detail: "C", glyph: "briefcase", value: () => chooseClient(item) },
-            { label: "Change category of " + Session.appName(item), detail: "G", glyph: "tag", value: () => chooseCategory(item) }] : []
-        const tracking = !Desktop.installed || !Api.online ? [] : [Desktop.trackerRunning
-            ? { label: "Pause tracking", glyph: "pause", value: () => Desktop.stopTracker() }
-            : { label: "Resume tracking", glyph: "play", value: () => Desktop.startTracker() }]
+            {
+                label: "Assign “" + (Session.title(item) || Session.appName(item)) + "” to a client",
+                detail: "C",
+                glyph: "briefcase",
+                value: () => chooseClient(item)
+            },
+            {
+                label: "Change category of " + Session.appName(item),
+                detail: "G",
+                glyph: "tag",
+                value: () => chooseCategory(item)
+            }
+        ] : []
+        const tracking = !Desktop.installed || !Api.online ? [] : [Desktop.trackerRunning ? {
+                label: "Pause tracking",
+                glyph: "pause",
+                value: () => Desktop.stopTracker()
+            } : {
+                label: "Resume tracking",
+                glyph: "play",
+                value: () => Desktop.startTracker()
+            }]
         chooser.choose({
             placeholder: "Search clients, pages, dates and actions",
             dateLabel: "Go to %1",
-            options: [
-                ...onRow,
-                go("Today", "today", "Ctrl 1", "house"), go("Activity", "activity", "Ctrl 2", "activity"), go("Clients", "clients", "Ctrl 3", "briefcase"),
-                go("Focus", "focus", "Ctrl 4", "timer"), go("Insights", "insights", "Ctrl 5", "sparkles"), go("Settings", "settings", "Ctrl ,", "settings"),
-                go("Categories", "categories", "", "tag"), go("Keyboard shortcuts", "shortcuts", "?", "keyboard"),
-                { label: FocusTimer.active ? "End focus" : "Start focus, " + Settings.focusMinutes + " min", detail: "Ctrl Enter", glyph: FocusTimer.active ? "square" : "play", value: () => FocusTimer.toggle() },
-                ...tracking,
-                ...Session.sortedClients.map(name => ({ label: name, detail: "Client", color: Session.clientColor(name), value: () => win.openClient(name) })),
-                { label: "Add client rule", glyph: "plus", value: () => assignDialog.show({ app: "", detail: "" }) },
-                ...Array.from({ length: 14 }, (_, back) => Format.addDays(Session.today, -1 - back)).map((date, back) => ({
-                    label: Format.longDate(date), detail: back === 0 ? "Yesterday" : date, glyph: "calendar",
-                    value: () => win.openDate(date) }))
-            ],
+            options: [...onRow, go("Today", "today", "Ctrl 1", "house"), go("Activity", "activity", "Ctrl 2", "activity"), go("Clients", "clients", "Ctrl 3", "briefcase"), go("Focus", "focus", "Ctrl 4", "timer"), go("Insights", "insights", "Ctrl 5", "sparkles"), go("Settings", "settings", "Ctrl ,", "settings"), go("Categories", "categories", "", "tag"), go("Keyboard shortcuts", "shortcuts", "?", "keyboard"),
+                {
+                    label: FocusTimer.active ? "End focus" : "Start focus, " + Settings.focusMinutes + " min",
+                    detail: "Ctrl Enter",
+                    glyph: FocusTimer.active ? "square" : "play",
+                    value: () => FocusTimer.toggle()
+                },
+                ...tracking, ...Session.sortedClients.map(name => ({
+                            label: name,
+                            detail: "Client",
+                            color: Session.clientColor(name),
+                            value: () => win.openClient(name)
+                        })),
+                {
+                    label: "Add client rule",
+                    glyph: "plus",
+                    value: () => assignDialog.show({
+                            app: "",
+                            detail: ""
+                        })
+                },
+                ...Array.from({
+                    length: 14
+                }, (_, back) => Format.addDays(Session.today, -1 - back)).map((date, back) => ({
+                            label: Format.longDate(date),
+                            detail: back === 0 ? "Yesterday" : date,
+                            glyph: "calendar",
+                            value: () => win.openDate(date)
+                        }))],
             handler: action => typeof action === "string" ? win.openDate(action) : action()
         })
     }
@@ -120,65 +181,144 @@ T.ApplicationWindow {
         page = Session.page
         Qt.callLater(() => win.focusPage())
     }
-    onActiveChanged: if (active) refresh()
-    onActiveFocusItemChanged: if ((activeFocusItem instanceof TextInput || activeFocusItem instanceof TextEdit) && view?.holds?.(activeFocusItem)) view.reveal(activeFocusItem)
-    onFocusedChanged: if (focused && view?.holds?.(focused)) view.reveal(focused)
-    onClosing: close => { close.accepted = false; sidebar.forceActiveFocus(); FocusTimer.active ? hide() : leave() }
+    onActiveChanged: if (active)
+        refresh()
+    onActiveFocusItemChanged: if ((activeFocusItem instanceof TextInput || activeFocusItem instanceof TextEdit) && view?.holds?.(activeFocusItem))
+        view.reveal(activeFocusItem)
+    onFocusedChanged: if (focused && view?.holds?.(focused))
+        view.reveal(focused)
+    onClosing: close => {
+        close.accepted = false
+        sidebar.forceActiveFocus()
+        FocusTimer.active ? hide() : leave()
+    }
 
     function leave() {
         sidebar.forceActiveFocus()
         leaving = true
-        if (Api.writes === 0) Qt.quit()
-        else hide()
+        if (Api.writes === 0)
+            Qt.quit()
+        else
+            hide()
     }
-    Timer { interval: 3000; running: win.leaving; onTriggered: Qt.quit() }
+    Timer {
+        interval: 3000
+        running: win.leaving
+        onTriggered: Qt.quit()
+    }
 
     Connections {
         target: Session
         function onPageChanged() {
-            if (Session.page !== "shortcuts") { sidebar.forceActiveFocus(); win.page = Session.page; Qt.callLater(() => win.focusPage()); return }
+            if (Session.page !== "shortcuts") {
+                sidebar.forceActiveFocus()
+                win.page = Session.page
+                Qt.callLater(() => win.focusPage())
+                return
+            }
             Session.page = win.page
             shortcuts.open()
         }
-        function onToast(message, undo) { toast.show(message, undo) }
-        function onAssignRequested(item) { assignDialog.show(item) }
-        function onBreakRequested(entry) { breakDialog.show(entry) }
-        function onClientRequested(item) { win.chooseClient(item) }
-        function onCategoryRequested(item) { win.chooseCategory(item) }
-        function onMenuRequested(item) { menu.show(item, win.focused ? win.focused.mapToItem(win.contentItem, 40, 30) : pointer.point.position, !!win.focused) }
+        function onToast(message, undo) {
+            toast.show(message, undo)
+        }
+        function onAssignRequested(item) {
+            assignDialog.show(item)
+        }
+        function onBreakRequested(entry) {
+            breakDialog.show(entry)
+        }
+        function onClientRequested(item) {
+            win.chooseClient(item)
+        }
+        function onCategoryRequested(item) {
+            win.chooseCategory(item)
+        }
+        function onMenuRequested(item) {
+            menu.show(item, win.focused ? win.focused.mapToItem(win.contentItem, 40, 30) : pointer.point.position, !!win.focused)
+        }
         function onEntryOpened(item) {
             Session.date = item.lastDate
             Session.show("activity")
             win.view.search(Session.title(item) || item.app)
         }
-        function onPrivacyRequested(options) { chooser.choose({ placeholder: "Which app or website is private?", options: options, handler: action => action() }) }
-        function onRuleOpened(rule) { assignDialog.edit(rule) }
-        function onRenameRequested(client) {
-            chooser.choose({ placeholder: "New name for " + client, createLabel: "Rename to “%1”", options: [], handler: name => Session.renameClient(client, name) })
+        function onPrivacyRequested(options) {
+            chooser.choose({
+                placeholder: "Which app or website is private?",
+                options: options,
+                handler: action => action()
+            })
         }
-        function onActivityRequested(start) { Session.show("activity"); win.view.selected = start }
+        function onRuleOpened(rule) {
+            assignDialog.edit(rule)
+        }
+        function onRenameRequested(client) {
+            chooser.choose({
+                placeholder: "New name for " + client,
+                createLabel: "Rename to “%1”",
+                options: [],
+                handler: name => Session.renameClient(client, name)
+            })
+        }
+        function onActivityRequested(start) {
+            Session.show("activity")
+            win.view.selected = start
+        }
     }
     Connections {
         target: Api
-        function onFailed(message) { toast.show(message, undefined, true) }
-        function onWritesChanged() { if (win.leaving && Api.writes === 0) Qt.quit() }
+        function onFailed(message) {
+            toast.show(message, undefined, true)
+        }
+        function onWritesChanged() {
+            if (win.leaving && Api.writes === 0)
+                Qt.quit()
+        }
     }
-    Connections { target: Desktop; function onFailed(message) { toast.show(message, undefined, true) } }
+    Connections {
+        target: Desktop
+        function onFailed(message) {
+            toast.show(message, undefined, true)
+        }
+    }
     Connections {
         target: Settings
-        function onSaveFailed(message) { toast.show(message, undefined, true) }
+        function onSaveFailed(message) {
+            toast.show(message, undefined, true)
+        }
     }
-    Connections { target: FocusTimer; function onFinished() { if (!win.visible) win.leave() } }
+    Connections {
+        target: FocusTimer
+        function onFinished() {
+            if (!win.visible)
+                win.leave()
+        }
+    }
 
-    Timer { interval: win.active ? 20000 : 60000; repeat: true; running: win.visible; onTriggered: { Session.tick(); Settings.reload(); Api.refreshLive() } }
+    Timer {
+        interval: win.active ? 20000 : 60000
+        repeat: true
+        running: win.visible
+        onTriggered: {
+            Session.tick()
+            Settings.reload()
+            Api.refreshLive()
+        }
+    }
 
-    Shortcut { sequence: "Ctrl+K"; onActivated: win.openPalette() }
+    Shortcut {
+        sequence: "Ctrl+K"
+        onActivated: win.openPalette()
+    }
     Repeater {
         model: ["today", "activity", "clients", "focus", "insights"]
         Item {
             required property string modelData
             required property int index
-            Shortcut { sequence: "Ctrl+" + (index + 1); onActivated: Session.show(modelData) }
+            Shortcut {
+                sequence: "Ctrl+" + (index + 1)
+                onActivated: Session.show(modelData)
+            }
         }
     }
     Repeater {
@@ -192,44 +332,136 @@ T.ApplicationWindow {
             }
         }
     }
-    Shortcut { sequence: "Ctrl+,"; onActivated: Session.show("settings") }
-    Shortcut { sequence: "Ctrl+Q"; onActivated: win.leave() }
-    Shortcut { sequence: "Ctrl+W"; onActivated: win.close() }
-    Shortcut { sequence: "Ctrl+Z"; enabled: !win.typing; onActivated: toast.undoLast() }
-    Shortcut { sequence: "Ctrl+Return"; enabled: Api.online && ![assignDialog, breakDialog, chooser, shortcuts, menu].some(popup => popup.visible); onActivated: win.page === "focus" && !FocusTimer.active ? win.view.start() : FocusTimer.toggle() }
-    Shortcut { sequences: ["?", "Ctrl+?", "F1"]; enabled: !win.typing; onActivated: shortcuts.open() }
-    Shortcut { sequences: ["Left", "["]; enabled: !win.typing && !!win.view?.step; onActivated: win.view.step(-1) }
-    Shortcut { sequences: ["Right", "]"]; enabled: !win.typing && !!win.view?.step; onActivated: win.view.step(1) }
-    Shortcut { sequence: "T"; enabled: !win.typing && !!win.view?.step; onActivated: win.view.step(0) }
-    Shortcut { sequences: ["J", "Down"]; enabled: !win.typing && !!win.list; onActivated: win.moveRow(1) }
-    Shortcut { sequences: ["K", "Up"]; enabled: !win.typing && !!win.list; onActivated: win.moveRow(-1) }
-    Shortcut { sequence: "Return"; enabled: !!win.focused && !win.focused.popup?.visible; onActivated: win.focused.act ? win.focused.act() : win.focused.click() }
-    Shortcut { sequence: "Return"; enabled: !win.typing && !win.focused && !!win.list?.currentBreak; onActivated: breakDialog.show(win.list.currentBreak) }
-    Shortcut { sequence: "Return"; enabled: !win.typing && !win.focused && !!win.item; onActivated: assignDialog.show(win.item) }
-    Shortcut { sequence: "C"; enabled: !win.typing && !!win.item; onActivated: win.chooseClient(win.item) }
-    Shortcut { sequence: "G"; enabled: !win.typing && !!win.item; onActivated: win.chooseCategory(win.item) }
-    Shortcut { sequences: ["M", "Menu", "Shift+F10"]; enabled: !win.typing && !!win.item; onActivated: win.openMenu() }
-    Shortcut { sequences: ["/", "Ctrl+F"]; enabled: !win.typing && !!win.view?.focusFilter; onActivated: win.view.focusFilter() }
-    Shortcut { sequence: "PgDown"; enabled: !win.typing && !!win.view?.scroll; onActivated: win.view.scroll(1) }
-    Shortcut { sequence: "PgUp"; enabled: !win.typing && !!win.view?.scroll; onActivated: win.view.scroll(-1) }
-    Shortcut { sequence: "Escape"; enabled: !win.typing && !!win.view?.back; onActivated: win.view.back() }
+    Shortcut {
+        sequence: "Ctrl+,"
+        onActivated: Session.show("settings")
+    }
+    Shortcut {
+        sequence: "Ctrl+Q"
+        onActivated: win.leave()
+    }
+    Shortcut {
+        sequence: "Ctrl+W"
+        onActivated: win.close()
+    }
+    Shortcut {
+        sequence: "Ctrl+Z"
+        enabled: !win.typing
+        onActivated: toast.undoLast()
+    }
+    Shortcut {
+        sequence: "Ctrl+Return"
+        enabled: Api.online && ![assignDialog, breakDialog, chooser, shortcuts, menu].some(popup => popup.visible)
+        onActivated: win.page === "focus" && !FocusTimer.active ? win.view.start() : FocusTimer.toggle()
+    }
+    Shortcut {
+        sequences: ["?", "Ctrl+?", "F1"]
+        enabled: !win.typing
+        onActivated: shortcuts.open()
+    }
+    Shortcut {
+        sequences: ["Left", "["]
+        enabled: !win.typing && !!win.view?.step
+        onActivated: win.view.step(-1)
+    }
+    Shortcut {
+        sequences: ["Right", "]"]
+        enabled: !win.typing && !!win.view?.step
+        onActivated: win.view.step(1)
+    }
+    Shortcut {
+        sequence: "T"
+        enabled: !win.typing && !!win.view?.step
+        onActivated: win.view.step(0)
+    }
+    Shortcut {
+        sequences: ["J", "Down"]
+        enabled: !win.typing && !!win.list
+        onActivated: win.moveRow(1)
+    }
+    Shortcut {
+        sequences: ["K", "Up"]
+        enabled: !win.typing && !!win.list
+        onActivated: win.moveRow(-1)
+    }
+    Shortcut {
+        sequence: "Return"
+        enabled: !!win.focused && !win.focused.popup?.visible
+        onActivated: win.focused.act ? win.focused.act() : win.focused.click()
+    }
+    Shortcut {
+        sequence: "Return"
+        enabled: !win.typing && !win.focused && !!win.list?.currentBreak
+        onActivated: breakDialog.show(win.list.currentBreak)
+    }
+    Shortcut {
+        sequence: "Return"
+        enabled: !win.typing && !win.focused && !!win.item
+        onActivated: assignDialog.show(win.item)
+    }
+    Shortcut {
+        sequence: "C"
+        enabled: !win.typing && !!win.item
+        onActivated: win.chooseClient(win.item)
+    }
+    Shortcut {
+        sequence: "G"
+        enabled: !win.typing && !!win.item
+        onActivated: win.chooseCategory(win.item)
+    }
+    Shortcut {
+        sequences: ["M", "Menu", "Shift+F10"]
+        enabled: !win.typing && !!win.item
+        onActivated: win.openMenu()
+    }
+    Shortcut {
+        sequences: ["/", "Ctrl+F"]
+        enabled: !win.typing && !!win.view?.focusFilter
+        onActivated: win.view.focusFilter()
+    }
+    Shortcut {
+        sequence: "PgDown"
+        enabled: !win.typing && !!win.view?.scroll
+        onActivated: win.view.scroll(1)
+    }
+    Shortcut {
+        sequence: "PgUp"
+        enabled: !win.typing && !!win.view?.scroll
+        onActivated: win.view.scroll(-1)
+    }
+    Shortcut {
+        sequence: "Escape"
+        enabled: !win.typing && !!win.view?.back
+        onActivated: win.view.back()
+    }
 
     Item {
         anchors.fill: parent
-        HoverHandler { id: pointer }
+        HoverHandler {
+            id: pointer
+        }
 
-        Sidebar { id: sidebar; height: parent.height; compact: win.width < 1000; onSearch: win.openPalette() }
+        Sidebar {
+            id: sidebar
+            height: parent.height
+            compact: win.width < 1000
+            onSearch: win.openPalette()
+        }
         ColumnLayout {
             anchors.fill: parent
             anchors.leftMargin: sidebar.width
             spacing: 0
-            Banner { Layout.fillWidth: true; problem: win.view && !win.view.isBlank ? win.view.problem ?? "" : "" }
+            Banner {
+                Layout.fillWidth: true
+                problem: win.view && !win.view.isBlank ? win.view.problem ?? "" : ""
+            }
             Loader {
                 id: loader
                 Keys.onTabPressed: event => {
                     const control = win.activeFocusItem === win.view ? win.firstControl(win.view) : null
                     event.accepted = !!control
-                    if (control) control.forceActiveFocus(Qt.TabFocusReason)
+                    if (control)
+                        control.forceActiveFocus(Qt.TabFocusReason)
                 }
                 Layout.fillWidth: true
                 Layout.fillHeight: true
@@ -246,7 +478,9 @@ T.ApplicationWindow {
                 action: Api.online ? "Try again" : ""
                 onTriggered: Api.refresh()
             }
-            StatusBar { Layout.fillWidth: true }
+            StatusBar {
+                Layout.fillWidth: true
+            }
         }
         Toast {
             id: toast
@@ -258,9 +492,20 @@ T.ApplicationWindow {
         }
     }
 
-    Chooser { id: chooser }
-    AssignDialog { id: assignDialog }
-    BreakDialog { id: breakDialog }
-    ShortcutsDialog { id: shortcuts }
-    ItemMenu { id: menu; parent: win.contentItem }
+    Chooser {
+        id: chooser
+    }
+    AssignDialog {
+        id: assignDialog
+    }
+    BreakDialog {
+        id: breakDialog
+    }
+    ShortcutsDialog {
+        id: shortcuts
+    }
+    ItemMenu {
+        id: menu
+        parent: win.contentItem
+    }
 }

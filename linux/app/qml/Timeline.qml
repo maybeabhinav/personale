@@ -11,8 +11,13 @@ Item {
     readonly property var spans: blocks.map(block => {
         const start = offset(block.startTime)
         let end = offset(block.endTime)
-        if (end < start) end += 24
-        return { block: block, start: start, end: end }
+        if (end < start)
+            end += 24
+        return {
+            block: block,
+            start: start,
+            end: end
+        }
     })
     readonly property real now: isToday ? offset(Qt.formatTime(Session.clock, "HH:mm")) : 0
     readonly property real first: Math.floor(Math.min(spans.length ? spans[0].start : offset("09:00"), isToday ? now : 24))
@@ -21,17 +26,31 @@ Item {
 
     implicitHeight: 60
 
-    function offset(time) { return (Format.hours(time) - dayStart + 24) % 24 }
-    function at(hour) { return (hour - first) / (last - first) * width }
+    function offset(time) {
+        return (Format.hours(time) - dayStart + 24) % 24
+    }
+    function at(hour) {
+        return (hour - first) / (last - first) * width
+    }
 
-    Rectangle { width: parent.width; height: 36; radius: 4; color: Theme.raised }
+    Rectangle {
+        width: parent.width
+        height: 36
+        radius: 4
+        color: Theme.raised
+    }
     Repeater {
         model: Math.floor((root.last - root.first) / root.step) + 1
         Item {
             required property int index
             readonly property real hour: root.first + index * root.step
             x: root.at(hour)
-            Rectangle { width: 1; height: 36; color: Theme.border; visible: parent.x > 0 && parent.x < root.width }
+            Rectangle {
+                width: 1
+                height: 36
+                color: Theme.border
+                visible: parent.x > 0 && parent.x < root.width
+            }
             Label {
                 readonly property bool isLast: parent.x > root.width - 30
                 x: parent.index === 0 ? 0 : isLast ? -width : -width / 2
@@ -59,13 +78,17 @@ Item {
             Accessible.role: Accessible.Button
             Accessible.name: modelData.block.name + ", " + modelData.block.startTime + " to " + modelData.block.endTime
             Accessible.onPressAction: root.picked(modelData.block)
-            HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: root.picked(span.modelData.block) }
+            HoverHandler {
+                id: hover
+                cursorShape: Qt.PointingHandCursor
+            }
+            TapHandler {
+                onTapped: root.picked(span.modelData.block)
+            }
             Hint {
                 visible: hover.hovered
                 delay: 100
-                text: span.modelData.block.startTime + " – " + span.modelData.block.endTime + "   " + span.modelData.block.name
-                    + "   " + Format.duration(span.modelData.block.durationSeconds)
+                text: span.modelData.block.startTime + " – " + span.modelData.block.endTime + "   " + span.modelData.block.name + "   " + Format.duration(span.modelData.block.durationSeconds)
             }
         }
     }

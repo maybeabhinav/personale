@@ -68,7 +68,11 @@ public class ClosedDayCache {
     @Order(2)
     @TransactionalEventListener(fallbackExecution = true)
     public void forgetAfterDelete(AfterDeleteEvent<?> event) {
-        if (TIMED.contains(event.getType()) || CATEGORY_SETTINGS.contains(event.getType())) forgetAll();
+        if (TIMED.contains(event.getType()) && event.getEntity() != null) {
+            forgetDaysAfter(startOf(event.getEntity()));
+        } else if (TIMED.contains(event.getType()) || CATEGORY_SETTINGS.contains(event.getType())) {
+            forgetAll();
+        }
     }
 
     private void forgetDaysAfter(Instant start) {

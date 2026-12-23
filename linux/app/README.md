@@ -4,7 +4,8 @@ A native app for the Personale server. C++ holds the network, settings and deskt
 
 ```bash
 bin/build    # build into build/
-bin/test     # build, then drive the real window offscreen against a fake server
+bin/test     # build, lint, then drive the real window offscreen against a fake server
+qmlformat -i qml/*.qml    # format, settings are in .qmlformat.ini
 ```
 
 `personale app` builds, installs to `~/.local` and opens it. `personale-app clients` opens a page directly, so you can bind it to a key. A second start focuses the open window.

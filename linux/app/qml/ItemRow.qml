@@ -13,9 +13,9 @@ T.AbstractButton {
     property bool current: false
     property bool assignable: false
     property string verb: "Assign"
-    signal picked()
+    signal picked
     property bool showsCategory: false
-    signal activated()
+    signal activated
 
     Layout.fillWidth: true
     implicitHeight: subheading ? 46 : 34
@@ -26,16 +26,24 @@ T.AbstractButton {
     Accessible.name: [heading, subheading, trailing].filter(text => text).join(", ")
     onClicked: picked()
     onDoubleClicked: activated()
-    onVisualFocusChanged: if (visualFocus && assignable) picked()
+    onVisualFocusChanged: if (visualFocus && assignable)
+        picked()
     background: Rectangle {
         radius: Theme.controlRadius
         color: row.current ? Theme.raised : row.hovered ? Theme.fade(Theme.raised, 0.6) : "transparent"
-        FocusRing { control: row }
+        FocusRing {
+            control: row
+        }
     }
 
-    function act() { activated() }
+    function act() {
+        activated()
+    }
 
-    TapHandler { acceptedButtons: Qt.RightButton; onTapped: Session.menuRequested(row.item) }
+    TapHandler {
+        acceptedButtons: Qt.RightButton
+        onTapped: Session.menuRequested(row.item)
+    }
 
     contentItem: RowLayout {
         spacing: 10
@@ -47,7 +55,10 @@ T.AbstractButton {
         ColumnLayout {
             Layout.fillWidth: true
             spacing: 1
-            Label { Layout.fillWidth: true; text: row.heading }
+            Label {
+                Layout.fillWidth: true
+                text: row.heading
+            }
             Label {
                 Layout.fillWidth: true
                 visible: text !== ""
@@ -65,8 +76,18 @@ T.AbstractButton {
         Row {
             visible: row.showsCategory
             spacing: 6
-            Rectangle { width: 8; height: 8; radius: 4; color: row.tint; anchors.verticalCenter: parent.verticalCenter }
-            Label { text: row.item.category ?? ""; color: Theme.muted; font.pixelSize: Theme.small }
+            Rectangle {
+                width: 8
+                height: 8
+                radius: 4
+                color: row.tint
+                anchors.verticalCenter: parent.verticalCenter
+            }
+            Label {
+                text: row.item.category ?? ""
+                color: Theme.muted
+                font.pixelSize: Theme.small
+            }
         }
         Bar {
             visible: row.share >= 0

@@ -12,6 +12,14 @@ T.ToolTip {
     bottomPadding: 6
     implicitWidth: contentItem.implicitWidth + leftPadding + rightPadding
     implicitHeight: contentItem.implicitHeight + topPadding + bottomPadding
-    contentItem: Label { text: tip.text; font.pixelSize: Theme.small; elide: Text.ElideNone }
-    background: Rectangle { color: Theme.secondary; border.color: Theme.strongBorder; radius: Theme.controlRadius }
+    contentItem: Label {
+        text: tip.text
+        font.pixelSize: Theme.small
+        elide: Text.ElideNone
+    }
+    background: Rectangle {
+        color: Theme.secondary
+        border.color: Theme.strongBorder
+        radius: Theme.controlRadius
+    }
 }

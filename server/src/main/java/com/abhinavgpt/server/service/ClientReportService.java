@@ -147,7 +147,8 @@ public class ClientReportService {
     private static boolean sameRow(Activity a, Activity b) {
         if (a == null || b == null) return false;
         return Objects.equals(a.bundleId(), b.bundleId()) && Objects.equals(a.appName(), b.appName())
-            && Objects.equals(a.detail(), b.detail()) && Objects.equals(a.client(), b.client());
+            && Objects.equals(a.detail(), b.detail()) && Objects.equals(a.client(), b.client())
+            && !BreakService.OFFLINE_ID.equals(a.bundleId());
     }
 
     public List<AppUsageEntry> apps(LocalDate from, LocalDate to, ZoneId zone, Instant now, int dayStartHour) {

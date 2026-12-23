@@ -8,22 +8,36 @@ T.AbstractButton {
     Layout.fillWidth: true
     implicitHeight: 32
     focusPolicy: Qt.TabFocus
-    HoverHandler { cursorShape: Qt.PointingHandCursor }
+    HoverHandler {
+        cursorShape: Qt.PointingHandCursor
+    }
     background: Rectangle {
         radius: Theme.controlRadius
         color: option.checked ? Theme.secondary : option.hovered ? Theme.raised : "transparent"
-        FocusRing { control: option }
+        FocusRing {
+            control: option
+        }
     }
     contentItem: RowLayout {
         spacing: 10
         Rectangle {
             Layout.leftMargin: 8
-            implicitWidth: 14; implicitHeight: 14; radius: 7
+            implicitWidth: 14
+            implicitHeight: 14
+            radius: 7
             color: "transparent"
             border.width: option.checked ? 4 : 1
             border.color: option.checked ? Theme.primaryText : Theme.strongBorder
         }
-        Label { Layout.fillWidth: true; text: "“" + option.text + "”" }
-        Label { Layout.rightMargin: 8; Layout.maximumWidth: 200; text: option.effect; color: Theme.muted }
+        Label {
+            Layout.fillWidth: true
+            text: "“" + option.text + "”"
+        }
+        Label {
+            Layout.rightMargin: 8
+            Layout.maximumWidth: 200
+            text: option.effect
+            color: Theme.muted
+        }
     }
 }

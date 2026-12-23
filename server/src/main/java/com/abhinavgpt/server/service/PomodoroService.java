@@ -29,6 +29,9 @@ public class PomodoroService {
             ? "Untitled session" : req.goal().trim();
         int target = req.targetSeconds() != null && req.targetSeconds() > 0
             ? req.targetSeconds() : 25 * 60;
+        if (repo.existsByStatus("running")) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "a focus session is already running");
+        }
         PomodoroSession s = new PomodoroSession(goal, Instant.now(), target);
         return toResponse(repo.save(s));
     }

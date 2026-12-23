@@ -9,7 +9,9 @@ Page {
     readonly property var past: FocusTimer.sessions.filter(session => session.status !== "running")
     readonly property var done: FocusTimer.sessions.filter(session => session.status === "completed")
 
-    function start() { FocusTimer.start(goal.text, Settings.focusMinutes); goal.text = "" }
+    function start() {
+        FocusTimer.start(goal.text, Settings.focusMinutes, () => goal.text = "")
+    }
 
     PageHeader {
         title: "Focus"
@@ -56,25 +58,52 @@ Page {
             spacing: 14
             Segmented {
                 Layout.alignment: Qt.AlignHCenter
-                options: [15, 25, 50, 90].map(minutes => ({ label: minutes + " min", value: String(minutes) }))
+                options: [15, 25, 50, 90].map(minutes => ({
+                            label: minutes + " min",
+                            value: String(minutes)
+                        }))
                 value: String(Settings.focusMinutes)
                 onPicked: value => Settings.focusMinutes = Number(value)
             }
             ColumnLayout {
                 Layout.fillWidth: true
                 spacing: 6
-                Label { text: "What will you finish?"; color: Theme.soft }
-                Field { id: goal; Layout.fillWidth: true; Accessible.name: "Goal"; placeholderText: "Draft the migration spec"; onAccepted: root.start() }
+                Label {
+                    text: "What will you finish?"
+                    color: Theme.soft
+                }
+                Field {
+                    id: goal
+                    Layout.fillWidth: true
+                    Accessible.name: "Goal"
+                    placeholderText: "Draft the migration spec"
+                    onAccepted: root.start()
+                }
             }
-            AppButton { Layout.fillWidth: true; text: "Start focus"; glyph: "play"; primary: true; enabled: Api.online; onClicked: root.start() }
+            AppButton {
+                Layout.fillWidth: true
+                text: "Start focus"
+                glyph: "play"
+                primary: true
+                enabled: Api.online
+                onClicked: root.start()
+            }
         }
         RowLayout {
             visible: FocusTimer.active
             Layout.alignment: Qt.AlignHCenter
             Layout.bottomMargin: 8
             spacing: 8
-            AppButton { text: "Finish now"; glyph: "check"; onClicked: FocusTimer.end(false) }
-            AppButton { text: "Discard"; quiet: true; onClicked: FocusTimer.end(true) }
+            AppButton {
+                text: "Finish now"
+                glyph: "check"
+                onClicked: FocusTimer.end(false)
+            }
+            AppButton {
+                text: "Discard"
+                quiet: true
+                onClicked: FocusTimer.end(true)
+            }
         }
     }
 
@@ -91,12 +120,31 @@ Page {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 34
                 spacing: 12
-                Icon { name: entry.isDone ? "circle-check" : "x"; color: entry.isDone ? Theme.success : Theme.muted }
-                Label { Layout.fillWidth: true; text: entry.modelData.goal; color: entry.isDone ? Theme.text : Theme.muted }
-                Label { text: Qt.formatTime(new Date(entry.modelData.startedAt), "HH:mm"); color: Theme.muted }
-                Label { Layout.preferredWidth: 70; horizontalAlignment: Text.AlignRight; text: Format.duration(entry.modelData.durationSeconds); color: Theme.soft }
+                Icon {
+                    name: entry.isDone ? "circle-check" : "x"
+                    color: entry.isDone ? Theme.success : Theme.muted
+                }
+                Label {
+                    Layout.fillWidth: true
+                    text: entry.modelData.goal
+                    color: entry.isDone ? Theme.text : Theme.muted
+                }
+                Label {
+                    text: Qt.formatTime(new Date(entry.modelData.startedAt), "HH:mm")
+                    color: Theme.muted
+                }
+                Label {
+                    Layout.preferredWidth: 70
+                    horizontalAlignment: Text.AlignRight
+                    text: Format.duration(entry.modelData.durationSeconds)
+                    color: Theme.soft
+                }
             }
         }
-        EmptyState { visible: FocusTimer.ready && root.past.length === 0; title: "No focus sessions yet"; minimumHeight: 80 }
+        EmptyState {
+            visible: FocusTimer.ready && root.past.length === 0
+            title: "No focus sessions yet"
+            minimumHeight: 80
+        }
     }
 }

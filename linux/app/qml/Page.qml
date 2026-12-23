@@ -17,12 +17,15 @@ Flickable {
     }
 
     function holds(item) {
-        for (let at = item; at; at = at.parent) if (at === column) return true
+        for (let at = item; at; at = at.parent)
+            if (at === column)
+                return true
         return false
     }
 
     function reveal(item) {
-        if (!item) return
+        if (!item)
+            return
         const top = item.mapToItem(contentItem, 0, 0).y
         contentY = Math.max(0, Math.min(contentHeight - height, Math.max(top + item.height + 20 - height, Math.min(top - 20, contentY))))
     }

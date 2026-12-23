@@ -24,36 +24,59 @@ Item {
         return shown.reverse()
     }
     readonly property alias list: logList
-    readonly property bool isBlank: !logQuery.ready
-    readonly property string problem: logQuery.error
+    readonly property bool isBlank: mode === "week" ? !week.ready : !logQuery.ready
+    readonly property string problem: mode === "week" ? week.error : logQuery.error
 
-    function step(direction) { Session.stepDate(direction, mode === "day" ? 1 : 7) }
-    function back() { if (filter.text) filter.text = ""; else selected = "" }
+    function step(direction) {
+        Session.stepDate(direction, mode === "day" ? 1 : 7)
+    }
+    function back() {
+        if (filter.text)
+            filter.text = ""
+        else
+            selected = ""
+    }
 
     function clamped(entry, start, end) {
         const from = Math.max(start, Date.parse(entry.from))
         const to = Math.min(end, Date.parse(entry.to))
-        return Object.assign({}, entry, { from: new Date(from).toISOString(), to: new Date(to).toISOString(), seconds: Math.min(entry.seconds, (to - from) / 1000) })
+        return Object.assign({}, entry, {
+            from: new Date(from).toISOString(),
+            to: new Date(to).toISOString(),
+            seconds: Math.min(entry.seconds, (to - from) / 1000)
+        })
     }
 
     function joined(entries) {
         const rows = []
         for (const entry of entries) {
             const last = rows[rows.length - 1]
-            const isSame = last && !last.away && !entry.away && last.client === entry.client && last.bundleId === entry.bundleId
-                && last.domain === entry.domain && last.assigned === entry.assigned && Session.title(last) === Session.title(entry)
-                && Date.parse(entry.from) - Date.parse(last.to) < 60000
-            if (isSame) rows[rows.length - 1] = Object.assign({}, last, { to: entry.to, seconds: last.seconds + entry.seconds })
-            else rows.push(entry)
+            const isSame = last && !last.away && !entry.away && last.client === entry.client && last.app === entry.app && last.breakId === entry.breakId && last.bundleId === entry.bundleId && last.domain === entry.domain && last.assigned === entry.assigned && Session.title(last) === Session.title(entry) && Date.parse(entry.from) - Date.parse(last.to) < 60000
+            if (isSame)
+                rows[rows.length - 1] = Object.assign({}, last, {
+                    to: entry.to,
+                    seconds: last.seconds + entry.seconds
+                })
+            else
+                rows.push(entry)
         }
         return rows
     }
 
-    function reviewOf(session) { return reviews.find(review => review.startTime === session.startTime && review.endTime === session.endTime) }
-    function select(start) { mode = "day"; selected = selected === start ? "" : start }
-    function editTitle() { detail.editTitle() }
+    function reviewOf(session) {
+        return reviews.find(review => review.startTime === session.startTime && review.endTime === session.endTime)
+    }
+    function select(start) {
+        mode = "day"
+        selected = selected === start ? "" : start
+    }
+    function editTitle() {
+        detail.editTitle()
+    }
     function holds(item) {
-        for (let at = item; at; at = at.parent) if (at === panel) return true
+        for (let at = item; at; at = at.parent)
+            if (at === panel)
+                return true
         return false
     }
 
@@ -66,14 +89,39 @@ Item {
         logList.contentY = Math.max(0, Math.min(logList.contentHeight - logList.height, logList.contentY + pages * logList.height * 0.8))
     }
 
-    function enterList() { root.forceActiveFocus(); logList.select(0) }
-    function search(text) { filter.text = text }
-    function focusFilter() { filter.forceActiveFocus() }
+    function enterList() {
+        root.forceActiveFocus()
+        logList.select(0)
+    }
+    function search(text) {
+        filter.text = text
+    }
+    function focusFilter() {
+        filter.forceActiveFocus()
+    }
 
-    Query { id: sessionsQuery; live: Session.date === Session.today; path: Session.day("/api/stats/sessions") }
-    Query { id: reviewsQuery; live: Session.date === Session.today; path: Session.day("/api/reviews") }
-    Query { id: logQuery; live: Session.date === Session.today; path: Session.day("/api/clients/log") }
-    Connections { target: Session; function onDateChanged() { root.selected = ""; logList.chosen = "" } }
+    Query {
+        id: sessionsQuery
+        live: Session.date === Session.today
+        path: Session.day("/api/stats/sessions")
+    }
+    Query {
+        id: reviewsQuery
+        live: Session.date === Session.today
+        path: Session.day("/api/reviews")
+    }
+    Query {
+        id: logQuery
+        live: Session.date === Session.today
+        path: Session.day("/api/clients/log")
+    }
+    Connections {
+        target: Session
+        function onDateChanged() {
+            root.selected = ""
+            logList.chosen = ""
+        }
+    }
 
     ColumnLayout {
         x: Math.round((root.width - width) / 2)
@@ -86,24 +134,50 @@ Item {
             title: "Activity"
             detail: root.mode === "day" ? Format.longDate(Session.date) : Format.shortDate(Format.addDays(Session.date, -6)) + " – " + Format.shortDate(Session.date)
             Segmented {
-                options: [{ label: "Day", value: "day" }, { label: "Week", value: "week" }]
+                options: [
+                    {
+                        label: "Day",
+                        value: "day"
+                    },
+                    {
+                        label: "Week",
+                        value: "week"
+                    }
+                ]
                 value: root.mode
                 onPicked: value => root.mode = value
             }
             Segmented {
                 visible: !root.wide && root.mode === "day" && !root.session
-                options: [{ label: "Log", value: "log" }, { label: "Sessions", value: "sessions" }]
+                options: [
+                    {
+                        label: "Log",
+                        value: "log"
+                    },
+                    {
+                        label: "Sessions",
+                        value: "sessions"
+                    }
+                ]
                 value: root.pane
                 onPicked: value => root.pane = value
             }
-            DateNavigator { isNow: Session.date === Session.today; onStepped: direction => root.step(direction) }
+            DateNavigator {
+                isNow: Session.date === Session.today
+                onStepped: direction => root.step(direction)
+            }
         }
 
         WeekChart {
+            id: week
+            shown: root.mode === "week"
             visible: root.mode === "week"
             Layout.fillWidth: true
             Layout.fillHeight: true
-            onPicked: date => { Session.date = date; root.mode = "day" }
+            onPicked: date => {
+                Session.date = date
+                root.mode = "day"
+            }
         }
 
         Card {
@@ -131,7 +205,16 @@ Item {
                 Layout.fillHeight: true
                 title: root.session ? root.session.startTime + " – " + root.session.endTime : "Everything recorded"
                 hint: logQuery.ready && root.width > 480 ? Format.plural(root.log.length, "entry", "entries") : ""
-                actions: Field { id: filter; glyph: "search"; placeholderText: "Filter"; implicitWidth: Math.min(200, root.width * 0.3); implicitHeight: 28; Accessible.name: "Filter"; Keys.onDownPressed: root.enterList(); onAccepted: root.enterList() }
+                actions: Field {
+                    id: filter
+                    glyph: "search"
+                    placeholderText: "Filter"
+                    implicitWidth: Math.min(200, root.width * 0.3)
+                    implicitHeight: 28
+                    Accessible.name: "Filter"
+                    Keys.onDownPressed: root.enterList()
+                    onAccepted: root.enterList()
+                }
 
                 ListView {
                     id: logList
@@ -139,12 +222,16 @@ Item {
                     readonly property var current: currentItem?.item
                     readonly property Item currentRow: currentItem
                     readonly property var currentBreak: currentItem?.isAway ? currentItem.modelData : null
-                    function keyOf(entry) { return entry ? [entry.time, entry.app, entry.detail].join("\n") : "" }
+                    function keyOf(entry) {
+                        return entry ? [entry.time, entry.app, entry.detail].join("\n") : ""
+                    }
                     function select(at) {
                         currentIndex = Math.max(0, Math.min(count - 1, at))
                         chosen = keyOf(root.log[currentIndex])
                     }
-                    function step(count) { select(currentIndex + count) }
+                    function step(count) {
+                        select(currentIndex + count)
+                    }
                     function reload() {
                         const top = contentY
                         model = root.log
@@ -152,7 +239,12 @@ Item {
                         contentY = Math.max(0, Math.min(top, contentHeight - height))
                     }
                     Component.onCompleted: reload()
-                    Connections { target: root; function onLogChanged() { logList.reload() } }
+                    Connections {
+                        target: root
+                        function onLogChanged() {
+                            logList.reload()
+                        }
+                    }
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     Layout.minimumHeight: 120
@@ -173,17 +265,47 @@ Item {
                         color: ListView.isCurrentItem ? Theme.raised : hover.hovered ? Theme.fade(Theme.raised, 0.6) : "transparent"
                         Accessible.role: Accessible.ListItem
                         Accessible.name: [modelData.time.slice(0, 5), isAway ? "Away" : Session.appName(modelData), modelData.detail, modelData.client, Format.duration(modelData.seconds)].filter(text => text).join(", ")
-                        HoverHandler { id: hover }
-                        TapHandler { acceptedButtons: Qt.RightButton; enabled: !entry.isAway; onTapped: { logList.select(entry.index); Session.menuRequested(entry.item) } }
-                        TapHandler { onTapped: { logList.select(entry.index); logList.forceActiveFocus() } onDoubleTapped: entry.isAway ? Session.breakRequested(entry.modelData) : Session.assignRequested(entry.item) }
+                        HoverHandler {
+                            id: hover
+                        }
+                        TapHandler {
+                            acceptedButtons: Qt.RightButton
+                            enabled: !entry.isAway
+                            onTapped: {
+                                logList.select(entry.index)
+                                Session.menuRequested(entry.item)
+                            }
+                        }
+                        TapHandler {
+                            onTapped: {
+                                logList.select(entry.index)
+                                logList.forceActiveFocus()
+                            }
+                            onDoubleTapped: entry.isAway ? Session.breakRequested(entry.modelData) : Session.assignRequested(entry.item)
+                        }
                         RowLayout {
                             anchors.fill: parent
                             anchors.leftMargin: 8
                             anchors.rightMargin: 14
                             spacing: 12
-                            Label { text: entry.modelData.time.slice(0, 5); color: Theme.muted }
-                            Rectangle { width: 8; height: 8; radius: 4; color: entry.isAway ? "transparent" : Theme.category(entry.modelData.category); border.width: entry.isAway ? 1 : 0; border.color: Theme.strongBorder }
-                            Label { visible: root.width > 480 || entry.isAway; Layout.preferredWidth: Math.max(100, Math.min(190, logList.width * 0.22)); text: entry.isAway ? "Away" : Session.appName(entry.item); color: entry.isAway ? Theme.muted : Theme.text }
+                            Label {
+                                text: entry.modelData.time.slice(0, 5)
+                                color: Theme.muted
+                            }
+                            Rectangle {
+                                width: 8
+                                height: 8
+                                radius: 4
+                                color: entry.isAway ? "transparent" : Theme.category(entry.modelData.category)
+                                border.width: entry.isAway ? 1 : 0
+                                border.color: Theme.strongBorder
+                            }
+                            Label {
+                                visible: root.width > 480 || entry.isAway
+                                Layout.preferredWidth: Math.max(100, Math.min(190, logList.width * 0.22))
+                                text: entry.isAway ? "Away" : Session.appName(entry.item)
+                                color: entry.isAway ? Theme.muted : Theme.text
+                            }
                             ColumnLayout {
                                 Layout.fillWidth: true
                                 spacing: 1
@@ -192,9 +314,19 @@ Item {
                                     Layout.fillWidth: true
                                     text: entry.isAway ? "" : Session.title(entry.item)
                                     color: Theme.soft
-                                    Hint { visible: hover.hovered && titleLabel.truncated; delay: 600; text: titleLabel.text }
+                                    Hint {
+                                        visible: hover.hovered && titleLabel.truncated
+                                        delay: 600
+                                        text: titleLabel.text
+                                    }
                                 }
-                                Label { Layout.fillWidth: true; visible: root.width <= 480 && !entry.isAway; text: entry.isAway ? "" : [Session.appName(entry.item), Session.label(entry.modelData.client)].filter(part => part).join("  ·  "); color: Theme.muted; font.pixelSize: Theme.small }
+                                Label {
+                                    Layout.fillWidth: true
+                                    visible: root.width <= 480 && !entry.isAway
+                                    text: entry.isAway ? "" : [Session.appName(entry.item), Session.label(entry.modelData.client)].filter(part => part).join("  ·  ")
+                                    color: Theme.muted
+                                    font.pixelSize: Theme.small
+                                }
                             }
                             AppButton {
                                 visible: entry.isAway && (hover.hovered || entry.ListView.isCurrentItem)
@@ -203,12 +335,32 @@ Item {
                                 implicitHeight: 24
                                 onClicked: Session.breakRequested(entry.modelData)
                             }
-                            Rectangle { visible: root.width > 640 && !!entry.modelData.client; width: 6; height: 6; radius: 3; color: Session.clientColor(entry.modelData.client) }
-                            Label { visible: root.width > 640 && !!entry.modelData.client; Layout.maximumWidth: 100; text: Session.label(entry.modelData.client); color: Theme.muted }
-                            Label { Layout.preferredWidth: 56; horizontalAlignment: Text.AlignRight; text: Format.duration(entry.modelData.seconds); color: Theme.muted }
+                            Rectangle {
+                                visible: root.width > 480 && !!entry.modelData.client
+                                width: 6
+                                height: 6
+                                radius: 3
+                                color: Session.clientColor(entry.modelData.client)
+                            }
+                            Label {
+                                visible: root.width > 480 && !!entry.modelData.client
+                                Layout.maximumWidth: root.width > 640 ? 100 : 70
+                                text: Session.label(entry.modelData.client)
+                                color: Theme.muted
+                            }
+                            Label {
+                                Layout.preferredWidth: 56
+                                horizontalAlignment: Text.AlignRight
+                                text: Format.duration(entry.modelData.seconds)
+                                color: Theme.muted
+                            }
                         }
                     }
-                    EmptyState { anchors.centerIn: parent; visible: logQuery.ready && logList.count === 0; title: filter.text ? "No match" : "Nothing recorded" }
+                    EmptyState {
+                        anchors.centerIn: parent
+                        visible: logQuery.ready && logList.count === 0
+                        title: filter.text ? "No match" : "Nothing recorded"
+                    }
                 }
             }
 
@@ -241,15 +393,26 @@ Item {
                         hint: root.sessions.length || ""
                         spacing: 2
                         Repeater {
-                            model: Rows { keys: ["startTime"]; items: [...root.sessions].reverse() }
+                            model: Rows {
+                                keys: ["startTime"]
+                                items: [...root.sessions].reverse()
+                            }
                             SessionRow {
                                 required property var modelData
                                 session: modelData
                                 heading: Session.headingOf(modelData, root.reviews)
-                                onActivated: { const byKey = visualFocus; root.select(modelData.startTime); if (byKey) Qt.callLater(root.editTitle) }
+                                onActivated: {
+                                    const byKey = visualFocus
+                                    root.select(modelData.startTime)
+                                    if (byKey)
+                                        Qt.callLater(root.editTitle)
+                                }
                             }
                         }
-                        EmptyState { visible: sessionsQuery.ready && root.sessions.length === 0; title: "No sessions" }
+                        EmptyState {
+                            visible: sessionsQuery.ready && root.sessions.length === 0
+                            title: "No sessions"
+                        }
                     }
                 }
             }
