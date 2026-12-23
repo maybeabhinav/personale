@@ -59,9 +59,12 @@ QHash<QString, QString> desktopEntry(const QString &path) {
     return entry;
 }
 
+const QRegularExpression webApp("^(?:brave|chrome|chromium|msedge)-((.+?)__.*)$", QRegularExpression::CaseInsensitiveOption);
+
 QString readable(const QString &name) {
     static const QRegularExpression reverseDomain("^[a-z]+(\\.[\\w-]+){2,}$");
-    QString plain = reverseDomain.match(name).hasMatch() ? name.section('.', -1) : name;
+    static const QRegularExpression website("\\.(com|org|net|io|dev|app|co|ai|de|eu|uk|in)$");
+    QString plain = reverseDomain.match(name).hasMatch() && !website.match(name).hasMatch() ? name.section('.', -1) : name;
     if (!plain.isEmpty() && !plain.contains('.'))
         plain[0] = plain[0].toUpper();
     return plain;
@@ -156,8 +159,13 @@ void Desktop::indexApplications() {
                                   {"icon", knownIcon(entry.value("Icon"))},
                                   {"category", categoryFor(entry.value("Categories").split(';', Qt::SkipEmptyParts))}};
             m_applications.insert(QFileInfo(path).completeBaseName().toLower(), app);
-            if (const QString id = entry.value("StartupWMClass"); !id.isEmpty())
+            if (const QString id = entry.value("StartupWMClass"); !id.isEmpty()) {
                 byWindowClass.insert(id.toLower(), app);
+                if (const auto web = webApp.match(id.toLower()); web.hasMatch()) {
+                    byWindowClass.insert(web.captured(1), app);
+                    byWindowClass.insert(web.captured(2), app);
+                }
+            }
         }
     }
     byWindowClass.insert(m_applications);
@@ -168,7 +176,7 @@ QVariantMap Desktop::app(const QString &id, const QString &name) {
     if (!m_indexed)
         indexApplications();
     m_indexed = true;
-    for (const QString &key : {id.toLower(), name.toLower()})
+    for (const QString &key : {id.toLower(), webApp.match(id.toLower()).captured(1), name.toLower()})
         if (const auto it = m_applications.constFind(key); it != m_applications.constEnd())
             return *it;
     return {{"name", readable(name)}, {"icon", ""}, {"category", ""}};

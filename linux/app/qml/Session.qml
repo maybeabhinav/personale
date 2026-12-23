@@ -66,7 +66,7 @@ Item {
     function title(item) {
         const detail = item.detail ?? ""
         const start = [" - ", " — "].map(dash => item.domain + dash).find(start => item.domain && detail.startsWith(start))
-        const text = start ? detail.slice(start.length) : detail
+        const text = (start ? detail.slice(start.length) : detail).replace(/ - \d+ new items?(?= - |$)/, "")
         const last = text.match(/^(.+)\s[-–—]\s([^-–—]+)$/)
         return last && isAppName(item, last[2]) ? last[1] : text
     }

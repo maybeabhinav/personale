@@ -6,6 +6,7 @@
 #include <QQmlApplicationEngine>
 #include <QQuickStyle>
 #include <QQuickWindow>
+#include <QStandardPaths>
 #include <QTimer>
 
 #include <QtQml/qqmlextensionplugin.h>
@@ -68,7 +69,11 @@ int main(int argc, char *argv[]) {
     app.setApplicationDisplayName("Personale");
     app.setApplicationVersion(APP_VERSION);
     app.setDesktopFileName("personale");
+    QIcon::setThemeSearchPaths(QIcon::themeSearchPaths() + QStandardPaths::locateAll(
+        QStandardPaths::GenericDataLocation, "icons", QStandardPaths::LocateDirectory));
     QIcon::setFallbackThemeName("hicolor");
+    if (QIcon::themeName().isEmpty())
+        QIcon::setThemeName("hicolor");
     app.setWindowIcon(QIcon::fromTheme("personale", QIcon(":/Personale/share/personale.svg")));
 
     const QString screenshot = qEnvironmentVariable("OMARCHY_LOOK_SCREENSHOT");

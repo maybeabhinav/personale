@@ -349,6 +349,23 @@ private slots:
         QTRY_VERIFY(evaluate("list?.rows?.length > 0").toBool());
     }
 
+    void anUnknownAppGetsAReadableName() {
+        QCOMPARE(evaluate("Session.appName({ app: 'app.slack.example.com' })").toString(), "app.slack.example.com");
+        QCOMPARE(evaluate("Session.appName({ app: 'org.example.Notes' })").toString(), "Notes");
+        QCOMPARE(evaluate("Session.appName({ app: 'unknown-editor' })").toString(), "Unknown-editor");
+    }
+
+    void tabScrollsToTheFocusedControl() {
+        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "settings"));
+        QTRY_COMPARE(m_window->property("page").toString(), "settings");
+        m_window->resize(900, 500);
+        QTRY_VERIFY(evaluate("view.contentHeight > view.height").toBool());
+        for (int i = 0; i < 40 && evaluate("view.contentY").toReal() == 0; ++i)
+            press(Qt::Key_Tab);
+        QVERIFY(evaluate("view.contentY > 0").toBool());
+        m_window->resize(1280, 860);
+    }
+
     void undoReachesBackPastTheLastMessage() {
         evaluate("Session.ignoreApp({ app: 'a', bundleId: 'a' }, true)");
         evaluate("Session.ignoreApp({ app: 'b', bundleId: 'b' }, true)");

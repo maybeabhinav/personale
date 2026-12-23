@@ -21,13 +21,26 @@ Item {
             const text = [Session.appName(entry), entry.app, entry.detail, entry.client].join(" ").toLowerCase()
             return at >= from && at < to && words.every(word => text.includes(word))
         })
-        return found.reverse()
+        return joined(found).reverse()
     }
     readonly property alias list: logList
     readonly property bool isBlank: !logQuery.ready
     readonly property int dateStep: mode === "day" ? 1 : 7
 
     function back() { selected = "" }
+
+    function joined(entries) {
+        const rows = []
+        for (const entry of entries) {
+            const last = rows[rows.length - 1]
+            const isSame = last && !last.away && !entry.away && last.client === entry.client && last.bundleId === entry.bundleId
+                && last.domain === entry.domain && Session.title(last) === Session.title(entry)
+                && order(entry.time) - order(last.time) - last.seconds / 3600 < 1 / 60
+            if (isSame) rows[rows.length - 1] = Object.assign({}, last, { seconds: last.seconds + entry.seconds })
+            else rows.push(entry)
+        }
+        return rows
+    }
 
     function order(time) { return (Format.hours(time) - Settings.dayStartHour + 24) % 24 }
     function reviewOf(session) { return reviews.find(review => review.startTime === session.startTime && review.endTime === session.endTime) }

@@ -83,6 +83,7 @@ T.ApplicationWindow {
         Session.page = page
     }
     onActiveChanged: if (active) refresh()
+    onFocusedChanged: if (focused && view?.holds?.(focused)) view.reveal(focused)
     onClosing: close => {
         if (!FocusTimer.active) return
         close.accepted = false

@@ -16,6 +16,11 @@ Flickable {
         contentY = Math.max(0, Math.min(contentHeight - height, contentY + pages * height * 0.8))
     }
 
+    function holds(item) {
+        for (let at = item; at; at = at.parent) if (at === column) return true
+        return false
+    }
+
     function reveal(item) {
         if (!item) return
         const top = item.mapToItem(contentItem, 0, 0).y
