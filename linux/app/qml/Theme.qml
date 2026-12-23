@@ -48,7 +48,7 @@ QtObject {
             "Learning": "#5aa2f7",
             "Email": "#e2719f",
             "Messaging": "#e88fb4",
-            "Meetings": "#c8577f",
+            "Meetings": "#a85fb8",
             "In Person Meetings": "#b4567a",
             "Customer Support": "#d9738f",
             "Admin": "#a3895d",

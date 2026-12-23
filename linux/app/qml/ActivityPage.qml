@@ -89,6 +89,25 @@ Item {
         logList.contentY = Math.max(0, Math.min(logList.contentHeight - logList.height, logList.contentY + pages * logList.height * 0.8))
     }
 
+    property string wantedTime
+
+    function goTo(time) {
+        wantedTime = time
+        if (logQuery.ready)
+            selectWanted()
+    }
+
+    function selectWanted() {
+        const offset = time => (Format.hours(time) - Settings.dayStartHour + 24) % 24
+        const at = log.findIndex(entry => offset(entry.time) <= offset(wantedTime))
+        wantedTime = ""
+        logList.select(at < 0 ? log.length - 1 : at)
+        logList.positionViewAtIndex(logList.currentIndex, ListView.Center)
+    }
+
+    onLogChanged: if (wantedTime && log.length)
+        Qt.callLater(selectWanted)
+
     function enterList() {
         root.forceActiveFocus()
         logList.select(0)
@@ -126,7 +145,7 @@ Item {
     ColumnLayout {
         x: Math.round((root.width - width) / 2)
         y: 20
-        width: Math.min(root.width - 40, 1240)
+        width: Math.min(root.width - 40, 1640)
         height: root.height - 40
         spacing: Theme.gap
 
@@ -384,6 +403,15 @@ Item {
                         visible: root.session !== undefined
                         Layout.fillWidth: true
                         session: root.session
+                        onVisibleChanged: if (visible)
+                            appear.restart()
+                        NumberAnimation on opacity {
+                            id: appear
+                            from: 0
+                            to: 1
+                            duration: 140
+                            easing.type: Easing.OutCubic
+                        }
                         review: root.review
                         onClosed: root.selected = ""
                     }

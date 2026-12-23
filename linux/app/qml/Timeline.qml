@@ -1,11 +1,19 @@
 import QtQuick
+import QtQuick.Templates as T
 
 Item {
     id: root
     property var blocks: []
     property string selected
     property bool isToday: false
+    property int current: 0
     signal picked(var block)
+
+    function move(step) {
+        const next = Math.max(0, Math.min(spans.length - 1, current + step))
+        bars.itemAt(next).forceActiveFocus(Qt.TabFocusReason)
+        current = next
+    }
 
     readonly property int dayStart: Settings.dayStartHour
     readonly property var spans: blocks.map(block => {
@@ -62,33 +70,41 @@ Item {
         }
     }
     Repeater {
+        id: bars
         model: root.spans
-        Rectangle {
+        T.AbstractButton {
             id: span
             required property var modelData
+            required property int index
             readonly property bool isSelected: root.selected === modelData.block.startTime
+            readonly property string name: Session.headingOf(modelData.block, [])
+            readonly property string summary: modelData.block.startTime + " – " + modelData.block.endTime + "   " + modelData.block.name + "   " + Format.duration(modelData.block.durationSeconds)
             x: root.at(modelData.start)
             width: Math.max(3, root.at(modelData.end) - x - 1)
             height: 36
-            radius: 3
-            color: Theme.category(modelData.block.name)
-            opacity: root.selected && !isSelected ? 0.35 : hover.hovered ? 1 : 0.88
-            border.width: isSelected ? 2 : 0
-            border.color: Theme.text
-            Accessible.role: Accessible.Button
-            Accessible.name: modelData.block.name + ", " + modelData.block.startTime + " to " + modelData.block.endTime
-            Accessible.onPressAction: root.picked(modelData.block)
+            focusPolicy: index === Math.min(root.current, root.spans.length - 1) ? Qt.TabFocus : Qt.NoFocus
+            opacity: root.selected && !isSelected ? 0.35 : hovered || visualFocus ? 1 : 0.88
+            Accessible.name: summary
+            onClicked: root.picked(modelData.block)
+            Keys.onShortcutOverride: event => event.accepted = event.key === Qt.Key_Left || event.key === Qt.Key_Right
+            Keys.onLeftPressed: root.move(-1)
+            Keys.onRightPressed: root.move(1)
             HoverHandler {
-                id: hover
                 cursorShape: Qt.PointingHandCursor
             }
-            TapHandler {
-                onTapped: root.picked(span.modelData.block)
+            background: Rectangle {
+                radius: 3
+                color: Theme.category(span.modelData.block.name)
+                border.width: span.isSelected ? 2 : 0
+                border.color: Theme.text
+                FocusRing {
+                    control: span
+                }
             }
             Hint {
-                visible: hover.hovered
+                visible: span.hovered || span.visualFocus
                 delay: 100
-                text: span.modelData.block.startTime + " – " + span.modelData.block.endTime + "   " + span.modelData.block.name + "   " + Format.duration(span.modelData.block.durationSeconds)
+                text: span.summary + (span.name ? "\n" + span.name : "")
             }
         }
     }

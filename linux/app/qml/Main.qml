@@ -274,6 +274,11 @@ T.ApplicationWindow {
             Session.show("activity")
             win.view.selected = start
         }
+        function onMomentRequested(date, time) {
+            Session.date = date
+            Session.show("activity")
+            win.view.goTo(time)
+        }
     }
     Connections {
         target: Api

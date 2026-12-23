@@ -135,6 +135,7 @@ The backend listens on 127.0.0.1 only, because the API has no login. Set `PERSON
 - `GET /api/clients/activities?client=&from=&to=` — The activities of a client and the rule that matched each one
 - `GET /api/clients/days?from=&to=` — Time per day and client
 - `GET /api/clients/apps?from=&to=` — Time per app and website, with its category
+- `PUT /api/tracking-rules/browsers` — Stop or start the storage of pages from one browser (`brave`, `chrome` or `edge`)
 - `PUT /api/categories/assignments` — Set the category of apps and websites
 - `GET /api/clients/report?from=&to=` — Time per client, and the largest activities without a client
 - `GET /api/stats/today` — Today's time-per-app stats

@@ -718,6 +718,58 @@ private slots:
         }
     }
 
+    void aPrivateBrowserIsAlsoPrivateOnTheServer() {
+        evaluate("Session.ignoreApp({ app: 'Brave', bundleId: 'brave-browser' }, true)");
+        QTRY_COMPARE(evaluate("Settings.ignoredApps.length").toInt(), 1);
+        QCOMPARE(m_server.writes.size(), 1);
+        QCOMPARE(m_server.writes[0].path, "/api/tracking-rules/browsers");
+        QTest::qWait(50);
+        press(Qt::Key_Z, Qt::ControlModifier);
+        QTRY_COMPARE(evaluate("Settings.ignoredApps.length").toInt(), 0);
+        QCOMPARE(QJsonDocument::fromJson(m_server.writes[1].body)["enabled"].toBool(), true);
+    }
+
+    void aHeatmapCellOpensItsHour() {
+        evaluate("Session.momentRequested('2026-01-05', '09:00')");
+        QTRY_COMPARE(evaluate("item?.detail").toString(), "notes");
+        evaluate("Session.date = Session.today");
+    }
+
+    void cardsNeverOverlapOrLeaveThePage_data() {
+        QTest::addColumn<QString>("page");
+        for (const char *page : {"today", "clients", "insights", "settings"})
+            QTest::newRow(page) << page;
+    }
+
+    void cardsNeverOverlapOrLeaveThePage() {
+        QFETCH(QString, page);
+        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, page));
+        QTRY_COMPARE(m_window->property("page").toString(), page);
+        for (const QSize size : {QSize(2560, 1440), QSize(1920, 1080), QSize(1280, 860), QSize(1000, 700), QSize(420, 700)}) {
+            m_window->resize(size);
+            QTest::qWait(120);
+            const QString wrong = evaluate(R"((() => {
+                const cards = []
+                const walk = item => {
+                    if (!item.visible) return
+                    if (item.actions !== undefined && item.hint !== undefined) {
+                        const at = item.mapToItem(view, 0, 0)
+                        cards.push({ name: item.title, x: at.x, y: at.y, w: item.width, h: item.height })
+                        return
+                    }
+                    for (const child of item.children) walk(child)
+                }
+                walk(view)
+                const wrong = cards.filter(card => card.x < 0 || card.x + card.w > view.width + 1).map(card => card.name + ' leaves the page')
+                for (const a of cards) for (const b of cards)
+                    if (a !== b && a.x + 1 < b.x + b.w && b.x + 1 < a.x + a.w && a.y + 1 < b.y + b.h && b.y + 1 < a.y + a.h) wrong.push(a.name + ' covers ' + b.name)
+                return cards.length === 0 ? 'no cards' : wrong.join(', ')
+            })())").toString();
+            QVERIFY2(wrong.isEmpty(), qPrintable(QString::number(size.width()) + ": " + wrong));
+        }
+        m_window->resize(1280, 860);
+    }
+
     void undoReachesBackPastTheLastMessage() {
         evaluate("Session.ignoreApp({ app: 'a', bundleId: 'a' }, true)");
         evaluate("Session.ignoreApp({ app: 'b', bundleId: 'b' }, true)");

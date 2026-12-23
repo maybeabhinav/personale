@@ -256,6 +256,20 @@ class ClientReportIntegrationTest {
     }
 
     @Test
+    void anIgnoredBrowserStoresNoPages() throws Exception {
+        String body = "{\"browser\":\"Brave\",\"enabled\":%s}";
+        String event = """
+            {"domain":"example.com","title":"x","url":"https://example.com","browser":"brave","timestamp":"%s"}
+            """.formatted(at(10, 0));
+        mockMvc.perform(put("/api/tracking-rules/browsers").contentType(MediaType.APPLICATION_JSON).content(body.formatted("false"))).andExpect(status().isNoContent());
+        send("/api/events/browser", event).andExpect(status().isOk());
+        assertThat(pages.count()).isZero();
+        mockMvc.perform(put("/api/tracking-rules/browsers").contentType(MediaType.APPLICATION_JSON).content(body.formatted("true"))).andExpect(status().isNoContent());
+        send("/api/events/browser", event).andExpect(status().isOk());
+        assertThat(pages.count()).isEqualTo(1);
+    }
+
+    @Test
     void theLogDoesNotCountAShortGapAndAProjectOpensAlone() throws Exception {
         open("editor", "acme shop", at(10, 0));
         close(at(10, 5));

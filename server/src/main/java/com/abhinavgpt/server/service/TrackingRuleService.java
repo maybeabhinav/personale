@@ -1,5 +1,6 @@
 package com.abhinavgpt.server.service;
 
+import com.abhinavgpt.server.dto.BrowserRecordingRequest;
 import com.abhinavgpt.server.dto.TitleRecordingRequest;
 import com.abhinavgpt.server.dto.TrackingRuleRequest;
 import com.abhinavgpt.server.dto.TrackingRuleResponse;
@@ -95,6 +96,21 @@ public class TrackingRuleService {
         }
         rule.setTrackTitles(req.enabled());
         repo.save(rule);
+    }
+
+    public void recordBrowser(BrowserRecordingRequest req) {
+        if (req.browser() == null || req.browser().isBlank() || req.enabled() == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "browser and enabled are required");
+        }
+        String name = req.browser().trim().toLowerCase(Locale.ROOT);
+        TrackingRule rule = repo.findFirstBySourceAndAppNameIgnoreCase(TrackingRule.BROWSER_APP, name).orElse(null);
+        if (req.enabled()) {
+            if (rule != null) repo.delete(rule);
+        } else if (rule == null) {
+            rule = new TrackingRule(TrackingRule.BROWSER_APP, name, null, "Browsing", true, false, false, false, true, false);
+            rule.setCreatedAt(java.time.Instant.now());
+            repo.save(rule);
+        }
     }
 
     private String appCategory(String name) {

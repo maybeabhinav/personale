@@ -4,6 +4,7 @@ import QtQuick.Layouts
 Page {
     id: root
     readonly property bool wide: width > 860
+    readonly property bool roomy: width > 1400
     readonly property bool isToday: Session.date === Session.today
     readonly property var report: reportQuery.data
     readonly property var apps: appsQuery.data ?? []
@@ -159,15 +160,18 @@ Page {
     }
 
     GridLayout {
+        id: area
+        readonly property real space: Math.min(root.width - 40, root.maximumWidth)
+        readonly property real column: root.roomy ? (space - 2 * Theme.gap) / 3 : root.wide ? (space - Theme.gap) / 2 : space
         visible: !root.isEmpty
         Layout.fillWidth: true
         columns: root.wide ? 2 : 1
         columnSpacing: Theme.gap
         rowSpacing: Theme.gap
-        uniformCellWidths: true
 
         ColumnLayout {
-            Layout.fillWidth: true
+            Layout.preferredWidth: area.column
+            Layout.maximumWidth: area.column
             Layout.alignment: Qt.AlignTop
             spacing: Theme.gap
             ClientBars {
@@ -193,27 +197,35 @@ Page {
                 total: root.total
             }
         }
-        ColumnLayout {
-            Layout.fillWidth: true
+        GridLayout {
+            columns: root.roomy ? 2 : 1
+            columnSpacing: Theme.gap
+            rowSpacing: Theme.gap
+            Layout.preferredWidth: root.roomy ? 2 * area.column + Theme.gap : area.column
+            Layout.maximumWidth: Layout.preferredWidth
             Layout.alignment: Qt.AlignTop
-            spacing: Theme.gap
             WorkList {
                 id: work
-                Layout.fillWidth: true
+                Layout.preferredWidth: area.column
+                Layout.maximumWidth: area.column
+                Layout.alignment: Qt.AlignTop
                 report: root.report
+                limit: root.roomy ? 12 : 6
                 page: root
                 from: Session.date
                 to: Session.date
             }
             Card {
-                Layout.fillWidth: true
+                Layout.preferredWidth: area.column
+                Layout.maximumWidth: area.column
+                Layout.alignment: Qt.AlignTop
                 title: "Sessions"
                 hint: root.sessions.length || ""
                 spacing: 2
                 Repeater {
                     model: Rows {
                         keys: ["startTime"]
-                        items: [...root.sessions].reverse().slice(0, 8)
+                        items: [...root.sessions].reverse().slice(0, root.roomy ? 14 : 8)
                     }
                     SessionRow {
                         required property var modelData

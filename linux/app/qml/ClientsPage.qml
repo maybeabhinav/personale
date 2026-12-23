@@ -16,6 +16,7 @@ Page {
         project: work.project
     }
     readonly property bool wide: width > 860
+    readonly property bool roomy: width > 1400
     readonly property string from: start(anchor)
     readonly property string to: {
         const last = Format.addDays(shift(from, 1), -1)
@@ -174,7 +175,7 @@ Page {
 
     GridLayout {
         Layout.fillWidth: true
-        columns: root.wide ? 2 : 1
+        columns: root.roomy ? 3 : root.wide ? 2 : 1
         columnSpacing: Theme.gap
         rowSpacing: Theme.gap
         uniformCellWidths: true
@@ -191,7 +192,7 @@ Page {
             id: work
             Layout.fillWidth: true
             Layout.alignment: Qt.AlignTop
-            Layout.rowSpan: root.wide ? 3 : 1
+            Layout.rowSpan: root.wide && !root.roomy ? 3 : 1
             report: root.report
             page: root
             from: root.from
@@ -301,7 +302,7 @@ Page {
             }
         }
         Item {
-            visible: root.wide
+            visible: root.wide && !root.roomy
             Layout.fillHeight: true
         }
     }

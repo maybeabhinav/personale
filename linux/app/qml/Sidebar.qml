@@ -86,6 +86,13 @@ Rectangle {
         }
         SidebarItem {
             compact: root.compact
+            label: "Shortcuts"
+            glyph: "keyboard"
+            keys: "?"
+            onClicked: Session.show("shortcuts")
+        }
+        SidebarItem {
+            compact: root.compact
             label: "Settings"
             glyph: "settings"
             keys: "Ctrl ,"

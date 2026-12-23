@@ -48,6 +48,7 @@ Item {
     signal renameRequested(string client)
     signal clientRenamed(string from, string to)
     signal activityRequested(string start)
+    signal momentRequested(string date, string time)
 
     Query {
         id: trackingQuery
@@ -459,8 +460,12 @@ Item {
     }
 
     function canExclude(item) {
-        const isBrowser = [item.category, Desktop.app(item.bundleId ?? "", item.app ?? "").category].includes("Browsing")
-        return !!item.bundleId && !item.domain && !item.breakId && item.bundleId !== "offline" && !isBrowser
+        return !!item.bundleId && !item.domain && !item.breakId && item.bundleId !== "offline"
+    }
+
+    function extensionBrowser(id) {
+        const name = id.toLowerCase()
+        return name.includes("brave") ? "brave" : name.includes("edge") ? "edge" : name.includes("chrom") ? "chrome" : ""
     }
 
     function isIgnored(item) {
@@ -472,17 +477,30 @@ Item {
         return untitled.some(rule => rule.appName.toLowerCase() === name && (rule.source === "browser") === !!item.domain)
     }
 
+    function setIgnored(apps, browser, recorded, done) {
+        const save = () => {
+            Settings.ignoredApps = apps
+            done(Settings.ignoredApps.join() === apps.join())
+        }
+        if (!browser)
+            save()
+        else
+            Api.send("PUT", "/api/tracking-rules/browsers", {
+                browser: browser,
+                enabled: recorded
+            }, ok => ok ? save() : done(false))
+    }
+
     function ignoreApp(item, ignored) {
         const id = item.bundleId || item.app
         if (isIgnored(item) === ignored)
             return
         const before = [...Settings.ignoredApps]
-        Settings.ignoredApps = ignored ? [...Settings.ignoredApps, id] : Settings.ignoredApps.filter(other => other !== id)
-        if (Settings.ignoredApps.includes(id) !== ignored)
-            return
-        session.toast(ignored ? appName(item) + " is no longer recorded" : appName(item) + " is recorded again", done => {
-            Settings.ignoredApps = before
-            done(Settings.ignoredApps.length === before.length)
+        const after = ignored ? [...before, id] : before.filter(other => other !== id)
+        const browser = /^(brave|chrome|chromium|msedge)-.+__/.test(id) ? "" : extensionBrowser(id)
+        setIgnored(after, browser, !ignored, ok => {
+            if (ok)
+                session.toast(ignored ? appName(item) + " is no longer recorded" : appName(item) + " is recorded again", done => setIgnored(before, browser, ignored, done))
         })
     }
 }

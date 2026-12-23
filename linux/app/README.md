@@ -5,6 +5,7 @@ A native app for the Personale server. C++ holds the network, settings and deskt
 ```bash
 bin/build    # build into build/
 bin/test     # build, lint, then drive the real window offscreen against a fake server
+bin/test-real    # drive the app against a real server and a throwaway database, needs Docker
 qmlformat -i qml/*.qml    # format, settings are in .qmlformat.ini
 ```
 
@@ -25,7 +26,7 @@ qmlformat -i qml/*.qml    # format, settings are in .qmlformat.ini
 | C, G | Choose a client, choose a category |
 | M | Menu of the selected row |
 | Esc | Close an open session or client |
-| Tab, Enter | Move to a control, press it |
+| Tab, Enter | Move to a control, press it. In the timeline and the charts, ← → move between items |
 | / | Filter |
 | Ctrl+Z | Undo the last change |
 | Ctrl+Enter | Start or end a focus session |
@@ -44,7 +45,7 @@ The colors, spacing and icons follow `design-system/`. These points differ from 
 - **A client keeps its number key and its color.** New clients come last. Client colors are lighter than category colors, so a purple block never looks like a client.
 - **A rule is checked against the last 12 months**, because it changes past time too.
 - **Undo is exact and has a history.** It restores the earlier value, up to 30 changes back.
-- **A browser cannot be excluded.** The browser extension records websites by itself, so the menu offers this only for other apps.
+- **A private browser is private everywhere.** "Do not record" stops the tracker and also makes the server drop the pages that the browser extension sends.
 - **A settings file with an error is never overwritten.**
 - **Review is part of Activity.** Select a session to name it or to give all of it to one client.
 - **A rule is the normal way, one block of time is the exception.** "Only this time" gives an exact time range to a client. It wins over the rules, and "Follow the rules again" removes it.

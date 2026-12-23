@@ -8,6 +8,8 @@ import java.time.Instant;
 @Table("tracking_rules")
 public class TrackingRule {
 
+    public static final String BROWSER_APP = "browser-app";
+
     @Id
     private Long id;
     private String source;        // "macos" | "browser"

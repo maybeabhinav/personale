@@ -16,6 +16,13 @@ Page {
     readonly property var best: [...(overview?.dayOfWeek ?? [])].sort((a, b) => b.avgProductiveSeconds - a.avgProductiveSeconds)[0]
     readonly property bool isEmpty: overview !== undefined && overview.daysWithData === 0
 
+    function openSlot(cell) {
+        const days = [...(overview?.dailyTrend ?? [])].reverse()
+        const last = days.find(day => day.totalSeconds > 0 && (Format.parse(day.date).getDay() + 6) % 7 === cell.weekday - 1)
+        if (last)
+            Session.momentRequested(last.date, String(cell.hour).padStart(2, "0") + ":00")
+    }
+
     function perDay(value) {
         return overview?.daysWithData ? value / overview.daysWithData : 0
     }
@@ -253,11 +260,17 @@ Page {
                                 }
                                 HoverHandler {
                                     id: cellHover
+                                    enabled: cell.modelData.totalSeconds > 0
+                                    cursorShape: Qt.PointingHandCursor
+                                }
+                                TapHandler {
+                                    enabled: cell.modelData.totalSeconds > 0
+                                    onTapped: root.openSlot(cell.modelData)
                                 }
                                 Hint {
                                     visible: cellHover.hovered
                                     delay: 100
-                                    text: root.weekdays[line.index] + " " + String(cell.modelData.hour).padStart(2, "0") + ":00   " + Format.duration(cell.modelData.productiveSeconds) + " focus"
+                                    text: root.weekdays[line.index] + " " + String(cell.modelData.hour).padStart(2, "0") + ":00   " + Format.duration(cell.modelData.productiveSeconds) + " focus" + "\nOpens the last " + root.weekdays[line.index]
                                 }
                             }
                         }

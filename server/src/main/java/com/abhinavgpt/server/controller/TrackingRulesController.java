@@ -1,5 +1,6 @@
 package com.abhinavgpt.server.controller;
 
+import com.abhinavgpt.server.dto.BrowserRecordingRequest;
 import com.abhinavgpt.server.dto.TitleRecordingRequest;
 import com.abhinavgpt.server.dto.TrackingRuleRequest;
 import com.abhinavgpt.server.dto.TrackingRuleResponse;
@@ -38,6 +39,12 @@ public class TrackingRulesController {
     @PutMapping("/titles")
     public ResponseEntity<Void> recordTitles(@RequestBody TitleRecordingRequest req) {
         service.recordTitles(req);
+        return ResponseEntity.noContent().build();
+    }
+
+    @PutMapping("/browsers")
+    public ResponseEntity<Void> recordBrowser(@RequestBody BrowserRecordingRequest req) {
+        service.recordBrowser(req);
         return ResponseEntity.noContent().build();
     }
 

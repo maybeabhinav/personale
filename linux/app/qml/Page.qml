@@ -5,7 +5,7 @@ import QtQuick.Templates as T
 Flickable {
     id: page
     default property alias content: column.data
-    property int maximumWidth: 1240
+    property int maximumWidth: 1640
     contentWidth: width
     contentHeight: column.implicitHeight + 40
     boundsBehavior: Flickable.StopAtBounds

@@ -32,6 +32,7 @@ public class BrowserEventService {
         }
 
         Instant timestamp = Instant.parse(request.timestamp());
+        if (titlePolicy.ignoresBrowser(request.browser())) return null;
 
         boolean hideTitle = titlePolicy.hidesWebsite(request.domain());
         BrowserEvent event = new BrowserEvent(

@@ -1,0 +1,148 @@
+"""Drives the built app against a real server and a throwaway database, and checks each correction and its undo."""
+
+import concurrent.futures
+import datetime
+import json
+import os
+import pathlib
+import socket
+import subprocess
+import tempfile
+import time
+import unittest
+import urllib.request
+
+APP = pathlib.Path(__file__).resolve().parent.parent
+SERVER = APP.parent.parent / "server"
+JAR = SERVER / "build/libs/server-0.0.1-SNAPSHOT.jar"
+START_SECONDS = 60
+TODAY = datetime.date.today()
+
+
+def free_port():
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return probe.getsockname()[1]
+
+
+def wait_for(check):
+    end = time.monotonic() + START_SECONDS
+    while time.monotonic() < end:
+        try:
+            if check():
+                return
+        except OSError:
+            pass
+        time.sleep(0.3)
+    raise TimeoutError("the test server did not start")
+
+
+class RealServerTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        database, port = free_port(), free_port()
+        cls.container = f"personale-test-{os.getpid()}"
+        cls.url = f"http://127.0.0.1:{port}"
+        cls.folder = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.folder.cleanup)
+        subprocess.run(["docker", "run", "-d", "--rm", "--name", cls.container, "--tmpfs", "/var/lib/postgresql/data",
+                        "-e", "POSTGRES_DB=personale", "-e", "POSTGRES_USER=personale", "-e", "POSTGRES_PASSWORD=personale",
+                        "-p", f"127.0.0.1:{database}:5432", "postgres:17"], check=True, stdout=subprocess.DEVNULL)
+        cls.addClassCleanup(subprocess.run, ["docker", "stop", cls.container], stdout=subprocess.DEVNULL)
+        ready = ["docker", "exec", cls.container, "psql", "-h", "127.0.0.1", "-U", "personale", "-c", "select 1", "personale"]
+        wait_for(lambda: subprocess.run(ready, capture_output=True).returncode == 0)
+        environment = {key: value for key, value in os.environ.items() if key != "ANTHROPIC_API_KEY"}
+        environment |= {"PERSONALE_DB_PORT": str(database), "PERSONALE_PORT": str(port)}
+        server = subprocess.Popen(["java", "-XX:+UseSerialGC", "-jar", JAR], env=environment, stdout=subprocess.DEVNULL)
+        cls.addClassCleanup(server.wait)
+        cls.addClassCleanup(server.terminate)
+        wait_for(lambda: cls.get("/api/health"))
+        cls.record_a_day()
+
+    @classmethod
+    def request(cls, method, path, body):
+        request = urllib.request.Request(cls.url + path, json.dumps(body).encode(), {"Content-Type": "application/json"}, method=method)
+        with urllib.request.urlopen(request, timeout=10) as answer:
+            return answer.read()
+
+    @classmethod
+    def get(cls, path):
+        with urllib.request.urlopen(cls.url + path, timeout=10) as answer:
+            return json.load(answer)
+
+    @classmethod
+    def record_a_day(cls):
+        start = datetime.datetime.combine(TODAY, datetime.time()).astimezone()
+        moment = lambda minutes: (start + datetime.timedelta(minutes=minutes)).astimezone(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        for minutes, app, title in ((0, "editor", "acme cart"), (4, "editor", "holiday plan"), (12, "reader", "globex contract")):
+            cls.request("POST", "/api/events", {"appName": app, "bundleId": app, "windowTitle": title, "timestamp": moment(minutes)})
+        cls.request("POST", "/api/events/close", {"timestamp": moment(18)})
+        cls.request("POST", "/api/events/idle", {"startedAt": moment(18), "endedAt": moment(28)})
+        cls.request("POST", "/api/clients/rules", [{"client": "Acme", "keyword": "acme"}, {"client": "Globex", "keyword": "globex"}])
+
+    def state(self):
+        report = self.get(f"/api/clients/report?from={TODAY}&to={TODAY}")
+        rules = sorted((rule["client"], rule["keyword"], rule["app"] or "") for rule in self.get("/api/clients/rules"))
+        log = [(row["time"], row["away"], row["client"], row["category"]) for row in self.get(f"/api/clients/log?date={TODAY}")]
+        return {entry["client"]: entry["seconds"] for entry in report["clients"]}, report["unmatchedSeconds"], rules, log
+
+    def press(self, page, keys):
+        config = pathlib.Path(self.folder.name, "personale")
+        config.mkdir(exist_ok=True)
+        (config / "settings.json").write_text('{"dayStartHour": 0, "clientOrder": ["Acme", "Globex"]}', encoding="utf-8")
+        blocked = pathlib.Path(self.folder.name, "systemctl")
+        blocked.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+        blocked.chmod(0o755)
+        environment = {key: value for key, value in os.environ.items() if key != "HYPRLAND_INSTANCE_SIGNATURE"}
+        environment |= {"XDG_CONFIG_HOME": self.folder.name, "PERSONALE_BASE_URL": self.url, "QT_QPA_PLATFORM": "offscreen",
+                        "PATH": f"{self.folder.name}:{os.environ['PATH']}", "OMARCHY_LOOK_KEYS": keys,
+                        "OMARCHY_LOOK_SCREENSHOT": str(pathlib.Path(self.folder.name, "page.png"))}
+        subprocess.run([APP / "build/personale-app", page], env=environment, check=True, timeout=40)
+
+    def check(self, page, keys, changed):
+        before = self.state()
+        self.press(page, keys)
+        after = self.state()
+        self.assertTrue(changed(before, after), f"{before}\n{after}")
+        return before
+
+    def undo(self, page, keys):
+        before = self.state()
+        seen = []
+        with concurrent.futures.ThreadPoolExecutor() as pool:
+            run = pool.submit(self.press, page, keys + " F5 F5 F5 Ctrl+Z F5")
+            while not run.done():
+                seen.append(self.state())
+                time.sleep(0.2)
+            run.result()
+        self.assertTrue(any(state != before for state in seen), "the keys changed nothing")
+        self.assertEqual(self.state(), before)
+
+    def test_a_number_key(self):
+        self.undo("today", "1")
+        self.check("today", "1", lambda before, after: after[0]["Acme"] == before[0]["Acme"] + 480 and after[1] == 0)
+        self.request("DELETE", f"/api/clients/rules/{next(rule['id'] for rule in self.get('/api/clients/rules') if rule['keyword'] == 'holiday plan')}", None)
+
+    def test_part_of_a_break(self):
+        self.undo("activity", "/ a w a y Return Return c a l l Tab g l o b e x Return")
+
+    def test_a_category(self):
+        self.undo("today", "G Down Return")
+
+    def test_a_rule_edit(self):
+        self.undo("clients", "/ Tab Tab Tab Return x Return")
+
+    def test_a_client_name(self):
+        self.undo("clients", "/ Tab Tab Return n e w Return")
+
+    def test_one_block_of_time(self):
+        row = next(row for row in self.get(f"/api/clients/log?date={TODAY}") if row["client"] == "Globex")
+        self.request("PUT", "/api/clients/blocks", [{"from": row["from"], "to": row["to"], "client": "Acme"}])
+        self.undo("activity", "/ c o n t r a c t Return 2 Return")
+        self.check("activity", "/ c o n t r a c t Return 2 Return",
+                   lambda before, after: after[0]["Globex"] == before[0].get("Globex", 0) + 360 and after[2] == before[2])
+        self.request("PUT", "/api/clients/blocks", [{"from": row["from"], "to": row["to"]}])
+
+
+if __name__ == "__main__":
+    unittest.main()
