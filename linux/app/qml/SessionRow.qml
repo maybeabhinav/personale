@@ -45,7 +45,7 @@ T.AbstractButton {
                 Layout.fillWidth: true
                 color: Theme.muted
                 font.pixelSize: Theme.small
-                text: row.session.startTime + " – " + row.session.endTime + "  ·  " + row.session.apps.slice(0, 3).map(app => Desktop.app(app.bundleId ?? "", app.appName).name).join(", ")
+                text: row.session.startTime + " – " + row.session.endTime + "  ·  " + (row.heading ? row.session.name + "  ·  " : "") + row.session.apps.slice(0, 3).map(app => Desktop.app(app.bundleId ?? "", app.appName).name).join(", ")
             }
         }
         Label {

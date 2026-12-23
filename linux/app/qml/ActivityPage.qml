@@ -23,7 +23,7 @@ Item {
         const shown = session ? found.map(entry => clamped(entry, start, end)) : found
         return shown.reverse()
     }
-    readonly property alias list: logList
+    readonly property var list: logCard.visible && mode === "day" ? logList : null
     readonly property bool isBlank: mode === "week" ? !week.ready : !logQuery.ready
     readonly property string problem: mode === "week" ? week.error : logQuery.error
 
@@ -200,6 +200,7 @@ Item {
             spacing: Theme.gap
 
             Card {
+                id: logCard
                 visible: root.wide || !root.session && root.pane === "log"
                 Layout.fillWidth: true
                 Layout.fillHeight: true

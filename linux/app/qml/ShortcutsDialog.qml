@@ -9,7 +9,7 @@ Dialog {
         font.weight: Font.DemiBold
     }
     Repeater {
-        model: [["Ctrl K", "Search clients, pages, dates"], ["Ctrl 1 – 5", "Go to a page"], ["Ctrl ,", "Settings"], ["← →", "Earlier, later"], ["T", "Today"], ["J K", "Move in the list"], ["Enter", "Assign the selected row"], ["1 – 9", "Assign it to a recent client"], ["C", "Choose a client"], ["G", "Change its category"], ["M", "Menu of the selected row"], ["Esc", "Close a session or a client"], ["/", "Filter"], ["Ctrl Z", "Undo the last change"], ["Ctrl Enter", "Start or end focus"], ["Ctrl Q", "Quit"]]
+        model: [["Ctrl K", "Search clients, pages, dates"], ["Ctrl 1 – 5", "Go to a page"], ["Ctrl ,", "Settings"], ["← →", "Earlier, later"], ["T", "Today"], ["J K", "Move in the list"], ["Enter", "Assign the selected row"], ["1 – 9", "Assign it to client 1 to 9"], ["C", "Choose a client"], ["G", "Change its category"], ["M", "Menu of the selected row"], ["Esc", "Close a session or a client"], ["/", "Filter"], ["Ctrl Z", "Undo the last change"], ["Ctrl Enter", "Start or end focus"], ["Ctrl Q", "Quit"]]
         RowLayout {
             id: line
             required property var modelData

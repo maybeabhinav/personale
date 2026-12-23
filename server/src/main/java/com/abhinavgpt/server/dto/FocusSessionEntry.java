@@ -13,5 +13,8 @@ public record FocusSessionEntry(
     List<CategoryBreakdownEntry> categories,
     List<SessionAppBreakdown.DomainTime> topDomains,
     Instant startedAt,
-    Instant endedAt
-) {}
+    Instant endedAt,
+    MainActivity main
+) {
+    public record MainActivity(String app, String bundleId, String domain, String detail) {}
+}

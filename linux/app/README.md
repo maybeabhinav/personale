@@ -21,7 +21,7 @@ qmlformat -i qml/*.qml    # format, settings are in .qmlformat.ini
 | T | Today |
 | J K | Move in the list |
 | Enter | Assign the selected row to a client, or say what you did while away |
-| 1 to 9 | Assign it to a recent client |
+| 1 to 9 | Assign it to client 1 to 9 |
 | C, G | Choose a client, choose a category |
 | M | Menu of the selected row |
 | Esc | Close an open session or client |

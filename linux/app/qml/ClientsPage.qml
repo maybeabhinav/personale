@@ -190,7 +190,7 @@ Page {
             id: work
             Layout.fillWidth: true
             Layout.alignment: Qt.AlignTop
-            Layout.rowSpan: root.wide ? 2 : 1
+            Layout.rowSpan: root.wide ? 3 : 1
             report: root.report
             page: root
             from: root.from
@@ -199,7 +199,7 @@ Page {
         }
         Card {
             Layout.fillWidth: true
-            Layout.fillHeight: true
+            Layout.alignment: Qt.AlignTop
             title: "Rules"
             hint: Session.clientRules.length || ""
             spacing: 14
@@ -294,9 +294,10 @@ Page {
                 title: filter.text ? "No match" : "No rules yet"
                 detail: filter.text ? "" : "A rule says: when a title or address contains these words, the time belongs to this client."
             }
-            Item {
-                Layout.fillHeight: true
-            }
+        }
+        Item {
+            visible: root.wide
+            Layout.fillHeight: true
         }
     }
 }

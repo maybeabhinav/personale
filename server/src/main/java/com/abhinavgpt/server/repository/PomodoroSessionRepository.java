@@ -10,8 +10,6 @@ import java.util.List;
 
 public interface PomodoroSessionRepository extends CrudRepository<PomodoroSession, Long> {
 
-    boolean existsByStatus(String status);
-
     @Query("""
         SELECT * FROM pomodoro_sessions
         WHERE started_at < :end AND (started_at >= :start OR status = 'running')

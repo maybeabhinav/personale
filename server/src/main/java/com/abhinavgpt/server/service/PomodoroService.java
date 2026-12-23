@@ -4,6 +4,7 @@ import com.abhinavgpt.server.dto.PomodoroSessionResponse;
 import com.abhinavgpt.server.dto.PomodoroStartRequest;
 import com.abhinavgpt.server.entity.PomodoroSession;
 import com.abhinavgpt.server.repository.PomodoroSessionRepository;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
@@ -29,11 +30,12 @@ public class PomodoroService {
             ? "Untitled session" : req.goal().trim();
         int target = req.targetSeconds() != null && req.targetSeconds() > 0
             ? req.targetSeconds() : 25 * 60;
-        if (repo.existsByStatus("running")) {
+        PomodoroSession s = new PomodoroSession(goal, Instant.now(), target);
+        try {
+            return toResponse(repo.save(s));
+        } catch (DataIntegrityViolationException alreadyRunning) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "a focus session is already running");
         }
-        PomodoroSession s = new PomodoroSession(goal, Instant.now(), target);
-        return toResponse(repo.save(s));
     }
 
     public PomodoroSessionResponse end(Long id, boolean discard) {

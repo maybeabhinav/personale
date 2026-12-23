@@ -208,16 +208,31 @@ public class StatsService {
         List<BrowserEvent> dayBrowserEvents = browserEventRepo.findByTimestampBetween(
             ctx.startOfDay(), ctx.endOfDay());
 
+        List<ActivityTimeService.Span> spans = activities.spans(ctx.sessions(), ctx.startOfDay(), ctx.endOfDay(), now);
         return mergeService
             .buildMergedBlocks(ctx.sessions(), ctx.startOfDay(), ctx.endOfDay(), now, dayBrowserEvents)
             .stream()
-            .map(block -> toFocusSession(block, timeFmt, dayBrowserEvents))
+            .map(block -> toFocusSession(block, timeFmt, dayBrowserEvents, mainActivity(block, spans)))
             .toList();
+    }
+
+    private FocusSessionEntry.MainActivity mainActivity(MergedBlock block, List<ActivityTimeService.Span> spans) {
+        Map<FocusSessionEntry.MainActivity, Long> millis = new HashMap<>();
+        for (ActivityTimeService.Span span : spans) {
+            Instant from = span.from().isBefore(block.start()) ? block.start() : span.from();
+            Instant to = span.to().isAfter(block.end()) ? block.end() : span.to();
+            ActivityTimeService.Activity activity = span.activity();
+            if (!from.isBefore(to) || !block.category().equals(activities.categoryOf(activity))) continue;
+            millis.merge(new FocusSessionEntry.MainActivity(activity.appName(), activity.bundleId(), activity.domain(),
+                activity.detail()), Duration.between(from, to).toMillis(), Long::sum);
+        }
+        return millis.entrySet().stream().max(Map.Entry.comparingByValue()).map(Map.Entry::getKey).orElse(null);
     }
 
     private FocusSessionEntry toFocusSession(MergedBlock block,
                                              DateTimeFormatter timeFmt,
-                                             List<BrowserEvent> dayBrowserEvents) {
+                                             List<BrowserEvent> dayBrowserEvents,
+                                             FocusSessionEntry.MainActivity main) {
         // Aggregate constituents by bundle id (or app name if no bundle)
         Map<String, long[]> appTime = new LinkedHashMap<>();
         Map<String, String> appBundle = new LinkedHashMap<>();
@@ -278,7 +293,8 @@ public class StatsService {
             categories,
             topDomains,
             block.start(),
-            block.end());
+            block.end(),
+            main);
     }
 
     // ── Category breakdown ──

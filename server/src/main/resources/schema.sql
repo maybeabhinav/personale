@@ -235,6 +235,9 @@ CREATE TABLE IF NOT EXISTS pomodoro_sessions (
     status          TEXT    NOT NULL   -- 'running' | 'completed' | 'discarded'
 );
 CREATE INDEX IF NOT EXISTS idx_pomodoro_started_at ON pomodoro_sessions (started_at);
+UPDATE pomodoro_sessions SET status = 'discarded', ended_at = started_at
+    WHERE status = 'running' AND id < (SELECT MAX(id) FROM pomodoro_sessions WHERE status = 'running');
+CREATE UNIQUE INDEX IF NOT EXISTS idx_pomodoro_one_running ON pomodoro_sessions (status) WHERE status = 'running';
 
 -- M13: Tracking rules — per-app / per-domain overrides with keyword filters
 -- and behavior flags (blocking, title/URL capture toggles).

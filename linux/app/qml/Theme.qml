@@ -13,8 +13,8 @@ QtObject {
     readonly property color hover: follows ? mix(0.17) : "#2e2e36"
     readonly property color border: follows ? mix(0.14) : "#2b2b31"
     readonly property color strongBorder: follows ? mix(0.4) : "#5c5c68"
-    readonly property color soft: follows ? mix(0.8) : "#b4b4be"
-    readonly property color muted: follows ? mix(0.62) : "#92929e"
+    readonly property color soft: follows ? readable(0.8, 6) : "#b4b4be"
+    readonly property color muted: follows ? readable(0.62, 4.6) : "#92929e"
     readonly property color primaryHover: follows ? Qt.tint(primary, fade(text, 0.15)) : "#8a67dc"
     readonly property color primaryText: follows ? primary : "#ab8ff2"
     readonly property color primaryInk: follows && 0.3 * primary.r + 0.59 * primary.g + 0.11 * primary.b > 0.55 ? "#101014" : "#fafafa"
@@ -65,6 +65,20 @@ QtObject {
         return categories[name] ?? "#5b6372"
     }
 
+    function luminance(color) {
+        const part = value => value <= 0.03928 ? value / 12.92 : Math.pow((value + 0.055) / 1.055, 2.4)
+        return 0.2126 * part(color.r) + 0.7152 * part(color.g) + 0.0722 * part(color.b)
+    }
+    function contrast(a, b) {
+        const [low, high] = [luminance(a), luminance(b)].sort((x, y) => x - y)
+        return (high + 0.05) / (low + 0.05)
+    }
+    function readable(share, wanted) {
+        let at = share
+        while (at < 1 && contrast(mix(at), raised) < wanted)
+            at += 0.02
+        return mix(Math.min(1, at))
+    }
     function mix(share) {
         return Qt.rgba(background.r + (text.r - background.r) * share, background.g + (text.g - background.g) * share, background.b + (text.b - background.b) * share, 1)
     }

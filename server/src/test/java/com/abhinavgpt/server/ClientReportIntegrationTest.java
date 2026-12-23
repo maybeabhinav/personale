@@ -228,6 +228,22 @@ class ClientReportIntegrationTest {
     }
 
     @Test
+    void aSecondFocusSessionIsRejected() throws Exception {
+        String start = "{\"goal\":\"Write\",\"targetSeconds\":1500}";
+        String first = send("/api/pomodoro/start", start).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        send("/api/pomodoro/start", start).andExpect(status().isConflict());
+        send("/api/pomodoro/" + com.jayway.jsonpath.JsonPath.read(first, "$.id") + "/end?discard=true", "").andExpect(status().isOk());
+    }
+
+    @Test
+    void aSessionNamesItsMainActivity() throws Exception {
+        open("editor", "acme cart", at(10, 0));
+        title("editor", "notes", at(10, 40));
+        close(at(11, 0));
+        mockMvc.perform(get("/api/stats/sessions?date=2026-03-07")).andExpect(jsonPath("$[0].main.detail").value("acme cart"));
+    }
+
+    @Test
     void theLogDoesNotCountAShortGapAndAProjectOpensAlone() throws Exception {
         open("editor", "acme shop", at(10, 0));
         close(at(10, 5));

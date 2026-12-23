@@ -140,7 +140,8 @@ Item {
     }
     function headingOf(block, reviews) {
         const review = (reviews ?? []).find(review => review.startTime === block.startTime && review.endTime === block.endTime)
-        return review?.title || review?.aiTitle || ""
+        const main = block.main
+        return review?.title || review?.aiTitle || (main ? title(main) || appName(main) : "")
     }
     function clientColor(name) {
         return name === internalClient ? Theme.muted : Theme.clients[Math.max(0, Settings.clientOrder.indexOf(name)) % Theme.clients.length]

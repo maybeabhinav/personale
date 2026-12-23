@@ -662,6 +662,20 @@ private slots:
         evaluate("Settings.clientOrder = []");
     }
 
+    void keysDoNothingWhileTheListIsHidden() {
+        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "activity"));
+        QTRY_VERIFY(evaluate("list?.count > 1").toBool());
+        press(Qt::Key_J);
+        press(Qt::Key_J);
+        QTRY_VERIFY(evaluate("!!item").toBool());
+        evaluate("view.mode = 'week'");
+        QVERIFY(evaluate("item === null").toBool());
+        press(Qt::Key_1);
+        QTest::qWait(50);
+        QVERIFY(m_server.writes.isEmpty());
+        evaluate("view.mode = 'day'");
+    }
+
     void undoReachesBackPastTheLastMessage() {
         evaluate("Session.ignoreApp({ app: 'a', bundleId: 'a' }, true)");
         evaluate("Session.ignoreApp({ app: 'b', bundleId: 'b' }, true)");
