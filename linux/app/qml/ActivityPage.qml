@@ -160,7 +160,7 @@ Item {
                             spacing: 12
                             Label { text: entry.modelData.time.slice(0, 5); color: Theme.muted }
                             Rectangle { width: 8; height: 8; radius: 4; color: entry.isAway ? "transparent" : Theme.category(entry.modelData.category); border.width: entry.isAway ? 1 : 0; border.color: Theme.strongBorder }
-                            Label { visible: root.width > 480 || entry.isAway; Layout.preferredWidth: root.width > 1000 ? 200 : Math.min(130, root.width * 0.24); text: entry.isAway ? "Away" : Session.appName(entry.item); color: entry.isAway ? Theme.muted : Theme.text }
+                            Label { visible: root.width > 480 || entry.isAway; Layout.preferredWidth: logList.width > 760 ? 200 : Math.min(130, root.width * 0.24); text: entry.isAway ? "Away" : Session.appName(entry.item); color: entry.isAway ? Theme.muted : Theme.text }
                             Label { Layout.fillWidth: true; text: entry.isAway ? "" : root.width > 480 ? Session.title(entry.item) : Session.title(entry.item) || Session.appName(entry.item); color: Theme.soft }
                             AppButton {
                                 visible: entry.isAway && (hover.hovered || entry.ListView.isCurrentItem)

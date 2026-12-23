@@ -27,8 +27,19 @@ T.ApplicationWindow {
         requestActivate()
     }
 
+    function focusPage() { if (view && !typing) view.forceActiveFocus() }
+
+    function firstControl(item) {
+        for (const child of item.children) {
+            if (!child.visible || !child.enabled) continue
+            const found = child.activeFocusOnTab ? child : firstControl(child)
+            if (found) return found
+        }
+        return null
+    }
+
     function moveRow(step) {
-        loader.forceActiveFocus()
+        win.focusPage()
         list.move(step)
     }
 
@@ -116,7 +127,7 @@ T.ApplicationWindow {
         Api.baseUrl = Qt.binding(() => Settings.serverUrl)
         Session.page = pages.includes(page) ? page : "today"
         page = Session.page
-        Qt.callLater(() => loader.forceActiveFocus())
+        Qt.callLater(() => win.focusPage())
     }
     onActiveChanged: if (active) refresh()
     onFocusedChanged: if (focused && view?.holds?.(focused)) view.reveal(focused)
@@ -133,7 +144,7 @@ T.ApplicationWindow {
     Connections {
         target: Session
         function onPageChanged() {
-            if (Session.page !== "shortcuts") { sidebar.forceActiveFocus(); win.page = Session.page; Qt.callLater(() => loader.forceActiveFocus()); return }
+            if (Session.page !== "shortcuts") { sidebar.forceActiveFocus(); win.page = Session.page; Qt.callLater(() => win.focusPage()); return }
             Session.page = win.page
             shortcuts.open()
         }
@@ -217,6 +228,11 @@ T.ApplicationWindow {
             Banner { Layout.fillWidth: true }
             Loader {
                 id: loader
+                Keys.onTabPressed: event => {
+                    const control = win.activeFocusItem === win.view ? win.firstControl(win.view) : null
+                    event.accepted = !!control
+                    if (control) control.forceActiveFocus(Qt.TabFocusReason)
+                }
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 focus: true

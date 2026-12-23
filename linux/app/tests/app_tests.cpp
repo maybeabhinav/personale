@@ -435,6 +435,14 @@ private slots:
         QCOMPARE(evaluate("Session.keywords({ app: 'spotify', bundleId: 'spotify', detail: '' })[0]").toString(), "spotify");
     }
 
+    void theFirstTabGoesToThePageNotTheSidebar() {
+        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "focus"));
+        QTRY_COMPARE(m_window->property("page").toString(), "focus");
+        QTest::qWait(50);
+        press(Qt::Key_Tab);
+        QCOMPARE(evaluate("focused?.text").toString(), "15 min");
+    }
+
     void enterOpensAPickerAndKeepsItOpen() {
         QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "settings"));
         QTRY_COMPARE(m_window->property("page").toString(), "settings");
