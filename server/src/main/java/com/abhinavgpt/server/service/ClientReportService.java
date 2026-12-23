@@ -82,17 +82,24 @@ public class ClientReportService {
                                              int dayStartHour, int limit) {
         ClientMatcher matcher = new ClientMatcher(rules.findAllSorted());
         Map<ClientActivity, Long> millis = new HashMap<>();
-        activities.millis(from, to, zone, now, dayStartHour).forEach((activity, ms) ->
-            ownerOf(activity, matcher)
-                .filter(rule -> rule.client().equals(client)
-                    && (project == null || project.equals(Objects.requireNonNullElse(rule.project(), ""))))
-                .ifPresent(rule -> millis.merge(new ClientActivity(activity.appName(), activity.bundleId(),
-                    activity.domain(), activity.detail(), activities.categoryOf(activity), rule.client(), rule.project(),
-                    rule.id(), rule.keyword(), 0), ms, Long::sum)));
+        Map<ClientActivity, LocalDate> lastDates = new HashMap<>();
+        ActivityTimeService.checkRange(from, to);
+        from.datesUntil(to.plusDays(1)).forEach(date ->
+            activities.millis(date, date, zone, now, dayStartHour).forEach((activity, ms) ->
+                ownerOf(activity, matcher)
+                    .filter(rule -> rule.client().equals(client)
+                        && (project == null || project.equals(Objects.requireNonNullElse(rule.project(), ""))))
+                    .ifPresent(rule -> {
+                        ClientActivity row = new ClientActivity(activity.appName(), activity.bundleId(),
+                            activity.domain(), activity.detail(), activities.categoryOf(activity), rule.client(),
+                            rule.project(), rule.id(), rule.keyword(), null, 0);
+                        millis.merge(row, ms, Long::sum);
+                        lastDates.put(row, date);
+                    })));
         return largestFirst(millis).limit(limit).map(e -> {
             ClientActivity a = e.getKey();
             return new ClientActivity(a.app(), a.bundleId(), a.domain(), a.detail(), a.category(), a.client(),
-                a.project(), a.ruleId(), a.keyword(), e.getValue() / 1000);
+                a.project(), a.ruleId(), a.keyword(), lastDates.get(a).toString(), e.getValue() / 1000);
         }).toList();
     }
 

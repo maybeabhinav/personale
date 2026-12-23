@@ -150,6 +150,7 @@ class ClientReportIntegrationTest {
             .andExpect(jsonPath("$.length()").value(1))
             .andExpect(jsonPath("$[0].detail").value("acme cart"))
             .andExpect(jsonPath("$[0].keyword").value("acme"))
+            .andExpect(jsonPath("$[0].lastDate").value("2026-03-07"))
             .andExpect(jsonPath("$[0].seconds").value(1800));
         mockMvc.perform(get("/api/clients/log?date=2026-03-07"))
             .andExpect(jsonPath("$.length()").value(2))

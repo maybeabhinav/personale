@@ -6,6 +6,7 @@ Page {
     maximumWidth: 860
     readonly property var apps: query.data ?? []
     readonly property bool isBlank: !query.ready
+    readonly property string problem: query.error
     readonly property var options: Session.categoryNames.map(name => ({ label: name, value: name }))
     readonly property var rows: {
         const words = filter.text.trim().toLowerCase()

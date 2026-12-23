@@ -16,14 +16,15 @@ Item {
         const words = filter.text.trim().toLowerCase().split(/\s+/)
         const start = session ? Date.parse(session.startedAt) : -Infinity
         const end = session ? Date.parse(session.endedAt) : Infinity
-        const found = (logQuery.data ?? []).filter(entry => {
+        const found = joined(logQuery.data ?? []).filter(entry => {
             const text = [entry.away ? "Away" : Session.appName(entry), entry.app, entry.detail, entry.client].join(" ").toLowerCase()
             return Date.parse(entry.to) > start && Date.parse(entry.from) < end && words.every(word => text.includes(word))
         })
-        return joined(found).reverse()
+        return found.reverse()
     }
     readonly property alias list: logList
     readonly property bool isBlank: !logQuery.ready
+    readonly property string problem: logQuery.error
 
     function step(direction) { Session.stepDate(direction, mode === "day" ? 1 : 7) }
     function back() { selected = "" }
@@ -45,6 +46,7 @@ Item {
     function headingOf(session) { const review = reviewOf(session); return review?.title || review?.aiTitle || "" }
     function select(start) { mode = "day"; selected = selected === start ? "" : start }
     function editTitle() { detail.editTitle() }
+    function search(text) { filter.text = text }
     function focusFilter() { filter.forceActiveFocus() }
 
     Query { id: sessionsQuery; path: Session.day("/api/stats/sessions") }

@@ -5,7 +5,8 @@ Rectangle {
     id: root
     readonly property var current: currentQuery.data
     readonly property bool recording: Api.online && !!current?.app && (Desktop.trackerRunning || !Desktop.installed)
-    readonly property string state: !Api.online ? "Server not running"
+    readonly property string state: !Api.online ? "Server not reachable"
+        : currentQuery.error ? "Server error"
         : Desktop.installed && !Desktop.trackerRunning ? "Tracking paused"
         : recording ? "Recording" : "Away"
 

@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Templates as T
 
 Card {
     id: root
@@ -23,14 +24,16 @@ Card {
         Layout.minimumHeight: 240
         Repeater {
             model: root.days
-            Item {
+            T.AbstractButton {
                 id: day
                 required property var modelData
                 width: chart.width / 7
                 height: chart.height
-                Rectangle { anchors.fill: parent; anchors.margins: 2; radius: Theme.radius; color: hover.hovered ? Theme.raised : "transparent" }
-                HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: root.picked(day.modelData.date) }
+                focusPolicy: Qt.TabFocus
+                Accessible.name: Format.longDate(modelData.date) + ", " + Format.duration(modelData.totalTrackedSeconds)
+                onClicked: root.picked(modelData.date)
+                HoverHandler { cursorShape: Qt.PointingHandCursor }
+                background: Rectangle { radius: Theme.radius; color: day.hovered ? Theme.raised : "transparent"; FocusRing { control: day; anchors.margins: 0 } }
                 Column {
                     anchors.horizontalCenter: parent.horizontalCenter
                     anchors.bottom: labels.top

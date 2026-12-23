@@ -154,6 +154,12 @@ T.ApplicationWindow {
         function onClientRequested(item) { win.chooseClient(item) }
         function onCategoryRequested(item) { win.chooseCategory(item) }
         function onMenuRequested(item) { menu.show(item, win.focused ? win.focused.mapToItem(win.contentItem, 40, 30) : pointer.point.position) }
+        function onEntryOpened(item) {
+            Session.date = item.lastDate
+            Session.show("activity")
+            win.view.search(Session.title(item))
+        }
+        function onPrivacyRequested(options) { chooser.choose({ placeholder: "Which app or website is private?", options: options, handler: action => action() }) }
         function onRuleOpened(rule) { assignDialog.edit(rule) }
         function onRenameRequested(client) {
             chooser.choose({ placeholder: "New name for " + client, createLabel: "Rename to “%1”", options: [], handler: name => Session.renameClient(client, name) })
@@ -225,7 +231,7 @@ T.ApplicationWindow {
             anchors.fill: parent
             anchors.leftMargin: sidebar.width
             spacing: 0
-            Banner { Layout.fillWidth: true }
+            Banner { Layout.fillWidth: true; problem: win.view && !win.view.isBlank ? win.view.problem ?? "" : "" }
             Loader {
                 id: loader
                 Keys.onTabPressed: event => {
@@ -242,9 +248,11 @@ T.ApplicationWindow {
             }
             EmptyState {
                 id: unreachable
-                visible: !Api.online && !!win.view?.isBlank
-                title: "Your time cannot be shown yet"
-                detail: "This page loads by itself when the server answers."
+                visible: !!win.view?.isBlank && (!Api.online || !!win.view.problem)
+                title: Api.online ? "The server could not load this page" : "Your time cannot be shown yet"
+                detail: Api.online ? win.view?.problem ?? "" : "This page loads by itself when the server answers."
+                action: Api.online ? "Try again" : ""
+                onTriggered: Api.refresh()
             }
             StatusBar { Layout.fillWidth: true }
         }

@@ -5,6 +5,7 @@ Page {
     id: root
     maximumWidth: 720
     readonly property bool isBlank: !FocusTimer.ready
+    readonly property string problem: FocusTimer.problem
     readonly property var past: FocusTimer.sessions.filter(session => session.status !== "running")
     readonly property var done: FocusTimer.sessions.filter(session => session.status === "completed")
 

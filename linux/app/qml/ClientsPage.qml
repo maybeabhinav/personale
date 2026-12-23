@@ -20,6 +20,7 @@ Page {
     readonly property real clientSeconds: billable.reduce((sum, entry) => sum + entry.seconds, 0)
     readonly property alias list: work
     readonly property bool isBlank: !reportQuery.ready
+    readonly property string problem: reportQuery.error
     readonly property var groups: {
         const words = filter.text.trim().toLowerCase()
         const map = {}

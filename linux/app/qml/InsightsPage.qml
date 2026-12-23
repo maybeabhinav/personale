@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Templates as T
 
 Page {
     id: root
@@ -10,6 +11,7 @@ Page {
     readonly property string from: Format.addDays(Session.today, 1 - days)
     readonly property var overview: query.data
     readonly property bool isBlank: !query.ready
+    readonly property string problem: query.error
     readonly property var weekdays: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
     readonly property var best: [...(overview?.dayOfWeek ?? [])].sort((a, b) => b.avgProductiveSeconds - a.avgProductiveSeconds)[0]
     readonly property bool isEmpty: overview !== undefined && overview.daysWithData === 0
@@ -88,22 +90,26 @@ Page {
             }
             Repeater {
                 model: trend.points
-                Item {
+                T.AbstractButton {
                     id: point
                     required property var modelData
                     required property int index
                     x: trend.gutter + index * width
                     width: (trend.width - trend.gutter) / trend.points.length
                     height: trend.height
-                    HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: { Session.date = point.modelData.date; Session.show("today") } }
+                    readonly property string summary: Qt.formatDate(Format.parse(modelData.date), "ddd d MMM") + "   " + Format.duration(modelData.productiveSeconds) + " focus, " + Format.duration(modelData.totalSeconds) + " tracked"
+                    focusPolicy: Qt.TabFocus
+                    Accessible.name: summary
+                    onClicked: { Session.date = modelData.date; Session.show("today") }
+                    HoverHandler { cursorShape: Qt.PointingHandCursor }
+                    FocusRing { control: point; anchors.margins: 0 }
                     Rectangle {
                         anchors.bottom: parent.bottom
                         anchors.horizontalCenter: parent.horizontalCenter
                         width: Math.max(2, Math.min(28, parent.width - 3))
                         height: Math.max(2, point.modelData.totalSeconds / trend.longest * parent.height)
                         radius: 2
-                        color: hover.hovered ? Theme.strongBorder : Theme.hover
+                        color: point.hovered ? Theme.strongBorder : Theme.hover
                         Rectangle {
                             anchors.bottom: parent.bottom
                             width: parent.width
@@ -113,9 +119,9 @@ Page {
                         }
                     }
                     Hint {
-                        visible: hover.hovered
+                        visible: point.hovered || point.visualFocus
                         delay: 100
-                        text: Qt.formatDate(Format.parse(point.modelData.date), "ddd d MMM") + "   " + Format.duration(point.modelData.productiveSeconds) + " focus, " + Format.duration(point.modelData.totalSeconds) + " tracked"
+                        text: point.summary
                     }
                 }
             }
@@ -225,19 +231,19 @@ Page {
             spacing: 2
             Repeater {
                 model: (root.overview?.longestFocusSessions ?? []).slice(0, 6)
-                Rectangle {
+                T.AbstractButton {
                     id: longest
                     required property var modelData
                     Layout.fillWidth: true
                     implicitHeight: 34
-                    radius: Theme.controlRadius
-                    color: longestHover.hovered ? Theme.raised : "transparent"
-                    HoverHandler { id: longestHover; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: { Session.date = longest.modelData.date; Session.activityRequested(longest.modelData.startTime) } }
-                    RowLayout {
-                        anchors.fill: parent
-                        anchors.leftMargin: 8
-                        anchors.rightMargin: 8
+                    leftPadding: 8
+                    rightPadding: 8
+                    focusPolicy: Qt.TabFocus
+                    Accessible.name: (modelData.label || modelData.category) + ", " + Format.longDate(modelData.date) + ", " + Format.duration(modelData.durationSeconds)
+                    onClicked: { Session.date = modelData.date; Session.activityRequested(modelData.startTime) }
+                    HoverHandler { cursorShape: Qt.PointingHandCursor }
+                    background: Rectangle { radius: Theme.controlRadius; color: longest.hovered ? Theme.raised : "transparent"; FocusRing { control: longest } }
+                    contentItem: RowLayout {
                         spacing: 10
                         Rectangle { width: 8; height: 8; radius: 4; color: Theme.category(longest.modelData.category) }
                         Label { Layout.fillWidth: true; text: longest.modelData.label ? Session.appName({ app: longest.modelData.label }) : longest.modelData.category }

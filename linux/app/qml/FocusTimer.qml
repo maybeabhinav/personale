@@ -6,6 +6,7 @@ Item {
     readonly property var sessions: query.data ?? []
     readonly property var running: sessions.find(session => session.status === "running")
     readonly property bool ready: query.ready
+    readonly property string problem: query.error
     readonly property bool active: running !== undefined
     readonly property real target: running?.targetSeconds ?? 1
     readonly property real endsAt: active ? Date.parse(running.startedAt) + target * 1000 : 0

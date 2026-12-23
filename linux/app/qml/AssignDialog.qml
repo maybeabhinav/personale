@@ -14,6 +14,7 @@ Dialog {
     readonly property bool isGeneral: appLimit === ""
     property var editing
     property bool once: false
+    readonly property bool isNewClient: clientField.text.trim() !== "" && clientName() !== Session.internalClient && !Session.clients.includes(clientName())
     readonly property string heading: editing ? "Edit rule" : item.heading || (isGeneral ? "New client rule" : Session.title(item) || Session.appName(item))
     readonly property string appLimit: item.domain || item.bundleId || item.app || ""
     readonly property var suggestions: Session.clients.filter(name => name.toLowerCase().includes(clientField.text.trim().toLowerCase())
@@ -27,7 +28,7 @@ Dialog {
         clientField.text = item.newClient ?? ""
         projectField.text = ""
         editing = undefined
-        once = !!item.once
+        once = !!item.once || !!item.assigned
         preview = {}
         onlyApp = false
         picked = false
@@ -85,6 +86,9 @@ Dialog {
             return
         }
         if (keyword.trim().length < 2) { problem.text = "Enter a word of at least 2 characters"; customField.forceActiveFocus(); return }
+        const wanted = rule(keyword.trim())
+        const other = editing ? Session.clientRules.find(saved => saved.id !== editing.id && Session.sameRule(saved, wanted)) : undefined
+        if (other) { problem.text = "This word already counts for " + other.client; return }
         if (editing) Session.replaceRule(editing, rule(keyword.trim()))
         else Session.saveRule(rule(keyword.trim()), preview[keyword.trim()]?.seconds)
         close()
@@ -102,7 +106,11 @@ Dialog {
     ColumnLayout {
         Layout.fillWidth: true
         spacing: 6
-        Label { text: "Client"; color: Theme.soft }
+        RowLayout {
+            Layout.fillWidth: true
+            Label { Layout.fillWidth: true; text: "Client"; color: Theme.soft }
+            Label { visible: root.isNewClient; text: "New client"; color: Theme.accent; font.pixelSize: Theme.small }
+        }
         Field {
             id: clientField
             Layout.fillWidth: true
@@ -134,7 +142,7 @@ Dialog {
     }
 
     Segmented {
-        visible: !!root.item.from && !root.item.heading
+        visible: !!root.item.from && !root.item.heading && !root.item.assigned
         options: [{ label: "Everything that matches", value: "rule" }, { label: "Only this time", value: "once" }]
         value: root.once ? "once" : "rule"
         onPicked: value => root.once = value === "once"
@@ -201,6 +209,6 @@ Dialog {
         AppButton { visible: !!root.editing; text: "Remove"; danger: true; quiet: true; onClicked: { root.close(); Session.deleteRule(root.editing) } },
         Label { id: problem; Layout.fillWidth: true; color: Theme.destructive },
         AppButton { text: "Cancel"; quiet: true; onClicked: root.close() },
-        AppButton { text: root.editing ? "Save" : "Assign"; primary: true; enabled: Api.online && clientField.text.trim() !== ""; onClicked: root.save() }
+        AppButton { text: root.editing ? "Save" : root.isNewClient ? "Create and assign" : "Assign"; primary: true; enabled: Api.online && clientField.text.trim() !== ""; onClicked: root.save() }
     ]
 }

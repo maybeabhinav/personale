@@ -12,6 +12,7 @@ Page {
     readonly property bool isEmpty: report !== undefined && total === 0
     readonly property alias list: work
     readonly property bool isBlank: !reportQuery.ready
+    readonly property string problem: reportQuery.error
 
     function step(direction) { Session.stepDate(direction, 1) }
     function back() { work.client = "" }

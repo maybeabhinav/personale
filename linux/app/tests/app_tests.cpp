@@ -36,6 +36,7 @@ public:
     QDateTime focusStartedAt;
     QByteArray reviewKey = "k";
     QByteArray newItem;
+    bool broken = false;
     QJsonArray rules{QJsonObject{{"id", 1}, {"client", "Globex"}, {"keyword", "globex"}}};
 
     FakeServer() {
@@ -59,8 +60,8 @@ private:
         socket->setProperty("data", QByteArray());
         const QList<QByteArray> line = data.left(data.indexOf("\r\n")).split(' ');
         const Request request{line[0], line[1], data.mid(head + 4, size)};
-        const QByteArray body = answer(request);
-        socket->write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: "
+        const QByteArray body = broken ? QByteArray(R"({"message":"the database is not available"})") : answer(request);
+        socket->write(QByteArray(broken ? "HTTP/1.1 500 Error" : "HTTP/1.1 200 OK") + "\r\nContent-Type: application/json\r\nContent-Length: "
                       + QByteArray::number(body.size()) + "\r\n\r\n" + body);
     }
 
@@ -462,6 +463,38 @@ private slots:
         QVERIFY(m_server.writes.isEmpty());
         evaluate("assignDialog.close()");
         QTRY_VERIFY(!evaluate("assignDialog.visible").toBool());
+    }
+
+    void aRowAssignedByHandStaysAnExactTime() {
+        evaluate("Session.assignClient({ app: 'foot', detail: 'x', client: 'Globex', assigned: true, from: '2026-01-05T09:00:00Z', to: '2026-01-05T09:10:00Z' }, 'Acme')");
+        QTRY_VERIFY(evaluate("assignDialog.opened").toBool());
+        press(Qt::Key_Return);
+        QTRY_COMPARE(m_server.writes.size(), 1);
+        QCOMPARE(m_server.writes[0].path, "/api/clients/blocks");
+        QTRY_VERIFY(!evaluate("assignDialog.visible").toBool());
+    }
+
+    void enterPressesAButtonInsideADialog() {
+        evaluate("assignDialog.show({ app: 'foot', detail: 'notes' })");
+        QTRY_VERIFY(evaluate("assignDialog.opened").toBool());
+        for (int i = 0; i < 12 && evaluate("activeFocusItem?.text").toString() != "Cancel"; ++i)
+            press(Qt::Key_Tab);
+        QCOMPARE(evaluate("activeFocusItem?.text").toString(), "Cancel");
+        press(Qt::Key_Return);
+        QTRY_VERIFY(!evaluate("assignDialog.visible").toBool());
+        QVERIFY(m_server.writes.isEmpty());
+    }
+
+    void aServerErrorIsShownAndNotAnEmptyPage() {
+        m_server.broken = true;
+        evaluate("Session.date = '2026-01-02'");
+        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "today"));
+        QTRY_VERIFY(evaluate("unreachable.visible").toBool());
+        QVERIFY(evaluate("unreachable.detail").toString().contains("database"));
+        m_server.broken = false;
+        evaluate("Api.refresh()");
+        QTRY_VERIFY(!evaluate("unreachable.visible").toBool());
+        evaluate("Session.date = Session.today");
     }
 
     void undoReachesBackPastTheLastMessage() {

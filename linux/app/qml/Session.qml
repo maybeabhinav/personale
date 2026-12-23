@@ -35,6 +35,8 @@ Item {
     signal menuRequested(var item)
     signal breakRequested(var entry)
     signal ruleOpened(var rule)
+    signal entryOpened(var item)
+    signal privacyRequested(var options)
     signal renameRequested(string client)
     signal activityRequested(string start)
 
@@ -42,6 +44,12 @@ Item {
     Query { id: rulesQuery; live: false; path: "/api/clients/rules" }
     Query { id: categoriesQuery; live: false; path: "/api/categories" }
     Query { id: monthQuery; live: false; path: session.range("/api/clients/report", session.lastMonth().from, session.today) }
+
+    Timer {
+        interval: 1500
+        running: Api.online
+        onTriggered: Api.ask("GET", session.range("/api/clients/report", session.lastYear().from, session.today, { unmatchedLimit: 0 }), undefined, () => {})
+    }
 
     onTodayChanged: if (followToday) date = today
     onDateChanged: followToday = date === today
@@ -174,6 +182,7 @@ Item {
     }
 
     function assignClient(item, client) {
+        if (item.client && !item.ruleId && item.lastDate) { entryOpened(item); return }
         if (item.client) { assignRequested(Object.assign({}, item, { newClient: client })); return }
         const words = keywords(item)
         const ask = () => assignRequested(Object.assign({}, item, { newClient: client }))
@@ -195,7 +204,7 @@ Item {
         const path = "/api/clients/breaks/" + id
         const rule = { client: client, keyword: title, app: "offline" }
         const needsRule = client && !clientRules.some(saved => sameRule(saved, rule))
-        const undo = done => Api.send("PUT", path, { title: null }, done)
+        const undo = done => Api.send("PUT", path, { title: null }, ok => { if (ok && needsRule) forgetRule(rule, done); else done(ok) })
         const announce = () => session.toast("“" + title + "” is recorded as offline work", undo)
         Api.send("PUT", path, { title: title }, ok => {
             if (!ok) return

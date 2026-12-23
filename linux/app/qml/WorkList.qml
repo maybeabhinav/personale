@@ -33,6 +33,7 @@ Card {
         select(at >= 0 ? at : index)
     }
 
+    function isByHand(row) { return root.client !== "" && !row.ruleId }
     function keyOf(row) { return row ? [row.app, row.domain, row.detail].join("\n") : "" }
     function select(at) {
         index = Math.max(0, Math.min(rows.length - 1, at))
@@ -66,12 +67,12 @@ Card {
             item: modelData
             heading: Session.title(modelData) || Session.appName(modelData)
             subheading: Session.appName(modelData) + (modelData.keyword ? "  ·  “" + modelData.keyword + "”" + (modelData.project ? " → " + modelData.project : "") : root.client ? "  ·  set by hand" : "")
-            verb: root.client ? "Change" : "Assign"
+            verb: root.isByHand(modelData) ? "Show" : root.client ? "Change" : "Assign"
             tint: Theme.muted
             assignable: true
             current: root.index === index
             onPicked: root.select(index)
-            onActivated: { root.select(index); Session.assignRequested(modelData) }
+            onActivated: { root.select(index); root.isByHand(modelData) ? Session.entryOpened(modelData) : Session.assignRequested(modelData) }
         }
     }
     AppButton {

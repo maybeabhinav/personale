@@ -15,6 +15,9 @@ T.Dialog {
     padding: 20
     height: Math.min(column.implicitHeight + (foot.children.length ? foot.implicitHeight + 16 : 0) + topPadding + bottomPadding, parent.height - 24)
     contentItem: ColumnLayout {
+        id: body
+        Keys.onReturnPressed: dialog.press()
+        Keys.onEnterPressed: dialog.press()
         spacing: 16
         Flickable {
             Layout.fillWidth: true
@@ -28,5 +31,9 @@ T.Dialog {
         RowLayout { id: foot; visible: children.length > 0; Layout.fillWidth: true; spacing: 8 }
     }
     background: Rectangle { color: Theme.card; border.color: Theme.strongBorder; radius: 12 }
+    function press() {
+        const control = body.Window.activeFocusItem
+        if (control?.visualFocus && control.click) control.click()
+    }
     T.Overlay.modal: Rectangle { color: "#99000000" }
 }

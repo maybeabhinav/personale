@@ -5,6 +5,9 @@ Page {
     id: root
     maximumWidth: 720
     readonly property var hidden: Session.untitled
+    readonly property var apps: recent.data ?? []
+
+    Query { id: recent; live: false; path: Session.range("/api/clients/apps", Session.lastMonth().from, Session.today) }
 
     PageHeader { title: "Settings" }
 
@@ -73,13 +76,22 @@ Page {
     Card {
         Layout.fillWidth: true
         title: "Private apps & websites"
+        actions: AppButton {
+            text: "Add"
+            glyph: "plus"
+            implicitHeight: 28
+            enabled: recent.ready
+            onClicked: Session.privacyRequested([
+                ...root.apps.filter(app => !app.domain && app.category !== "Browsing" && !Session.isIgnored(app)).map(app => ({ label: "Do not record " + Session.appName(app), glyph: "monitor-off", value: () => Session.ignoreApp(app, true) })),
+                ...root.apps.filter(app => !Session.isUntitled(app)).map(app => ({ label: "Hide titles of " + Session.appName(app), glyph: "eye-off", value: () => Session.recordTitles(app, false) }))])
+        }
         spacing: 4
         Label {
             Layout.fillWidth: true
             Layout.bottomMargin: 6
             wrapMode: Text.WordWrap
             color: Theme.muted
-            text: "Right-click an app or website anywhere in Personale to add it here. This applies from now on. Recorded time does not change."
+            text: "You can also right-click an app or website on any page. This applies from now on. Recorded time does not change."
         }
         Repeater {
             model: [

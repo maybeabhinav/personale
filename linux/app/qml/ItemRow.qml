@@ -60,7 +60,7 @@ T.AbstractButton {
             visible: row.assignable && (row.hovered || row.current)
             text: row.verb
             implicitHeight: 26
-            onClicked: Session.assignRequested(row.item)
+            onClicked: row.activated()
         }
         Row {
             visible: row.showsCategory
