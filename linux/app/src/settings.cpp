@@ -64,11 +64,15 @@ int Settings::number(const QString &key, int fallback, int low, int high) const 
 }
 
 void Settings::set(const QString &key, const QVariant &value) {
-    if (m_values.value(key) == value)
-        return;
+    const QVariantMap known = m_values;
     if (!load()) {
         emit saveFailed(tr("Not saved. %1 has an error: %2").arg(m_path, m_problem));
         announce();
+        return;
+    }
+    if (m_values.value(key) == value) {
+        if (m_values != known)
+            announce();
         return;
     }
     const QVariantMap before = m_values;

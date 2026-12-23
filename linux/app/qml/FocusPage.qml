@@ -15,7 +15,7 @@ Page {
 
     PageHeader {
         title: "Focus"
-        detail: root.done.length ? Format.duration(root.done.reduce((sum, session) => sum + session.durationSeconds, 0)) + " in " + Format.plural(root.done.length, "session", "sessions") + " today" : ""
+        detail: root.done.length ? Format.duration(root.done.reduce((sum, session) => sum + session.durationSeconds, 0)) + " in " + Format.plural(root.done.length, "finished session", "finished sessions") + " today" : ""
     }
 
     Card {

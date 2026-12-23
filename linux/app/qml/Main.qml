@@ -183,8 +183,13 @@ T.ApplicationWindow {
     }
     onActiveChanged: if (active)
         refresh()
-    onActiveFocusItemChanged: if ((activeFocusItem instanceof TextInput || activeFocusItem instanceof TextEdit) && view?.holds?.(activeFocusItem))
-        view.reveal(activeFocusItem)
+    onActiveFocusItemChanged: {
+        const isText = activeFocusItem instanceof TextInput || activeFocusItem instanceof TextEdit
+        if (isText && view?.holds?.(activeFocusItem))
+            view.reveal(activeFocusItem)
+        else if (activeFocusItem === contentItem || activeFocusItem === loader)
+            Qt.callLater(focusPage)
+    }
     onFocusedChanged: if (focused && view?.holds?.(focused))
         view.reveal(focused)
     onClosing: close => {

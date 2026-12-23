@@ -25,7 +25,7 @@ Item {
     }
     readonly property var list: logCard.visible && mode === "day" ? logList : null
     readonly property bool isBlank: mode === "week" ? !week.ready : !logQuery.ready
-    readonly property string problem: mode === "week" ? week.error : logQuery.error
+    readonly property string problem: mode === "week" ? week.error : logQuery.error || sessionsQuery.error || reviewsQuery.error
 
     function step(direction) {
         Session.stepDate(direction, mode === "day" ? 1 : 7)
@@ -294,8 +294,8 @@ Item {
                                 color: Theme.muted
                             }
                             Rectangle {
-                                width: 8
-                                height: 8
+                                implicitWidth: 8
+                                implicitHeight: 8
                                 radius: 4
                                 color: entry.isAway ? "transparent" : Theme.category(entry.modelData.category)
                                 border.width: entry.isAway ? 1 : 0
@@ -338,8 +338,8 @@ Item {
                             }
                             Rectangle {
                                 visible: root.width > 480 && !!entry.modelData.client
-                                width: 6
-                                height: 6
+                                implicitWidth: 6
+                                implicitHeight: 6
                                 radius: 3
                                 color: Session.clientColor(entry.modelData.client)
                             }

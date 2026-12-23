@@ -18,11 +18,13 @@ Card {
     readonly property var large: known.filter(item => item.seconds >= 60)
     readonly property var rows: showsSmall ? known : large.slice(0, limit)
     readonly property var hidden: showsSmall ? [] : [...large.slice(limit), ...known.filter(item => item.seconds < 60)]
+    readonly property real total: !client ? report?.unmatchedSeconds ?? 0 : (report?.clients ?? []).filter(entry => entry.client === client && (project === undefined || (entry.project ?? "") === project)).reduce((sum, entry) => sum + entry.seconds, 0)
+    readonly property real rest: Math.max(0, total - rows.reduce((sum, item) => sum + item.seconds, 0))
     readonly property Item currentRow: repeater.count ? repeater.itemAt(index) : null
     readonly property var current: rows[Math.min(index, rows.length - 1)]
 
     title: client ? Session.label(client) + (project ? " · " + project : "") : "Needs a client"
-    hint: client ? (matched.ready ? Format.duration(known.reduce((sum, item) => sum + item.seconds, 0)) : "") : report?.unmatchedSeconds ? Format.duration(report.unmatchedSeconds) : ""
+    hint: total ? Format.duration(total) + (showsSmall && rest >= 60 ? "  ·  " + Format.duration(rest) + " in smaller items not shown" : "") : ""
 
     Query {
         id: matched
@@ -114,7 +116,7 @@ Card {
         visible: root.hidden.length > 0
         Layout.fillWidth: true
         quiet: true
-        text: Format.plural(root.hidden.length, "smaller item", "smaller items") + "  ·  " + Format.duration(root.hidden.reduce((sum, item) => sum + item.seconds, 0))
+        text: Format.plural(root.hidden.length, "smaller item", "smaller items") + "  ·  " + Format.duration(root.rest)
         onClicked: root.showsSmall = true
     }
     EmptyState {

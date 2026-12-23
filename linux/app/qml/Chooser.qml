@@ -143,8 +143,8 @@ T.Popup {
                     }
                     Rectangle {
                         visible: option.modelData.color !== undefined
-                        width: 8
-                        height: 8
+                        implicitWidth: 8
+                        implicitHeight: 8
                         radius: 4
                         color: option.modelData.color ?? "transparent"
                     }

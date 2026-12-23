@@ -139,7 +139,7 @@ Page {
                         }
                         Picker {
                             swatches: true
-                            implicitWidth: root.width > 560 ? 180 : 150
+                            implicitWidth: root.width > 560 ? 180 : 168
                             model: root.options
                             currentIndex: Session.categoryNames.indexOf(row.modelData.category)
                             Accessible.name: "Category of " + Session.appName(row.modelData)
@@ -173,8 +173,8 @@ Page {
                     Layout.fillWidth: true
                     spacing: 8
                     Rectangle {
-                        width: 8
-                        height: 8
+                        implicitWidth: 8
+                        implicitHeight: 8
                         radius: 4
                         color: Theme.category(kind.modelData)
                     }

@@ -41,7 +41,7 @@ Page {
         return Object.entries(map).map(([client, rules]) => ({
                     client,
                     rules
-                })).sort((a, b) => a.client.localeCompare(b.client))
+                })).sort((a, b) => (a.client === Session.internalClient) - (b.client === Session.internalClient) || a.client.localeCompare(b.client))
     }
 
     function start(date) {
@@ -232,8 +232,8 @@ Page {
                     Rectangle {
                         Layout.alignment: Qt.AlignTop
                         Layout.topMargin: 9
-                        width: 8
-                        height: 8
+                        implicitWidth: 8
+                        implicitHeight: 8
                         radius: 4
                         color: Session.clientColor(group.modelData.client)
                     }
@@ -282,7 +282,10 @@ Page {
                                 font.pixelSize: Theme.small
                                 glyph: "tag"
                                 hint: "Edit this rule"
-                                text: modelData.keyword + (modelData.project ? " → " + modelData.project : "") + (modelData.app ? " in " + modelData.app : "")
+                                text: modelData.keyword + (modelData.project ? " → " + modelData.project : "") + (modelData.app ? " in " + Session.appName({
+                                        app: modelData.app,
+                                        bundleId: modelData.app
+                                    }) : "")
                                 onClicked: Session.ruleOpened(modelData)
                             }
                         }

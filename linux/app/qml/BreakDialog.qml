@@ -25,13 +25,15 @@ Dialog {
     }
 
     function instantOf(text, original) {
-        if (text.trim() === timeOf(original))
+        if (text.trim().padStart(5, "0") === timeOf(original))
             return original
         const parts = text.trim().match(/^(\d{1,2}):(\d{2})$/)
         if (!parts || parts[1] > 23 || parts[2] > 59)
             return ""
         const start = new Date(entry.from)
         const moment = new Date(start.getFullYear(), start.getMonth(), start.getDate(), Number(parts[1]), Number(parts[2]))
+        if (timeOf(moment) === timeOf(start))
+            return entry.from
         if (moment < start)
             moment.setDate(moment.getDate() + 1)
         return moment <= new Date(entry.to) ? moment.toISOString() : ""

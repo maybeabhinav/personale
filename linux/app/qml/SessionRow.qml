@@ -29,8 +29,8 @@ T.AbstractButton {
     contentItem: RowLayout {
         spacing: 12
         Rectangle {
-            width: 4
-            height: 28
+            implicitWidth: 4
+            implicitHeight: 28
             radius: 2
             color: Theme.category(row.session.name)
         }

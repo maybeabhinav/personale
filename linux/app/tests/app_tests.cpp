@@ -676,6 +676,28 @@ private slots:
         evaluate("view.mode = 'day'");
     }
 
+    void tabAfterEscapeStaysOnThePage() {
+        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "clients"));
+        QTRY_VERIFY(evaluate("!!view?.focusFilter").toBool());
+        QTest::qWait(50);
+        press(Qt::Key_Slash);
+        QTRY_VERIFY(m_window->property("typing").toBool());
+        press(Qt::Key_Escape);
+        QTest::qWait(50);
+        press(Qt::Key_Tab);
+        QCOMPARE(evaluate("focused?.text").toString(), "Copy totals");
+    }
+
+    void aBreakAcceptsAnHourWithoutAZero() {
+        evaluate("breakDialog.show({ breakId: 5, from: new Date(2026, 0, 5, 9, 5, 30).toISOString(), to: new Date(2026, 0, 5, 11, 0, 0).toISOString() })");
+        QTRY_VERIFY(evaluate("breakDialog.opened").toBool());
+        QVERIFY(evaluate("breakDialog.instantOf('9:05', breakDialog.entry.from) === breakDialog.entry.from").toBool());
+        QVERIFY(evaluate("breakDialog.instantOf('9:05', breakDialog.entry.to) === breakDialog.entry.from").toBool());
+        QVERIFY(evaluate("breakDialog.instantOf('12:00', breakDialog.entry.to) === ''").toBool());
+        evaluate("breakDialog.close()");
+        QTRY_VERIFY(!evaluate("breakDialog.visible").toBool());
+    }
+
     void undoReachesBackPastTheLastMessage() {
         evaluate("Session.ignoreApp({ app: 'a', bundleId: 'a' }, true)");
         evaluate("Session.ignoreApp({ app: 'b', bundleId: 'b' }, true)");

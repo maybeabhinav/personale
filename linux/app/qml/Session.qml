@@ -383,7 +383,7 @@ Item {
             }, block)] : [], (ok, data) => {
             answer(done, ok, data)
             if (ok)
-                session.toast("“" + title + "” is recorded as offline work", done => setBreak(entry, null, [block], done))
+                session.toast("“" + title + "” is recorded as offline work", done => setBreak(entry, null, [block, ...data], done))
         })
     }
 

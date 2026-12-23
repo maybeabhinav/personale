@@ -319,6 +319,13 @@ Page {
                         visible: mix.comparable
                         Layout.preferredWidth: 32
                         horizontalAlignment: Text.AlignRight
+                        HoverHandler {
+                            id: changeHover
+                        }
+                        Hint {
+                            visible: changeHover.hovered
+                            text: part.modelData.percent + "% now, " + (mix.before[part.modelData.category] ?? 0) + "% before"
+                        }
                         text: part.change > 0 ? "+" + part.change : part.change === 0 ? "–" : "−" + -part.change
                         color: Theme.muted
                     }

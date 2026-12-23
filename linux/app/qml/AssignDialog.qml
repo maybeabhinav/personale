@@ -27,6 +27,7 @@ Dialog {
         customField.text = ""
         clientField.text = Session.label(item.newClient)
         projectField.text = ""
+        appField.text = ""
         editing = undefined
         once = !!item.once || !!item.assigned
         preview = {}
@@ -76,7 +77,7 @@ Dialog {
             client: clientName() || "?",
             project: projectField.text.trim() || null,
             keyword: keyword,
-            app: onlyApp ? appLimit : null
+            app: isGeneral ? appField.text.trim() || null : onlyApp ? appLimit : null
         }
     }
 
@@ -307,6 +308,24 @@ Dialog {
             id: projectField
             Layout.fillWidth: true
             Accessible.name: "Project"
+            onAccepted: root.save()
+        }
+    }
+
+    ColumnLayout {
+        visible: root.isGeneral && !root.once
+        Layout.fillWidth: true
+        spacing: 6
+        Label {
+            text: "Only in this app or website (optional)"
+            color: Theme.soft
+        }
+        Field {
+            id: appField
+            Layout.fillWidth: true
+            Accessible.name: "Only in this app or website"
+            placeholderText: "firefox or github.com"
+            onTextEdited: later.restart()
             onAccepted: root.save()
         }
     }

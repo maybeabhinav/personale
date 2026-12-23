@@ -28,4 +28,6 @@ private:
 
     QStringList m_keys;
     QVariantList m_items;
+    QStringList m_itemKeys;
+    QStringList m_keyed;
 };

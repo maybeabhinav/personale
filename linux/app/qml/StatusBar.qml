@@ -30,8 +30,8 @@ Rectangle {
         anchors.rightMargin: 12
         spacing: 10
         Rectangle {
-            width: 8
-            height: 8
+            implicitWidth: 8
+            implicitHeight: 8
             radius: 4
             color: root.recording ? Theme.success : root.status === "Away" ? Theme.muted : Theme.warning
         }
