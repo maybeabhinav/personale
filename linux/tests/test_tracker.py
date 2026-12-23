@@ -8,11 +8,31 @@ import unittest
 from contextlib import closing
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import personale_tracker as pt
 import t3code
+
+
+class SettingsTest(unittest.TestCase):
+    def tearDown(self):
+        pt.apply_settings({})
+
+    def test_a_changed_file_applies_and_a_broken_one_keeps_the_old_values(self):
+        idle = SimpleNamespace(connection=SimpleNamespace(close=lambda: None))
+        presence = pt.Presence(None, idle, None)
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(pt, "WaylandIdle", lambda seconds: seconds), \
+                mock.patch.object(pt.read_settings, "__defaults__", (f"{folder}/settings.json",)):
+            path = Path(folder, "settings.json")
+            path.write_text('{"idleMinutes": 5, "ignoredApps": ["Secret"]}')
+            presence.reload()
+            self.assertEqual((pt.IDLE_SECONDS, presence.idle, pt.IGNORED_APPS), (300, 300, {"secret"}))
+            path.write_text("{")
+            with contextlib.redirect_stderr(io.StringIO()):
+                presence.reload()
+            self.assertEqual((pt.IDLE_SECONDS, pt.IGNORED_APPS), (300, {"secret"}))
 
 
 class TrackerTest(unittest.TestCase):

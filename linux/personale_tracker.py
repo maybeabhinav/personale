@@ -20,9 +20,40 @@ import urllib.request
 import t3code
 
 BASE_URL = os.environ.get("PERSONALE_BASE_URL", f"http://localhost:{os.environ.get('PERSONALE_PORT', '8696')}")
-IDLE_SECONDS = int(os.environ.get("PERSONALE_IDLE_SECONDS", "180"))
-REMOTE_GAP_SECONDS = 60 * int(os.environ.get("PERSONALE_REMOTE_GAP_MINUTES", "10"))
+SETTINGS_PATH = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "personale/settings.json")
+
+
+def read_settings(path=SETTINGS_PATH):
+    try:
+        with open(path, encoding="utf-8") as file:
+            settings = json.load(file)
+        return settings if isinstance(settings, dict) else None
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError) as error:
+        print(f"cannot read {path}: {error}", file=sys.stderr, flush=True)
+        return None
+
+
+def settings_version(path=SETTINGS_PATH):
+    try:
+        return os.stat(path).st_mtime_ns
+    except OSError:
+        return None
+
+
+def apply_settings(settings):
+    global IDLE_SECONDS, REMOTE_GAP_SECONDS, IGNORED_APPS, REMOTE_WORK
+    IDLE_SECONDS = 60 * int(settings["idleMinutes"]) if "idleMinutes" in settings else int(os.environ.get("PERSONALE_IDLE_SECONDS", "180"))
+    REMOTE_GAP_SECONDS = 60 * int(settings.get("remoteGapMinutes", os.environ.get("PERSONALE_REMOTE_GAP_MINUTES", "10")))
+    IGNORED_APPS = frozenset(app.casefold() for app in settings.get("ignoredApps", []))
+    REMOTE_WORK = bool(settings.get("remoteWork", True))
+
+
+apply_settings(read_settings() or {})
 POLL_SECONDS = 2
+QUIET_POLL_SECONDS = 10
+MIN_CHECK_SECONDS = 1
 REMOTE_POLL_SECONDS = 10
 SUSPEND_GAP_SECONDS = 30
 HEARTBEAT_SECONDS = 10 * 60
@@ -176,12 +207,38 @@ class Outbox:
 
 
 class Hyprland:
-    def socket_path(self):
+    WINDOW_EVENTS = (b"activewindow", b"windowtitle", b"closewindow")
+
+    def __init__(self):
+        self.events = None
+
+    def socket_path(self, name=".socket.sock"):
         root = os.path.join(os.environ["XDG_RUNTIME_DIR"], "hypr")
-        own = os.path.join(root, os.environ.get("HYPRLAND_INSTANCE_SIGNATURE", "-"), ".socket.sock")
+        own = os.path.join(root, os.environ.get("HYPRLAND_INSTANCE_SIGNATURE", "-"), name)
         if os.path.exists(own):
             return own
-        return max(glob.glob(os.path.join(root, "*", ".socket.sock")), key=os.path.getmtime, default=None)
+        return max(glob.glob(os.path.join(root, "*", name)), key=os.path.getmtime, default=None)
+
+    def event_sockets(self):
+        if self.events is None and (path := self.socket_path(".socket2.sock")):
+            connection = socket.socket(socket.AF_UNIX)
+            try:
+                connection.connect(path)
+                self.events = connection
+            except OSError:
+                connection.close()
+        return [self.events] if self.events else []
+
+    def window_changed(self):
+        try:
+            data = self.events.recv(65536)
+        except OSError:
+            data = b""
+        if not data:
+            self.events.close()
+            self.events = None
+            return True
+        return any(line.startswith(self.WINDOW_EVENTS) for line in data.split(b"\n"))
 
     def active_window(self):
         path = self.socket_path()
@@ -193,7 +250,7 @@ class Hyprland:
             connection.sendall(b"j/activewindow")
             reply = b"".join(iter(lambda: connection.recv(65536), b""))
         window = json.loads(reply)
-        if not window.get("class"):
+        if not window.get("class") or window["class"].casefold() in IGNORED_APPS:
             return None
         return window["class"], clean_title(window.get("title", ""))
 
@@ -274,6 +331,10 @@ class WaylandIdle:
                 yield object_id, opcode == 0
 
 
+def remote_source():
+    return t3code.T3Code(None if REMOTE_WORK else os.devnull + "/off")
+
+
 class Presence:
     """Combines local input, idle inhibitors and remote work into one timeline."""
 
@@ -295,6 +356,17 @@ class Presence:
             elif source == self.idle.INPUT or not self.idle.has_input:
                 self.no_input_since = None
                 self.tracker.resumed(now)
+
+    def reload(self):
+        idle_seconds = IDLE_SECONDS
+        settings = read_settings()
+        if settings is None:
+            return
+        apply_settings(settings)
+        self.remote = remote_source()
+        if IDLE_SECONDS != idle_seconds:
+            self.idle.connection.close()
+            self.idle = WaylandIdle(IDLE_SECONDS)
 
     def remote_actions(self):
         try:
@@ -328,20 +400,35 @@ def main():
     outbox = Outbox(BASE_URL)
     tracker = Tracker(outbox.add)
     desktop = Hyprland()
-    idle = WaylandIdle(IDLE_SECONDS)
-    presence = Presence(tracker, idle, t3code.T3Code())
+    settings_seen = settings_version()
+    presence = Presence(tracker, WaylandIdle(IDLE_SECONDS), remote_source())
     print(f"tracking to {BASE_URL}, idle after {IDLE_SECONDS}s", flush=True)
     try:
+        checked_at = 0
+        check_at = 0
         while True:
-            if select.select([idle], [], [], POLL_SECONDS)[0]:
+            if presence.no_input_since is None and settings_version() != settings_seen:
+                settings_seen = settings_version()
+                presence.reload()
+                check_at = 0
+            events = desktop.event_sockets()
+            ready = select.select([presence.idle, *events], [], [], max(0, check_at - time.monotonic()))[0]
+            if presence.idle in ready:
                 presence.update(time.time())
+                check_at = 0
+            elif ready and desktop.window_changed():
+                check_at = min(check_at, checked_at + MIN_CHECK_SECONDS)
+            if time.monotonic() < check_at:
+                continue
             presence.check_remote(time.time())
             try:
-                window = desktop.active_window()
+                window = desktop.active_window() if tracker.idle_since is None else None
             except (OSError, ValueError):
                 window = None
             tracker.tick(time.time(), window)
             outbox.flush()
+            checked_at = time.monotonic()
+            check_at = checked_at + (QUIET_POLL_SECONDS if events and outbox.online else POLL_SECONDS)
     finally:
         tracker.stop(time.time())
         outbox.flush(limit=MAX_PENDING_EVENTS)

@@ -31,12 +31,23 @@ SENT_PROMPTS = """
 class T3Code:
     def __init__(self, path=None):
         self.path = os.path.expanduser(path or os.environ.get("PERSONALE_T3CODE_DB", DEFAULT_DATABASE))
+        self.seen = None
+        self.actions = []
+
+    def state(self):
+        return [(info.st_mtime_ns, info.st_size) for path in (self.path, self.path + "-wal")
+                if os.path.exists(path) and (info := os.stat(path))]
 
     def actions_since(self, since):
         if not os.path.exists(self.path):
             return []
+        seen = (since, self.state())
+        if seen == self.seen:
+            return self.actions
         since_text = datetime.datetime.fromtimestamp(since, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
         values = {"since": since, "since_text": since_text}
         with closing(sqlite3.connect(f"file:{urllib.parse.quote(str(self.path))}?mode=ro", uri=True, timeout=1)) as database:
             rows = database.execute(OPENED_THREADS, values).fetchall() + database.execute(SENT_PROMPTS, values).fetchall()
-        return sorted((at, " / ".join(filter(None, (project, thread)))) for at, project, thread in rows)
+        self.actions = sorted((at, " / ".join(filter(None, (project, thread)))) for at, project, thread in rows)
+        self.seen = seen
+        return self.actions
