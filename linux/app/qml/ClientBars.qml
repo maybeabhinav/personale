@@ -26,7 +26,9 @@ Card {
             Layout.fillWidth: true
             Layout.leftMargin: -8
             Layout.rightMargin: -8
-            implicitHeight: 44
+            implicitHeight: 48
+            topPadding: 8
+            bottomPadding: 10
             focusPolicy: Qt.TabFocus
             checked: root.selected === modelData.client && root.selected !== ""
             Accessible.name: modelData.name
