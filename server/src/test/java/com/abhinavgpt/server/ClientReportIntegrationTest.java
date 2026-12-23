@@ -1,5 +1,6 @@
 package com.abhinavgpt.server;
 
+import com.abhinavgpt.server.entity.AppSession;
 import com.abhinavgpt.server.repository.AppSessionRepository;
 import com.abhinavgpt.server.repository.BrowserEventRepository;
 import com.abhinavgpt.server.repository.CategoryMappingRepository;
@@ -17,6 +18,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZoneId;
@@ -151,6 +153,32 @@ class ClientReportIntegrationTest {
             .andExpect(jsonPath("$[0].client").value("Acme"))
             .andExpect(jsonPath("$[1].client").isEmpty())
             .andExpect(jsonPath("$[1].time").value("10:30:00"));
+    }
+
+    @Test
+    void aBreakCanBecomeOfflineWorkAndABreakAgain() throws Exception {
+        AppSession away = sessions.save(AppSession.idleBlock(Instant.parse(at(12, 0)), Instant.parse(at(12, 45))));
+        send("/api/clients/rules", """
+            [{"client":"Acme","keyword":"acme"}]
+            """).andExpect(status().isOk());
+        String days = "/api/clients/days?from=2026-03-06&to=2026-03-07";
+        mockMvc.perform(get(days)).andExpect(jsonPath("$.length()").value(0));
+        describeBreak(away.getId(), "\"Call with Acme\"").andExpect(status().isNoContent());
+        mockMvc.perform(get(days))
+            .andExpect(jsonPath("$[0].date").value("2026-03-07"))
+            .andExpect(jsonPath("$[0].client").value("Acme"))
+            .andExpect(jsonPath("$[0].seconds").value(2700));
+        describeBreak(away.getId(), "null").andExpect(status().isNoContent());
+        mockMvc.perform(get(days)).andExpect(jsonPath("$.length()").value(0));
+        open("editor", "notes", at(13, 0));
+        close(at(13, 30));
+        long work = sessions.findSessionsOverlapping(Instant.parse(at(13, 0)), Instant.parse(at(14, 0))).stream().filter(s -> "editor".equals(s.getAppName())).findFirst().orElseThrow().getId();
+        describeBreak(work, "\"x\"").andExpect(status().isNotFound());
+    }
+
+    private ResultActions describeBreak(long id, String title) throws Exception {
+        return mockMvc.perform(put("/api/clients/breaks/" + id).contentType(MediaType.APPLICATION_JSON)
+            .content("{\"title\":" + title + "}"));
     }
 
     @Test

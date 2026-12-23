@@ -3,6 +3,7 @@ package com.abhinavgpt.server.service;
 import com.abhinavgpt.server.dto.ActivitySpan;
 import com.abhinavgpt.server.dto.AppUsageEntry;
 import com.abhinavgpt.server.dto.ClientActivity;
+import com.abhinavgpt.server.dto.ClientDay;
 import com.abhinavgpt.server.dto.ClientReportResponse;
 import com.abhinavgpt.server.dto.ClientReportResponse.ClientTime;
 import com.abhinavgpt.server.dto.ClientReportResponse.UnmatchedActivity;
@@ -92,6 +93,19 @@ public class ClientReportService {
         }).toList();
     }
 
+    public List<ClientDay> days(LocalDate from, LocalDate to, ZoneId zone, Instant now, int dayStartHour) {
+        ActivityTimeService.checkRange(from, to);
+        ClientMatcher matcher = new ClientMatcher(rules.findAllSorted());
+        return from.datesUntil(to.plusDays(1)).flatMap(date -> {
+            Map<Client, Long> millis = new HashMap<>();
+            activities.millis(date, date, zone, now, dayStartHour).forEach((activity, ms) -> millis.merge(
+                matcher.match(activity.text(), activity.apps()).map(rule -> new Client(rule.client(), rule.project()))
+                    .orElse(new Client(null, null)), ms, Long::sum));
+            return largestFirst(millis).map(e ->
+                new ClientDay(date.toString(), e.getKey().name(), e.getKey().project(), e.getValue() / 1000));
+        }).toList();
+    }
+
     public List<ActivitySpan> log(LocalDate date, ZoneId zone, Instant now, int dayStartHour) {
         ClientMatcher matcher = new ClientMatcher(rules.findAllSorted());
         Map<Activity, String> owners = new HashMap<>();
@@ -100,23 +114,24 @@ public class ClientReportService {
             Span last = joined.isEmpty() ? null : joined.getLast();
             boolean continues = last != null && sameRow(last.activity(), span.activity())
                 && Duration.between(last.to(), span.from()).compareTo(LONGEST_JOINED_GAP) < 0;
-            if (continues) joined.set(joined.size() - 1, new Span(last.activity(), last.from(), span.to()));
+            if (continues) joined.set(joined.size() - 1, new Span(last.activity(), last.sessionId(), last.from(), span.to()));
             else joined.add(span);
         }
         DateTimeFormatter time = DateTimeFormatter.ofPattern("HH:mm:ss").withZone(zone);
         return joined.stream().map(span -> {
             Activity a = span.activity();
             long seconds = Duration.between(span.from(), span.to()).toSeconds();
-            if (a == null) return new ActivitySpan(time.format(span.from()), true, null, null, null, null, null, null, seconds);
+            if (a == null) return new ActivitySpan(time.format(span.from()), true, null, null, null, null, null, null, span.sessionId(), seconds);
             String client = owners.computeIfAbsent(a, key ->
                 matcher.match(key.text(), key.apps()).map(ClientRule::client).orElse(""));
             return new ActivitySpan(time.format(span.from()), false, a.appName(), a.bundleId(), a.domain(), a.detail(),
-                activities.categoryOf(a), client.isEmpty() ? null : client, seconds);
+                activities.categoryOf(a), client.isEmpty() ? null : client,
+                BreakService.OFFLINE_ID.equals(a.bundleId()) ? span.sessionId() : null, seconds);
         }).toList();
     }
 
     private static boolean sameRow(Activity a, Activity b) {
-        if (a == null || b == null) return a == b;
+        if (a == null || b == null) return false;
         return Objects.equals(a.bundleId(), b.bundleId()) && Objects.equals(a.appName(), b.appName())
             && Objects.equals(a.detail(), b.detail());
     }

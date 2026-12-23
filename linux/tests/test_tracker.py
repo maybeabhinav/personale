@@ -1,6 +1,7 @@
 import contextlib
 import io
 import json
+import socket
 import sqlite3
 import sys
 import tempfile
@@ -39,6 +40,25 @@ class SettingsTest(unittest.TestCase):
         self.assertEqual((pt.IDLE_SECONDS, pt.REMOTE_GAP_SECONDS, pt.IGNORED_APPS, pt.REMOTE_WORK), (180, 600, frozenset(), True))
         pt.apply_settings({"idleMinutes": 900, "ignoredApps": ["Vault", 3]})
         self.assertEqual((pt.IDLE_SECONDS, pt.IGNORED_APPS), (3600, {"vault"}))
+
+
+class EventSocketTest(unittest.TestCase):
+    def test_events_a_lost_socket_and_a_reconnect(self):
+        desktop = pt.Hyprland()
+        with tempfile.TemporaryDirectory() as folder, socket.socket(socket.AF_UNIX) as server, \
+                mock.patch.object(desktop, "socket_path", lambda name: f"{folder}/events"):
+            server.bind(f"{folder}/events")
+            server.listen()
+            for _ in range(2):
+                self.assertEqual(len(desktop.event_sockets()), 1)
+                peer, _ = server.accept()
+                peer.sendall(b"workspace>>2\n")
+                self.assertFalse(desktop.window_changed())
+                peer.sendall(b"workspace>>2\nactivewindow>>foot,notes\n")
+                self.assertTrue(desktop.window_changed())
+                peer.close()
+                self.assertTrue(desktop.window_changed())
+                self.assertIsNone(desktop.events)
 
 
 class TrackerTest(unittest.TestCase):

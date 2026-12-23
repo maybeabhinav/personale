@@ -53,8 +53,10 @@ QString Settings::serverUrl() const {
     const QString port = qEnvironmentVariable("PERSONALE_PORT", "8696");
     const QString fallback = qEnvironmentVariable("PERSONALE_BASE_URL", "http://localhost:" + port);
     const QString url = m_values.value("serverUrl").toString();
-    return url.isEmpty() ? fallback : url;
+    return withScheme(url.isEmpty() ? fallback : url);
 }
+
+QString Settings::withScheme(const QString &url) { return url.isEmpty() || url.contains("://") ? url : "http://" + url; }
 
 int Settings::number(const QString &key, int fallback, int low, int high) const {
     bool isNumber = false;

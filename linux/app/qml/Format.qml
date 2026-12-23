@@ -32,6 +32,17 @@ QtObject {
         return Format.iso(date)
     }
 
+    function readDate(text) {
+        const full = text.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/)
+        const short = text.toLowerCase().match(/^(\d{1,2})[ .]*([a-z]{3})[a-z]*(?: (\d{4}))?$/)
+        const month = short ? "janfebmaraprmayjunjulaugsepoctnovdec".indexOf(short[2]) / 3 : -1
+        const now = new Date()
+        let date = full ? new Date(full[1], full[2] - 1, full[3]) : Number.isInteger(month) && month >= 0 ? new Date(short[3] ?? now.getFullYear(), month, short[1]) : null
+        if (!date || isNaN(date)) return ""
+        if (short && !short[3] && date > now) date.setFullYear(date.getFullYear() - 1)
+        return Format.iso(date)
+    }
+
     function longDate(iso) { return Qt.formatDate(parse(iso), "dddd, d MMMM") }
     function shortDate(iso) { return Qt.formatDate(parse(iso), "d MMM") }
 

@@ -4,9 +4,17 @@ import QtQuick.Layouts
 Page {
     id: root
     property string span: "month"
+    property string anchor: Session.today
     readonly property bool wide: width > 860
-    readonly property string from: span === "today" ? Session.today : span === "week" ? Format.addDays(Session.today, -6)
-        : span === "month" ? Session.today.slice(0, 8) + "01" : Session.lastMonth().from
+    readonly property string from: start(anchor)
+    readonly property string to: {
+        const last = Format.addDays(shift(from, 1), -1)
+        return last > Session.today ? Session.today : last
+    }
+    readonly property bool isNow: from === start(Session.today)
+    readonly property string period: span === "day" ? (isNow ? "Today" : Format.longDate(from))
+        : span === "week" ? Format.shortDate(from) + " – " + Format.shortDate(Format.addDays(from, 6))
+        : Qt.formatDate(Format.parse(from), span === "month" ? "MMMM yyyy" : "yyyy")
     readonly property var report: reportQuery.data
     readonly property alias list: work
     readonly property bool isBlank: !reportQuery.ready
@@ -18,26 +26,60 @@ Page {
         return Object.entries(map).map(([client, rules]) => ({ client, rules })).sort((a, b) => a.client.localeCompare(b.client))
     }
 
+    function start(date) {
+        if (span === "month") return date.slice(0, 8) + "01"
+        if (span === "year") return date.slice(0, 5) + "01-01"
+        return span === "week" ? Format.addDays(date, -((Format.parse(date).getDay() + 6) % 7)) : date
+    }
+
+    function shift(date, count) {
+        const day = Format.parse(date)
+        if (span === "month") day.setMonth(day.getMonth() + count)
+        else if (span === "year") day.setFullYear(day.getFullYear() + count)
+        else day.setDate(day.getDate() + count * (span === "week" ? 7 : 1))
+        return Format.iso(day)
+    }
+
+    function step(direction) {
+        const next = direction === 0 ? Session.today : shift(from, direction)
+        anchor = next > Session.today ? Session.today : next
+    }
+
+    function openClient(client) { work.client = client }
     function back() { work.client = "" }
     function focusFilter() { filter.forceActiveFocus() }
 
-    function copy() {
-        const lines = report.clients.map(entry => [entry.client, entry.project ?? "", (entry.seconds / 3600).toFixed(2)].join("\t"))
+    function hours(seconds) { return (seconds / 3600).toFixed(2) }
+
+    function copyTotals() {
+        const lines = report.clients.map(entry => [entry.client, entry.project ?? "", hours(entry.seconds)].join("\t"))
         Desktop.copy(["Client\tProject\tHours", ...lines].join("\n"))
-        Session.toast("Copied " + Format.plural(lines.length, "client", "clients") + " as a table", undefined)
+        Session.toast("Copied " + Format.plural(lines.length, "client", "clients") + ", " + period, undefined)
     }
 
-    Query { id: reportQuery; path: Session.range("/api/clients/report", root.from, Session.today, { unmatchedLimit: 200 }) }
+    function copyDays() {
+        const client = work.client
+        Api.ask("GET", Session.range("/api/clients/days", from, to), undefined, (ok, days) => {
+            if (!ok) return
+            const lines = days.filter(day => client ? day.client === client : day.client).map(day => [day.date, day.client, day.project ?? "", hours(day.seconds)].join("\t"))
+            Desktop.copy(["Date\tClient\tProject\tHours", ...lines].join("\n"))
+            Session.toast("Copied " + Format.plural(lines.length, "row", "rows") + (client ? " for " + client : "") + ", " + period, undefined)
+        })
+    }
+
+    Query { id: reportQuery; path: Session.range("/api/clients/report", root.from, root.to, { unmatchedLimit: 200 }) }
 
     PageHeader {
         title: "Clients"
-        detail: root.wide && root.report?.totalSeconds ? Format.percent(root.report.totalSeconds - root.report.unmatchedSeconds, root.report.totalSeconds) + " of " + Format.duration(root.report.totalSeconds) + " has a client" : ""
-        AppButton { visible: (root.report?.clients ?? []).length > 0; text: "Copy table"; quiet: true; onClicked: root.copy() }
+        detail: root.period
+        AppButton { visible: (root.report?.clients ?? []).length > 0; text: "Copy totals"; quiet: true; hint: "For a spreadsheet or an invoice"; onClicked: root.copyTotals() }
+        AppButton { visible: (root.report?.clients ?? []).length > 0; text: "Copy days"; quiet: true; hint: work.client ? "Hours of " + work.client + " per day" : "Hours per day and client"; onClicked: root.copyDays() }
         Segmented {
-            options: [{ label: "Today", value: "today" }, { label: "7 days", value: "week" }, { label: "This month", value: "month" }, { label: "30 days", value: "days" }]
+            options: [{ label: "Day", value: "day" }, { label: "Week", value: "week" }, { label: "Month", value: "month" }, { label: "Year", value: "year" }]
             value: root.span
             onPicked: value => root.span = value
         }
+        DateNavigator { isNow: root.isNow; nowLabel: "Now"; onStepped: direction => root.step(direction) }
     }
 
     GridLayout {
@@ -46,8 +88,8 @@ Page {
         columnSpacing: Theme.gap
         rowSpacing: Theme.gap
         uniformCellWidths: true
-        ClientBars { Layout.fillWidth: true; Layout.alignment: Qt.AlignTop; report: root.report; selected: work.client; onPicked: client => work.client = work.client === client ? "" : client }
-        WorkList { id: work; Layout.fillWidth: true; Layout.alignment: Qt.AlignTop; Layout.rowSpan: root.wide ? 2 : 1; report: root.report; page: root; from: root.from; to: Session.today; limit: 10 }
+        ClientBars { hint: root.report?.totalSeconds ? Format.percent(root.report.totalSeconds - root.report.unmatchedSeconds, root.report.totalSeconds) + " of " + Format.duration(root.report.totalSeconds) + " has a client" : ""; Layout.fillWidth: true; Layout.alignment: Qt.AlignTop; report: root.report; selected: work.client; onPicked: client => work.client = work.client === client ? "" : client }
+        WorkList { id: work; Layout.fillWidth: true; Layout.alignment: Qt.AlignTop; Layout.rowSpan: root.wide ? 2 : 1; report: root.report; page: root; from: root.from; to: root.to; limit: Math.max(10, Math.floor((root.height - 230) / 48)) }
         Card {
             Layout.fillWidth: true
             Layout.fillHeight: true

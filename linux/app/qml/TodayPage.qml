@@ -12,8 +12,8 @@ Page {
     readonly property bool isEmpty: report !== undefined && total === 0
     readonly property alias list: work
     readonly property bool isBlank: !reportQuery.ready
-    readonly property int dateStep: 1
 
+    function step(direction) { Session.stepDate(direction, 1) }
     function back() { work.client = "" }
     readonly property var categories: {
         const sums = {}
@@ -28,7 +28,7 @@ Page {
     PageHeader {
         title: root.isToday ? "Today" : Session.date === Format.addDays(Session.today, -1) ? "Yesterday" : Format.longDate(Session.date)
         detail: root.isToday || title === "Yesterday" ? Format.longDate(Session.date) : ""
-        DateNavigator { app: Session }
+        DateNavigator { isNow: root.isToday; onStepped: direction => root.step(direction) }
     }
 
     Card {

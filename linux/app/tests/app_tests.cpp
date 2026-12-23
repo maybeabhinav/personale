@@ -99,7 +99,7 @@ private:
                 "categories":[],"topDomains":[{"domain":"github.com","seconds":60}]}])";
         if (path == "/api/clients/log")
             return R"([{"time":"09:00:00","away":false,"app":"foot","bundleId":"foot","domain":null,"detail":"notes","category":"Code","client":"Globex","seconds":600},
-                {"time":"09:10:00","away":true,"app":null,"bundleId":null,"domain":null,"detail":null,"category":null,"client":null,"seconds":600}])";
+                {"time":"09:10:00","away":true,"app":null,"bundleId":null,"domain":null,"detail":null,"category":null,"client":null,"breakId":5,"seconds":600}])";
         if (path == "/api/clients/activities")
             return R"([{"app":"foot","bundleId":"foot","domain":null,"detail":"globex api","category":"Code","client":"Globex","project":null,"ruleId":1,"keyword":"globex","seconds":3600}])";
         if (path == "/api/reviews")
@@ -314,9 +314,10 @@ private slots:
         QTRY_COMPARE(evaluate("item?.keyword").toString(), "globex");
         press(Qt::Key_Escape);
         QTRY_COMPARE(evaluate("item?.detail").toString().left(7), "Q3 plan");
-        const QString before = evaluate("Session.date").toString();
         press(Qt::Key_Left);
-        QCOMPARE(evaluate("Session.date").toString(), before);
+        QVERIFY(evaluate("view.to < view.start(Session.today) && view.from === view.to.slice(0, 8) + '01'").toBool());
+        press(Qt::Key_T);
+        QCOMPARE(evaluate("view.to").toString(), evaluate("Session.today").toString());
     }
 
     void enterPressesTheFocusedControl() {
@@ -364,6 +365,35 @@ private slots:
             press(Qt::Key_Tab);
         QVERIFY(evaluate("view.contentY > 0").toBool());
         m_window->resize(1280, 860);
+    }
+
+    void aBreakBecomesWorkForAClient() {
+        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "activity"));
+        QTRY_VERIFY(evaluate("list?.count > 1").toBool());
+        press(Qt::Key_K);
+        QTRY_VERIFY(evaluate("list.currentBreak").isValid());
+        press(Qt::Key_Return);
+        QTRY_VERIFY(evaluate("chooser.visible").toBool());
+        press(Qt::Key_Return);
+        QTRY_COMPARE(m_server.writes.size(), 2);
+        QCOMPARE(m_server.writes[0].path, "/api/clients/breaks/5");
+        QCOMPARE(QJsonDocument::fromJson(m_server.writes[1].body).array().first()["app"].toString(), "offline");
+    }
+
+    void aFailedUndoCanBeTriedAgain() {
+        evaluate("toast.show('x', done => done(false))");
+        const int before = evaluate("toast.history.length").toInt();
+        press(Qt::Key_Z, Qt::ControlModifier);
+        QCOMPARE(evaluate("toast.history.length").toInt(), before);
+        evaluate("toast.history = []");
+    }
+
+    void searchFindsClientsAndDates() {
+        QCOMPARE(evaluate("Format.readDate('2026-02-03')").toString(), "2026-02-03");
+        QCOMPARE(evaluate("Format.readDate('3 oct 2025')").toString(), "2025-10-03");
+        QCOMPARE(evaluate("Format.readDate('globex')").toString(), "");
+        evaluate("openClient('Globex')");
+        QTRY_COMPARE(evaluate("item?.keyword").toString(), "globex");
     }
 
     void undoReachesBackPastTheLastMessage() {

@@ -42,7 +42,7 @@ public:
     void setRemoteWork(bool value) { set("remoteWork", value); }
     void setRemoteGapMinutes(int value) { set("remoteGapMinutes", value); }
     void setIgnoredApps(const QStringList &value) { set("ignoredApps", value); }
-    void setServerUrl(const QString &value) { set("serverUrl", value.trimmed()); }
+    void setServerUrl(const QString &value) { set("serverUrl", withScheme(value.trimmed())); }
 
 signals:
     void changed();
@@ -52,6 +52,7 @@ signals:
     void saveFailed(const QString &message);
 
 private:
+    static QString withScheme(const QString &url);
     int number(const QString &key, int fallback, int low, int high) const;
     void set(const QString &key, const QVariant &value);
     bool load();

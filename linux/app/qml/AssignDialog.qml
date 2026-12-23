@@ -115,7 +115,7 @@ Dialog {
             Layout.fillWidth: true
             Layout.bottomMargin: 4
             Label { Layout.fillWidth: true; text: "When the title or address contains"; color: Theme.soft }
-            Label { text: "Last 30 days"; color: Theme.muted; font.pixelSize: Theme.small }
+            Label { text: "Last 12 months"; color: Theme.muted; font.pixelSize: Theme.small }
         }
         Repeater {
             model: root.keywords

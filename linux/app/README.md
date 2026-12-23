@@ -13,13 +13,13 @@ bin/test     # build, then drive the real window offscreen against a fake server
 
 | Key | Action |
 |---|---|
-| Ctrl+K | Search pages, days and actions |
+| Ctrl+K | Search clients, pages, dates and actions |
 | Ctrl+1 to Ctrl+5 | Today, Activity, Clients, Focus, Insights |
 | Ctrl+, | Settings |
-| ← → | Day before, day after (a week in the Week view) |
+| ← → | Earlier, later: a day, or the week, month or year on screen |
 | T | Today |
 | J K | Move in the list |
-| Enter | Assign the selected row to a client |
+| Enter | Assign the selected row to a client, or say what you did while away |
 | 1 to 9 | Assign it to a recent client |
 | C, G | Choose a client, choose a category |
 | M | Menu of the selected row |
@@ -38,6 +38,9 @@ The colors, spacing and icons follow `design-system/`. These points differ from 
 - **Corrections happen where the wrong time shows.** Rows have one menu for client, category and privacy. Each change has an undo.
 - **A rule shows its effect first.** A number key saves the suggestion that matches the least time, so one key never claims a whole app. If the rule would take time from another client, the dialog opens and shows how much.
 - **A client opens to its time.** Select a client to see each activity and the rule that matched it.
+- **Client time has calendar periods.** Go back to last month for an invoice, then copy the totals or the hours per day.
+- **Time away can become work.** Select an Away row in Activity and say what you did, for example a call. It counts like other time.
+- **A rule is checked against the last 12 months**, because it changes past time too.
 - **Undo is exact and has a history.** It restores the earlier value, up to 30 changes back.
 - **A browser cannot be excluded.** The browser extension records websites by itself, so the menu offers this only for other apps.
 - **A settings file with an error is never overwritten.**

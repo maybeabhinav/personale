@@ -30,6 +30,8 @@ Item {
     signal clientRequested(var item)
     signal categoryRequested(var item)
     signal menuRequested(var item)
+    signal breakRequested(var entry)
+    signal clientOpened(string client)
     signal activityRequested(string start)
 
     Query { id: trackingQuery; live: false; path: "/api/tracking-rules" }
@@ -42,6 +44,8 @@ Item {
 
     function tick() { clock = new Date(); today = Format.iso(new Date(Date.now() - Settings.dayStartHour * 3600000)) }
 
+    function lastYear() { return { from: Format.addDays(today, -365), to: today } }
+
     function lastMonth() { return { from: Format.addDays(today, -29), to: today } }
 
     function day(path) { return path + Format.query({ date: date, dayStartHour: Settings.dayStartHour }) }
@@ -50,8 +54,8 @@ Item {
         return path + Format.query(Object.assign({ from: from, to: to, dayStartHour: Settings.dayStartHour }, extra))
     }
 
-    function moveDate(days) {
-        const next = Format.addDays(date, days)
+    function stepDate(direction, days) {
+        const next = direction === 0 ? today : Format.addDays(date, direction * days)
         date = next > today ? today : next
     }
 
@@ -87,7 +91,7 @@ Item {
 
     function saveReview(path, review, before, failed) {
         Api.send("PUT", path, review, ok => {
-            if (ok) session.toast("Session saved", () => Api.send("PUT", path, before))
+            if (ok) session.toast("Session saved", done => Api.send("PUT", path, before, done))
             else failed()
         })
     }
@@ -102,25 +106,25 @@ Item {
         Api.send("POST", "/api/clients/rules", [rule], (ok, rules) => {
             if (!ok) return
             const saved = rules.find(other => sameRule(other, rule))
-            session.toast("“" + rule.keyword + "” counts for " + rule.client + (seconds ? "  ·  " + Format.duration(seconds) + " in 30 days" : ""), () => {
+            session.toast("“" + rule.keyword + "” counts for " + rule.client + (seconds ? "  ·  " + Format.duration(seconds) + " in 12 months" : ""), done => {
                 if (replaced)
-                    Api.send("POST", "/api/clients/rules", [{ client: replaced.client, project: replaced.project, keyword: replaced.keyword, app: replaced.app }])
+                    Api.send("POST", "/api/clients/rules", [{ client: replaced.client, project: replaced.project, keyword: replaced.keyword, app: replaced.app }], done)
                 else
-                    Api.send("DELETE", "/api/clients/rules/" + saved.id)
+                    Api.send("DELETE", "/api/clients/rules/" + saved.id, undefined, done)
             })
         })
     }
 
     function deleteRule(rule) {
         Api.send("DELETE", "/api/clients/rules/" + rule.id, undefined, ok => {
-            if (ok) session.toast("Removed “" + rule.keyword + "” from " + rule.client, () =>
-                Api.send("POST", "/api/clients/rules", [{ client: rule.client, project: rule.project, keyword: rule.keyword, app: rule.app }]))
+            if (ok) session.toast("Removed “" + rule.keyword + "” from " + rule.client, done =>
+                Api.send("POST", "/api/clients/rules", [{ client: rule.client, project: rule.project, keyword: rule.keyword, app: rule.app }], done))
         })
     }
 
     function preview(rules, done) {
-        const month = lastMonth()
-        Api.ask("POST", "/api/clients/rules/preview", { from: month.from, to: today, dayStartHour: Settings.dayStartHour, rules: rules },
+        const year = lastYear()
+        Api.ask("POST", "/api/clients/rules/preview", { from: year.from, to: today, dayStartHour: Settings.dayStartHour, rules: rules },
             (ok, answers) => { if (ok) done(answers) })
     }
 
@@ -141,14 +145,33 @@ Item {
 
     function assignCategories(assignments, message, previous) {
         Api.send("PUT", "/api/categories/assignments", assignments, ok => {
-            if (ok) session.toast(message, () => Api.send("PUT", "/api/categories/assignments", previous))
+            if (ok) session.toast(message, done => Api.send("PUT", "/api/categories/assignments", previous, done))
+        })
+    }
+
+    function describeBreak(id, title, client) {
+        const path = "/api/clients/breaks/" + id
+        const rule = { client: client, keyword: title, app: "offline" }
+        const needsRule = client && !clientRules.some(saved => sameRule(saved, rule))
+        const undo = done => Api.send("PUT", path, { title: null }, done)
+        const announce = () => session.toast("“" + title + "” is recorded as offline work", undo)
+        Api.send("PUT", path, { title: title }, ok => {
+            if (!ok) return
+            if (needsRule) Api.send("POST", "/api/clients/rules", [rule], saved => { if (saved) announce() })
+            else announce()
+        })
+    }
+
+    function clearBreak(item) {
+        Api.send("PUT", "/api/clients/breaks/" + item.breakId, { title: null }, ok => {
+            if (ok) session.toast("Marked as away", done => Api.send("PUT", "/api/clients/breaks/" + item.breakId, { title: item.detail }, done))
         })
     }
 
     function setFocus(category, focus) {
         const path = "/api/categories/" + encodeURIComponent(category)
         Api.send("PUT", path, { focus: focus }, ok => {
-            if (ok) session.toast(category + (focus ? " counts as focus work" : " no longer counts as focus work"), () => Api.send("PUT", path, { focus: !focus }))
+            if (ok) session.toast(category + (focus ? " counts as focus work" : " no longer counts as focus work"), done => Api.send("PUT", path, { focus: !focus }, done))
         })
     }
 
@@ -164,7 +187,7 @@ Item {
         const what = item.domain ? "Titles of " + item.domain + " and of browser windows" : "Titles of " + appName(item)
         Api.send("PUT", "/api/tracking-rules/titles", Object.assign({ enabled: enabled }, target(item)), ok => {
             if (ok) session.toast(what + (enabled ? " are recorded again" : " are no longer recorded"),
-                () => Api.send("PUT", "/api/tracking-rules/titles", rule))
+                done => Api.send("PUT", "/api/tracking-rules/titles", rule, done))
         })
     }
 
@@ -182,6 +205,6 @@ Item {
         Settings.ignoredApps = ignored ? [...Settings.ignoredApps, id] : Settings.ignoredApps.filter(other => other !== id)
         if (Settings.ignoredApps.includes(id) !== ignored) return
         session.toast(ignored ? appName(item) + " is no longer recorded" : appName(item) + " is recorded again",
-            () => Settings.ignoredApps = before)
+            done => { Settings.ignoredApps = before; done(Settings.ignoredApps.length === before.length) })
     }
 }

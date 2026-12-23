@@ -7,6 +7,7 @@ T.Popup {
     property var options: []
     property string placeholder: "Search"
     property string createLabel
+    property string dateLabel
     property var handler
     readonly property var matches: {
         const words = field.text.trim().toLowerCase().split(/\s+/)
@@ -17,6 +18,8 @@ T.Popup {
         const typed = field.text.trim()
         if (createLabel && typed && !options.some(option => option.label.toLowerCase() === typed.toLowerCase()))
             found.push({ label: createLabel.arg(typed), value: typed, glyph: "plus" })
+        const date = dateLabel ? Format.readDate(typed) : ""
+        if (date && !found.some(option => option.detail === date)) found.unshift({ label: dateLabel.arg(Format.longDate(date)), detail: date, value: date, glyph: "calendar" })
         return found
     }
 
@@ -34,6 +37,7 @@ T.Popup {
         options = settings.options
         placeholder = settings.placeholder
         createLabel = settings.createLabel ?? ""
+        dateLabel = settings.dateLabel ?? ""
         handler = settings.handler
         field.text = ""
         list.currentIndex = 0

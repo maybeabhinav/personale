@@ -68,7 +68,7 @@ public class ActivityTimeService {
         }
     }
 
-    public record Span(Activity activity, Instant from, Instant to) {}
+    public record Span(Activity activity, Long sessionId, Instant from, Instant to) {}
 
     private record Change(Instant at, Function<Activity, Activity> apply) {}
 
@@ -89,15 +89,19 @@ public class ActivityTimeService {
     }
 
     public Map<Activity, Long> millis(LocalDate from, LocalDate to, ZoneId zone, Instant now, int dayStartHour) {
-        long days = ChronoUnit.DAYS.between(from, to) + 1;
-        if (days < 1 || days > MAX_DAYS) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "range must be 1 to " + MAX_DAYS + " days");
-        }
+        checkRange(from, to);
         Map<Activity, Long> millis = new HashMap<>();
         from.datesUntil(to.plusDays(1)).forEach(date -> closedDays.get("activities", date, zone, dayStartHour, now, () ->
             millisPerActivity(spans(date, zone, now, dayStartHour)))
             .forEach((activity, ms) -> millis.merge(activity, ms, Long::sum)));
         return millis;
+    }
+
+    static void checkRange(LocalDate from, LocalDate to) {
+        long days = ChronoUnit.DAYS.between(from, to) + 1;
+        if (days < 1 || days > MAX_DAYS) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "range must be 1 to " + MAX_DAYS + " days");
+        }
     }
 
     public String categoryOf(Activity activity) {
@@ -118,7 +122,7 @@ public class ActivityTimeService {
         List<Span> all = new ArrayList<>(spans(date, zone, now, dayStartHour));
         for (AppSession session : sessions.findSessionsOverlapping(start, end)) {
             if ("idle".equals(session.getKind())) {
-                add(all, null, SessionMergeService.effectiveStart(session, start), SessionMergeService.effectiveEnd(session, end, now));
+                add(all, null, session.getId(), SessionMergeService.effectiveStart(session, start), SessionMergeService.effectiveEnd(session, end, now));
             }
         }
         all.sort(Comparator.comparing(Span::from));
@@ -138,11 +142,11 @@ public class ActivityTimeService {
             Activity activity = Activity.of(session);
             Instant at = session.getStartedAt();
             for (Change change : changesDuring(session, at, to, titleEvents, pageEvents)) {
-                add(spans, activity, latest(at, start), change.at());
+                add(spans, activity, session.getId(), latest(at, start), change.at());
                 activity = change.apply().apply(activity);
                 at = change.at();
             }
-            add(spans, activity, latest(at, start), to);
+            add(spans, activity, session.getId(), latest(at, start), to);
         }
         return spans;
     }
@@ -180,8 +184,8 @@ public class ActivityTimeService {
         return low;
     }
 
-    private static void add(List<Span> spans, Activity activity, Instant from, Instant to) {
-        if (from.isBefore(to)) spans.add(new Span(activity, from, to));
+    private static void add(List<Span> spans, Activity activity, Long sessionId, Instant from, Instant to) {
+        if (from.isBefore(to)) spans.add(new Span(activity, sessionId, from, to));
     }
 
     private static Instant latest(Instant a, Instant b) {

@@ -29,6 +29,7 @@ Card {
             implicitHeight: 48
             topPadding: 8
             bottomPadding: 10
+            enabled: modelData.client !== "" || root.selected !== ""
             focusPolicy: Qt.TabFocus
             checked: root.selected === modelData.client && root.selected !== ""
             Accessible.name: modelData.name

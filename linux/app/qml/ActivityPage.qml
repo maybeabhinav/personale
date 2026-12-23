@@ -18,15 +18,15 @@ Item {
         const to = session ? order(session.endTime) + 1 / 60 : 25
         const found = (logQuery.data ?? []).filter(entry => {
             const at = order(entry.time)
-            const text = [Session.appName(entry), entry.app, entry.detail, entry.client].join(" ").toLowerCase()
+            const text = [entry.away ? "Away" : Session.appName(entry), entry.app, entry.detail, entry.client].join(" ").toLowerCase()
             return at >= from && at < to && words.every(word => text.includes(word))
         })
         return joined(found).reverse()
     }
     readonly property alias list: logList
     readonly property bool isBlank: !logQuery.ready
-    readonly property int dateStep: mode === "day" ? 1 : 7
 
+    function step(direction) { Session.stepDate(direction, mode === "day" ? 1 : 7) }
     function back() { selected = "" }
 
     function joined(entries) {
@@ -75,7 +75,7 @@ Item {
                 value: root.pane
                 onPicked: value => root.pane = value
             }
-            DateNavigator { app: Session; step: root.dateStep }
+            DateNavigator { isNow: Session.date === Session.today; onStepped: direction => root.step(direction) }
         }
 
         WeekChart {
@@ -116,6 +116,7 @@ Item {
                     id: logList
                     property string chosen
                     readonly property var current: currentItem?.item
+                    readonly property var currentBreak: currentItem?.isAway ? currentItem.modelData : null
                     function keyOf(entry) { return entry ? [entry.time, entry.app, entry.detail].join("\n") : "" }
                     function select(at) {
                         currentIndex = Math.max(0, Math.min(count - 1, at))
@@ -150,7 +151,7 @@ Item {
                         color: ListView.isCurrentItem ? Theme.secondary : hover.hovered ? Theme.raised : "transparent"
                         HoverHandler { id: hover }
                         TapHandler { acceptedButtons: Qt.RightButton; enabled: !entry.isAway; onTapped: { logList.select(entry.index); Session.menuRequested(entry.item) } }
-                        TapHandler { onTapped: { logList.select(entry.index); logList.forceActiveFocus() } onDoubleTapped: if (!entry.isAway) Session.assignRequested(entry.item) }
+                        TapHandler { onTapped: { logList.select(entry.index); logList.forceActiveFocus() } onDoubleTapped: entry.isAway ? Session.breakRequested(entry.modelData) : Session.assignRequested(entry.item) }
                         RowLayout {
                             anchors.fill: parent
                             anchors.leftMargin: 8
@@ -160,6 +161,13 @@ Item {
                             Rectangle { width: 8; height: 8; radius: 4; color: entry.isAway ? "transparent" : Theme.category(entry.modelData.category); border.width: entry.isAway ? 1 : 0; border.color: Theme.strongBorder }
                             Label { visible: root.width > 480 || entry.isAway; Layout.preferredWidth: Math.min(130, root.width * 0.24); text: entry.isAway ? "Away" : Session.appName(entry.item); color: entry.isAway ? Theme.muted : Theme.text }
                             Label { Layout.fillWidth: true; text: entry.isAway ? "" : root.width > 480 ? Session.title(entry.item) : Session.title(entry.item) || Session.appName(entry.item); color: Theme.soft }
+                            AppButton {
+                                visible: entry.isAway && (hover.hovered || entry.ListView.isCurrentItem)
+                                text: "Add work"
+                                hint: "Say what you did, for example a call"
+                                implicitHeight: 24
+                                onClicked: Session.breakRequested(entry.modelData)
+                            }
                             Rectangle { visible: !!entry.modelData.client; width: 6; height: 6; radius: 3; color: Session.clientColor(entry.modelData.client) }
                             Label { visible: root.width > 640; Layout.preferredWidth: 90; text: entry.modelData.client ?? ""; color: Theme.muted }
                             Label { Layout.preferredWidth: 56; horizontalAlignment: Text.AlignRight; text: Format.duration(entry.modelData.seconds); color: Theme.muted }

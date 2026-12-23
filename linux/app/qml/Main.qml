@@ -25,6 +25,26 @@ T.ApplicationWindow {
         requestActivate()
     }
 
+    function moveRow(step) {
+        sidebar.forceActiveFocus()
+        list.move(step)
+    }
+
+    function describeBreak(entry) {
+        const start = entry.time.slice(0, 5)
+        chooser.choose({
+            placeholder: "What did you do from " + start + ", for " + Format.duration(entry.seconds) + "?",
+            createLabel: "Record “%1”",
+            options: Session.clients.map(name => ({ label: name, value: { client: name }, color: Session.clientColor(name) })),
+            handler: work => Session.describeBreak(entry.breakId, work.client ?? work, work.client)
+        })
+    }
+
+    function openClient(client) {
+        Session.show("clients")
+        view.openClient(client)
+    }
+
     function refresh() {
         Session.tick()
         Settings.reload()
@@ -52,6 +72,11 @@ T.ApplicationWindow {
         })
     }
 
+    function openDate(date) {
+        Session.date = date > Session.today ? Session.today : date
+        if (Session.page !== "activity") Session.show("today")
+    }
+
     function openPalette() {
         const go = (label, page, detail, glyph) => ({ label: label, detail: detail, glyph: glyph, value: () => Session.show(page) })
         const onRow = item ? [
@@ -61,7 +86,8 @@ T.ApplicationWindow {
             ? { label: "Pause tracking", glyph: "pause", value: () => Desktop.stopTracker() }
             : { label: "Resume tracking", glyph: "play", value: () => Desktop.startTracker() }]
         chooser.choose({
-            placeholder: "Search pages, days and actions",
+            placeholder: "Search clients, pages, dates and actions",
+            dateLabel: "Go to %1",
             options: [
                 ...onRow,
                 go("Today", "today", "Ctrl 1", "house"), go("Activity", "activity", "Ctrl 2", "activity"), go("Clients", "clients", "Ctrl 3", "briefcase"),
@@ -69,12 +95,13 @@ T.ApplicationWindow {
                 go("Categories", "categories", "", "tag"), go("Keyboard shortcuts", "shortcuts", "?", "keyboard"),
                 { label: FocusTimer.active ? "End focus" : "Start focus, " + Settings.focusMinutes + " min", detail: "Ctrl Enter", glyph: FocusTimer.active ? "square" : "play", value: () => FocusTimer.toggle() },
                 ...tracking,
+                ...Session.sortedClients.map(name => ({ label: name, detail: "Client", color: Session.clientColor(name), value: () => win.openClient(name) })),
                 { label: "Add client rule", glyph: "plus", value: () => assignDialog.show({ app: "", detail: "" }) },
                 ...Array.from({ length: 14 }, (_, back) => Format.addDays(Session.today, -1 - back)).map((date, back) => ({
                     label: Format.longDate(date), detail: back === 0 ? "Yesterday" : date, glyph: "calendar",
-                    value: () => { Session.date = date; if (Session.page !== "activity") Session.show("today") } }))
+                    value: () => win.openDate(date) }))
             ],
-            handler: action => action()
+            handler: action => typeof action === "string" ? win.openDate(action) : action()
         })
     }
 
@@ -99,6 +126,7 @@ T.ApplicationWindow {
         }
         function onToast(message, undo) { toast.show(message, undo) }
         function onAssignRequested(item) { assignDialog.show(item) }
+        function onBreakRequested(entry) { win.describeBreak(entry) }
         function onClientRequested(item) { win.chooseClient(item) }
         function onCategoryRequested(item) { win.chooseCategory(item) }
         function onMenuRequested(item) { menu.show(item, pointer.point.position) }
@@ -112,7 +140,7 @@ T.ApplicationWindow {
     }
     Connections { target: FocusTimer; function onFinished() { if (!win.visible) Qt.quit() } }
 
-    Timer { interval: 20000; repeat: true; running: win.active; onTriggered: { Session.tick(); Settings.reload(); Api.refreshLive() } }
+    Timer { interval: win.active ? 20000 : 60000; repeat: true; running: win.visible; onTriggered: { Session.tick(); Settings.reload(); Api.refreshLive() } }
 
     Shortcut { sequence: "Ctrl+K"; onActivated: win.openPalette() }
     Repeater {
@@ -140,12 +168,13 @@ T.ApplicationWindow {
     Shortcut { sequence: "Ctrl+Z"; enabled: !win.typing; onActivated: toast.undoLast() }
     Shortcut { sequence: "Ctrl+Return"; enabled: Api.online && !assignDialog.visible; onActivated: win.page === "focus" && !FocusTimer.active ? win.view.start() : FocusTimer.toggle() }
     Shortcut { sequences: ["?", "Ctrl+?", "F1"]; enabled: !win.typing; onActivated: shortcuts.open() }
-    Shortcut { sequences: ["Left", "["]; enabled: !win.typing && !!win.view?.dateStep; onActivated: Session.moveDate(-win.view.dateStep) }
-    Shortcut { sequences: ["Right", "]"]; enabled: !win.typing && !!win.view?.dateStep; onActivated: Session.moveDate(win.view.dateStep) }
-    Shortcut { sequence: "T"; enabled: !win.typing && !!win.view?.dateStep; onActivated: Session.date = Session.today }
-    Shortcut { sequences: ["J", "Down"]; enabled: !win.typing && !!win.list; onActivated: win.list.move(1) }
-    Shortcut { sequences: ["K", "Up"]; enabled: !win.typing && !!win.list; onActivated: win.list.move(-1) }
+    Shortcut { sequences: ["Left", "["]; enabled: !win.typing && !!win.view?.step; onActivated: win.view.step(-1) }
+    Shortcut { sequences: ["Right", "]"]; enabled: !win.typing && !!win.view?.step; onActivated: win.view.step(1) }
+    Shortcut { sequence: "T"; enabled: !win.typing && !!win.view?.step; onActivated: win.view.step(0) }
+    Shortcut { sequences: ["J", "Down"]; enabled: !win.typing && !!win.list; onActivated: win.moveRow(1) }
+    Shortcut { sequences: ["K", "Up"]; enabled: !win.typing && !!win.list; onActivated: win.moveRow(-1) }
     Shortcut { sequence: "Return"; enabled: !!win.focused; onActivated: win.focused.click ? win.focused.click() : win.focused.popup.open() }
+    Shortcut { sequence: "Return"; enabled: !win.typing && !win.focused && !!win.list?.currentBreak; onActivated: win.describeBreak(win.list.currentBreak) }
     Shortcut { sequence: "Return"; enabled: !win.typing && !win.focused && !!win.item; onActivated: assignDialog.show(win.item) }
     Shortcut { sequence: "C"; enabled: !win.typing && !!win.item; onActivated: win.chooseClient(win.item) }
     Shortcut { sequence: "G"; enabled: !win.typing && !!win.item; onActivated: win.chooseCategory(win.item) }

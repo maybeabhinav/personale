@@ -6,6 +6,7 @@ Rectangle {
     property bool isError: false
     property var undo
     property var history: []
+    property bool undoing: false
     visible: opacity > 0
     opacity: 0
     width: Math.min(row.implicitWidth + 28, (parent?.width ?? 0) - 40)
@@ -26,10 +27,15 @@ Rectangle {
 
     function undoLast() {
         if (history.length === 0) { show("Nothing to undo", undefined); return }
+        if (undoing) return
         const last = history[history.length - 1]
-        history = history.slice(0, -1)
-        show("Undone: " + last.message, undefined)
-        last.action()
+        undoing = true
+        last.action(ok => {
+            undoing = false
+            if (!ok) return
+            history = history.filter(entry => entry !== last)
+            show("Undone: " + last.message, undefined)
+        })
     }
 
     function hide() { opacity = 0; undo = undefined }

@@ -107,6 +107,7 @@ INSERT INTO category_mappings (bundle_id, category) VALUES
     ('t3code-remote',                     'Code'),
     ('code',                              'Code'),
     ('foot',                              'Code'),
+    ('offline',                           'Meetings'),
     ('kitty',                             'Code'),
     ('Alacritty',                         'Code'),
     ('brave-browser',                     'Browsing'),

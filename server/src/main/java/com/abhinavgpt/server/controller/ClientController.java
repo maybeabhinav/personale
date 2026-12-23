@@ -2,12 +2,15 @@ package com.abhinavgpt.server.controller;
 
 import com.abhinavgpt.server.dto.ActivitySpan;
 import com.abhinavgpt.server.dto.AppUsageEntry;
+import com.abhinavgpt.server.dto.BreakRequest;
 import com.abhinavgpt.server.dto.ClientActivity;
+import com.abhinavgpt.server.dto.ClientDay;
 import com.abhinavgpt.server.dto.ClientReportResponse;
 import com.abhinavgpt.server.dto.ClientRulePreview;
 import com.abhinavgpt.server.dto.ClientRulePreviewRequest;
 import com.abhinavgpt.server.dto.ClientRuleRequest;
 import com.abhinavgpt.server.entity.ClientRule;
+import com.abhinavgpt.server.service.BreakService;
 import com.abhinavgpt.server.service.ClientReportService;
 import com.abhinavgpt.server.service.ClientRuleService;
 import org.springframework.http.HttpStatus;
@@ -15,6 +18,7 @@ import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -32,10 +36,12 @@ public class ClientController {
 
     private final ClientRuleService rules;
     private final ClientReportService reports;
+    private final BreakService breaks;
 
-    public ClientController(ClientRuleService rules, ClientReportService reports) {
+    public ClientController(ClientRuleService rules, ClientReportService reports, BreakService breaks) {
         this.rules = rules;
         this.reports = reports;
+        this.breaks = breaks;
     }
 
     @GetMapping("/rules")
@@ -76,6 +82,20 @@ public class ClientController {
             @RequestParam(defaultValue = "200") int limit) {
         return reports.activitiesOf(client, from, to, ZoneId.systemDefault(), Instant.now(),
             Math.clamp(dayStartHour, 0, 23), Math.clamp(limit, 1, 500));
+    }
+
+    @GetMapping("/days")
+    public List<ClientDay> days(
+            @RequestParam LocalDate from,
+            @RequestParam LocalDate to,
+            @RequestParam(defaultValue = "0") int dayStartHour) {
+        return reports.days(from, to, ZoneId.systemDefault(), Instant.now(), Math.clamp(dayStartHour, 0, 23));
+    }
+
+    @PutMapping("/breaks/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void describeBreak(@PathVariable long id, @RequestBody BreakRequest request) {
+        breaks.describe(id, request.title());
     }
 
     @GetMapping("/log")

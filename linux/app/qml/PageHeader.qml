@@ -7,7 +7,7 @@ GridLayout {
     property string detail
     default property alias content: controls.data
     readonly property real needed: controls.visibleChildren.reduce((sum, child) => sum + child.implicitWidth + controls.spacing, -controls.spacing)
-    readonly property bool stacked: needed > 0 && needed + heading.implicitWidth + 24 > width
+    readonly property bool stacked: needed > 0 && needed + heading.implicitWidth + details.implicitWidth + 36 > width
 
     Layout.fillWidth: true
     Layout.minimumHeight: Theme.controlHeight
@@ -19,7 +19,7 @@ GridLayout {
         Layout.fillWidth: true
         spacing: 12
         Label { id: heading; text: root.title; font.pixelSize: Theme.title; font.weight: Font.DemiBold }
-        Label { Layout.fillWidth: true; Layout.topMargin: 5; text: root.detail; color: Theme.muted }
+        Label { id: details; Layout.fillWidth: true; Layout.topMargin: 5; text: root.detail; color: Theme.muted }
     }
     Flow {
         id: controls
