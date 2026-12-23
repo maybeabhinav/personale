@@ -16,6 +16,12 @@ Flickable {
         contentY = Math.max(0, Math.min(contentHeight - height, contentY + pages * height * 0.8))
     }
 
+    function reveal(item) {
+        if (!item) return
+        const top = item.mapToItem(contentItem, 0, 0).y
+        contentY = Math.max(0, Math.min(contentHeight - height, Math.max(top + item.height + 20 - height, Math.min(top - 20, contentY))))
+    }
+
     ColumnLayout {
         id: column
         x: Math.round((page.width - width) / 2)

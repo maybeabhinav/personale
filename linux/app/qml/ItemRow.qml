@@ -11,6 +11,7 @@ Rectangle {
     property color tint: Theme.category(item.category ?? "Other")
     property bool current: false
     property bool assignable: false
+    property string action: "Assign"
     property bool showsCategory: false
     signal activated()
 
@@ -47,7 +48,7 @@ Rectangle {
         }
         AppButton {
             visible: row.assignable && (hover.hovered || row.current)
-            text: "Assign"
+            text: row.action
             implicitHeight: 26
             onClicked: Session.assignRequested(row.item)
         }

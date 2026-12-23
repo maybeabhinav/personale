@@ -8,6 +8,7 @@ Item {
     property string today: Format.iso(new Date(Date.now() - Settings.dayStartHour * 3600000))
     property string date: today
     property bool followToday: true
+    property date clock: new Date()
     readonly property string internalClient: "Internal"
 
     readonly property bool hasNoRules: rulesQuery.ready && clientRules.length === 0
@@ -36,7 +37,7 @@ Item {
     onTodayChanged: if (followToday) date = today
     onDateChanged: followToday = date === today
 
-    function tick() { today = Format.iso(new Date(Date.now() - Settings.dayStartHour * 3600000)) }
+    function tick() { clock = new Date(); today = Format.iso(new Date(Date.now() - Settings.dayStartHour * 3600000)) }
 
     function lastMonth() { return { from: Format.addDays(today, -29), to: today } }
 
@@ -81,9 +82,9 @@ Item {
         return ranked
     }
 
-    function saveReview(path, review, failed) {
+    function saveReview(path, review, before, failed) {
         Api.send("PUT", path, review, ok => {
-            if (ok) session.toast("Session saved", undefined)
+            if (ok) session.toast("Session saved", () => Api.send("PUT", path, before))
             else failed()
         })
     }
@@ -93,12 +94,12 @@ Item {
             && (rule.app ?? "").toLowerCase() === (other.app ?? "").toLowerCase()
     }
 
-    function saveRule(rule) {
+    function saveRule(rule, seconds) {
         const replaced = clientRules.find(saved => sameRule(saved, rule))
         Api.send("POST", "/api/clients/rules", [rule], (ok, rules) => {
             if (!ok) return
             const saved = rules.find(other => sameRule(other, rule))
-            session.toast("“" + rule.keyword + "” counts for " + rule.client, () => {
+            session.toast("“" + rule.keyword + "” counts for " + rule.client + (seconds ? "  ·  " + Format.duration(seconds) + " in 30 days" : ""), () => {
                 if (replaced)
                     Api.send("POST", "/api/clients/rules", [{ client: replaced.client, project: replaced.project, keyword: replaced.keyword, app: replaced.app }])
                 else
@@ -126,11 +127,11 @@ Item {
 
     function assignClient(item, client) {
         const words = keywords(item)
-        const ask = () => assignRequested(Object.assign({ client: client }, item))
+        const ask = () => assignRequested(Object.assign({}, item, { newClient: client }))
         if (words.length === 0) { ask(); return }
         preview(words.map(word => ({ client: client, keyword: word })), answers => {
             const best = narrowest(answers)
-            if (best) saveRule({ client: client, keyword: best.keyword })
+            if (best && best.movedSeconds === 0) saveRule({ client: client, keyword: best.keyword }, best.seconds)
             else ask()
         })
     }
@@ -138,6 +139,13 @@ Item {
     function assignCategories(assignments, message, previous) {
         Api.send("PUT", "/api/categories/assignments", assignments, ok => {
             if (ok) session.toast(message, () => Api.send("PUT", "/api/categories/assignments", previous))
+        })
+    }
+
+    function setFocus(category, focus) {
+        const path = "/api/categories/" + encodeURIComponent(category)
+        Api.send("PUT", path, { focus: focus }, ok => {
+            if (ok) session.toast(category + (focus ? " counts as focus work" : " no longer counts as focus work"), () => Api.send("PUT", path, { focus: !focus }))
         })
     }
 
@@ -149,10 +157,11 @@ Item {
     }
 
     function recordTitles(item, enabled) {
+        const rule = Object.assign({ enabled: !enabled }, target(item))
         const what = item.domain ? "Titles of " + item.domain + " and of browser windows" : "Titles of " + appName(item)
         Api.send("PUT", "/api/tracking-rules/titles", Object.assign({ enabled: enabled }, target(item)), ok => {
             if (ok) session.toast(what + (enabled ? " are recorded again" : " are no longer recorded"),
-                () => Api.send("PUT", "/api/tracking-rules/titles", Object.assign({ enabled: !enabled }, target(item))))
+                () => Api.send("PUT", "/api/tracking-rules/titles", rule))
         })
     }
 
@@ -160,6 +169,7 @@ Item {
         const id = item.bundleId || item.app
         const before = [...Settings.ignoredApps]
         Settings.ignoredApps = ignored ? [...Settings.ignoredApps, id] : Settings.ignoredApps.filter(other => other !== id)
+        if (Settings.ignoredApps.includes(id) !== ignored) return
         session.toast(ignored ? appName(item) + " is no longer recorded" : appName(item) + " is recorded again",
             () => Settings.ignoredApps = before)
     }

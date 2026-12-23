@@ -70,12 +70,15 @@ void Settings::set(const QString &key, const QVariant &value) {
         announce();
         return;
     }
+    const QVariantMap before = m_values;
     m_values.insert(key, value);
     QDir().mkpath(QFileInfo(m_path).absolutePath());
     QSaveFile file(m_path);
     file.setDirectWriteFallback(false);
     const QByteArray json = QJsonDocument(QJsonObject::fromVariantMap(m_values)).toJson();
-    if (!file.open(QIODevice::WriteOnly) || file.write(json) != json.size() || !file.commit())
+    if (!file.open(QIODevice::WriteOnly) || file.write(json) != json.size() || !file.commit()) {
+        m_values = before;
         emit saveFailed(tr("Could not save %1: %2").arg(m_path, file.errorString()));
+    }
     announce();
 }

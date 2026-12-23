@@ -12,6 +12,7 @@ Card {
     property string loadedStart
     property string loadedDate
     property bool dirty: false
+    property var stored: ({})
 
     onReviewChanged: {
         const isSameSession = review?.startTime === loadedStart && (review?.date ?? Session.date) === loadedDate
@@ -27,6 +28,7 @@ Card {
         loadedKey = review?.blockKey ?? ""
         loadedDate = review?.date ?? Session.date
         loadedStart = review?.startTime ?? ""
+        stored = { title: review?.title ?? "", description: review?.description ?? "" }
         titleField.text = review?.title || review?.aiTitle || ""
         notes.text = review?.description || review?.aiDescription || ""
     }
@@ -36,7 +38,9 @@ Card {
     function save() {
         if (!loadedKey || !dirty) return
         dirty = false
-        Session.saveReview(path(""), { title: titleField.text, description: notes.text }, () => dirty = true)
+        const review = { title: titleField.text, description: notes.text }
+        Session.saveReview(path(""), review, stored, () => dirty = true)
+        stored = review
     }
 
     spacing: 16

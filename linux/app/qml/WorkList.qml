@@ -4,19 +4,26 @@ import QtQuick.Layouts
 Card {
     id: root
     required property var report
+    required property var page
+    required property string from
+    required property string to
+    property string client
     property int limit: 6
     property bool showsSmall: false
     property int index: 0
     property string chosen
 
-    readonly property var known: (report?.unmatched ?? []).filter(item => item.detail || item.domain)
+    readonly property var known: client ? matched.data ?? [] : (report?.unmatched ?? []).filter(item => item.detail || item.domain)
     readonly property var large: known.filter(item => item.seconds >= 60)
     readonly property var rows: showsSmall ? known : large.slice(0, limit)
     readonly property var hidden: showsSmall ? [] : [...large.slice(limit), ...known.filter(item => item.seconds < 60)]
     readonly property var current: rows[Math.min(index, rows.length - 1)]
 
-    title: "Needs a client"
-    hint: report?.unmatchedSeconds ? Format.duration(report.unmatchedSeconds) : ""
+    title: client || "Needs a client"
+    hint: client ? (matched.ready ? Format.duration(known.reduce((sum, item) => sum + item.seconds, 0)) : "")
+        : report?.unmatchedSeconds ? Format.duration(report.unmatchedSeconds) : ""
+
+    Query { id: matched; path: root.client ? Session.range("/api/clients/activities", root.from, root.to, { client: root.client }) : "" }
     spacing: 2
 
     onRowsChanged: {
@@ -29,24 +36,28 @@ Card {
         index = Math.max(0, Math.min(rows.length - 1, at))
         chosen = keyOf(rows[index])
     }
-    function move(step) { select(index + step) }
-
-    actions: AppButton {
-        visible: root.showsSmall
-        text: "Show less"
-        quiet: true
-        implicitHeight: 24
-        onClicked: root.showsSmall = false
+    function move(step) {
+        select(index + step)
+        page.reveal(repeater.itemAt(index))
     }
 
+    onClientChanged: { showsSmall = false; select(0) }
+
+    actions: [
+        AppButton { visible: root.showsSmall; text: "Show less"; quiet: true; implicitHeight: 24; onClicked: root.showsSmall = false },
+        AppButton { visible: root.client !== ""; glyph: "x"; quiet: true; hint: "Close  Esc"; implicitHeight: 24; implicitWidth: 24; onClicked: root.client = "" }
+    ]
+
     Repeater {
+        id: repeater
         model: root.rows
         ItemRow {
             required property var modelData
             required property int index
             item: modelData
             heading: Session.title(modelData) || Session.appName(modelData)
-            subheading: Session.appName(modelData)
+            subheading: Session.appName(modelData) + (modelData.keyword ? "  ·  “" + modelData.keyword + "”" + (modelData.project ? " → " + modelData.project : "") : "")
+            action: root.client ? "Change" : "Assign"
             tint: Theme.muted
             assignable: true
             current: root.index === index
@@ -63,7 +74,7 @@ Card {
     }
     EmptyState {
         visible: root.rows.length === 0 && root.hidden.length === 0
-        title: root.report ? "All time has a client" : ""
+        title: root.client ? (matched.ready ? "Nothing recorded" : "") : root.report ? "All time has a client" : ""
     }
     Flow {
         visible: root.rows.length > 0 && Session.quickClients.length > 0

@@ -1,6 +1,8 @@
 package com.abhinavgpt.server.service;
 
+import com.abhinavgpt.server.dto.ActivitySpan;
 import com.abhinavgpt.server.dto.AppUsageEntry;
+import com.abhinavgpt.server.dto.ClientActivity;
 import com.abhinavgpt.server.dto.ClientReportResponse;
 import com.abhinavgpt.server.dto.ClientReportResponse.ClientTime;
 import com.abhinavgpt.server.dto.ClientReportResponse.UnmatchedActivity;
@@ -10,13 +12,17 @@ import com.abhinavgpt.server.dto.ClientRuleRequest;
 import com.abhinavgpt.server.entity.ClientRule;
 import com.abhinavgpt.server.repository.ClientRuleRepository;
 import com.abhinavgpt.server.service.ActivityTimeService.Activity;
+import com.abhinavgpt.server.service.ActivityTimeService.Span;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -28,10 +34,11 @@ import java.util.stream.Stream;
 public class ClientReportService {
 
     private static final int MAX_PREVIEW_RULES = 10;
+    private static final Duration LONGEST_JOINED_GAP = Duration.ofMinutes(1);
 
     private record Client(String name, String project) {}
 
-    private record Unmatched(String app, String bundleId, String domain, String detail) {}
+    private record Unmatched(String app, String bundleId, String domain, String detail, String category) {}
 
     private record App(String name, String bundleId, String domain, String category) {}
 
@@ -52,7 +59,7 @@ public class ClientReportService {
             matcher.match(activity.text(), activity.apps()).ifPresentOrElse(
                 rule -> matched.merge(new Client(rule.client(), rule.project()), ms, Long::sum),
                 () -> unmatched.merge(new Unmatched(activity.appName(), activity.bundleId(), activity.domain(),
-                    activity.detail()), ms, Long::sum)));
+                    activity.detail(), activities.categoryOf(activity)), ms, Long::sum)));
 
         long unmatchedMillis = sum(unmatched);
         long totalMillis = sum(matched) + unmatchedMillis;
@@ -64,8 +71,54 @@ public class ClientReportService {
             unmatchedMillis / 1000,
             largestFirst(unmatched).limit(unmatchedLimit)
                 .map(e -> new UnmatchedActivity(e.getKey().app(), e.getKey().bundleId(), e.getKey().domain(),
-                    e.getKey().detail(), e.getValue() / 1000))
+                    e.getKey().detail(), e.getKey().category(), e.getValue() / 1000))
                 .toList());
+    }
+
+    public List<ClientActivity> activitiesOf(String client, LocalDate from, LocalDate to, ZoneId zone, Instant now,
+                                             int dayStartHour, int limit) {
+        ClientMatcher matcher = new ClientMatcher(rules.findAllSorted());
+        Map<ClientActivity, Long> millis = new HashMap<>();
+        activities.millis(from, to, zone, now, dayStartHour).forEach((activity, ms) ->
+            matcher.match(activity.text(), activity.apps())
+                .filter(rule -> rule.client().equals(client))
+                .ifPresent(rule -> millis.merge(new ClientActivity(activity.appName(), activity.bundleId(),
+                    activity.domain(), activity.detail(), activities.categoryOf(activity), rule.client(), rule.project(),
+                    rule.id(), rule.keyword(), 0), ms, Long::sum)));
+        return largestFirst(millis).limit(limit).map(e -> {
+            ClientActivity a = e.getKey();
+            return new ClientActivity(a.app(), a.bundleId(), a.domain(), a.detail(), a.category(), a.client(),
+                a.project(), a.ruleId(), a.keyword(), e.getValue() / 1000);
+        }).toList();
+    }
+
+    public List<ActivitySpan> log(LocalDate date, ZoneId zone, Instant now, int dayStartHour) {
+        ClientMatcher matcher = new ClientMatcher(rules.findAllSorted());
+        Map<Activity, String> owners = new HashMap<>();
+        List<Span> joined = new ArrayList<>();
+        for (Span span : activities.dayWithBreaks(date, zone, now, dayStartHour)) {
+            Span last = joined.isEmpty() ? null : joined.getLast();
+            boolean continues = last != null && sameRow(last.activity(), span.activity())
+                && Duration.between(last.to(), span.from()).compareTo(LONGEST_JOINED_GAP) < 0;
+            if (continues) joined.set(joined.size() - 1, new Span(last.activity(), last.from(), span.to()));
+            else joined.add(span);
+        }
+        DateTimeFormatter time = DateTimeFormatter.ofPattern("HH:mm:ss").withZone(zone);
+        return joined.stream().map(span -> {
+            Activity a = span.activity();
+            long seconds = Duration.between(span.from(), span.to()).toSeconds();
+            if (a == null) return new ActivitySpan(time.format(span.from()), true, null, null, null, null, null, null, seconds);
+            String client = owners.computeIfAbsent(a, key ->
+                matcher.match(key.text(), key.apps()).map(ClientRule::client).orElse(""));
+            return new ActivitySpan(time.format(span.from()), false, a.appName(), a.bundleId(), a.domain(), a.detail(),
+                activities.categoryOf(a), client.isEmpty() ? null : client, seconds);
+        }).toList();
+    }
+
+    private static boolean sameRow(Activity a, Activity b) {
+        if (a == null || b == null) return a == b;
+        return Objects.equals(a.bundleId(), b.bundleId()) && Objects.equals(a.appName(), b.appName())
+            && Objects.equals(a.detail(), b.detail());
     }
 
     public List<AppUsageEntry> apps(LocalDate from, LocalDate to, ZoneId zone, Instant now, int dayStartHour) {

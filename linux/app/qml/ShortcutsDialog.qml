@@ -9,7 +9,7 @@ Dialog {
             ["Ctrl K", "Search pages and actions"], ["Ctrl 1 – 5", "Go to a page"], ["Ctrl ,", "Settings"],
             ["← →", "Day before, day after"], ["T", "Today"], ["J K", "Move in the list"],
             ["Enter", "Assign the selected row"], ["1 – 9", "Assign it to a recent client"], ["C", "Choose a client"],
-            ["G", "Change its category"], ["/", "Filter"], ["Ctrl Z", "Undo the last change"],
+            ["G", "Change its category"], ["M", "Menu of the selected row"], ["Esc", "Close a session or a client"], ["/", "Filter"], ["Ctrl Z", "Undo the last change"],
             ["Ctrl Enter", "Start or end focus"], ["Ctrl Q", "Quit"]
         ]
         RowLayout {

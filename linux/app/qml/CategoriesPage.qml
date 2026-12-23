@@ -104,7 +104,7 @@ Page {
                     Toggle {
                         checked: Session.focusCategories.includes(kind.modelData)
                         Accessible.name: kind.modelData + " counts as focus work"
-                        onToggled: Api.send("PUT", "/api/categories/" + encodeURIComponent(kind.modelData), { focus: checked })
+                        onToggled: Session.setFocus(kind.modelData, checked)
                     }
                 }
             }

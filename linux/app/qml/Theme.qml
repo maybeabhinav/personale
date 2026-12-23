@@ -35,7 +35,7 @@ QtObject {
 
     readonly property var categories: ({
         "Code": "#7c5cfc", "Browsing": "#f5a623", "Communication": "#d64d8a", "Design": "#00ccbf",
-        "Writing": "#35a882", "Media": "#9b85f5", "Utilities": "#6b7280", "Reading": "#3b82f6",
+        "Writing": "#35a882", "Media": "#a3bf4b", "Utilities": "#6b7280", "Reading": "#3b82f6",
         "Documenting": "#5bbd9a", "Learning": "#5aa2f7", "Email": "#e2719f", "Messaging": "#e88fb4",
         "Meetings": "#c8577f", "In Person Meetings": "#b4567a", "Customer Support": "#d9738f",
         "Admin": "#a3895d", "Finance": "#c2a14d", "Hiring": "#b88a6a", "Marketing": "#e0865a",

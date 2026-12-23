@@ -1,35 +1,55 @@
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Templates as T
 
 Card {
     id: root
     required property var report
+    property string selected
+    signal picked(string client)
     readonly property var rows: {
         const list = (report?.clients ?? []).map(entry => ({
-            name: entry.project ? entry.client + " · " + entry.project : entry.client,
+            client: entry.client, name: entry.project ? entry.client + " · " + entry.project : entry.client,
             seconds: entry.seconds, color: Session.clientColor(entry.client) }))
-        if (report?.unmatchedSeconds > 0) list.push({ name: "No client", seconds: report.unmatchedSeconds, color: Theme.strongBorder })
+        if (report?.unmatchedSeconds > 0) list.push({ client: "", name: "No client", seconds: report.unmatchedSeconds, color: Theme.strongBorder })
         return list
     }
     readonly property real longest: Math.max(1, ...rows.map(row => row.seconds))
     title: "Clients"
-    spacing: 10
+    spacing: 0
 
     Repeater {
         model: root.rows
-        ColumnLayout {
+        T.AbstractButton {
             id: entry
             required property var modelData
             Layout.fillWidth: true
-            spacing: 6
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 12
-                Label { Layout.fillWidth: true; text: entry.modelData.name; color: entry.modelData.name === "No client" ? Theme.muted : Theme.text }
-                Label { text: Format.percent(entry.modelData.seconds, root.report.totalSeconds); color: Theme.muted }
-                Label { Layout.preferredWidth: 60; horizontalAlignment: Text.AlignRight; text: Format.duration(entry.modelData.seconds); color: Theme.soft }
+            Layout.leftMargin: -8
+            Layout.rightMargin: -8
+            implicitHeight: 44
+            focusPolicy: Qt.TabFocus
+            checked: root.selected === modelData.client && root.selected !== ""
+            Accessible.name: modelData.name
+            onClicked: root.picked(modelData.client)
+            HoverHandler { cursorShape: Qt.PointingHandCursor }
+            background: Rectangle {
+                radius: Theme.controlRadius
+                color: entry.checked ? Theme.secondary : entry.hovered ? Theme.raised : "transparent"
+                FocusRing { control: entry }
             }
-            Bar { Layout.fillWidth: true; value: entry.modelData.seconds / root.longest; fill: entry.modelData.color }
+            contentItem: ColumnLayout {
+                spacing: 6
+                RowLayout {
+                    Layout.fillWidth: true
+                    Layout.leftMargin: 8
+                    Layout.rightMargin: 8
+                    spacing: 12
+                    Label { Layout.fillWidth: true; text: entry.modelData.name; color: entry.modelData.name === "No client" ? Theme.muted : Theme.text }
+                    Label { text: Format.percent(entry.modelData.seconds, root.report.totalSeconds); color: Theme.muted }
+                    Label { Layout.preferredWidth: 60; horizontalAlignment: Text.AlignRight; text: Format.duration(entry.modelData.seconds); color: Theme.soft }
+                }
+                Bar { Layout.fillWidth: true; Layout.leftMargin: 8; Layout.rightMargin: 8; value: entry.modelData.seconds / root.longest; fill: entry.modelData.color }
+            }
         }
     }
     EmptyState {

@@ -14,7 +14,7 @@ Item {
         if (end < start) end += 24
         return { block: block, start: start, end: end }
     })
-    readonly property real now: isToday ? offset(Qt.formatTime(new Date(), "HH:mm")) : 0
+    readonly property real now: isToday ? offset(Qt.formatTime(Session.clock, "HH:mm")) : 0
     readonly property real first: Math.floor(spans.length ? spans[0].start : offset("09:00"))
     readonly property real last: Math.min(24, Math.max(first + 8, Math.ceil(Math.max(now, ...spans.map(span => span.end)))))
     readonly property int step: (last - first) * 56 > width ? ((last - first) * 28 > width ? 4 : 2) : 1
@@ -56,6 +56,9 @@ Item {
             opacity: root.selected && !isSelected ? 0.35 : hover.hovered ? 1 : 0.88
             border.width: isSelected ? 2 : 0
             border.color: Theme.text
+            Accessible.role: Accessible.Button
+            Accessible.name: modelData.block.name + ", " + modelData.block.startTime + " to " + modelData.block.endTime
+            Accessible.onPressAction: root.picked(modelData.block)
             HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: root.picked(span.modelData.block) }
             Hint {

@@ -112,6 +112,19 @@ public class ActivityTimeService {
         return millis;
     }
 
+    public List<Span> dayWithBreaks(LocalDate date, ZoneId zone, Instant now, int dayStartHour) {
+        Instant start = date.atStartOfDay(zone).plusHours(dayStartHour).toInstant();
+        Instant end = date.plusDays(1).atStartOfDay(zone).plusHours(dayStartHour).toInstant();
+        List<Span> all = new ArrayList<>(spans(date, zone, now, dayStartHour));
+        for (AppSession session : sessions.findSessionsOverlapping(start, end)) {
+            if ("idle".equals(session.getKind())) {
+                add(all, null, SessionMergeService.effectiveStart(session, start), SessionMergeService.effectiveEnd(session, end, now));
+            }
+        }
+        all.sort(Comparator.comparing(Span::from));
+        return all;
+    }
+
     public List<Span> spans(LocalDate date, ZoneId zone, Instant now, int dayStartHour) {
         Instant start = date.atStartOfDay(zone).plusHours(dayStartHour).toInstant();
         Instant end = date.plusDays(1).atStartOfDay(zone).plusHours(dayStartHour).toInstant();

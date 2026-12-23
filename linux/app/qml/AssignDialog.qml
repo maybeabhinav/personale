@@ -19,7 +19,7 @@ Dialog {
         keywords = Session.keywords(item)
         keyword = keywords[0] ?? ""
         customField.text = ""
-        clientField.text = item.client ?? ""
+        clientField.text = item.newClient ?? ""
         projectField.text = ""
         onlyApp = false
         picked = false
@@ -53,7 +53,7 @@ Dialog {
     function save() {
         if (!clientField.text.trim()) { problem.text = "Enter a client"; clientField.forceActiveFocus(); return }
         if (keyword.trim().length < 2) { problem.text = "Enter a word of at least 2 characters"; customField.forceActiveFocus(); return }
-        Session.saveRule(rule(keyword.trim()))
+        Session.saveRule(rule(keyword.trim()), preview[keyword.trim()]?.seconds)
         close()
     }
 
@@ -63,7 +63,7 @@ Dialog {
         spacing: 2
         Layout.fillWidth: true
         Label { Layout.fillWidth: true; text: Session.title(root.item) || Session.appName(root.item); font.pixelSize: 15; font.weight: Font.DemiBold }
-        Label { Layout.fillWidth: true; text: Session.appName(root.item) + (root.item.seconds ? "  ·  " + Format.duration(root.item.seconds) : ""); color: Theme.muted }
+        Label { Layout.fillWidth: true; text: Session.appName(root.item) + (root.item.seconds ? "  ·  " + Format.duration(root.item.seconds) : "") + (root.item.client ? "  ·  Now " + root.item.client : ""); color: Theme.muted }
     }
 
     ColumnLayout {

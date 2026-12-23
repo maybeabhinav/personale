@@ -1,24 +1,28 @@
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Templates as T
 
-Rectangle {
+T.AbstractButton {
     id: row
     required property var session
     property string heading
-    property bool current: false
     signal activated()
 
     Layout.fillWidth: true
     implicitHeight: 46
-    radius: Theme.controlRadius
-    color: current ? Theme.secondary : hover.hovered ? Theme.raised : "transparent"
-    HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }
-    TapHandler { onTapped: row.activated() }
+    leftPadding: 8
+    rightPadding: 8
+    focusPolicy: Qt.TabFocus
+    Accessible.name: (heading || session.name) + ", " + session.startTime + " to " + session.endTime
+    onClicked: activated()
+    HoverHandler { cursorShape: Qt.PointingHandCursor }
+    background: Rectangle {
+        radius: Theme.controlRadius
+        color: row.hovered ? Theme.raised : "transparent"
+        FocusRing { control: row }
+    }
 
-    RowLayout {
-        anchors.fill: parent
-        anchors.leftMargin: 8
-        anchors.rightMargin: 8
+    contentItem: RowLayout {
         spacing: 12
         Rectangle { width: 4; height: 28; radius: 2; color: Theme.category(row.session.name) }
         ColumnLayout {

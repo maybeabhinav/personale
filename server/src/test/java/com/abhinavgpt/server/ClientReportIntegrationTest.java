@@ -134,6 +134,26 @@ class ClientReportIntegrationTest {
     }
 
     @Test
+    void aClientOpensToItsActivitiesAndTheLogNamesTheClient() throws Exception {
+        open("editor", "acme cart", at(10, 0));
+        title("editor", "notes", at(10, 30));
+        close(at(11, 0));
+        send("/api/clients/rules", """
+            [{"client":"Acme","keyword":"acme"}]
+            """).andExpect(status().isOk());
+        mockMvc.perform(get("/api/clients/activities?client=Acme&from=2026-03-07&to=2026-03-07"))
+            .andExpect(jsonPath("$.length()").value(1))
+            .andExpect(jsonPath("$[0].detail").value("acme cart"))
+            .andExpect(jsonPath("$[0].keyword").value("acme"))
+            .andExpect(jsonPath("$[0].seconds").value(1800));
+        mockMvc.perform(get("/api/clients/log?date=2026-03-07"))
+            .andExpect(jsonPath("$.length()").value(2))
+            .andExpect(jsonPath("$[0].client").value("Acme"))
+            .andExpect(jsonPath("$[1].client").isEmpty())
+            .andExpect(jsonPath("$[1].time").value("10:30:00"));
+    }
+
+    @Test
     void aWebsiteCountsForItsOwnCategoryOnEveryPage() throws Exception {
         open("firefox", "Pull request", at(10, 0));
         page("github.com", "Pull request", at(10, 0));

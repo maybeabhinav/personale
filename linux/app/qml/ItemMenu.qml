@@ -35,6 +35,7 @@ T.Popup {
             }
         }
         MenuRow { visible: !!root.item.detail; glyph: "briefcase"; text: "Assign to client…"; onClicked: root.run(() => Session.assignRequested(root.item)) }
+        MenuRow { visible: !!root.item.ruleId; glyph: "trash-2"; text: "Remove rule “" + (root.item.keyword ?? "") + "”"; onClicked: root.run(() => Session.deleteRule(Session.clientRules.find(rule => rule.id === root.item.ruleId))) }
         MenuRow { glyph: "tag"; text: "Change category…"; onClicked: root.run(() => Session.categoryRequested(root.item)) }
         Rectangle { width: parent.width; height: 1; color: Theme.strongBorder; opacity: 0.4 }
         MenuRow { glyph: "eye-off"; text: "Stop recording titles"; onClicked: root.run(() => Session.recordTitles(root.item, false)) }

@@ -18,6 +18,7 @@ Page {
         return Object.entries(map).map(([client, rules]) => ({ client, rules })).sort((a, b) => a.client.localeCompare(b.client))
     }
 
+    function back() { work.client = "" }
     function focusFilter() { filter.forceActiveFocus() }
 
     function copy() {
@@ -45,8 +46,8 @@ Page {
         columnSpacing: Theme.gap
         rowSpacing: Theme.gap
         uniformCellWidths: true
-        ClientBars { Layout.fillWidth: true; Layout.alignment: Qt.AlignTop; report: root.report }
-        WorkList { id: work; Layout.fillWidth: true; Layout.alignment: Qt.AlignTop; Layout.rowSpan: root.wide ? 2 : 1; report: root.report; limit: 10 }
+        ClientBars { Layout.fillWidth: true; Layout.alignment: Qt.AlignTop; report: root.report; selected: work.client; onPicked: client => work.client = work.client === client ? "" : client }
+        WorkList { id: work; Layout.fillWidth: true; Layout.alignment: Qt.AlignTop; Layout.rowSpan: root.wide ? 2 : 1; report: root.report; page: root; from: root.from; to: Session.today; limit: 10 }
         Card {
             Layout.fillWidth: true
             Layout.fillHeight: true

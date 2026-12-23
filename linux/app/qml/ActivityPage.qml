@@ -11,38 +11,23 @@ Item {
     readonly property var session: sessions.find(session => session.startTime === selected)
     readonly property var reviews: reviewsQuery.data ?? []
     readonly property var review: session ? reviewOf(session) : undefined
-    readonly property var apps: appsQuery.data ?? []
     readonly property var log: {
         const words = filter.text.trim().toLowerCase().split(/\s+/)
         const from = session ? order(session.startTime) : 0
         const to = session ? order(session.endTime) + 1 / 60 : 25
         const found = (logQuery.data ?? []).filter(entry => {
             const at = order(entry.time)
-            const text = (entry.appName + " " + entry.detail).toLowerCase()
+            const text = [Session.appName(entry), entry.app, entry.detail, entry.client].join(" ").toLowerCase()
             return at >= from && at < to && words.every(word => text.includes(word))
         })
-        return joined(found).reverse()
+        return found.reverse()
     }
     readonly property alias list: logList
     readonly property bool isBlank: !logQuery.ready
+    readonly property int dateStep: mode === "day" ? 1 : 7
 
-    function joined(entries) {
-        const rows = []
-        for (const entry of entries) {
-            const last = rows[rows.length - 1]
-            if (last && last.appName === entry.appName && last.bundleId === entry.bundleId && last.detail === entry.detail
-                && order(entry.time) - order(last.time) - last.durationSeconds / 3600 < 1 / 60)
-                rows[rows.length - 1] = Object.assign({}, last, { durationSeconds: last.durationSeconds + entry.durationSeconds })
-            else
-                rows.push(entry)
-        }
-        return rows
-    }
+    function back() { selected = "" }
 
-    function appOf(entry) {
-        const same = apps.filter(app => app.app === entry.appName && app.bundleId === entry.bundleId)
-        return same.find(app => app.domain && (entry.detail === app.domain || entry.detail.startsWith(app.domain + " — "))) ?? same.find(app => !app.domain)
-    }
     function order(time) { return (Format.hours(time) - Settings.dayStartHour + 24) % 24 }
     function reviewOf(session) { return reviews.find(review => review.startTime === session.startTime && review.endTime === session.endTime) }
     function headingOf(session) { const review = reviewOf(session); return review?.title || review?.aiTitle || "" }
@@ -52,8 +37,7 @@ Item {
 
     Query { id: sessionsQuery; path: Session.day("/api/stats/sessions") }
     Query { id: reviewsQuery; path: Session.day("/api/reviews") }
-    Query { id: logQuery; path: Session.day("/api/stats/activity") }
-    Query { id: appsQuery; path: Session.range("/api/clients/apps", Session.date, Session.date) }
+    Query { id: logQuery; path: Session.day("/api/clients/log") }
     Connections { target: Session; function onDateChanged() { root.selected = ""; logList.chosen = "" } }
 
     ColumnLayout {
@@ -71,7 +55,7 @@ Item {
                 value: root.mode
                 onPicked: value => root.mode = value
             }
-            DateNavigator { app: Session; step: root.mode === "day" ? 1 : 7 }
+            DateNavigator { app: Session; step: root.dateStep }
         }
 
         WeekChart {
@@ -112,7 +96,7 @@ Item {
                     id: logList
                     property string chosen
                     readonly property var current: currentItem?.item
-                    function keyOf(entry) { return entry ? [entry.time, entry.appName, entry.detail].join("\n") : "" }
+                    function keyOf(entry) { return entry ? [entry.time, entry.app, entry.detail].join("\n") : "" }
                     function select(at) {
                         currentIndex = Math.max(0, Math.min(count - 1, at))
                         chosen = keyOf(root.log[currentIndex])
@@ -138,10 +122,8 @@ Item {
                         id: entry
                         required property var modelData
                         required property int index
-                        readonly property bool isAway: modelData.appName === "Away" && !modelData.bundleId
-                        readonly property var app: root.appOf(modelData)
-                        readonly property string category: app?.category ?? "Other"
-                        readonly property var item: ({ app: modelData.appName, bundleId: modelData.bundleId, domain: app?.domain ?? null, detail: modelData.detail === category ? "" : modelData.detail, seconds: modelData.durationSeconds, category: category })
+                        readonly property bool isAway: modelData.away
+                        readonly property var item: isAway ? null : modelData
                         width: ListView.view.width
                         height: 34
                         radius: Theme.controlRadius
@@ -155,10 +137,12 @@ Item {
                             anchors.rightMargin: 14
                             spacing: 12
                             Label { text: entry.modelData.time.slice(0, 5); color: Theme.muted }
-                            Rectangle { width: 8; height: 8; radius: 4; color: entry.isAway ? "transparent" : Theme.category(entry.category); border.width: entry.isAway ? 1 : 0; border.color: Theme.strongBorder }
+                            Rectangle { width: 8; height: 8; radius: 4; color: entry.isAway ? "transparent" : Theme.category(entry.modelData.category); border.width: entry.isAway ? 1 : 0; border.color: Theme.strongBorder }
                             Label { Layout.preferredWidth: 130; text: entry.isAway ? "Away" : Session.appName(entry.item); color: entry.isAway ? Theme.muted : Theme.text }
                             Label { Layout.fillWidth: true; text: entry.isAway ? "" : Session.title(entry.item); color: Theme.soft }
-                            Label { text: Format.duration(entry.modelData.durationSeconds); color: Theme.muted }
+                            Rectangle { visible: !!entry.modelData.client; width: 6; height: 6; radius: 3; color: Session.clientColor(entry.modelData.client) }
+                            Label { visible: root.width > 640; Layout.preferredWidth: 90; text: entry.modelData.client ?? ""; color: Theme.muted }
+                            Label { Layout.preferredWidth: 56; horizontalAlignment: Text.AlignRight; text: Format.duration(entry.modelData.seconds); color: Theme.muted }
                         }
                     }
                     EmptyState { anchors.centerIn: parent; visible: logQuery.ready && logList.count === 0; title: filter.text ? "No match" : "Nothing recorded" }

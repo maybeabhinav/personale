@@ -80,7 +80,8 @@ private:
             QJsonArray answers;
             for (const QJsonValue &rule : QJsonDocument::fromJson(request.body)["rules"].toArray()) {
                 const QString keyword = rule["keyword"].toString();
-                answers << QJsonObject{{"keyword", keyword}, {"seconds", keyword == "Studio Northwind" ? 9000 : 3000}};
+                answers << QJsonObject{{"keyword", keyword}, {"seconds", keyword == "Studio Northwind" ? 9000 : 3000},
+                    {"movedSeconds", keyword == "notes" ? 1800 : 0}, {"movedFrom", QJsonArray{"Acme"}}};
             }
             return QJsonDocument(answers).toJson();
         }
@@ -88,7 +89,7 @@ private:
             return R"({"totalSeconds":7200,"clients":[{"client":"Globex","project":null,"seconds":3600,"percent":50}],
                 "unmatchedSeconds":3600,"unmatched":[)" + newItem + R"(
                 {"app":"firefox","bundleId":"firefox","domain":null,"detail":"Q3 plan - Studio Northwind - 3 new items — Firefox","seconds":3000},
-                {"app":"foot","bundleId":"foot","domain":null,"detail":"notes","seconds":600}]})";
+                {"app":"foot","bundleId":"foot","domain":null,"detail":"notes","category":"Code","seconds":600}]})";
         if (path == "/api/clients/apps")
             return R"([{"app":"firefox","bundleId":"firefox","domain":"github.com","category":"Code","seconds":3600},
                 {"app":"foot","bundleId":"foot","domain":null,"category":"Other","seconds":3600}])";
@@ -96,9 +97,11 @@ private:
             return R"([{"name":"Code","startTime":"09:00","endTime":"10:30","durationSeconds":5400,"apps":[
                 {"appName":"foot","bundleId":"foot","category":"Code","totalSeconds":5400,"percent":100}],
                 "categories":[],"topDomains":[{"domain":"github.com","seconds":60}]}])";
-        if (path == "/api/stats/activity")
-            return R"([{"time":"09:00:00","appName":"foot","bundleId":"foot","detail":"notes","durationSeconds":600},
-                {"time":"09:10:00","appName":"Away","bundleId":null,"detail":"Other","durationSeconds":600}])";
+        if (path == "/api/clients/log")
+            return R"([{"time":"09:00:00","away":false,"app":"foot","bundleId":"foot","domain":null,"detail":"notes","category":"Code","client":"Globex","seconds":600},
+                {"time":"09:10:00","away":true,"app":null,"bundleId":null,"domain":null,"detail":null,"category":null,"client":null,"seconds":600}])";
+        if (path == "/api/clients/activities")
+            return R"([{"app":"foot","bundleId":"foot","domain":null,"detail":"globex api","category":"Code","client":"Globex","project":null,"ruleId":1,"keyword":"globex","seconds":3600}])";
         if (path == "/api/reviews")
             return R"([{"blockKey":")" + reviewKey + R"(","startTime":"09:00","endTime":"10:30","title":"Cart fix","description":null}])";
         if (path == "/api/categories")
@@ -279,6 +282,40 @@ private slots:
         press(Qt::Key_J);
         press(Qt::Key_J);
         QTRY_COMPARE(evaluate("item?.detail").toString(), "notes");
+    }
+
+    void aRuleThatTakesTimeFromAnotherClientAsksFirst() {
+        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "today"));
+        QTRY_VERIFY(evaluate("list?.rows?.length > 1").toBool());
+        press(Qt::Key_J);
+        QCOMPARE(evaluate("item.detail").toString(), "notes");
+        press(Qt::Key_1);
+        QTRY_VERIFY(evaluate("assignDialog.visible").toBool());
+        QVERIFY(m_server.writes.isEmpty());
+        evaluate("assignDialog.close()");
+        QTRY_VERIFY(!evaluate("assignDialog.visible").toBool());
+    }
+
+    void aCategoryChangeIsUndoneToTheEarlierCategory() {
+        QTRY_COMPARE(evaluate("item?.detail").toString(), "notes");
+        evaluate("Session.assignCategory(item, 'Other')");
+        QTRY_COMPARE(m_server.writes.size(), 1);
+        QTest::qWait(50);
+        press(Qt::Key_Z, Qt::ControlModifier);
+        QTRY_COMPARE(m_server.writes.size(), 2);
+        QCOMPARE(QJsonDocument::fromJson(m_server.writes[1].body).array().first()["category"].toString(), "Code");
+    }
+
+    void aClientOpensToItsTimeAndEscapeCloses() {
+        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "clients"));
+        QTRY_VERIFY(evaluate("list?.rows?.length > 0").toBool());
+        evaluate("list.client = 'Globex'");
+        QTRY_COMPARE(evaluate("item?.keyword").toString(), "globex");
+        press(Qt::Key_Escape);
+        QTRY_COMPARE(evaluate("item?.detail").toString().left(7), "Q3 plan");
+        const QString before = evaluate("Session.date").toString();
+        press(Qt::Key_Left);
+        QCOMPARE(evaluate("Session.date").toString(), before);
     }
 
     void enterPressesTheFocusedControl() {

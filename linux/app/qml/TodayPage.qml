@@ -12,6 +12,9 @@ Page {
     readonly property bool isEmpty: report !== undefined && total === 0
     readonly property alias list: work
     readonly property bool isBlank: !reportQuery.ready
+    readonly property int dateStep: 1
+
+    function back() { work.client = "" }
     readonly property var categories: {
         const sums = {}
         for (const app of apps) sums[app.category] = (sums[app.category] ?? 0) + app.seconds
@@ -106,7 +109,7 @@ Page {
             Layout.fillWidth: true
             Layout.alignment: Qt.AlignTop
             spacing: Theme.gap
-            ClientBars { visible: !Session.hasNoRules; Layout.fillWidth: true; report: root.report }
+            ClientBars { visible: !Session.hasNoRules; Layout.fillWidth: true; report: root.report; selected: work.client; onPicked: client => work.client = work.client === client ? "" : client }
             Card {
                 visible: Session.hasNoRules
                 Layout.fillWidth: true
@@ -122,7 +125,7 @@ Page {
             Layout.fillWidth: true
             Layout.alignment: Qt.AlignTop
             spacing: Theme.gap
-            WorkList { id: work; Layout.fillWidth: true; report: root.report }
+            WorkList { id: work; Layout.fillWidth: true; report: root.report; page: root; from: Session.date; to: Session.date }
             Card {
                 Layout.fillWidth: true
                 title: "Sessions"

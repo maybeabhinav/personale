@@ -139,19 +139,20 @@ T.ApplicationWindow {
     Shortcut { sequence: "Ctrl+Z"; enabled: !win.typing; onActivated: toast.undoLast() }
     Shortcut { sequence: "Ctrl+Return"; enabled: Api.online && !assignDialog.visible; onActivated: FocusTimer.toggle() }
     Shortcut { sequences: ["?", "Ctrl+?", "F1"]; enabled: !win.typing; onActivated: shortcuts.open() }
-    Shortcut { sequences: ["Left", "["]; enabled: !win.typing; onActivated: Session.moveDate(-1) }
-    Shortcut { sequences: ["Right", "]"]; enabled: !win.typing; onActivated: Session.moveDate(1) }
-    Shortcut { sequence: "T"; enabled: !win.typing; onActivated: Session.date = Session.today }
+    Shortcut { sequences: ["Left", "["]; enabled: !win.typing && !!win.view?.dateStep; onActivated: Session.moveDate(-win.view.dateStep) }
+    Shortcut { sequences: ["Right", "]"]; enabled: !win.typing && !!win.view?.dateStep; onActivated: Session.moveDate(win.view.dateStep) }
+    Shortcut { sequence: "T"; enabled: !win.typing && !!win.view?.dateStep; onActivated: Session.date = Session.today }
     Shortcut { sequences: ["J", "Down"]; enabled: !win.typing && !!win.list; onActivated: win.list.move(1) }
     Shortcut { sequences: ["K", "Up"]; enabled: !win.typing && !!win.list; onActivated: win.list.move(-1) }
     Shortcut { sequence: "Return"; enabled: !!win.focused; onActivated: win.focused.click ? win.focused.click() : win.focused.popup.open() }
     Shortcut { sequence: "Return"; enabled: !win.typing && !win.focused && !!win.item; onActivated: assignDialog.show(win.item) }
     Shortcut { sequence: "C"; enabled: !win.typing && !!win.item; onActivated: win.chooseClient(win.item) }
     Shortcut { sequence: "G"; enabled: !win.typing && !!win.item; onActivated: win.chooseCategory(win.item) }
+    Shortcut { sequences: ["M", "Menu", "Shift+F10"]; enabled: !win.typing && !!win.item; onActivated: menu.show(win.item, Qt.point((win.width - menu.width) / 2, win.height / 4)) }
     Shortcut { sequences: ["/", "Ctrl+F"]; enabled: !win.typing && !!win.view?.focusFilter; onActivated: win.view.focusFilter() }
     Shortcut { sequence: "PgDown"; enabled: !win.typing && !!win.view?.scroll; onActivated: win.view.scroll(1) }
     Shortcut { sequence: "PgUp"; enabled: !win.typing && !!win.view?.scroll; onActivated: win.view.scroll(-1) }
-    Shortcut { sequence: "Escape"; enabled: win.page === "activity" && !win.typing; onActivated: win.view.selected = "" }
+    Shortcut { sequence: "Escape"; enabled: !win.typing && !!win.view?.back; onActivated: win.view.back() }
 
     Item {
         anchors.fill: parent

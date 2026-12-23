@@ -1,6 +1,8 @@
 package com.abhinavgpt.server.controller;
 
+import com.abhinavgpt.server.dto.ActivitySpan;
 import com.abhinavgpt.server.dto.AppUsageEntry;
+import com.abhinavgpt.server.dto.ClientActivity;
 import com.abhinavgpt.server.dto.ClientReportResponse;
 import com.abhinavgpt.server.dto.ClientRulePreview;
 import com.abhinavgpt.server.dto.ClientRulePreviewRequest;
@@ -63,6 +65,22 @@ public class ClientController {
             @RequestParam LocalDate to,
             @RequestParam(defaultValue = "0") int dayStartHour) {
         return reports.apps(from, to, ZoneId.systemDefault(), Instant.now(), Math.clamp(dayStartHour, 0, 23));
+    }
+
+    @GetMapping("/activities")
+    public List<ClientActivity> activities(
+            @RequestParam String client,
+            @RequestParam LocalDate from,
+            @RequestParam LocalDate to,
+            @RequestParam(defaultValue = "0") int dayStartHour,
+            @RequestParam(defaultValue = "200") int limit) {
+        return reports.activitiesOf(client, from, to, ZoneId.systemDefault(), Instant.now(),
+            Math.clamp(dayStartHour, 0, 23), Math.clamp(limit, 1, 500));
+    }
+
+    @GetMapping("/log")
+    public List<ActivitySpan> log(@RequestParam LocalDate date, @RequestParam(defaultValue = "0") int dayStartHour) {
+        return reports.log(date, ZoneId.systemDefault(), Instant.now(), Math.clamp(dayStartHour, 0, 23));
     }
 
     @GetMapping("/report")
