@@ -19,6 +19,7 @@ class Api : public QObject {
     QML_ELEMENT
     QML_SINGLETON
     Q_PROPERTY(bool online READ online NOTIFY onlineChanged)
+    Q_PROPERTY(int writes READ writes NOTIFY writesChanged)
     Q_PROPERTY(QString baseUrl READ baseUrl WRITE setBaseUrl NOTIFY baseUrlChanged)
 
 public:
@@ -26,6 +27,7 @@ public:
     static Api *instance();
 
     bool online() const { return m_online; }
+    int writes() const { return m_writes; }
     QString baseUrl() const { return m_baseUrl; }
     void setBaseUrl(const QString &url);
 
@@ -46,6 +48,7 @@ public:
 
 signals:
     void onlineChanged();
+    void writesChanged();
     void baseUrlChanged();
     void failed(const QString &message);
 
@@ -66,6 +69,7 @@ private:
     QSet<Query *> m_queries;
     QTimer m_retry;
     bool m_online = true;
+    int m_writes = 0;
 };
 
 class Query : public QObject {

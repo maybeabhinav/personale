@@ -31,7 +31,8 @@ Item {
     signal categoryRequested(var item)
     signal menuRequested(var item)
     signal breakRequested(var entry)
-    signal clientOpened(string client)
+    signal ruleOpened(var rule)
+    signal renameRequested(string client)
     signal activityRequested(string start)
 
     Query { id: trackingQuery; live: false; path: "/api/tracking-rules" }
@@ -86,6 +87,7 @@ Item {
             .filter(part => part.length >= 3 && part.length <= 200 && !isAppName(item, part) && !/^\(?\d+\)?( new items?)?$/.test(part))
         const ranked = [...new Set(parts)].sort((a, b) => b.length - a.length).slice(0, 3)
         if (item.domain && !ranked.includes(item.domain)) ranked.push(item.domain)
+        if (ranked.length === 0 && (item.app ?? "").length >= 2) ranked.push(item.app)
         return ranked
     }
 
@@ -112,6 +114,37 @@ Item {
                 else
                     Api.send("DELETE", "/api/clients/rules/" + saved.id, undefined, done)
             })
+        })
+    }
+
+    function replaceRule(old, rule) {
+        const isSame = sameRule(old, rule)
+        const before = { client: old.client, project: old.project, keyword: old.keyword, app: old.app }
+        Api.send("POST", "/api/clients/rules", [rule], (ok, rules) => {
+            if (!ok) return
+            const saved = rules.find(other => sameRule(other, rule))
+            const undo = done => Api.send("POST", "/api/clients/rules", [before], ok => {
+                if (!ok || isSame) done(ok)
+                else Api.send("DELETE", "/api/clients/rules/" + saved.id, undefined, done)
+            })
+            if (isSame) session.toast("Rule saved", undo)
+            else Api.send("DELETE", "/api/clients/rules/" + old.id, undefined, ok => { if (ok) session.toast("Rule saved", undo) })
+        })
+    }
+
+    function renameClient(from, to) {
+        const path = "/api/clients/name"
+        Api.send("PUT", path, { from: from, to: to }, ok => {
+            if (ok) session.toast(from + " is now " + to, done => Api.send("PUT", path, { from: to, to: from }, done))
+        })
+    }
+
+    function assignBlock(from, to, client, project) {
+        const path = "/api/clients/blocks"
+        const time = Qt.formatTime(new Date(from), "HH:mm") + " – " + Qt.formatTime(new Date(to), "HH:mm")
+        Api.send("PUT", path, [{ from: from, to: to, client: client, project: project }], (ok, replaced) => {
+            if (ok) session.toast(time + (client ? " counts for " + client : " follows the rules again"),
+                done => Api.send("PUT", path, [{ from: from, to: to, client: null }, ...replaced], done))
         })
     }
 

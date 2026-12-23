@@ -266,6 +266,15 @@ CREATE TABLE IF NOT EXISTS client_rules (
 CREATE UNIQUE INDEX IF NOT EXISTS idx_client_rules_keyword_app
     ON client_rules (lower(keyword), lower(coalesce(app, '')));
 
+CREATE TABLE IF NOT EXISTS client_blocks (
+    id          BIGSERIAL PRIMARY KEY,
+    started_at  TIMESTAMPTZ NOT NULL,
+    ended_at    TIMESTAMPTZ NOT NULL,
+    client      TEXT NOT NULL,
+    project     TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_client_blocks_time ON client_blocks (started_at, ended_at);
+
 CREATE TABLE IF NOT EXISTS title_events (
     id          BIGSERIAL PRIMARY KEY,
     bundle_id   TEXT NOT NULL,

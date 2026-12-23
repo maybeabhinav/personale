@@ -4,6 +4,7 @@ import com.abhinavgpt.server.entity.AppSession;
 import com.abhinavgpt.server.repository.AppSessionRepository;
 import com.abhinavgpt.server.repository.BrowserEventRepository;
 import com.abhinavgpt.server.repository.CategoryMappingRepository;
+import com.abhinavgpt.server.repository.ClientBlockRepository;
 import com.abhinavgpt.server.repository.ClientRuleRepository;
 import com.abhinavgpt.server.repository.TitleEventRepository;
 import com.abhinavgpt.server.repository.TrackingRuleRepository;
@@ -41,6 +42,7 @@ class ClientReportIntegrationTest {
     @Autowired private BrowserEventRepository pages;
     @Autowired private TitleEventRepository titles;
     @Autowired private ClientRuleRepository clientRules;
+    @Autowired private ClientBlockRepository blocks;
     @Autowired private TrackingRuleRepository trackingRules;
     @Autowired private CategoryMappingRepository appCategories;
 
@@ -50,6 +52,7 @@ class ClientReportIntegrationTest {
         pages.deleteAll();
         titles.deleteAll();
         clientRules.deleteAll();
+        blocks.deleteAll();
         trackingRules.deleteAll();
     }
 
@@ -153,6 +156,40 @@ class ClientReportIntegrationTest {
             .andExpect(jsonPath("$[0].client").value("Acme"))
             .andExpect(jsonPath("$[1].client").isEmpty())
             .andExpect(jsonPath("$[1].time").value("10:30:00"));
+    }
+
+    @Test
+    void oneBlockOfTimeBelongsToAClientAgainstTheRulesUntilItIsCleared() throws Exception {
+        open("foot", "htop acme", at(10, 0));
+        close(at(12, 0));
+        send("/api/clients/rules", """
+            [{"client":"Acme","keyword":"acme"}]
+            """).andExpect(status().isOk());
+        assignBlock(at(10, 30), at(11, 30), "\"Globex\"").andExpect(jsonPath("$.length()").value(0));
+        clientSeconds("Acme", 3600);
+        clientSeconds("Globex", 3600);
+        mockMvc.perform(get("/api/clients/log?date=2026-03-07")).andExpect(jsonPath("$.length()").value(3));
+        assignBlock(at(11, 0), at(12, 0), "\"Initech\"")
+            .andExpect(jsonPath("$[0].client").value("Globex")).andExpect(jsonPath("$.length()").value(1));
+        clientSeconds("Globex", 1800);
+        clientSeconds("Initech", 3600);
+        mockMvc.perform(put("/api/clients/name").contentType(MediaType.APPLICATION_JSON)
+            .content("{\"from\":\"Globex\",\"to\":\"acme\"}")).andExpect(status().isConflict());
+        mockMvc.perform(put("/api/clients/name").contentType(MediaType.APPLICATION_JSON)
+            .content("{\"from\":\"Globex\",\"to\":\"Umbrella\"}")).andExpect(status().isNoContent());
+        clientSeconds("Umbrella", 1800);
+        assignBlock(at(10, 0), at(12, 0), "null").andExpect(jsonPath("$.length()").value(2));
+        clientSeconds("Acme", 7200);
+    }
+
+    private ResultActions assignBlock(String from, String to, String client) throws Exception {
+        return mockMvc.perform(put("/api/clients/blocks").contentType(MediaType.APPLICATION_JSON).content("""
+            [{"from":"%s","to":"%s","client":%s}]
+            """.formatted(from, to, client))).andExpect(status().isOk());
+    }
+
+    private void clientSeconds(String client, int seconds) throws Exception {
+        report().andExpect(jsonPath("$.clients[?(@.client == '" + client + "')].seconds").value(seconds));
     }
 
     @Test

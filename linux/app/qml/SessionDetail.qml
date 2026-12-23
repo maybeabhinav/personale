@@ -50,6 +50,7 @@ Card {
         spacing: 10
         Rectangle { width: 10; height: 10; radius: 5; color: Theme.category(root.session?.name ?? "") }
         Label { Layout.fillWidth: true; text: root.session?.name ?? ""; font.pixelSize: 15; font.weight: Font.DemiBold }
+        AppButton { text: "Set client"; hint: "Gives this whole session to one client"; onClicked: Session.assignRequested({ heading: root.session.name + ", " + root.session.startTime + " – " + root.session.endTime, app: "", detail: "", from: root.session.startedAt, to: root.session.endedAt, once: true }) }
         AppButton { glyph: "x"; quiet: true; hint: "Close  Esc"; onClicked: root.closed() }
     }
     Label {
@@ -62,9 +63,9 @@ Card {
         Layout.fillWidth: true
         spacing: 6
         Label { text: "Title"; color: Theme.soft }
-        Field { id: titleField; Layout.fillWidth: true; Accessible.name: "Title"; placeholderText: "What did you do?"; onTextEdited: root.dirty = true; onEditingFinished: root.save() }
+        Field { id: titleField; leavesOnEscape: true; Layout.fillWidth: true; Accessible.name: "Title"; placeholderText: "What did you do?"; onTextEdited: root.dirty = true; onEditingFinished: root.save() }
         Label { Layout.topMargin: 6; text: "Notes"; color: Theme.soft }
-        Field { id: notes; Layout.fillWidth: true; Accessible.name: "Notes"; onTextEdited: root.dirty = true; onEditingFinished: root.save() }
+        Field { id: notes; leavesOnEscape: true; Layout.fillWidth: true; Accessible.name: "Notes"; onTextEdited: root.dirty = true; onEditingFinished: root.save() }
         AppButton {
             Layout.topMargin: 6
             text: root.writing ? "Writing…" : "Write with AI"
@@ -87,6 +88,7 @@ Card {
                 required property var modelData
                 item: ({ app: modelData.appName, bundleId: modelData.bundleId, category: modelData.category, seconds: modelData.totalSeconds })
                 share: modelData.percent / 100
+                onPicked: Session.menuRequested(item)
                 onActivated: Session.menuRequested(item)
             }
         }

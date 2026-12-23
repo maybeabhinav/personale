@@ -14,6 +14,10 @@ public interface ClientRuleRepository extends CrudRepository<ClientRule, Long> {
     List<ClientRule> findAllSorted();
 
     @Modifying
+    @Query("UPDATE client_rules SET client = :to WHERE client = :from")
+    void renameClient(@Param("from") String from, @Param("to") String to);
+
+    @Modifying
     @Query("""
         INSERT INTO client_rules (client, project, keyword, app)
         VALUES (:client, :project, :keyword, :app)

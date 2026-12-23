@@ -1,5 +1,6 @@
 package com.abhinavgpt.server.dto;
 
+import java.time.Instant;
 import java.util.List;
 
 public record FocusSessionEntry(
@@ -10,5 +11,7 @@ public record FocusSessionEntry(
     String duration,
     List<SessionAppBreakdown> apps,
     List<CategoryBreakdownEntry> categories,
-    List<SessionAppBreakdown.DomainTime> topDomains
+    List<SessionAppBreakdown.DomainTime> topDomains,
+    Instant startedAt,
+    Instant endedAt
 ) {}

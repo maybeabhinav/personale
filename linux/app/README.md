@@ -44,7 +44,8 @@ The colors, spacing and icons follow `design-system/`. These points differ from 
 - **Undo is exact and has a history.** It restores the earlier value, up to 30 changes back.
 - **A browser cannot be excluded.** The browser extension records websites by itself, so the menu offers this only for other apps.
 - **A settings file with an error is never overwritten.**
-- **Review is part of Activity.** Select a session to name it. The client field is gone there, because the client report uses rules only.
+- **Review is part of Activity.** Select a session to name it or to give all of it to one client.
+- **A rule is the normal way, one block of time is the exception.** "Only this time" gives an exact time range to a client. It wins over the rules, and "Follow the rules again" removes it.
 - **Settings has one page.** It has no fields that no code reads.
 - **A stopped tracker or server shows a banner.** An error never looks like an empty day.
 - **No header arrows, avatar or sound controls.** They have no function in the macOS app.

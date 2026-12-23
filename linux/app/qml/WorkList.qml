@@ -13,7 +13,7 @@ Card {
     property int index: 0
     property string chosen
 
-    readonly property var known: client ? matched.data ?? [] : (report?.unmatched ?? []).filter(item => item.detail || item.domain)
+    readonly property var known: client ? matched.data ?? [] : report?.unmatched ?? []
     readonly property var large: known.filter(item => item.seconds >= 60)
     readonly property var rows: showsSmall ? known : large.slice(0, limit)
     readonly property var hidden: showsSmall ? [] : [...large.slice(limit), ...known.filter(item => item.seconds < 60)]
@@ -56,11 +56,12 @@ Card {
             required property int index
             item: modelData
             heading: Session.title(modelData) || Session.appName(modelData)
-            subheading: Session.appName(modelData) + (modelData.keyword ? "  ·  “" + modelData.keyword + "”" + (modelData.project ? " → " + modelData.project : "") : "")
-            action: root.client ? "Change" : "Assign"
+            subheading: Session.appName(modelData) + (modelData.keyword ? "  ·  “" + modelData.keyword + "”" + (modelData.project ? " → " + modelData.project : "") : root.client ? "  ·  set by hand" : "")
+            verb: root.client ? "Change" : "Assign"
             tint: Theme.muted
             assignable: true
             current: root.index === index
+            onPicked: root.select(index)
             onActivated: { root.select(index); Session.assignRequested(modelData) }
         }
     }

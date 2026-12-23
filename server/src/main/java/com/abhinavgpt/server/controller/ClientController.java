@@ -4,13 +4,16 @@ import com.abhinavgpt.server.dto.ActivitySpan;
 import com.abhinavgpt.server.dto.AppUsageEntry;
 import com.abhinavgpt.server.dto.BreakRequest;
 import com.abhinavgpt.server.dto.ClientActivity;
+import com.abhinavgpt.server.dto.ClientBlockRequest;
 import com.abhinavgpt.server.dto.ClientDay;
+import com.abhinavgpt.server.dto.ClientRenameRequest;
 import com.abhinavgpt.server.dto.ClientReportResponse;
 import com.abhinavgpt.server.dto.ClientRulePreview;
 import com.abhinavgpt.server.dto.ClientRulePreviewRequest;
 import com.abhinavgpt.server.dto.ClientRuleRequest;
 import com.abhinavgpt.server.entity.ClientRule;
 import com.abhinavgpt.server.service.BreakService;
+import com.abhinavgpt.server.service.ClientBlockService;
 import com.abhinavgpt.server.service.ClientReportService;
 import com.abhinavgpt.server.service.ClientRuleService;
 import org.springframework.http.HttpStatus;
@@ -37,11 +40,14 @@ public class ClientController {
     private final ClientRuleService rules;
     private final ClientReportService reports;
     private final BreakService breaks;
+    private final ClientBlockService blocks;
 
-    public ClientController(ClientRuleService rules, ClientReportService reports, BreakService breaks) {
+    public ClientController(ClientRuleService rules, ClientReportService reports, BreakService breaks,
+                            ClientBlockService blocks) {
         this.rules = rules;
         this.reports = reports;
         this.breaks = breaks;
+        this.blocks = blocks;
     }
 
     @GetMapping("/rules")
@@ -90,6 +96,17 @@ public class ClientController {
             @RequestParam LocalDate to,
             @RequestParam(defaultValue = "0") int dayStartHour) {
         return reports.days(from, to, ZoneId.systemDefault(), Instant.now(), Math.clamp(dayStartHour, 0, 23));
+    }
+
+    @PutMapping("/blocks")
+    public List<ClientBlockRequest> assignBlocks(@RequestBody List<ClientBlockRequest> requests) {
+        return blocks.assign(requests);
+    }
+
+    @PutMapping("/name")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void rename(@RequestBody ClientRenameRequest request) {
+        blocks.rename(request.from(), request.to());
     }
 
     @PutMapping("/breaks/{id}")

@@ -4,6 +4,7 @@ import QtQuick.Templates as T
 T.TextField {
     id: field
     property string glyph
+    property bool leavesOnEscape: glyph === "search"
     implicitHeight: Theme.controlHeight
     implicitWidth: 200
     leftPadding: glyph ? 32 : 10
@@ -17,8 +18,10 @@ T.TextField {
     selectedTextColor: Theme.primaryInk
     selectByMouse: true
     Keys.onEscapePressed: event => {
-        event.accepted = glyph === "search"
-        if (event.accepted) { text = ""; focus = false }
+        event.accepted = leavesOnEscape
+        if (!leavesOnEscape) return
+        if (glyph === "search") text = ""
+        focus = false
     }
     background: Rectangle {
         radius: Theme.controlRadius

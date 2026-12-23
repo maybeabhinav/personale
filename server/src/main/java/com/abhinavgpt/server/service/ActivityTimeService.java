@@ -2,9 +2,11 @@ package com.abhinavgpt.server.service;
 
 import com.abhinavgpt.server.entity.AppSession;
 import com.abhinavgpt.server.entity.BrowserEvent;
+import com.abhinavgpt.server.entity.ClientBlock;
 import com.abhinavgpt.server.entity.TitleEvent;
 import com.abhinavgpt.server.repository.AppSessionRepository;
 import com.abhinavgpt.server.repository.BrowserEventRepository;
+import com.abhinavgpt.server.repository.ClientBlockRepository;
 import com.abhinavgpt.server.repository.TitleEventRepository;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -34,23 +36,29 @@ public class ActivityTimeService {
     private static final Pattern LEADING_NOISE = Pattern.compile("^(?:[^\\p{L}\\p{N}(]+|\\(\\d+\\+?\\)\\s*)+");
 
     public record Activity(String appName, String bundleId, String title, String context,
-                           String domain, String pageTitle, String url) {
+                           String domain, String pageTitle, String url,
+                           String client, String project) {
 
         static Activity of(AppSession s) {
             return new Activity(s.getAppName(), s.getBundleId(), s.getWindowTitle(), s.getEnrichedContext(),
-                null, null, null);
+                null, null, null, null, null);
         }
 
         Activity withTitle(String newTitle) {
             String page = pageTitle == null ? "" : LEADING_NOISE.matcher(pageTitle).replaceFirst("").strip();
             boolean samePage = !page.isEmpty() && newTitle != null && newTitle.contains(page);
             return samePage
-                ? new Activity(appName, bundleId, newTitle, null, domain, pageTitle, url)
-                : new Activity(appName, bundleId, newTitle, null, null, null, null);
+                ? new Activity(appName, bundleId, newTitle, null, domain, pageTitle, url, client, project)
+                : new Activity(appName, bundleId, newTitle, null, null, null, null, client, project);
         }
 
         Activity withPage(BrowserEvent e) {
-            return new Activity(appName, bundleId, null, null, e.getDomain(), e.getTitle(), e.getUrl());
+            return new Activity(appName, bundleId, null, null, e.getDomain(), e.getTitle(), e.getUrl(), client, project);
+        }
+
+        Activity ownedBy(ClientBlock block) {
+            return new Activity(appName, bundleId, title, context, domain, pageTitle, url,
+                block == null ? null : block.client(), block == null ? null : block.project());
         }
 
         String text() {
@@ -75,15 +83,17 @@ public class ActivityTimeService {
     private final AppSessionRepository sessions;
     private final BrowserEventRepository pages;
     private final TitleEventRepository titles;
+    private final ClientBlockRepository blocks;
     private final CategoryResolver categories;
     private final ClosedDayCache closedDays;
 
     public ActivityTimeService(AppSessionRepository sessions, BrowserEventRepository pages,
-                               TitleEventRepository titles, CategoryResolver categories,
+                               TitleEventRepository titles, ClientBlockRepository blocks, CategoryResolver categories,
                                ClosedDayCache closedDays) {
         this.sessions = sessions;
         this.pages = pages;
         this.titles = titles;
+        this.blocks = blocks;
         this.categories = categories;
         this.closedDays = closedDays;
     }
@@ -135,13 +145,14 @@ public class ActivityTimeService {
         Instant eventsFrom = start.minus(LONGEST_SESSION);
         List<BrowserEvent> pageEvents = pages.findByStartedAtBetween(eventsFrom, end);
         List<TitleEvent> titleEvents = titles.findInWindow(eventsFrom, end);
+        List<ClientBlock> dayBlocks = blocks.findOverlapping(start, end);
         List<Span> spans = new ArrayList<>();
         for (AppSession session : sessions.findSessionsOverlapping(start, end)) {
             if ("idle".equals(session.getKind())) continue;
             Instant to = SessionMergeService.effectiveEnd(session, end, now);
             Activity activity = Activity.of(session);
             Instant at = session.getStartedAt();
-            for (Change change : changesDuring(session, at, to, titleEvents, pageEvents)) {
+            for (Change change : changesDuring(session, at, to, titleEvents, pageEvents, dayBlocks)) {
                 add(spans, activity, session.getId(), latest(at, start), change.at());
                 activity = change.apply().apply(activity);
                 at = change.at();
@@ -152,8 +163,14 @@ public class ActivityTimeService {
     }
 
     private List<Change> changesDuring(AppSession session, Instant from, Instant to,
-                                       List<TitleEvent> titleEvents, List<BrowserEvent> pageEvents) {
+                                       List<TitleEvent> titleEvents, List<BrowserEvent> pageEvents,
+                                       List<ClientBlock> dayBlocks) {
         List<Change> changes = new ArrayList<>();
+        for (ClientBlock block : dayBlocks) {
+            if (!block.startedAt().isBefore(to) || !block.endedAt().isAfter(from)) continue;
+            changes.add(new Change(latest(block.startedAt(), from), a -> a.ownedBy(block)));
+            if (block.endedAt().isBefore(to)) changes.add(new Change(block.endedAt(), a -> a.ownedBy(null)));
+        }
         for (TitleEvent e : between(titleEvents, TitleEvent::timestamp, from, to)) {
             if (Objects.equals(e.bundleId(), session.getBundleId())) {
                 changes.add(new Change(e.timestamp(), a -> a.withTitle(e.title())));

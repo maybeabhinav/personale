@@ -169,6 +169,10 @@ void Api::exchange(const QString &method, const QString &path, const QVariant &b
     const QByteArray json = value.isValid() ? QJsonDocument::fromVariant(value).toJson(QJsonDocument::Compact)
                                             : QByteArray();
     QNetworkReply *reply = m_network.sendCustomRequest(message, method.toUtf8(), json);
+    if (isWrite) {
+        ++m_writes;
+        emit writesChanged();
+    }
     connect(reply, &QNetworkReply::finished, this, [this, reply, callback, isWrite] {
         reply->deleteLater();
         const QByteArray answer = reply->readAll();
@@ -184,6 +188,10 @@ void Api::exchange(const QString &method, const QString &path, const QVariant &b
             QJSEngine *engine = qjsEngine(this);
             const QVariant data = QJsonDocument::fromJson(answer).toVariant();
             callback.call({ok, engine ? engine->toScriptValue(data) : QJSValue()});
+        }
+        if (isWrite) {
+            --m_writes;
+            emit writesChanged();
         }
     });
 }

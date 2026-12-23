@@ -17,6 +17,7 @@ Card {
             item: modelData
             showsCategory: root.width > 420
             share: root.apps.length ? modelData.seconds / root.apps[0].seconds : 0
+            onPicked: Session.menuRequested(modelData)
             onActivated: Session.menuRequested(modelData)
         }
     }

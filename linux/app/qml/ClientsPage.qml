@@ -108,7 +108,16 @@ Page {
                     Layout.fillWidth: true
                     spacing: 12
                     Rectangle { Layout.alignment: Qt.AlignTop; Layout.topMargin: 9; width: 8; height: 8; radius: 4; color: Session.clientColor(group.modelData.client) }
-                    Label { Layout.alignment: Qt.AlignTop; Layout.topMargin: 5; Layout.preferredWidth: Math.min(110, root.width * 0.2); text: group.modelData.client; font.weight: Font.Medium }
+                    Label {
+                        Layout.alignment: Qt.AlignTop
+                        Layout.topMargin: 5
+                        Layout.preferredWidth: Math.min(130, root.width * 0.2)
+                        text: group.modelData.client
+                        font.weight: Font.Medium
+                        HoverHandler { id: nameHover }
+                        Hint { visible: nameHover.hovered && parent.truncated; text: group.modelData.client }
+                    }
+                    AppButton { Layout.alignment: Qt.AlignTop; glyph: "pencil"; quiet: true; implicitHeight: 26; implicitWidth: 26; hint: "Rename " + group.modelData.client; onClicked: Session.renameRequested(group.modelData.client) }
                     Flow {
                         Layout.fillWidth: true
                         spacing: 6
@@ -118,10 +127,10 @@ Page {
                                 required property var modelData
                                 implicitHeight: 26
                                 font.pixelSize: Theme.small
-                                glyph: hovered || visualFocus ? "trash-2" : "tag"
-                                hint: "Remove this rule"
+                                glyph: "tag"
+                                hint: "Edit this rule"
                                 text: modelData.keyword + (modelData.project ? " → " + modelData.project : "") + (modelData.app ? " in " + modelData.app : "")
-                                onClicked: Session.deleteRule(modelData)
+                                onClicked: Session.ruleOpened(modelData)
                             }
                         }
                     }

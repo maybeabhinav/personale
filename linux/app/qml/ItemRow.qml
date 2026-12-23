@@ -1,7 +1,8 @@
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Templates as T
 
-Rectangle {
+T.AbstractButton {
     id: row
     required property var item
     property string heading: Session.appName(item)
@@ -11,23 +12,32 @@ Rectangle {
     property color tint: Theme.category(item.category ?? "Other")
     property bool current: false
     property bool assignable: false
-    property string action: "Assign"
+    property string verb: "Assign"
+    signal picked()
     property bool showsCategory: false
     signal activated()
 
     Layout.fillWidth: true
     implicitHeight: subheading ? 46 : 34
-    radius: Theme.controlRadius
-    color: current ? Theme.raised : hover.hovered ? Theme.fade(Theme.raised, 0.6) : "transparent"
+    leftPadding: 8
+    rightPadding: 8
+    focusPolicy: Qt.TabFocus
+    Accessible.role: Accessible.ListItem
+    Accessible.name: [heading, subheading, trailing].filter(text => text).join(", ")
+    onClicked: picked()
+    onDoubleClicked: activated()
+    onVisualFocusChanged: if (visualFocus && assignable) picked()
+    background: Rectangle {
+        radius: Theme.controlRadius
+        color: row.current ? Theme.raised : row.hovered ? Theme.fade(Theme.raised, 0.6) : "transparent"
+        FocusRing { control: row }
+    }
 
-    HoverHandler { id: hover }
-    TapHandler { acceptedButtons: Qt.LeftButton; onTapped: row.activated() }
+    function act() { activated() }
+
     TapHandler { acceptedButtons: Qt.RightButton; onTapped: Session.menuRequested(row.item) }
 
-    RowLayout {
-        anchors.fill: parent
-        anchors.leftMargin: 8
-        anchors.rightMargin: 8
+    contentItem: RowLayout {
         spacing: 10
         AppIcon {
             icon: row.item.domain ? "" : Desktop.app(row.item.bundleId ?? "", row.item.app).icon
@@ -47,8 +57,8 @@ Rectangle {
             }
         }
         AppButton {
-            visible: row.assignable && (hover.hovered || row.current)
-            text: row.action
+            visible: row.assignable && (row.hovered || row.current)
+            text: row.verb
             implicitHeight: 26
             onClicked: Session.assignRequested(row.item)
         }

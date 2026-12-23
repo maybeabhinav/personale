@@ -166,7 +166,7 @@ class StatsControllerTest {
                     new SessionAppBreakdown("Terminal", "com.apple.Terminal", "Code", 1800, 33, List.of())
                 ),
                 List.of(new CategoryBreakdownEntry("Code", 5400, 100)),
-                List.of()
+                List.of(), null, null
             )
         ));
 

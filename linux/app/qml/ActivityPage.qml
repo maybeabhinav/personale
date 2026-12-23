@@ -14,12 +14,11 @@ Item {
     readonly property var review: session ? reviewOf(session) : undefined
     readonly property var log: {
         const words = filter.text.trim().toLowerCase().split(/\s+/)
-        const from = session ? order(session.startTime) : 0
-        const to = session ? order(session.endTime) + 1 / 60 : 25
+        const start = session ? Date.parse(session.startedAt) : -Infinity
+        const end = session ? Date.parse(session.endedAt) : Infinity
         const found = (logQuery.data ?? []).filter(entry => {
-            const at = order(entry.time)
             const text = [entry.away ? "Away" : Session.appName(entry), entry.app, entry.detail, entry.client].join(" ").toLowerCase()
-            return at >= from && at < to && words.every(word => text.includes(word))
+            return Date.parse(entry.to) > start && Date.parse(entry.from) < end && words.every(word => text.includes(word))
         })
         return joined(found).reverse()
     }
@@ -34,15 +33,14 @@ Item {
         for (const entry of entries) {
             const last = rows[rows.length - 1]
             const isSame = last && !last.away && !entry.away && last.client === entry.client && last.bundleId === entry.bundleId
-                && last.domain === entry.domain && Session.title(last) === Session.title(entry)
-                && order(entry.time) - order(last.time) - last.seconds / 3600 < 1 / 60
-            if (isSame) rows[rows.length - 1] = Object.assign({}, last, { seconds: last.seconds + entry.seconds })
+                && last.domain === entry.domain && last.assigned === entry.assigned && Session.title(last) === Session.title(entry)
+                && Date.parse(entry.from) - Date.parse(last.to) < 60000
+            if (isSame) rows[rows.length - 1] = Object.assign({}, last, { to: entry.to, seconds: last.seconds + entry.seconds })
             else rows.push(entry)
         }
         return rows
     }
 
-    function order(time) { return (Format.hours(time) - Settings.dayStartHour + 24) % 24 }
     function reviewOf(session) { return reviews.find(review => review.startTime === session.startTime && review.endTime === session.endTime) }
     function headingOf(session) { const review = reviewOf(session); return review?.title || review?.aiTitle || "" }
     function select(start) { mode = "day"; selected = selected === start ? "" : start }
@@ -149,6 +147,8 @@ Item {
                         height: 34
                         radius: Theme.controlRadius
                         color: ListView.isCurrentItem ? Theme.secondary : hover.hovered ? Theme.raised : "transparent"
+                        Accessible.role: Accessible.ListItem
+                        Accessible.name: [modelData.time.slice(0, 5), isAway ? "Away" : Session.appName(modelData), modelData.detail, modelData.client, Format.duration(modelData.seconds)].filter(text => text).join(", ")
                         HoverHandler { id: hover }
                         TapHandler { acceptedButtons: Qt.RightButton; enabled: !entry.isAway; onTapped: { logList.select(entry.index); Session.menuRequested(entry.item) } }
                         TapHandler { onTapped: { logList.select(entry.index); logList.forceActiveFocus() } onDoubleTapped: entry.isAway ? Session.breakRequested(entry.modelData) : Session.assignRequested(entry.item) }
@@ -210,7 +210,7 @@ Item {
                                 required property var modelData
                                 session: modelData
                                 heading: root.headingOf(modelData)
-                                onActivated: root.select(modelData.startTime)
+                                onActivated: { const byKey = visualFocus; root.select(modelData.startTime); if (byKey) Qt.callLater(root.editTitle) }
                             }
                         }
                         EmptyState { visible: sessionsQuery.ready && root.sessions.length === 0; title: "No sessions" }

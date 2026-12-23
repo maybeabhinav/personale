@@ -26,7 +26,7 @@ T.Popup {
         id: column
         Label { leftPadding: 10; height: 28; width: parent.width; verticalAlignment: Text.AlignVCenter; text: Session.title(root.item) || Session.appName(root.item); color: Theme.muted; font.pixelSize: Theme.small }
         Repeater {
-            model: root.item.detail ? Session.quickClients.slice(0, 4) : []
+            model: root.item.app ? Session.quickClients.slice(0, 4) : []
             MenuRow {
                 required property string modelData
                 swatch: Session.clientColor(modelData)
@@ -34,7 +34,9 @@ T.Popup {
                 onClicked: root.run(() => Session.assignClient(root.item, modelData))
             }
         }
-        MenuRow { visible: !!root.item.detail; glyph: "briefcase"; text: "Assign to client…"; onClicked: root.run(() => Session.assignRequested(root.item)) }
+        MenuRow { visible: !!root.item.app; glyph: "briefcase"; text: "Assign to client…"; onClicked: root.run(() => Session.assignRequested(root.item)) }
+        MenuRow { visible: !!root.item.from && !root.item.assigned; glyph: "timer"; text: "Assign only this time…"; onClicked: root.run(() => Session.assignRequested(Object.assign({}, root.item, { once: true }))) }
+        MenuRow { visible: !!root.item.assigned; glyph: "x"; text: "Follow the rules again"; onClicked: root.run(() => Session.assignBlock(root.item.from, root.item.to, null, null)) }
         MenuRow { visible: !!root.item.ruleId; glyph: "trash-2"; text: "Remove rule “" + (root.item.keyword ?? "") + "”"; onClicked: root.run(() => Session.deleteRule(Session.clientRules.find(rule => rule.id === root.item.ruleId))) }
         MenuRow { visible: !!root.item.breakId; glyph: "x"; text: "Mark as away again"; onClicked: root.run(() => Session.clearBreak(root.item)) }
         MenuRow { glyph: "tag"; text: "Change category…"; onClicked: root.run(() => Session.categoryRequested(root.item)) }

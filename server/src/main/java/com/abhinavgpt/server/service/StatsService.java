@@ -276,7 +276,9 @@ public class StatsService {
             formatDuration(block.seconds()),
             apps,
             categories,
-            topDomains);
+            topDomains,
+            block.start(),
+            block.end());
     }
 
     // ── Category breakdown ──

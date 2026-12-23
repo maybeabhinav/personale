@@ -263,6 +263,7 @@ Page {
                     required property var modelData
                     item: ({ app: modelData.appName, bundleId: modelData.bundleId, domain: modelData.domain ?? null, category: modelData.category, seconds: modelData.totalSeconds })
                     showsCategory: true
+                    onPicked: Session.menuRequested(item)
                     onActivated: Session.menuRequested(item)
                 }
             }

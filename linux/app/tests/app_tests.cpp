@@ -94,12 +94,12 @@ private:
             return R"([{"app":"firefox","bundleId":"firefox","domain":"github.com","category":"Code","seconds":3600},
                 {"app":"foot","bundleId":"foot","domain":null,"category":"Other","seconds":3600}])";
         if (path == "/api/stats/sessions")
-            return R"([{"name":"Code","startTime":"09:00","endTime":"10:30","durationSeconds":5400,"apps":[
+            return R"([{"name":"Code","startTime":"09:00","endTime":"10:30","startedAt":"2026-01-05T09:00:00Z","endedAt":"2026-01-05T10:30:00Z","durationSeconds":5400,"apps":[
                 {"appName":"foot","bundleId":"foot","category":"Code","totalSeconds":5400,"percent":100}],
                 "categories":[],"topDomains":[{"domain":"github.com","seconds":60}]}])";
         if (path == "/api/clients/log")
-            return R"([{"time":"09:00:00","away":false,"app":"foot","bundleId":"foot","domain":null,"detail":"notes","category":"Code","client":"Globex","seconds":600},
-                {"time":"09:10:00","away":true,"app":null,"bundleId":null,"domain":null,"detail":null,"category":null,"client":null,"breakId":5,"seconds":600}])";
+            return R"([{"time":"09:00:00","from":"2026-01-05T09:00:00Z","to":"2026-01-05T09:10:00Z","assigned":false,"away":false,"app":"foot","bundleId":"foot","domain":null,"detail":"notes","category":"Code","client":"Globex","seconds":600},
+                {"time":"09:10:00","from":"2026-01-05T09:10:00Z","to":"2026-01-05T09:20:00Z","assigned":false,"away":true,"app":null,"bundleId":null,"domain":null,"detail":null,"category":null,"client":null,"breakId":5,"seconds":600}])";
         if (path == "/api/clients/activities")
             return R"([{"app":"foot","bundleId":"foot","domain":null,"detail":"globex api","category":"Code","client":"Globex","project":null,"ruleId":1,"keyword":"globex","seconds":3600}])";
         if (path == "/api/reviews")
@@ -394,6 +394,44 @@ private slots:
         QCOMPARE(evaluate("Format.readDate('globex')").toString(), "");
         evaluate("openClient('Globex')");
         QTRY_COMPARE(evaluate("item?.keyword").toString(), "globex");
+    }
+
+    void enterInTheClientFieldSavesTheTypedClient_data() {
+        QTest::addColumn<QString>("typed");
+        QTest::addColumn<QString>("saved");
+        QTest::newRow("part of a name") << "glo" << "glo";
+        QTest::newRow("other case") << "gLOBEX" << "Globex";
+    }
+
+    void enterInTheClientFieldSavesTheTypedClient() {
+        QFETCH(QString, typed);
+        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "today"));
+        QTRY_VERIFY(evaluate("list?.rows?.length > 0").toBool());
+        press(Qt::Key_Return);
+        QTRY_VERIFY(evaluate("assignDialog.opened").toBool());
+        for (const QChar letter : typed)
+            QTest::keyClick(m_window, letter.toLatin1());
+        press(Qt::Key_Return);
+        QTRY_COMPARE(m_server.writes.size(), 1);
+        QFETCH(QString, saved);
+        QCOMPARE(QJsonDocument::fromJson(m_server.writes[0].body).array().first()["client"].toString(), saved);
+        QTRY_VERIFY(!evaluate("assignDialog.visible").toBool());
+    }
+
+    void oneBlockOfTimeIsAssignedWithoutARule() {
+        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "activity"));
+        QTRY_VERIFY(evaluate("list?.count > 1").toBool());
+        evaluate("assignDialog.show(Object.assign({}, list.model[1], { once: true, newClient: 'Globex' }))");
+        QTRY_VERIFY(evaluate("assignDialog.opened").toBool());
+        press(Qt::Key_Return);
+        QTRY_COMPARE(m_server.writes.size(), 1);
+        QCOMPARE(m_server.writes[0].path, "/api/clients/blocks");
+        QCOMPARE(QJsonDocument::fromJson(m_server.writes[0].body).array().first()["from"].toString(), "2026-01-05T09:00:00Z");
+        QTRY_VERIFY(!evaluate("assignDialog.visible").toBool());
+    }
+
+    void timeWithoutATitleCanBeAssigned() {
+        QCOMPARE(evaluate("Session.keywords({ app: 'spotify', bundleId: 'spotify', detail: '' })[0]").toString(), "spotify");
     }
 
     void undoReachesBackPastTheLastMessage() {

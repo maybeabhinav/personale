@@ -5,6 +5,7 @@ import QtQuick.Templates as T
 T.ApplicationWindow {
     id: win
     property string page: "today"
+    property bool leaving: false
     readonly property bool typing: activeFocusItem instanceof TextInput || chooser.visible || assignDialog.visible || shortcuts.visible || menu.visible
     readonly property var focused: activeFocusItem?.visualFocus ? activeFocusItem : null
     readonly property var view: loader.item
@@ -111,11 +112,15 @@ T.ApplicationWindow {
     }
     onActiveChanged: if (active) refresh()
     onFocusedChanged: if (focused && view?.holds?.(focused)) view.reveal(focused)
-    onClosing: close => {
-        if (!FocusTimer.active) return
-        close.accepted = false
-        hide()
+    onClosing: close => { close.accepted = false; FocusTimer.active ? hide() : leave() }
+
+    function leave() {
+        sidebar.forceActiveFocus()
+        leaving = true
+        if (Api.writes === 0) Qt.quit()
+        else hide()
     }
+    Timer { interval: 3000; running: win.leaving; onTriggered: Qt.quit() }
 
     Connections {
         target: Session
@@ -129,10 +134,18 @@ T.ApplicationWindow {
         function onBreakRequested(entry) { win.describeBreak(entry) }
         function onClientRequested(item) { win.chooseClient(item) }
         function onCategoryRequested(item) { win.chooseCategory(item) }
-        function onMenuRequested(item) { menu.show(item, pointer.point.position) }
+        function onMenuRequested(item) { menu.show(item, win.focused ? win.focused.mapToItem(win.contentItem, 40, 30) : pointer.point.position) }
+        function onRuleOpened(rule) { assignDialog.edit(rule) }
+        function onRenameRequested(client) {
+            chooser.choose({ placeholder: "New name for " + client, createLabel: "Rename to “%1”", options: [], handler: name => Session.renameClient(client, name) })
+        }
         function onActivityRequested(start) { Session.show("activity"); win.view.selected = start }
     }
-    Connections { target: Api; function onFailed(message) { toast.show(message, undefined, true) } }
+    Connections {
+        target: Api
+        function onFailed(message) { toast.show(message, undefined, true) }
+        function onWritesChanged() { if (win.leaving && Api.writes === 0) Qt.quit() }
+    }
     Connections { target: Desktop; function onFailed(message) { toast.show(message, undefined, true) } }
     Connections {
         target: Settings
@@ -163,7 +176,7 @@ T.ApplicationWindow {
         }
     }
     Shortcut { sequence: "Ctrl+,"; onActivated: Session.show("settings") }
-    Shortcut { sequence: "Ctrl+Q"; onActivated: Qt.quit() }
+    Shortcut { sequence: "Ctrl+Q"; onActivated: win.leave() }
     Shortcut { sequence: "Ctrl+W"; onActivated: win.close() }
     Shortcut { sequence: "Ctrl+Z"; enabled: !win.typing; onActivated: toast.undoLast() }
     Shortcut { sequence: "Ctrl+Return"; enabled: Api.online && !assignDialog.visible; onActivated: win.page === "focus" && !FocusTimer.active ? win.view.start() : FocusTimer.toggle() }
@@ -173,7 +186,7 @@ T.ApplicationWindow {
     Shortcut { sequence: "T"; enabled: !win.typing && !!win.view?.step; onActivated: win.view.step(0) }
     Shortcut { sequences: ["J", "Down"]; enabled: !win.typing && !!win.list; onActivated: win.moveRow(1) }
     Shortcut { sequences: ["K", "Up"]; enabled: !win.typing && !!win.list; onActivated: win.moveRow(-1) }
-    Shortcut { sequence: "Return"; enabled: !!win.focused; onActivated: win.focused.click ? win.focused.click() : win.focused.popup.open() }
+    Shortcut { sequence: "Return"; enabled: !!win.focused; onActivated: win.focused.act ? win.focused.act() : win.focused.click ? win.focused.click() : win.focused.popup.open() }
     Shortcut { sequence: "Return"; enabled: !win.typing && !win.focused && !!win.list?.currentBreak; onActivated: win.describeBreak(win.list.currentBreak) }
     Shortcut { sequence: "Return"; enabled: !win.typing && !win.focused && !!win.item; onActivated: assignDialog.show(win.item) }
     Shortcut { sequence: "C"; enabled: !win.typing && !!win.item; onActivated: win.chooseClient(win.item) }
