@@ -34,6 +34,12 @@ class SettingsTest(unittest.TestCase):
                 presence.reload()
             self.assertEqual((pt.IDLE_SECONDS, pt.IGNORED_APPS), (300, {"secret"}))
 
+    def test_wrong_value_types_fall_back_to_the_defaults(self):
+        pt.apply_settings({"idleMinutes": None, "remoteGapMinutes": "x", "ignoredApps": None, "remoteWork": "no"})
+        self.assertEqual((pt.IDLE_SECONDS, pt.REMOTE_GAP_SECONDS, pt.IGNORED_APPS, pt.REMOTE_WORK), (180, 600, frozenset(), True))
+        pt.apply_settings({"idleMinutes": 900, "ignoredApps": ["Vault", 3]})
+        self.assertEqual((pt.IDLE_SECONDS, pt.IGNORED_APPS), (3600, {"vault"}))
+
 
 class TrackerTest(unittest.TestCase):
     def setUp(self):
