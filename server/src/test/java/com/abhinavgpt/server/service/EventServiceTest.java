@@ -230,7 +230,7 @@ class EventServiceTest {
     }
 
     @Test
-    void recordIdleBlock_usesExistingCapForOverFourHours() {
+    void recordIdleBlock_keepsTheFullLengthOfALongBreak() {
         when(repository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
         eventService.recordIdleBlock(
@@ -239,6 +239,6 @@ class EventServiceTest {
 
         ArgumentCaptor<AppSession> captor = ArgumentCaptor.forClass(AppSession.class);
         verify(repository).save(captor.capture());
-        assertThat(captor.getValue().getEndedAt()).isEqualTo(Instant.parse("2026-03-07T10:05:00Z"));
+        assertThat(captor.getValue().getEndedAt()).isEqualTo(Instant.parse("2026-03-07T15:00:00Z"));
     }
 }

@@ -26,7 +26,8 @@ Item {
         return [...new Set(names)].filter(name => name !== internalClient)
     }
     readonly property var sortedClients: [...clients].sort()
-    readonly property var quickClients: clients.slice(0, 9)
+    readonly property var quickClients: Settings.clientOrder.filter(name => clients.includes(name)).slice(0, 9)
+    readonly property bool clientsReady: rulesQuery.ready && monthQuery.ready
 
     signal toast(string message, var undo)
     signal assignRequested(var item)
@@ -53,6 +54,15 @@ Item {
 
     onTodayChanged: if (followToday) date = today
     onDateChanged: followToday = date === today
+
+    onClientsReadyChanged: Qt.callLater(numberClients)
+    onClientsChanged: Qt.callLater(numberClients)
+
+    function numberClients() {
+        if (!clientsReady || Settings.problem) return
+        const added = clients.filter(name => !Settings.clientOrder.includes(name))
+        if (added.length) Settings.clientOrder = [...Settings.clientOrder, ...added]
+    }
 
     function tick() { clock = new Date(); today = Format.iso(new Date(Date.now() - Settings.dayStartHour * 3600000)) }
 
@@ -137,23 +147,23 @@ Item {
     }
 
     function replaceRule(old, rule) {
-        const isSame = sameRule(old, rule)
+        const path = "/api/clients/rules/" + old.id
         const before = { client: old.client, project: old.project, keyword: old.keyword, app: old.app }
-        Api.send("POST", "/api/clients/rules", [rule], (ok, rules) => {
-            if (!ok) return
-            const undo = done => Api.send("POST", "/api/clients/rules", [before], ok => {
-                if (!ok || isSame) done(ok)
-                else forgetRule(rule, done)
-            })
-            if (isSame) session.toast("Rule saved", undo)
-            else Api.send("DELETE", "/api/clients/rules/" + old.id, undefined, ok => { if (ok) session.toast("Rule saved", undo) })
+        Api.send("PUT", path, rule, ok => {
+            if (ok) session.toast("Rule saved", done => Api.send("PUT", path, before, done))
         })
     }
 
     function renameClient(from, to) {
         const path = "/api/clients/name"
+        const before = [...Settings.clientOrder]
+        Settings.clientOrder = before.map(name => name === from ? to : name)
         Api.send("PUT", path, { from: from, to: to }, ok => {
-            if (ok) session.toast(from + " is now " + to, done => Api.send("PUT", path, { from: to, to: from }, done))
+            if (!ok) Settings.clientOrder = before
+            if (ok) session.toast(from + " is now " + to, done => {
+                Settings.clientOrder = before
+                Api.send("PUT", path, { from: to, to: from }, done)
+            })
         })
     }
 
@@ -203,8 +213,8 @@ Item {
         })
     }
 
-    function setBreak(id, title, blocks, done) {
-        Api.send("PUT", "/api/clients/breaks/" + id, { title: title }, ok => {
+    function setBreak(entry, title, blocks, done) {
+        Api.send("PUT", "/api/clients/breaks/" + entry.breakId, { title: title, from: entry.from, to: entry.to }, ok => {
             if (ok && blocks.length) Api.send("PUT", "/api/clients/blocks", blocks, done)
             else done(ok, [])
         })
@@ -212,14 +222,14 @@ Item {
 
     function describeBreak(entry, title, client) {
         const block = { from: entry.from, to: entry.to }
-        setBreak(entry.breakId, title, client ? [Object.assign({ client: client }, block)] : [], ok => {
-            if (ok) session.toast("“" + title + "” is recorded as offline work", done => setBreak(entry.breakId, null, [block], done))
+        setBreak(entry, title, client ? [Object.assign({ client: client }, block)] : [], ok => {
+            if (ok) session.toast("“" + title + "” is recorded as offline work", done => setBreak(entry, null, [block], done))
         })
     }
 
     function clearBreak(item) {
-        setBreak(item.breakId, null, [{ from: item.from, to: item.to }], (ok, replaced) => {
-            if (ok) session.toast("Marked as away", done => setBreak(item.breakId, item.detail, replaced, done))
+        setBreak(item, null, [{ from: item.from, to: item.to }], (ok, replaced) => {
+            if (ok) session.toast("Marked as away", done => setBreak(item, item.detail, replaced, done))
         })
     }
 

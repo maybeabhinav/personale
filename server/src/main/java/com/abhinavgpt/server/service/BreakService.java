@@ -7,6 +7,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.time.Instant;
+
 @Service
 public class BreakService {
 
@@ -21,7 +23,7 @@ public class BreakService {
     }
 
     @Transactional
-    public void describe(long id, String title) {
+    public void describe(long id, String title, Instant from, Instant to) {
         AppSession session = sessions.findById(id).filter(BreakService::isBreak)
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "no break with id " + id));
         if (session.getEndedAt() == null) {
@@ -31,12 +33,42 @@ public class BreakService {
         if (text.length() > MAX_TITLE) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "title must have at most " + MAX_TITLE + " characters");
         }
+        Instant start = from == null || from.isBefore(session.getStartedAt()) ? session.getStartedAt() : from;
+        Instant end = to == null || to.isAfter(session.getEndedAt()) ? session.getEndedAt() : to;
+        if (!start.isBefore(end)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "the start must be before the end, inside the break");
+        }
+        keepRest(session, session.getStartedAt(), start);
+        keepRest(session, end, session.getEndedAt());
+        session.setStartedAt(start);
+        session.setEndedAt(end);
         boolean isWork = !text.isEmpty();
         session.setKind(isWork ? "active" : "idle");
         session.setAppName(isWork ? OFFLINE_APP : "Away");
         session.setBundleId(isWork ? OFFLINE_ID : null);
         session.setWindowTitle(isWork ? text : null);
+        if (!isWork) joinTouchingBreaks(session);
         sessions.save(session);
+    }
+
+    private void keepRest(AppSession session, Instant from, Instant to) {
+        if (!from.isBefore(to)) return;
+        AppSession rest = AppSession.idleBlock(from, to);
+        rest.setKind(session.getKind());
+        rest.setAppName(session.getAppName());
+        rest.setBundleId(session.getBundleId());
+        rest.setWindowTitle(session.getWindowTitle());
+        sessions.save(rest);
+    }
+
+    private void joinTouchingBreaks(AppSession session) {
+        for (AppSession other : sessions.findSessionsOverlapping(session.getStartedAt(), session.getEndedAt().plusMillis(1))) {
+            if (!"idle".equals(other.getKind()) || other.getId().equals(session.getId()) || other.getEndedAt() == null) continue;
+            if (other.getEndedAt().equals(session.getStartedAt())) session.setStartedAt(other.getStartedAt());
+            else if (other.getStartedAt().equals(session.getEndedAt())) session.setEndedAt(other.getEndedAt());
+            else continue;
+            sessions.delete(other);
+        }
     }
 
     static boolean isBreak(AppSession session) {

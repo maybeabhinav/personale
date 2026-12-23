@@ -39,7 +39,8 @@ The colors, spacing and icons follow `design-system/`. These points differ from 
 - **A rule shows its effect first.** A number key saves the suggestion that matches the least time, so one key never claims a whole app. If the rule would take time from another client, the dialog opens and shows how much.
 - **A client opens to its time.** Select a client to see each activity and the rule that matched it.
 - **Client time has calendar periods.** Go back to last month for an invoice, then copy the totals or the hours per day.
-- **Time away can become work.** Select an Away row in Activity and say what you did, for example a call. It counts like other time.
+- **Time away can become work.** Select an Away row in Activity and say what you did, for whom, and in which part of the break. It counts like other time.
+- **A client keeps its number key.** New clients come last, so a key never changes its meaning.
 - **A rule is checked against the last 12 months**, because it changes past time too.
 - **Undo is exact and has a history.** It restores the earlier value, up to 30 changes back.
 - **A browser cannot be excluded.** The browser extension records websites by itself, so the menu offers this only for other apps.

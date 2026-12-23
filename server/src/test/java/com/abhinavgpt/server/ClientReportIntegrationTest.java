@@ -196,6 +196,38 @@ class ClientReportIntegrationTest {
     }
 
     @Test
+    void partOfALongBreakBecomesWorkAndTheRestStaysABreak() throws Exception {
+        send("/api/events/idle", """
+            {"startedAt":"%s","endedAt":"%s"}
+            """.formatted(at(9, 0), at(15, 0)));
+        String log = "/api/clients/log?date=2026-03-07";
+        String body = mockMvc.perform(get(log)).andExpect(jsonPath("$[0].seconds").value(21600)).andReturn().getResponse().getContentAsString();
+        int id = com.jayway.jsonpath.JsonPath.read(body, "$[0].breakId");
+        String range = ",\"from\":\"" + at(10, 0) + "\",\"to\":\"" + at(11, 0) + "\"}";
+        mockMvc.perform(put("/api/clients/breaks/" + id).contentType(MediaType.APPLICATION_JSON)
+            .content("{\"title\":\"Workshop\"" + range)).andExpect(status().isNoContent());
+        mockMvc.perform(get(log)).andExpect(jsonPath("$.length()").value(3))
+            .andExpect(jsonPath("$[1].detail").value("Workshop")).andExpect(jsonPath("$[1].seconds").value(3600))
+            .andExpect(jsonPath("$[2].away").value(true));
+        mockMvc.perform(put("/api/clients/breaks/" + id).contentType(MediaType.APPLICATION_JSON)
+            .content("{\"title\":null" + range)).andExpect(status().isNoContent());
+        mockMvc.perform(get(log)).andExpect(jsonPath("$.length()").value(1)).andExpect(jsonPath("$[0].seconds").value(21600));
+    }
+
+    @Test
+    void aRuleIsReplacedInPlaceOrNotAtAll() throws Exception {
+        String saved = send("/api/clients/rules", """
+            [{"client":"Acme","keyword":"acme"},{"client":"Globex","keyword":"globex"}]
+            """).andReturn().getResponse().getContentAsString();
+        int id = com.jayway.jsonpath.JsonPath.read(saved, "$[0].id");
+        mockMvc.perform(put("/api/clients/rules/" + id).contentType(MediaType.APPLICATION_JSON)
+            .content("{\"client\":\"Acme\",\"keyword\":\"Globex\"}")).andExpect(status().isConflict());
+        mockMvc.perform(put("/api/clients/rules/" + id).contentType(MediaType.APPLICATION_JSON)
+            .content("{\"client\":\"Acme\",\"keyword\":\"shop\"}")).andExpect(jsonPath("$.id").value(id));
+        mockMvc.perform(get("/api/clients/rules")).andExpect(jsonPath("$.length()").value(2)).andExpect(jsonPath("$[0].keyword").value("shop"));
+    }
+
+    @Test
     void theLogDoesNotCountAShortGapAndAProjectOpensAlone() throws Exception {
         open("editor", "acme shop", at(10, 0));
         close(at(10, 5));

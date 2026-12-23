@@ -60,6 +60,11 @@ public class ClientController {
         return rules.save(requests);
     }
 
+    @PutMapping("/rules/{id}")
+    public ClientRule replaceRule(@PathVariable Long id, @RequestBody ClientRuleRequest request) {
+        return rules.replace(id, request);
+    }
+
     @DeleteMapping("/rules/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void deleteRule(@PathVariable Long id) {
@@ -113,7 +118,7 @@ public class ClientController {
     @PutMapping("/breaks/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void describeBreak(@PathVariable long id, @RequestBody BreakRequest request) {
-        breaks.describe(id, request.title());
+        breaks.describe(id, request.title(), request.from(), request.to());
     }
 
     @GetMapping("/log")

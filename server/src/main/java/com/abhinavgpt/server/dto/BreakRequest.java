@@ -1,3 +1,5 @@
 package com.abhinavgpt.server.dto;
 
-public record BreakRequest(String title) {}
+import java.time.Instant;
+
+public record BreakRequest(String title, Instant from, Instant to) {}

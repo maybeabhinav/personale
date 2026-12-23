@@ -7,7 +7,7 @@ T.ApplicationWindow {
     property string page: "today"
     property bool leaving: false
     readonly property var pages: ["today", "activity", "clients", "focus", "insights", "settings", "categories"]
-    readonly property bool typing: activeFocusItem instanceof TextInput || activeFocusItem instanceof TextEdit || chooser.visible || assignDialog.visible || shortcuts.visible || menu.visible
+    readonly property bool typing: activeFocusItem instanceof TextInput || activeFocusItem instanceof TextEdit || chooser.visible || assignDialog.visible || breakDialog.visible || shortcuts.visible || menu.visible
     readonly property var focused: activeFocusItem?.visualFocus ? activeFocusItem : null
     readonly property var view: loader.item
     readonly property var list: view?.list
@@ -46,16 +46,6 @@ T.ApplicationWindow {
     function openMenu() {
         const row = list.currentRow
         menu.show(item, row ? row.mapToItem(contentItem, 40, row.height) : Qt.point((width - menu.width) / 2, height / 4), true)
-    }
-
-    function describeBreak(entry) {
-        const start = entry.time.slice(0, 5)
-        chooser.choose({
-            placeholder: "What did you do from " + start + ", for " + Format.duration(entry.seconds) + "?",
-            createLabel: "Record “%1”",
-            options: Session.clients.map(name => ({ label: name, value: { client: name }, color: Session.clientColor(name) })),
-            handler: work => Session.describeBreak(entry, work.client ?? work, work.client)
-        })
     }
 
     function openClient(client) {
@@ -151,7 +141,7 @@ T.ApplicationWindow {
         }
         function onToast(message, undo) { toast.show(message, undo) }
         function onAssignRequested(item) { assignDialog.show(item) }
-        function onBreakRequested(entry) { win.describeBreak(entry) }
+        function onBreakRequested(entry) { breakDialog.show(entry) }
         function onClientRequested(item) { win.chooseClient(item) }
         function onCategoryRequested(item) { win.chooseCategory(item) }
         function onMenuRequested(item) { menu.show(item, win.focused ? win.focused.mapToItem(win.contentItem, 40, 30) : pointer.point.position, !!win.focused) }
@@ -205,7 +195,7 @@ T.ApplicationWindow {
     Shortcut { sequence: "Ctrl+Q"; onActivated: win.leave() }
     Shortcut { sequence: "Ctrl+W"; onActivated: win.close() }
     Shortcut { sequence: "Ctrl+Z"; enabled: !win.typing; onActivated: toast.undoLast() }
-    Shortcut { sequence: "Ctrl+Return"; enabled: Api.online && ![assignDialog, chooser, shortcuts, menu].some(popup => popup.visible); onActivated: win.page === "focus" && !FocusTimer.active ? win.view.start() : FocusTimer.toggle() }
+    Shortcut { sequence: "Ctrl+Return"; enabled: Api.online && ![assignDialog, breakDialog, chooser, shortcuts, menu].some(popup => popup.visible); onActivated: win.page === "focus" && !FocusTimer.active ? win.view.start() : FocusTimer.toggle() }
     Shortcut { sequences: ["?", "Ctrl+?", "F1"]; enabled: !win.typing; onActivated: shortcuts.open() }
     Shortcut { sequences: ["Left", "["]; enabled: !win.typing && !!win.view?.step; onActivated: win.view.step(-1) }
     Shortcut { sequences: ["Right", "]"]; enabled: !win.typing && !!win.view?.step; onActivated: win.view.step(1) }
@@ -213,7 +203,7 @@ T.ApplicationWindow {
     Shortcut { sequences: ["J", "Down"]; enabled: !win.typing && !!win.list; onActivated: win.moveRow(1) }
     Shortcut { sequences: ["K", "Up"]; enabled: !win.typing && !!win.list; onActivated: win.moveRow(-1) }
     Shortcut { sequence: "Return"; enabled: !!win.focused && !win.focused.popup?.visible; onActivated: win.focused.act ? win.focused.act() : win.focused.click() }
-    Shortcut { sequence: "Return"; enabled: !win.typing && !win.focused && !!win.list?.currentBreak; onActivated: win.describeBreak(win.list.currentBreak) }
+    Shortcut { sequence: "Return"; enabled: !win.typing && !win.focused && !!win.list?.currentBreak; onActivated: breakDialog.show(win.list.currentBreak) }
     Shortcut { sequence: "Return"; enabled: !win.typing && !win.focused && !!win.item; onActivated: assignDialog.show(win.item) }
     Shortcut { sequence: "C"; enabled: !win.typing && !!win.item; onActivated: win.chooseClient(win.item) }
     Shortcut { sequence: "G"; enabled: !win.typing && !!win.item; onActivated: win.chooseCategory(win.item) }
@@ -268,6 +258,7 @@ T.ApplicationWindow {
 
     Chooser { id: chooser }
     AssignDialog { id: assignDialog }
+    BreakDialog { id: breakDialog }
     ShortcutsDialog { id: shortcuts }
     ItemMenu { id: menu; parent: win.contentItem }
 }

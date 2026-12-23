@@ -374,17 +374,38 @@ private slots:
         m_window->resize(1280, 860);
     }
 
-    void aBreakBecomesWorkForAClient() {
+    void partOfABreakBecomesWorkForAClient() {
         QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "activity"));
         QTRY_VERIFY(evaluate("list?.count > 1").toBool());
         press(Qt::Key_K);
         QTRY_VERIFY(evaluate("list.currentBreak").isValid());
         press(Qt::Key_Return);
-        QTRY_VERIFY(evaluate("chooser.visible").toBool());
+        QTRY_VERIFY(evaluate("breakDialog.opened").toBool());
+        for (const char letter : QByteArray("call"))
+            QTest::keyClick(m_window, letter);
+        press(Qt::Key_Tab);
+        for (const char letter : QByteArray("globex"))
+            QTest::keyClick(m_window, letter);
         press(Qt::Key_Return);
         QTRY_COMPARE(m_server.writes.size(), 2);
+        const QJsonObject work = QJsonDocument::fromJson(m_server.writes[0].body).object();
         QCOMPARE(m_server.writes[0].path, "/api/clients/breaks/5");
-        QCOMPARE(m_server.writes[1].path, "/api/clients/blocks");
+        QCOMPARE(work["title"].toString(), "call");
+        QCOMPARE(work["to"].toString(), "2026-01-05T09:20:00Z");
+        QCOMPARE(QJsonDocument::fromJson(m_server.writes[1].body).array().first()["client"].toString(), "Globex");
+    }
+
+    void aClientKeepsItsNumber() {
+        evaluate("Settings.clientOrder = ['Umbrella', 'Globex', 'Acme']");
+        const QString first = evaluate("Session.quickClients[0]").toString();
+        QCOMPARE(first, "Globex");
+        m_server.rules << QJsonObject{{"id", 12}, {"client", "Umbrella"}, {"keyword", "umbrella"}};
+        evaluate("Api.refresh()");
+        QTRY_COMPARE(evaluate("Session.quickClients[0]").toString(), "Umbrella");
+        m_server.rules.removeLast();
+        evaluate("Settings.clientOrder = []");
+        evaluate("Api.refresh()");
+        QTRY_COMPARE(evaluate("Session.quickClients[0]").toString(), "Globex");
     }
 
     void aFailedUndoCanBeTriedAgain() {

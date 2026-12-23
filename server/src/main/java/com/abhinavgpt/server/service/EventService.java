@@ -97,13 +97,11 @@ public class EventService {
 
     @Transactional
     public AppSession recordIdleBlock(Instant start, Instant end) {
-        Instant capped = cappedEnd(start, end);
-        long seconds = Duration.between(start, capped).getSeconds();
-        if (seconds < 60) {
-            log.debug("Skipping idle block shorter than 60s: {} → {}", start, capped);
+        if (Duration.between(start, end).getSeconds() < 60) {
+            log.debug("Skipping idle block shorter than 60s: {} → {}", start, end);
             return null;
         }
-        return repository.save(AppSession.idleBlock(start, capped));
+        return repository.save(AppSession.idleBlock(start, end));
     }
 
     @Transactional

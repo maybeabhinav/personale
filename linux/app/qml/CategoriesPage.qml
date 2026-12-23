@@ -8,10 +8,10 @@ Page {
     readonly property bool isBlank: !query.ready
     readonly property string problem: query.error
     readonly property var options: Session.categoryNames.map(name => ({ label: name, value: name }))
-    readonly property var rows: {
+    readonly property var groups: {
         const words = filter.text.trim().toLowerCase()
         const found = apps.filter(app => Session.appName(app).toLowerCase().includes(words))
-        return [...found.filter(app => app.category === "Other"), ...found.filter(app => app.category !== "Other")].slice(0, 60)
+        return [{ title: "Needs a category", apps: found.filter(app => app.category === "Other") }, { title: "Sorted", apps: found.filter(app => app.category !== "Other").slice(0, 60) }].filter(group => group.apps.length)
     }
     readonly property var suggested: apps.filter(app => app.category === "Other" && guess(app))
 
@@ -59,31 +59,46 @@ Page {
         spacing: 2
         actions: Field { id: filter; glyph: "search"; placeholderText: "Filter"; implicitWidth: Math.min(200, root.width * 0.35); implicitHeight: 28; Accessible.name: "Filter" }
         Repeater {
-            model: root.rows
-            RowLayout {
-                id: row
+            model: root.groups
+            ColumnLayout {
+                id: group
                 required property var modelData
                 Layout.fillWidth: true
-                Layout.preferredHeight: 40
-                spacing: 12
-                AppIcon {
-                    icon: row.modelData.domain ? "" : Desktop.app(row.modelData.bundleId ?? "", row.modelData.app).icon
-                    label: Session.appName(row.modelData)
-                    tint: Theme.category(row.modelData.category)
+                Layout.bottomMargin: 10
+                spacing: 2
+                Label {
+                    text: group.modelData.title + "  ·  " + group.modelData.apps.length
+                    color: Theme.soft
+                    font.weight: Font.Medium
                 }
-                Label { Layout.fillWidth: true; text: Session.appName(row.modelData) }
-                Label { text: Format.duration(row.modelData.seconds); color: Theme.muted }
-                Picker {
-                    swatches: true
-                    implicitWidth: root.width > 560 ? 180 : 130
-                    model: root.options
-                    currentIndex: Session.categoryNames.indexOf(row.modelData.category)
-                    Accessible.name: "Category of " + Session.appName(row.modelData)
-                    onActivated: Session.assignCategory(row.modelData, currentValue)
+                Repeater {
+                    model: group.modelData.apps
+                    RowLayout {
+                        id: row
+                        required property var modelData
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 40
+                        spacing: 12
+                        AppIcon {
+                            icon: row.modelData.domain ? "" : Desktop.app(row.modelData.bundleId ?? "", row.modelData.app).icon
+                            label: Session.appName(row.modelData)
+                            tint: Theme.category(row.modelData.category)
+                        }
+                        Label { Layout.fillWidth: true; text: Session.appName(row.modelData) }
+                        Label { text: Format.duration(row.modelData.seconds); color: Theme.muted }
+                        Picker {
+                            swatches: true
+                            implicitWidth: root.width > 560 ? 180 : 130
+                            model: root.options
+                            currentIndex: Session.categoryNames.indexOf(row.modelData.category)
+                            Accessible.name: "Category of " + Session.appName(row.modelData)
+                            onActivated: Session.assignCategory(row.modelData, currentValue)
+                        }
+                    }
                 }
             }
         }
-        EmptyState { visible: query.ready && root.rows.length === 0; title: filter.text ? "No match" : "No apps yet" }
+        EmptyState { visible: query.ready && root.groups.length === 0; title: filter.text ? "No match" : "No apps yet" }
     }
 
     Card {

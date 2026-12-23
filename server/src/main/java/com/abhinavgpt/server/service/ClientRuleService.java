@@ -10,6 +10,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.text.Normalizer;
 import java.util.List;
+import java.util.Objects;
 
 @Service
 public class ClientRuleService {
@@ -40,6 +41,24 @@ public class ClientRuleService {
                 keyword, optional("app", r.app()));
         }
         return list();
+    }
+
+    @Transactional
+    public ClientRule replace(Long id, ClientRuleRequest request) {
+        ClientRule old = repo.findById(id)
+            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "rule not found"));
+        ClientRule rule = new ClientRule(id, required("client", request.client()), optional("project", request.project()),
+            required("keyword", request.keyword()), optional("app", request.app()), old.createdAt());
+        if (rule.keyword().length() < 2) throw badRequest("keyword needs at least 2 characters");
+        list().stream().filter(other -> !other.id().equals(id) && isSame(other, rule)).findFirst().ifPresent(other -> {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "“" + rule.keyword() + "” already counts for " + other.client());
+        });
+        return repo.save(rule);
+    }
+
+    private static boolean isSame(ClientRule a, ClientRule b) {
+        return a.keyword().equalsIgnoreCase(b.keyword())
+            && Objects.requireNonNullElse(a.app(), "").equalsIgnoreCase(Objects.requireNonNullElse(b.app(), ""));
     }
 
     public void delete(Long id) {
