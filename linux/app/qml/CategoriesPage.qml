@@ -20,6 +20,7 @@ Page {
         return Session.categoryNames.includes(category) ? category : ""
     }
 
+    function back() { filter.text = "" }
     function focusFilter() { filter.forceActiveFocus() }
 
     function acceptAll() {

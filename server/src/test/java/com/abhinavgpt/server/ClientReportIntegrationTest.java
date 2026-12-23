@@ -179,6 +179,8 @@ class ClientReportIntegrationTest {
         mockMvc.perform(put("/api/clients/name").contentType(MediaType.APPLICATION_JSON)
             .content("{\"from\":\"Globex\",\"to\":\"Umbrella\"}")).andExpect(status().isNoContent());
         clientSeconds("Umbrella", 1800);
+        mockMvc.perform(put("/api/clients/name").contentType(MediaType.APPLICATION_JSON)
+            .content("{\"from\":\"Acme\",\"to\":\"umbrella\"}")).andExpect(status().isConflict());
         assignBlock(at(10, 0), at(12, 0), "null").andExpect(jsonPath("$.length()").value(2));
         clientSeconds("Acme", 7200);
     }
@@ -210,6 +212,23 @@ class ClientReportIntegrationTest {
         mockMvc.perform(get(path)).andExpect(jsonPath("$.length()").value(2));
         mockMvc.perform(get(path + "&project=Shop")).andExpect(jsonPath("$[0].detail").value("acme shop")).andExpect(jsonPath("$.length()").value(1));
         mockMvc.perform(get(path + "&project=")).andExpect(jsonPath("$[0].detail").value("acme api")).andExpect(jsonPath("$.length()").value(1));
+    }
+
+    @Test
+    void aRuleEditShowsWhatItMatchesAndWhatItLoses() throws Exception {
+        open("editor", "acme shop", at(10, 0));
+        title("editor", "acme api", at(10, 30));
+        close(at(11, 0));
+        String saved = send("/api/clients/rules", """
+            [{"client":"Acme","keyword":"acme"}]
+            """).andReturn().getResponse().getContentAsString();
+        int id = com.jayway.jsonpath.JsonPath.read(saved, "$[0].id");
+        send("/api/clients/rules/preview", """
+            {"from":"2026-03-07","to":"2026-03-07","dayStartHour":0,"replaces":%d,"rules":[{"client":"Acme","keyword":"shop"}]}
+            """.formatted(id))
+            .andExpect(jsonPath("$[0].matchedSeconds").value(1800))
+            .andExpect(jsonPath("$[0].lostSeconds").value(1800))
+            .andExpect(jsonPath("$[0].seconds").value(0));
     }
 
     @Test

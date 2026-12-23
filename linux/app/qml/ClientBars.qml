@@ -13,7 +13,7 @@ Card {
         const known = report?.clients ?? []
         const list = [...known.filter(isWork), ...known.filter(entry => !isWork(entry))].map(entry => ({
             client: entry.client, project: entry.project ?? "", name: !isWork(entry) ? "Not client work" : entry.project ? entry.client + " · " + entry.project : entry.client,
-            seconds: entry.seconds, color: isWork(entry) ? Session.clientColor(entry.client) : Theme.hover }))
+            seconds: entry.seconds, color: isWork(entry) ? Session.clientColor(entry.client) : Theme.quiet }))
         if (report?.unmatchedSeconds > 0) list.push({ client: "", project: "", name: "No client", seconds: report.unmatchedSeconds, color: Theme.strongBorder })
         return list
     }

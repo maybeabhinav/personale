@@ -54,7 +54,7 @@ T.ApplicationWindow {
             placeholder: "What did you do from " + start + ", for " + Format.duration(entry.seconds) + "?",
             createLabel: "Record “%1”",
             options: Session.clients.map(name => ({ label: name, value: { client: name }, color: Session.clientColor(name) })),
-            handler: work => Session.describeBreak(entry.breakId, work.client ?? work, work.client)
+            handler: work => Session.describeBreak(entry, work.client ?? work, work.client)
         })
     }
 
@@ -131,7 +131,7 @@ T.ApplicationWindow {
     }
     onActiveChanged: if (active) refresh()
     onFocusedChanged: if (focused && view?.holds?.(focused)) view.reveal(focused)
-    onClosing: close => { close.accepted = false; FocusTimer.active ? hide() : leave() }
+    onClosing: close => { close.accepted = false; sidebar.forceActiveFocus(); FocusTimer.active ? hide() : leave() }
 
     function leave() {
         sidebar.forceActiveFocus()
@@ -176,7 +176,7 @@ T.ApplicationWindow {
         target: Settings
         function onSaveFailed(message) { toast.show(message, undefined, true) }
     }
-    Connections { target: FocusTimer; function onFinished() { if (!win.visible) Qt.quit() } }
+    Connections { target: FocusTimer; function onFinished() { if (!win.visible) win.leave() } }
 
     Timer { interval: win.active ? 20000 : 60000; repeat: true; running: win.visible; onTriggered: { Session.tick(); Settings.reload(); Api.refreshLive() } }
 

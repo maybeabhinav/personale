@@ -128,9 +128,11 @@ Item {
     }
 
     function forgetRule(rule, done) {
-        const saved = clientRules.find(other => sameRule(other, rule))
-        if (saved) Api.send("DELETE", "/api/clients/rules/" + saved.id, undefined, done)
-        else done(true)
+        Api.ask("GET", "/api/clients/rules", undefined, (ok, rules) => {
+            const saved = ok ? rules.find(other => sameRule(other, rule)) : undefined
+            if (saved) Api.send("DELETE", "/api/clients/rules/" + saved.id, undefined, done)
+            else done(ok)
+        })
     }
 
     function replaceRule(old, rule) {
@@ -171,9 +173,9 @@ Item {
         })
     }
 
-    function preview(rules, done) {
+    function preview(rules, replaces, done) {
         const year = lastYear()
-        Api.ask("POST", "/api/clients/rules/preview", { from: year.from, to: today, dayStartHour: Settings.dayStartHour, rules: rules },
+        Api.ask("POST", "/api/clients/rules/preview", { from: year.from, to: today, dayStartHour: Settings.dayStartHour, rules: rules, replaces: replaces },
             (ok, answers) => { if (ok) done(answers) })
     }
 
@@ -187,7 +189,7 @@ Item {
         const words = keywords(item)
         const ask = () => assignRequested(Object.assign({}, item, { newClient: client }))
         if (words.length === 0) { ask(); return }
-        preview(words.map(word => ({ client: client, keyword: word })), answers => {
+        preview(words.map(word => ({ client: client, keyword: word })), null, answers => {
             const best = narrowest(answers)
             if (best && best.movedSeconds === 0) saveRule({ client: client, keyword: best.keyword }, best.seconds)
             else ask()
@@ -200,37 +202,24 @@ Item {
         })
     }
 
-    function describeBreak(id, title, client) {
-        const path = "/api/clients/breaks/" + id
-        const rule = { client: client, keyword: title, app: "offline" }
-        const needsRule = client && !clientRules.some(saved => sameRule(saved, rule))
-        const undo = done => Api.send("PUT", path, { title: null }, ok => { if (ok && needsRule) forgetRule(rule, done); else done(ok) })
-        const announce = () => session.toast("“" + title + "” is recorded as offline work", undo)
-        Api.send("PUT", path, { title: title }, ok => {
-            if (!ok) return
-            if (needsRule) Api.send("POST", "/api/clients/rules", [rule], saved => { if (saved) announce() })
-            else announce()
+    function setBreak(id, title, blocks, done) {
+        Api.send("PUT", "/api/clients/breaks/" + id, { title: title }, ok => {
+            if (ok && blocks.length) Api.send("PUT", "/api/clients/blocks", blocks, done)
+            else done(ok, [])
+        })
+    }
+
+    function describeBreak(entry, title, client) {
+        const block = { from: entry.from, to: entry.to }
+        setBreak(entry.breakId, title, client ? [Object.assign({ client: client }, block)] : [], ok => {
+            if (ok) session.toast("“" + title + "” is recorded as offline work", done => setBreak(entry.breakId, null, [block], done))
         })
     }
 
     function clearBreak(item) {
-        Api.send("PUT", "/api/clients/breaks/" + item.breakId, { title: null }, ok => {
-            if (ok) session.toast("Marked as away", done => Api.send("PUT", "/api/clients/breaks/" + item.breakId, { title: item.detail }, done))
+        setBreak(item.breakId, null, [{ from: item.from, to: item.to }], (ok, replaced) => {
+            if (ok) session.toast("Marked as away", done => setBreak(item.breakId, item.detail, replaced, done))
         })
-    }
-
-    function summarize(from, to) {
-        const key = from + to
-        summarizing = key
-        Api.ask("POST", range("/api/insights/narrative", from, to), undefined, (ok, answer) => {
-            summarizing = ""
-            if (ok) summaries = Object.assign({}, summaries, { [key]: answer })
-        })
-    }
-
-    function writeSession(key, path) {
-        writingSession = key
-        Api.send("POST", path, undefined, () => writingSession = "")
     }
 
     function setFocus(category, focus) {

@@ -23,7 +23,7 @@ Item {
     Image {
         id: image
         anchors.fill: parent
-        sourceSize: Qt.size(root.size, root.size)
+        sourceSize: Qt.size(Math.ceil(root.size * Screen.devicePixelRatio), Math.ceil(root.size * Screen.devicePixelRatio))
         source: root.icon ? "image://icon/app/" + root.icon : ""
     }
 }

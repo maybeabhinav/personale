@@ -14,4 +14,6 @@ public interface ClientBlockRepository extends CrudRepository<ClientBlock, Long>
     List<ClientBlock> findOverlapping(@Param("start") Instant start, @Param("end") Instant end);
 
     List<ClientBlock> findByClient(String client);
+
+    boolean existsByClientIgnoreCase(String client);
 }

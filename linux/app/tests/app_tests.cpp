@@ -379,7 +379,7 @@ private slots:
         press(Qt::Key_Return);
         QTRY_COMPARE(m_server.writes.size(), 2);
         QCOMPARE(m_server.writes[0].path, "/api/clients/breaks/5");
-        QCOMPARE(QJsonDocument::fromJson(m_server.writes[1].body).array().first()["app"].toString(), "offline");
+        QCOMPARE(m_server.writes[1].path, "/api/clients/blocks");
     }
 
     void aFailedUndoCanBeTriedAgain() {
@@ -534,6 +534,11 @@ private slots:
         QVERIFY(!m_window->property("typing").toBool());
     }
 
+    void aDateInAnotherYearShowsItsYear() {
+        QVERIFY(evaluate("Format.longDate('2020-01-01')").toString().endsWith("2020"));
+        QVERIFY(!evaluate("Format.shortDate(Session.today)").toString().contains("20" + QString::number(QDate::currentDate().year() % 100)));
+    }
+
     void undoReachesBackPastTheLastMessage() {
         evaluate("Session.ignoreApp({ app: 'a', bundleId: 'a' }, true)");
         evaluate("Session.ignoreApp({ app: 'b', bundleId: 'b' }, true)");
@@ -556,6 +561,9 @@ private slots:
         QVERIFY(m_server.writes.isEmpty());
         press(Qt::Key_Escape);
         QTRY_VERIFY(!m_window->property("typing").toBool());
+        QVERIFY(evaluate("list.count").toInt() == 0);
+        press(Qt::Key_Escape);
+        QTRY_VERIFY(evaluate("list.count").toInt() > 0);
     }
 };
 

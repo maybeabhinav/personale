@@ -51,7 +51,7 @@ Page {
     }
 
     function openClient(client) { work.project = undefined; work.client = client }
-    function back() { work.client = "" }
+    function back() { if (filter.text) filter.text = ""; else work.client = "" }
     function focusFilter() { filter.forceActiveFocus() }
 
     function hours(seconds) { return (seconds / 3600).toFixed(2) }
@@ -66,7 +66,7 @@ Page {
         const client = work.client
         Api.ask("GET", Session.range("/api/clients/days", from, to), undefined, (ok, days) => {
             if (!ok) return
-            const lines = days.filter(day => client ? day.client === client : day.client && day.client !== Session.internalClient).map(day => [day.date, day.client, day.project ?? "", hours(day.seconds)].join("\t"))
+            const lines = days.filter(day => client ? day.client === client && (work.project === undefined || (day.project ?? "") === work.project) : day.client && day.client !== Session.internalClient).map(day => [day.date, day.client, day.project ?? "", hours(day.seconds)].join("\t"))
             Desktop.copy(["Date\tClient\tProject\tHours", ...lines].join("\n"))
             Session.toast("Copied " + Format.plural(lines.length, "row", "rows") + (client ? " for " + client : "") + ", " + period, undefined)
         })

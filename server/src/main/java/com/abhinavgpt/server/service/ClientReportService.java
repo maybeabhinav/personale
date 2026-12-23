@@ -174,29 +174,34 @@ public class ClientReportService {
             Math.clamp(request.dayStartHour(), 0, 23));
         Map<Activity, Optional<ClientRule>> owners = new HashMap<>();
         millis.keySet().forEach(a -> owners.put(a, ownerOf(a, before)));
-        return request.rules().stream().map(rule -> preview(rule, saved, millis, owners)).toList();
+        return request.rules().stream().map(rule -> preview(rule, request.replaces(), saved, millis, owners)).toList();
     }
 
-    private static ClientRulePreview preview(ClientRuleRequest request, List<ClientRule> saved,
+    private static ClientRulePreview preview(ClientRuleRequest request, Long replaces, List<ClientRule> saved,
                                              Map<Activity, Long> millis, Map<Activity, Optional<ClientRule>> owners) {
         ClientRule candidate = new ClientRule(Long.MAX_VALUE, request.client().strip(), request.project(),
             request.keyword().strip(), request.app(), null);
         ClientMatcher after = new ClientMatcher(Stream.concat(
-            saved.stream().filter(rule -> !isReplacedBy(rule, candidate)), Stream.of(candidate)).toList());
+            saved.stream().filter(rule -> !isReplacedBy(rule, candidate) && !rule.id().equals(replaces)), Stream.of(candidate)).toList());
         long gained = 0;
+        long matched = 0;
+        long lost = 0;
         Map<String, Long> moved = new HashMap<>();
         for (var entry : millis.entrySet()) {
             Activity activity = entry.getKey();
             if (activity.client() != null) continue;
             Optional<ClientRule> owner = owners.get(activity);
+            Optional<ClientRule> next = after.match(activity.text(), activity.apps());
+            if (owner.isPresent() && next.isEmpty()) lost += entry.getValue();
+            if (next.filter(candidate::equals).isEmpty()) continue;
+            matched += entry.getValue();
             boolean isAlreadyTheirs = owner.isPresent() && owner.get().client().equalsIgnoreCase(candidate.client());
             if (isAlreadyTheirs) continue;
-            if (after.match(activity.text(), activity.apps()).filter(candidate::equals).isEmpty()) continue;
             gained += entry.getValue();
             owner.ifPresent(rule -> moved.merge(rule.client(), entry.getValue(), Long::sum));
         }
         return new ClientRulePreview(request.keyword(), gained / 1000, sum(moved) / 1000,
-            largestFirst(moved).map(Map.Entry::getKey).toList());
+            largestFirst(moved).map(Map.Entry::getKey).toList(), matched / 1000, lost / 1000);
     }
 
     private static boolean isReplacedBy(ClientRule rule, ClientRule candidate) {

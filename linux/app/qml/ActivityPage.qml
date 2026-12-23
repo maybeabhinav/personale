@@ -27,7 +27,7 @@ Item {
     readonly property string problem: logQuery.error
 
     function step(direction) { Session.stepDate(direction, mode === "day" ? 1 : 7) }
-    function back() { selected = "" }
+    function back() { if (filter.text) filter.text = ""; else selected = "" }
 
     function joined(entries) {
         const rows = []
@@ -148,9 +148,9 @@ Item {
                         readonly property bool isAway: modelData.away
                         readonly property var item: isAway ? null : modelData
                         width: ListView.view.width
-                        height: 34
+                        height: root.width > 480 || isAway ? 34 : 46
                         radius: Theme.controlRadius
-                        color: ListView.isCurrentItem ? Theme.secondary : hover.hovered ? Theme.raised : "transparent"
+                        color: ListView.isCurrentItem ? Theme.raised : hover.hovered ? Theme.fade(Theme.raised, 0.6) : "transparent"
                         Accessible.role: Accessible.ListItem
                         Accessible.name: [modelData.time.slice(0, 5), isAway ? "Away" : Session.appName(modelData), modelData.detail, modelData.client, Format.duration(modelData.seconds)].filter(text => text).join(", ")
                         HoverHandler { id: hover }
@@ -163,8 +163,13 @@ Item {
                             spacing: 12
                             Label { text: entry.modelData.time.slice(0, 5); color: Theme.muted }
                             Rectangle { width: 8; height: 8; radius: 4; color: entry.isAway ? "transparent" : Theme.category(entry.modelData.category); border.width: entry.isAway ? 1 : 0; border.color: Theme.strongBorder }
-                            Label { visible: root.width > 480 || entry.isAway; Layout.preferredWidth: logList.width > 760 ? 200 : Math.min(130, root.width * 0.24); text: entry.isAway ? "Away" : Session.appName(entry.item); color: entry.isAway ? Theme.muted : Theme.text }
-                            Label { Layout.fillWidth: true; text: entry.isAway ? "" : root.width > 480 ? Session.title(entry.item) : Session.title(entry.item) || Session.appName(entry.item); color: Theme.soft }
+                            Label { visible: root.width > 480 || entry.isAway; Layout.preferredWidth: Math.max(110, Math.min(200, logList.width * 0.28)); text: entry.isAway ? "Away" : Session.appName(entry.item); color: entry.isAway ? Theme.muted : Theme.text }
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 1
+                                Label { Layout.fillWidth: true; text: entry.isAway ? "" : Session.title(entry.item); color: Theme.soft }
+                                Label { Layout.fillWidth: true; visible: root.width <= 480 && !entry.isAway; text: entry.isAway ? "" : Session.appName(entry.item); color: Theme.muted; font.pixelSize: Theme.small }
+                            }
                             AppButton {
                                 visible: entry.isAway && (hover.hovered || entry.ListView.isCurrentItem)
                                 text: "Add work"
@@ -173,7 +178,7 @@ Item {
                                 onClicked: Session.breakRequested(entry.modelData)
                             }
                             Rectangle { visible: !!entry.modelData.client; width: 6; height: 6; radius: 3; color: Session.clientColor(entry.modelData.client) }
-                            Label { visible: root.width > 640; Layout.preferredWidth: 90; text: entry.modelData.client ?? ""; color: Theme.muted }
+                            Label { visible: root.width > 640 && !entry.isAway; Layout.preferredWidth: 90; text: entry.modelData.client ?? ""; color: Theme.muted }
                             Label { Layout.preferredWidth: 56; horizontalAlignment: Text.AlignRight; text: Format.duration(entry.modelData.seconds); color: Theme.muted }
                         }
                     }

@@ -73,8 +73,9 @@ Page {
             id: trend
             readonly property int gutter: 30
             readonly property var points: root.overview?.dailyTrend ?? []
-            readonly property real longest: Math.max(3600, ...points.map(point => point.totalSeconds))
-            readonly property int hourStep: longest > 28800 ? 4 : longest > 14400 ? 2 : 1
+            readonly property real most: Math.max(3600, ...points.map(point => point.totalSeconds)) / 3600
+            readonly property int hourStep: most > 8 ? 4 : most > 4 ? 2 : 1
+            readonly property real longest: Math.ceil(most / hourStep) * hourStep * 3600
             Layout.fillWidth: true
             Layout.preferredHeight: 150
             Repeater {

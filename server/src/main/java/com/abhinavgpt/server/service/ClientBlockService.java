@@ -53,7 +53,7 @@ public class ClientBlockService {
         if (from == null || to == null || to.isBlank() || to.length() > MAX_NAME) throw badRequest("send the old and the new name");
         String name = to.strip();
         boolean isTaken = !name.equalsIgnoreCase(from)
-            && (rules.findAllSorted().stream().anyMatch(rule -> rule.client().equalsIgnoreCase(name)) || !blocks.findByClient(name).isEmpty());
+            && (rules.findAllSorted().stream().anyMatch(rule -> rule.client().equalsIgnoreCase(name)) || blocks.existsByClientIgnoreCase(name));
         if (isTaken) throw new ResponseStatusException(HttpStatus.CONFLICT, name + " already exists");
         rules.renameClient(from, name);
         blocks.findByClient(from).forEach(block ->

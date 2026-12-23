@@ -26,11 +26,6 @@ Rectangle {
             color: root.recording ? Theme.success : root.state === "Away" ? Theme.muted : Theme.warning
         }
         Label { text: root.state }
-        Label {
-            Layout.fillWidth: true
-            text: root.recording ? Desktop.app("", root.current.app).name + "  ·  " + root.current.category : ""
-            color: Theme.muted
-        }
         AppButton {
             visible: Desktop.installed && Api.online
             glyph: Desktop.trackerRunning ? "pause" : "play"
@@ -39,7 +34,11 @@ Rectangle {
             hint: Desktop.trackerRunning ? "Pause tracking" : "Resume tracking"
             onClicked: Desktop.trackerRunning ? Desktop.stopTracker() : Desktop.startTracker()
         }
-        Rectangle { visible: Desktop.installed && Api.online; width: 1; height: 20; color: Theme.border }
+        Label {
+            Layout.fillWidth: true
+            text: root.recording ? Desktop.app("", root.current.app).name + "  ·  " + root.current.category : ""
+            color: Theme.muted
+        }
         Ring { visible: FocusTimer.active; Layout.preferredWidth: 20; Layout.preferredHeight: 20; thickness: 2; value: FocusTimer.progress }
         Label { visible: FocusTimer.active; Layout.preferredWidth: 48; text: Format.clock(FocusTimer.remaining); color: Theme.accent; font.weight: Font.DemiBold }
         Label { visible: FocusTimer.active && root.width > 700; Layout.preferredWidth: 160; text: FocusTimer.running?.goal ?? ""; color: Theme.muted }

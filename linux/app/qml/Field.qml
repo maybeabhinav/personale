@@ -20,7 +20,6 @@ T.TextField {
     Keys.onEscapePressed: event => {
         event.accepted = leavesOnEscape
         if (!leavesOnEscape) return
-        if (glyph === "search") text = ""
         focus = false
     }
     background: Rectangle {

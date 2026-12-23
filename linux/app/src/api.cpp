@@ -52,6 +52,10 @@ void Api::setBaseUrl(const QString &url) {
     m_baseUrl = clean;
     m_cache.clear();
     m_refetch.clear();
+    const auto reads = m_network.findChildren<QNetworkReply *>();
+    for (QNetworkReply *reply : reads)
+        if (reply->operation() == QNetworkAccessManager::GetOperation)
+            reply->abort();
     emit baseUrlChanged();
     refresh();
 }

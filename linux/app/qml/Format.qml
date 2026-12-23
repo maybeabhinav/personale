@@ -43,8 +43,9 @@ QtObject {
         return Format.iso(date)
     }
 
-    function longDate(iso) { return Qt.formatDate(parse(iso), "dddd, d MMMM") }
-    function shortDate(iso) { return Qt.formatDate(parse(iso), "d MMM") }
+    function yearOf(iso) { return Number(iso.slice(0, 4)) === new Date().getFullYear() ? "" : " yyyy" }
+    function longDate(iso) { return Qt.formatDate(parse(iso), "dddd, d MMMM" + yearOf(iso)) }
+    function shortDate(iso) { return Qt.formatDate(parse(iso), "d MMM" + yearOf(iso)) }
 
     function hours(time) {
         const parts = time.split(":").map(Number)

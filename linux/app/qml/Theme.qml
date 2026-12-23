@@ -9,6 +9,7 @@ QtObject {
     readonly property color hover: "#2e2e36"
     readonly property color border: "#2b2b31"
     readonly property color strongBorder: "#5c5c68"
+    readonly property color quiet: "#484854"
     readonly property color text: "#e6e6ea"
     readonly property color soft: "#b4b4be"
     readonly property color muted: "#92929e"

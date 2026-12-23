@@ -35,11 +35,12 @@ Dialog {
         problem.text = ""
         open()
         clientField.forceActiveFocus()
-        loadPreview()
+        if (item.app || item.detail) loadPreview()
     }
 
     function edit(saved) {
-        show({ app: saved.app ?? "", detail: "" })
+        show({ app: "", detail: "" })
+        item = { app: saved.app ?? "", detail: "" }
         editing = saved
         keywords = []
         clientField.text = saved.client
@@ -69,7 +70,7 @@ Dialog {
         const candidates = [...new Set([...keywords, customField.text.trim()])].filter(word => word.length >= 2)
         if (!visible || candidates.length === 0) return
         const request = ++asked
-        Session.preview(candidates.map(rule), answers => {
+        Session.preview(candidates.map(rule), editing?.id ?? null, answers => {
             if (request !== asked) return
             const found = {}
             for (const answer of answers) found[answer.keyword] = answer
@@ -81,6 +82,7 @@ Dialog {
     function effect(keyword) {
         const answer = preview[keyword]
         if (!answer) return ""
+        if (editing) return Format.duration(answer.matchedSeconds) + (answer.lostSeconds > 0 ? ", " + Format.duration(answer.lostSeconds) + " loses its client" : "")
         return Format.duration(answer.seconds) + (answer.movedSeconds > 0 ? ", " + Format.duration(answer.movedSeconds) + " from " + answer.movedFrom.join(", ") : "")
     }
 
