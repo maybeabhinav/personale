@@ -148,6 +148,11 @@ private slots:
     void initTestCase() {
         qputenv("XDG_CONFIG_HOME", m_config.path().toUtf8());
         qputenv("PERSONALE_BASE_URL", "http://127.0.0.1:" + QByteArray::number(m_server.serverPort()));
+        QFile systemctl(m_config.filePath("systemctl"));
+        QVERIFY(systemctl.open(QIODevice::WriteOnly) && systemctl.write("#!/bin/sh\nexit 0\n") > 0);
+        systemctl.setPermissions(QFile::ReadOwner | QFile::ExeOwner);
+        systemctl.close();
+        qputenv("PATH", m_config.path().toUtf8() + ":" + qgetenv("PATH"));
         QQuickStyle::setStyle("Basic");
         qInstallMessageHandler(collectWarnings);
         m_engine = std::make_unique<QQmlApplicationEngine>();
@@ -537,6 +542,21 @@ private slots:
     void aDateInAnotherYearShowsItsYear() {
         QVERIFY(evaluate("Format.longDate('2020-01-01')").toString().endsWith("2020"));
         QVERIFY(!evaluate("Format.shortDate(Session.today)").toString().contains("20" + QString::number(QDate::currentDate().year() % 100)));
+    }
+
+    void notClientWorkIsNeverShownAsAClient() {
+        m_server.rules << QJsonObject{{"id", 9}, {"client", "Internal"}, {"keyword", "music"}};
+        evaluate("Api.refresh()");
+        QTRY_VERIFY(evaluate("Session.clientRules.some(rule => rule.client === 'Internal')").toBool());
+        QVERIFY(!evaluate("Session.clients.includes('Internal')").toBool());
+        evaluate("assignDialog.edit(Session.clientRules.find(rule => rule.client === 'Internal'))");
+        QTRY_VERIFY(evaluate("assignDialog.opened").toBool());
+        QCOMPARE(evaluate("assignDialog.clientName()").toString(), "Internal");
+        QVERIFY(!evaluate("assignDialog.isNewClient").toBool());
+        evaluate("assignDialog.close()");
+        QTRY_VERIFY(!evaluate("assignDialog.visible").toBool());
+        m_server.rules.removeLast();
+        evaluate("Api.refresh()");
     }
 
     void undoReachesBackPastTheLastMessage() {

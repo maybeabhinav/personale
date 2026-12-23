@@ -59,6 +59,7 @@ private:
     QNetworkRequest request(const QString &path) const;
     void setOnline(bool online);
     void probe();
+    void forgetUnused();
     void deliver(const QString &path, const QString &error);
 
     QNetworkAccessManager m_network;

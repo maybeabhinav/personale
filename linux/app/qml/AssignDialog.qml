@@ -25,7 +25,7 @@ Dialog {
         keywords = Session.keywords(item)
         keyword = keywords[0] ?? ""
         customField.text = ""
-        clientField.text = item.newClient ?? ""
+        clientField.text = Session.label(item.newClient)
         projectField.text = ""
         editing = undefined
         once = !!item.once || !!item.assigned
@@ -43,7 +43,7 @@ Dialog {
         item = { app: saved.app ?? "", detail: "" }
         editing = saved
         keywords = []
-        clientField.text = saved.client
+        clientField.text = Session.label(saved.client)
         projectField.text = saved.project ?? ""
         customField.text = saved.keyword
         keyword = saved.keyword
@@ -59,6 +59,7 @@ Dialog {
 
     function clientName() {
         const typed = clientField.text.trim()
+        if (typed.toLowerCase() === Session.label(Session.internalClient).toLowerCase()) return Session.internalClient
         return Session.clients.find(name => name.toLowerCase() === typed.toLowerCase()) ?? typed
     }
 
@@ -96,7 +97,7 @@ Dialog {
         if (keyword.trim().length < 2) { problem.text = "Enter a word of at least 2 characters"; customField.forceActiveFocus(); return }
         const wanted = rule(keyword.trim())
         const other = editing ? Session.clientRules.find(saved => saved.id !== editing.id && Session.sameRule(saved, wanted)) : undefined
-        if (other) { problem.text = "This word already counts for " + other.client; return }
+        if (other) { problem.text = "This word already counts for " + Session.label(other.client); return }
         if (editing) Session.replaceRule(editing, rule(keyword.trim()))
         else Session.saveRule(rule(keyword.trim()), preview[keyword.trim()]?.seconds)
         close()
@@ -108,7 +109,7 @@ Dialog {
         spacing: 2
         Layout.fillWidth: true
         Label { Layout.fillWidth: true; text: root.heading; font.pixelSize: 15; font.weight: Font.DemiBold }
-        Label { Layout.fillWidth: true; visible: !root.isGeneral && !root.editing; text: Session.appName(root.item) + (root.item.seconds ? "  ·  " + Format.duration(root.item.seconds) : "") + (root.item.client ? "  ·  Now " + root.item.client : ""); color: Theme.muted }
+        Label { Layout.fillWidth: true; visible: !root.isGeneral && !root.editing; text: Session.appName(root.item) + (root.item.seconds ? "  ·  " + Format.duration(root.item.seconds) : "") + (root.item.client ? "  ·  Now " + Session.label(root.item.client) : ""); color: Theme.muted }
     }
 
     ColumnLayout {
@@ -144,7 +145,7 @@ Dialog {
                 text: "Not client work"
                 implicitHeight: 26
                 font.pixelSize: Theme.small
-                onClicked: root.pickClient(Session.internalClient)
+                onClicked: root.pickClient(Session.label(Session.internalClient))
             }
         }
     }

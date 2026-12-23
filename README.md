@@ -15,7 +15,8 @@ A local-first productivity tracker for macOS and Linux. It records which applica
 
 ```bash
 ./personale setup     # one-time: deps check + secret-scan git hooks
-./personale up        # start Postgres + backend + open the app (builds if stale)
+./personale up        # start Postgres + backend + the macOS app or the Linux tracker
+./personale app       # open the app window (builds and installs it if stale)
 ./personale status    # see what's running
 ./personale install   # autostart backend + app at login (optional)
 ```

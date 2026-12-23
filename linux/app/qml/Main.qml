@@ -76,7 +76,7 @@ T.ApplicationWindow {
             placeholder: "Assign “" + (Session.title(item) || Session.appName(item)) + "” to…",
             createLabel: "New client “%1”",
             options: [...Session.clients.map(name => ({ label: name, value: name, color: Session.clientColor(name) })),
-                      ...(Session.clients.includes(Session.internalClient) ? [] : [{ label: Session.internalClient, value: Session.internalClient, color: Theme.strongBorder, detail: "Not client work" }])],
+                      { label: Session.label(Session.internalClient), value: Session.internalClient, color: Session.clientColor(Session.internalClient) }],
             handler: client => Session.assignClient(item, client)
         })
     }
@@ -130,6 +130,7 @@ T.ApplicationWindow {
         Qt.callLater(() => win.focusPage())
     }
     onActiveChanged: if (active) refresh()
+    onActiveFocusItemChanged: if ((activeFocusItem instanceof TextInput || activeFocusItem instanceof TextEdit) && view?.holds?.(activeFocusItem)) view.reveal(activeFocusItem)
     onFocusedChanged: if (focused && view?.holds?.(focused)) view.reveal(focused)
     onClosing: close => { close.accepted = false; sidebar.forceActiveFocus(); FocusTimer.active ? hide() : leave() }
 
@@ -204,7 +205,7 @@ T.ApplicationWindow {
     Shortcut { sequence: "Ctrl+Q"; onActivated: win.leave() }
     Shortcut { sequence: "Ctrl+W"; onActivated: win.close() }
     Shortcut { sequence: "Ctrl+Z"; enabled: !win.typing; onActivated: toast.undoLast() }
-    Shortcut { sequence: "Ctrl+Return"; enabled: Api.online && !assignDialog.visible; onActivated: win.page === "focus" && !FocusTimer.active ? win.view.start() : FocusTimer.toggle() }
+    Shortcut { sequence: "Ctrl+Return"; enabled: Api.online && ![assignDialog, chooser, shortcuts, menu].some(popup => popup.visible); onActivated: win.page === "focus" && !FocusTimer.active ? win.view.start() : FocusTimer.toggle() }
     Shortcut { sequences: ["?", "Ctrl+?", "F1"]; enabled: !win.typing; onActivated: shortcuts.open() }
     Shortcut { sequences: ["Left", "["]; enabled: !win.typing && !!win.view?.step; onActivated: win.view.step(-1) }
     Shortcut { sequences: ["Right", "]"]; enabled: !win.typing && !!win.view?.step; onActivated: win.view.step(1) }

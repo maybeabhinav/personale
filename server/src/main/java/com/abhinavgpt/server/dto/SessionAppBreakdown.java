@@ -10,5 +10,5 @@ public record SessionAppBreakdown(
     int percent,
     List<DomainTime> domains
 ) {
-    public record DomainTime(String domain, long seconds) {}
+    public record DomainTime(String domain, String category, long seconds) {}
 }

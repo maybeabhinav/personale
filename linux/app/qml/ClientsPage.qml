@@ -27,7 +27,7 @@ Page {
         for (const client of new Set([...Session.clients, ...billable.map(entry => entry.client)]))
             if (client.toLowerCase().includes(words)) map[client] = []
         for (const rule of Session.clientRules)
-            if ([rule.client, rule.keyword, rule.project, rule.app].join(" ").toLowerCase().includes(words)) map[rule.client] = [...(map[rule.client] ?? []), rule]
+            if ([Session.label(rule.client), rule.keyword, rule.project, rule.app].join(" ").toLowerCase().includes(words)) map[rule.client] = [...(map[rule.client] ?? []), rule]
         return Object.entries(map).map(([client, rules]) => ({ client, rules })).sort((a, b) => a.client.localeCompare(b.client))
     }
 
@@ -72,7 +72,7 @@ Page {
         })
     }
 
-    Query { id: reportQuery; path: Session.range("/api/clients/report", root.from, root.to, { unmatchedLimit: 200 }) }
+    Query { id: reportQuery; live: root.isNow; path: Session.range("/api/clients/report", root.from, root.to, { unmatchedLimit: 200 }) }
 
     PageHeader {
         title: "Clients"
@@ -117,12 +117,12 @@ Page {
                         Layout.alignment: Qt.AlignTop
                         Layout.topMargin: 5
                         Layout.preferredWidth: Math.min(130, root.width * 0.2)
-                        text: group.modelData.client
+                        text: Session.label(group.modelData.client)
                         font.weight: Font.Medium
                         HoverHandler { id: nameHover }
                         Hint { visible: nameHover.hovered && parent.truncated; text: group.modelData.client }
                     }
-                    AppButton { Layout.alignment: Qt.AlignTop; glyph: "pencil"; quiet: true; implicitHeight: 26; implicitWidth: 26; hint: "Rename " + group.modelData.client; onClicked: Session.renameRequested(group.modelData.client) }
+                    AppButton { Layout.alignment: Qt.AlignTop; opacity: enabled ? 1 : 0; enabled: group.modelData.client !== Session.internalClient; glyph: "pencil"; quiet: true; implicitHeight: 26; implicitWidth: 26; hint: "Rename " + group.modelData.client; onClicked: Session.renameRequested(group.modelData.client) }
                     Label { visible: group.modelData.rules.length === 0; Layout.alignment: Qt.AlignTop; Layout.topMargin: 5; Layout.fillWidth: true; text: "No rules, only time set by hand"; color: Theme.muted }
                     Flow {
                         visible: group.modelData.rules.length > 0

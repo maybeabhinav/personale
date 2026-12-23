@@ -17,10 +17,11 @@ Item {
         const start = session ? Date.parse(session.startedAt) : -Infinity
         const end = session ? Date.parse(session.endedAt) : Infinity
         const found = joined(logQuery.data ?? []).filter(entry => {
-            const text = [entry.away ? "Away" : Session.appName(entry), entry.app, entry.detail, entry.client].join(" ").toLowerCase()
+            const text = [entry.away ? "Away" : Session.appName(entry), entry.app, entry.detail, Session.label(entry.client)].join(" ").toLowerCase()
             return Date.parse(entry.to) > start && Date.parse(entry.from) < end && words.every(word => text.includes(word))
         })
-        return found.reverse()
+        const shown = session ? found.map(entry => clamped(entry, start, end)) : found
+        return shown.reverse()
     }
     readonly property alias list: logList
     readonly property bool isBlank: !logQuery.ready
@@ -28,6 +29,12 @@ Item {
 
     function step(direction) { Session.stepDate(direction, mode === "day" ? 1 : 7) }
     function back() { if (filter.text) filter.text = ""; else selected = "" }
+
+    function clamped(entry, start, end) {
+        const from = Math.max(start, Date.parse(entry.from))
+        const to = Math.min(end, Date.parse(entry.to))
+        return Object.assign({}, entry, { from: new Date(from).toISOString(), to: new Date(to).toISOString(), seconds: Math.min(entry.seconds, (to - from) / 1000) })
+    }
 
     function joined(entries) {
         const rows = []
@@ -50,9 +57,9 @@ Item {
     function search(text) { filter.text = text }
     function focusFilter() { filter.forceActiveFocus() }
 
-    Query { id: sessionsQuery; path: Session.day("/api/stats/sessions") }
-    Query { id: reviewsQuery; path: Session.day("/api/reviews") }
-    Query { id: logQuery; path: Session.day("/api/clients/log") }
+    Query { id: sessionsQuery; live: Session.date === Session.today; path: Session.day("/api/stats/sessions") }
+    Query { id: reviewsQuery; live: Session.date === Session.today; path: Session.day("/api/reviews") }
+    Query { id: logQuery; live: Session.date === Session.today; path: Session.day("/api/clients/log") }
     Connections { target: Session; function onDateChanged() { root.selected = ""; logList.chosen = "" } }
 
     ColumnLayout {
@@ -177,8 +184,8 @@ Item {
                                 implicitHeight: 24
                                 onClicked: Session.breakRequested(entry.modelData)
                             }
-                            Rectangle { visible: !!entry.modelData.client; width: 6; height: 6; radius: 3; color: Session.clientColor(entry.modelData.client) }
-                            Label { visible: root.width > 640 && !entry.isAway; Layout.preferredWidth: 90; text: entry.modelData.client ?? ""; color: Theme.muted }
+                            Rectangle { visible: root.width > 640 && !!entry.modelData.client; width: 6; height: 6; radius: 3; color: Session.clientColor(entry.modelData.client) }
+                            Label { visible: root.width > 640 && !entry.isAway; Layout.preferredWidth: 90; text: Session.label(entry.modelData.client); color: Theme.muted }
                             Label { Layout.preferredWidth: 56; horizontalAlignment: Text.AlignRight; text: Format.duration(entry.modelData.seconds); color: Theme.muted }
                         }
                     }

@@ -23,7 +23,7 @@ Item {
     readonly property var clients: {
         const names = (monthQuery.data?.clients ?? []).map(entry => entry.client)
         for (const rule of clientRules) names.push(rule.client)
-        return [...new Set(names)]
+        return [...new Set(names)].filter(name => name !== internalClient)
     }
     readonly property var sortedClients: [...clients].sort()
     readonly property var quickClients: clients.slice(0, 9)
@@ -73,7 +73,8 @@ Item {
 
     function show(name) { page = name }
 
-    function clientColor(name) { return Theme.clients[Math.max(0, sortedClients.indexOf(name)) % Theme.clients.length] }
+    function label(client) { return client === internalClient ? "Not client work" : client ?? "" }
+    function clientColor(name) { return name === internalClient ? Theme.muted : Theme.clients[Math.max(0, sortedClients.indexOf(name)) % Theme.clients.length] }
 
     function appName(item) {
         return item.domain || Desktop.app(item.bundleId ?? "", item.app).name || item.app
@@ -118,7 +119,7 @@ Item {
         const replaced = clientRules.find(saved => sameRule(saved, rule))
         Api.send("POST", "/api/clients/rules", [rule], ok => {
             if (!ok) return
-            session.toast("“" + rule.keyword + "” counts for " + rule.client + (seconds ? "  ·  " + Format.duration(seconds) + " in 12 months" : ""), done => {
+            session.toast("“" + rule.keyword + "” counts for " + label(rule.client) + (seconds ? "  ·  " + Format.duration(seconds) + " in 12 months" : ""), done => {
                 if (replaced)
                     Api.send("POST", "/api/clients/rules", [{ client: replaced.client, project: replaced.project, keyword: replaced.keyword, app: replaced.app }], done)
                 else
@@ -160,7 +161,7 @@ Item {
         const path = "/api/clients/blocks"
         const time = Qt.formatTime(new Date(from), "HH:mm") + " – " + Qt.formatTime(new Date(to), "HH:mm")
         Api.send("PUT", path, [{ from: from, to: to, client: client, project: project }], (ok, replaced) => {
-            if (ok) session.toast(time + (client ? " counts for " + client : " follows the rules again"),
+            if (ok) session.toast(time + (client ? " counts for " + label(client) : " follows the rules again"),
                 done => Api.send("PUT", path, [{ from: from, to: to, client: null }, ...replaced], done))
         })
     }
@@ -168,7 +169,7 @@ Item {
     function deleteRule(rule) {
         if (!rule) return
         Api.send("DELETE", "/api/clients/rules/" + rule.id, undefined, ok => {
-            if (ok) session.toast("Removed “" + rule.keyword + "” from " + rule.client, done =>
+            if (ok) session.toast("Removed “" + rule.keyword + "” from " + label(rule.client), done =>
                 Api.send("POST", "/api/clients/rules", [{ client: rule.client, project: rule.project, keyword: rule.keyword, app: rule.app }], done))
         })
     }

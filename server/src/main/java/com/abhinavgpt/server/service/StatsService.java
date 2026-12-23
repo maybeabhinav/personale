@@ -264,7 +264,7 @@ public class StatsService {
             topDomains = domainTimeService
                 .topDomainsInWindow(block.start(), block.end(), dayBrowserEvents, 8)
                 .stream()
-                .map(d -> new SessionAppBreakdown.DomainTime(d.domain(), d.seconds()))
+                .map(d -> new SessionAppBreakdown.DomainTime(d.domain(), categoryResolver.categoryForDomain(d.domain()), d.seconds()))
                 .toList();
         }
 

@@ -99,8 +99,15 @@ void Api::fetch(const QString &path) {
             entry = {body, QJsonDocument::fromJson(body).toVariant()};
         deliver(path, {});
         if (m_cache.size() > maxCacheEntries)
-            m_cache.clear();
+            forgetUnused();
     });
+}
+
+void Api::forgetUnused() {
+    QSet<QString> used;
+    for (Query *query : std::as_const(m_queries))
+        used.insert(query->path());
+    m_cache.removeIf([&used](const auto &entry) { return !used.contains(entry.key()); });
 }
 
 void Api::deliver(const QString &path, const QString &error) {

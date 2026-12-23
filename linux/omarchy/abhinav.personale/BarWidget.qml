@@ -22,8 +22,11 @@ BarWidget {
   property var report: ({ totalSeconds: 0, clients: [], unmatchedSeconds: 0, unmatched: [] })
 
   readonly property var rows: {
-    const list = report.clients.slice(0, maxRows).map(c => ({
+    const work = report.clients.filter(c => c.client !== "Internal")
+    const rest = report.clients.filter(c => c.client === "Internal").reduce((sum, c) => sum + c.seconds, 0)
+    const list = work.slice(0, maxRows).map(c => ({
       name: c.project ? strings.t("project").arg(c.client).arg(c.project) : c.client, seconds: c.seconds, known: true }))
+    if (rest > 0) list.push({ name: strings.t("notClient"), seconds: rest, known: false })
     if (report.unmatchedSeconds > 0) list.push({ name: strings.t("noClient"), seconds: report.unmatchedSeconds, known: false })
     return list
   }

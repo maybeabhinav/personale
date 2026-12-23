@@ -97,13 +97,11 @@ Card {
         SectionTitle { text: "Websites"; Layout.bottomMargin: 6 }
         Repeater {
             model: root.session?.topDomains ?? []
-            RowLayout {
-                id: site
+            ItemRow {
                 required property var modelData
-                Layout.fillWidth: true
-                Layout.preferredHeight: 28
-                Label { Layout.fillWidth: true; Layout.leftMargin: 8; text: site.modelData.domain }
-                Label { Layout.rightMargin: 8; text: Format.duration(site.modelData.seconds); color: Theme.muted }
+                item: ({ app: modelData.domain, domain: modelData.domain, category: modelData.category, seconds: modelData.seconds })
+                onPicked: Session.menuRequested(item)
+                onActivated: Session.menuRequested(item)
             }
         }
     }

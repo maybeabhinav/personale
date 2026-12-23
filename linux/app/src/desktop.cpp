@@ -155,6 +155,8 @@ void Desktop::indexApplications() {
         while (files.hasNext()) {
             const QString path = files.next();
             const auto entry = desktopEntry(path);
+            if (entry.value("Name").isEmpty())
+                continue;
             const QVariantMap app{{"name", entry.value("Name")},
                                   {"icon", knownIcon(entry.value("Icon"))},
                                   {"category", categoryFor(entry.value("Categories").split(';', Qt::SkipEmptyParts))}};
@@ -176,8 +178,11 @@ QVariantMap Desktop::app(const QString &id, const QString &name) {
     if (!m_indexed)
         indexApplications();
     m_indexed = true;
-    for (const QString &key : {id.toLower(), webApp.match(id.toLower()).captured(1), name.toLower()})
-        if (const auto it = m_applications.constFind(key); it != m_applications.constEnd())
+    const auto web = webApp.match(id.toLower());
+    for (const QString &key : {id.toLower(), web.captured(1), web.captured(2), name.toLower()}) {
+        const auto it = m_applications.constFind(key);
+        if (!key.isEmpty() && it != m_applications.constEnd())
             return *it;
+    }
     return {{"name", readable(name)}, {"icon", ""}, {"category", ""}};
 }

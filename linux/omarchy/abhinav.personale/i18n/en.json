@@ -9,6 +9,7 @@
   "tracked": "tracked",
   "open": "Open",
   "noClient": "No client yet",
+  "notClient": "Not client work",
   "largest": "Largest without a client",
   "hours": "%1h %2m",
   "minutes": "%1m",

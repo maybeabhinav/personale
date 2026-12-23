@@ -21,7 +21,7 @@ Card {
     readonly property Item currentRow: repeater.count ? repeater.itemAt(index) : null
     readonly property var current: rows[Math.min(index, rows.length - 1)]
 
-    title: client ? client + (project ? " · " + project : "") : "Needs a client"
+    title: client ? Session.label(client) + (project ? " · " + project : "") : "Needs a client"
     hint: client ? (matched.ready ? Format.duration(known.reduce((sum, item) => sum + item.seconds, 0)) : "")
         : report?.unmatchedSeconds ? Format.duration(report.unmatchedSeconds) : ""
 

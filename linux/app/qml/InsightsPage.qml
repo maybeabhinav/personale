@@ -246,7 +246,7 @@ Page {
                     background: Rectangle { radius: Theme.controlRadius; color: longest.hovered ? Theme.raised : "transparent"; FocusRing { control: longest } }
                     contentItem: RowLayout {
                         spacing: 10
-                        Rectangle { width: 8; height: 8; radius: 4; color: Theme.category(longest.modelData.category) }
+                        AppIcon { icon: Desktop.app("", longest.modelData.label ?? "").icon; label: longest.modelData.label || longest.modelData.category; tint: Theme.category(longest.modelData.category) }
                         Label { Layout.fillWidth: true; text: longest.modelData.label ? Session.appName({ app: longest.modelData.label }) : longest.modelData.category }
                         Label { visible: root.width > 480; text: longest.modelData.category; color: Theme.muted; font.pixelSize: Theme.small }
                         Label { text: Format.shortDate(longest.modelData.date) + ", " + longest.modelData.startTime; color: Theme.muted }

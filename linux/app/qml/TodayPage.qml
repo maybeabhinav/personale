@@ -22,9 +22,9 @@ Page {
         return Object.entries(sums).map(([name, seconds]) => ({ name, seconds })).sort((a, b) => b.seconds - a.seconds)
     }
 
-    Query { id: reportQuery; path: Session.range("/api/clients/report", Session.date, Session.date, { unmatchedLimit: 100 }) }
-    Query { id: appsQuery; path: Session.range("/api/clients/apps", Session.date, Session.date) }
-    Query { id: sessionsQuery; path: Session.day("/api/stats/sessions") }
+    Query { id: reportQuery; live: root.isToday; path: Session.range("/api/clients/report", Session.date, Session.date, { unmatchedLimit: 100 }) }
+    Query { id: appsQuery; live: root.isToday; path: Session.range("/api/clients/apps", Session.date, Session.date) }
+    Query { id: sessionsQuery; live: root.isToday; path: Session.day("/api/stats/sessions") }
 
     PageHeader {
         title: root.isToday ? "Today" : Session.date === Format.addDays(Session.today, -1) ? "Yesterday" : Format.longDate(Session.date)
