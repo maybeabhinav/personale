@@ -1,5 +1,6 @@
 #include <QDBusConnection>
 #include <QDBusInterface>
+#include <QElapsedTimer>
 #include <QFontDatabase>
 #include <QGuiApplication>
 #include <QIcon>
@@ -39,6 +40,19 @@ private:
     QQmlApplicationEngine *m_engine;
 };
 
+void logTimes(QQmlApplicationEngine &engine, const QElapsedTimer &clock) {
+    auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst());
+    QObject::connect(window, &QQuickWindow::frameSwapped, window, [window, clock, frames = 0, hasData = false]() mutable {
+        if (++frames == 1)
+            qInfo("timing: frame %lld ms", clock.elapsed());
+        const QObject *view = window->property("view").value<QObject *>();
+        if (hasData || !view || view->property("isBlank").toBool())
+            return;
+        hasData = true;
+        qInfo("timing: data %lld ms", clock.elapsed());
+    });
+}
+
 void saveScreenshot(QQmlApplicationEngine &engine, const QString &path) {
     auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst());
     const QStringList size = qEnvironmentVariable("OMARCHY_LOOK_SIZE", "1280x860").split('x');
@@ -47,6 +61,12 @@ void saveScreenshot(QQmlApplicationEngine &engine, const QString &path) {
     int at = 700;
     for (const QString &step : steps) {
         QTimer::singleShot(at, window, [window, step] {
+            auto *clock = new QElapsedTimer;
+            clock->start();
+            QObject::connect(window, &QQuickWindow::frameSwapped, window, [clock, step] {
+                qInfo("timing: key %s %lld ms", qPrintable(step), clock->elapsed());
+                delete clock;
+            }, Qt::SingleShotConnection);
             const QKeyCombination key = QKeySequence(step)[0];
             const QString text = step.size() == 1 ? step.toLower() : QString();
             QKeyEvent press(QEvent::KeyPress, key.key(), key.keyboardModifiers(), text);
@@ -65,6 +85,8 @@ void saveScreenshot(QQmlApplicationEngine &engine, const QString &path) {
 } // namespace
 
 int main(int argc, char *argv[]) {
+    QElapsedTimer clock;
+    clock.start();
     QGuiApplication app(argc, argv);
     app.setApplicationName("personale-app");
     app.setApplicationDisplayName("Personale");
@@ -105,8 +127,10 @@ int main(int argc, char *argv[]) {
     engine.load(QUrl("qrc:/Personale/Main.qml"));
     if (engine.rootObjects().isEmpty())
         return 1;
-    if (!screenshot.isEmpty())
+    if (!screenshot.isEmpty()) {
+        logTimes(engine, clock);
         saveScreenshot(engine, screenshot);
+    }
     return app.exec();
 }
 
