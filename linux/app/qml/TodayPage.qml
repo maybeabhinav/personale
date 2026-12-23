@@ -11,6 +11,7 @@ Page {
     readonly property real total: report?.totalSeconds ?? 0
     readonly property bool isEmpty: report !== undefined && total === 0
     readonly property alias list: work
+    readonly property bool isBlank: !reportQuery.ready
     readonly property var categories: {
         const sums = {}
         for (const app of apps) sums[app.category] = (sums[app.category] ?? 0) + app.seconds

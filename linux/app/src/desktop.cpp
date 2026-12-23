@@ -10,6 +10,7 @@
 #include <QGuiApplication>
 #include <QIcon>
 #include <QProcess>
+#include <QRegularExpression>
 #include <QStandardPaths>
 #include <QUrl>
 
@@ -55,6 +56,14 @@ QHash<QString, QString> desktopEntry(const QString &path) {
             entry.insert(line.left(at).trimmed(), line.mid(at + 1).trimmed());
     }
     return entry;
+}
+
+QString readable(const QString &name) {
+    static const QRegularExpression reverseDomain("^[a-z]+(\\.[\\w-]+){2,}$");
+    QString plain = reverseDomain.match(name).hasMatch() ? name.section('.', -1) : name;
+    if (!plain.isEmpty() && !plain.contains('.'))
+        plain[0] = plain[0].toUpper();
+    return plain;
 }
 
 } // namespace
@@ -149,5 +158,5 @@ QVariantMap Desktop::app(const QString &id, const QString &name) {
     for (const QString &key : {id.toLower(), name.toLower()})
         if (const auto it = m_applications.constFind(key); it != m_applications.constEnd())
             return *it;
-    return {{"name", name}, {"icon", ""}, {"category", ""}};
+    return {{"name", readable(name)}, {"icon", ""}, {"category", ""}};
 }

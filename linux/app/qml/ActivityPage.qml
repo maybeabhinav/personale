@@ -21,9 +21,23 @@ Item {
             const text = (entry.appName + " " + entry.detail).toLowerCase()
             return at >= from && at < to && words.every(word => text.includes(word))
         })
-        return found.reverse()
+        return joined(found).reverse()
     }
     readonly property alias list: logList
+    readonly property bool isBlank: !logQuery.ready
+
+    function joined(entries) {
+        const rows = []
+        for (const entry of entries) {
+            const last = rows[rows.length - 1]
+            if (last && last.appName === entry.appName && last.bundleId === entry.bundleId && last.detail === entry.detail
+                && order(entry.time) - order(last.time) - last.durationSeconds / 3600 < 1 / 60)
+                rows[rows.length - 1] = Object.assign({}, last, { durationSeconds: last.durationSeconds + entry.durationSeconds })
+            else
+                rows.push(entry)
+        }
+        return rows
+    }
 
     function appOf(entry) {
         const same = apps.filter(app => app.app === entry.appName && app.bundleId === entry.bundleId)

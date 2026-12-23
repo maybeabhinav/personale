@@ -80,7 +80,7 @@ Page {
         title: "Today"
         spacing: 2
         Repeater {
-            model: [...FocusTimer.sessions].filter(session => session.status !== "running").reverse()
+            model: FocusTimer.sessions.filter(session => session.status !== "running")
             RowLayout {
                 id: past
                 required property var modelData

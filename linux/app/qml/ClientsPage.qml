@@ -9,6 +9,7 @@ Page {
         : span === "month" ? Session.today.slice(0, 8) + "01" : Session.lastMonth().from
     readonly property var report: reportQuery.data
     readonly property alias list: work
+    readonly property bool isBlank: !reportQuery.ready
     readonly property var groups: {
         const words = filter.text.trim().toLowerCase()
         const map = {}

@@ -9,6 +9,7 @@ Page {
     readonly property bool wide: width > 860
     readonly property string from: Format.addDays(Session.today, 1 - days)
     readonly property var overview: query.data
+    readonly property bool isBlank: !query.ready
     readonly property var weekdays: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
     readonly property var best: [...(overview?.dayOfWeek ?? [])].sort((a, b) => b.avgProductiveSeconds - a.avgProductiveSeconds)[0]
     readonly property bool isEmpty: overview !== undefined && overview.daysWithData === 0
@@ -53,8 +54,9 @@ Page {
                     id: stat
                     required property var modelData
                     Layout.fillWidth: true
+                    Layout.preferredWidth: 1
                     spacing: 2
-                    Label { text: stat.modelData.value; font.pixelSize: 24; font.weight: Font.DemiBold }
+                    Label { Layout.fillWidth: true; text: stat.modelData.value; font.pixelSize: 24; font.weight: Font.DemiBold }
                     Label { text: stat.modelData.label; color: Theme.muted }
                 }
             }
@@ -66,18 +68,33 @@ Page {
         Layout.fillWidth: true
         title: "Per day"
         hint: "Purple is focus work"
-        Row {
+        Item {
             id: trend
+            readonly property int gutter: 30
             readonly property var points: root.overview?.dailyTrend ?? []
             readonly property real longest: Math.max(3600, ...points.map(point => point.totalSeconds))
+            readonly property int hourStep: longest > 28800 ? 4 : longest > 14400 ? 2 : 1
             Layout.fillWidth: true
             Layout.preferredHeight: 150
+            Repeater {
+                model: Math.floor(trend.longest / 3600 / trend.hourStep) + 1
+                Item {
+                    id: hourLine
+                    required property int index
+                    width: trend.width
+                    y: trend.height * (1 - index * trend.hourStep * 3600 / trend.longest)
+                    Rectangle { x: trend.gutter; width: parent.width - x; height: 1; color: Theme.border }
+                    Label { anchors.verticalCenter: parent.top; text: hourLine.index * trend.hourStep + "h"; color: Theme.muted; font.pixelSize: Theme.small }
+                }
+            }
             Repeater {
                 model: trend.points
                 Item {
                     id: point
                     required property var modelData
-                    width: trend.width / trend.points.length
+                    required property int index
+                    x: trend.gutter + index * width
+                    width: (trend.width - trend.gutter) / trend.points.length
                     height: trend.height
                     HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: { Session.date = point.modelData.date; Session.show("today") } }
@@ -106,7 +123,7 @@ Page {
         }
         RowLayout {
             Layout.fillWidth: true
-            Label { Layout.fillWidth: true; text: Format.shortDate(root.from); color: Theme.muted; font.pixelSize: Theme.small }
+            Label { Layout.leftMargin: trend.gutter; Layout.fillWidth: true; text: Format.shortDate(root.from); color: Theme.muted; font.pixelSize: Theme.small }
             Label { text: "Today"; color: Theme.muted; font.pixelSize: Theme.small }
         }
     }

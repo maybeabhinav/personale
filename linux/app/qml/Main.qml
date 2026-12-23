@@ -165,8 +165,15 @@ T.ApplicationWindow {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 focus: true
+                visible: !unreachable.visible
                 opacity: Api.online ? 1 : 0.55
                 source: win.page.charAt(0).toUpperCase() + win.page.slice(1) + "Page.qml"
+            }
+            EmptyState {
+                id: unreachable
+                visible: !Api.online && !!win.view?.isBlank
+                title: "Your time cannot be shown yet"
+                detail: "This page loads by itself when the server answers."
             }
             StatusBar { Layout.fillWidth: true }
         }
