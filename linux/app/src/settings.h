@@ -15,6 +15,8 @@ class Settings : public QObject {
     Q_PROPERTY(bool remoteWork READ remoteWork WRITE setRemoteWork NOTIFY trackerSettingsChanged)
     Q_PROPERTY(int remoteGapMinutes READ remoteGapMinutes WRITE setRemoteGapMinutes NOTIFY trackerSettingsChanged)
     Q_PROPERTY(QStringList ignoredApps READ ignoredApps WRITE setIgnoredApps NOTIFY trackerSettingsChanged)
+    Q_PROPERTY(QString problem READ problem NOTIFY problemChanged)
+    Q_PROPERTY(QString path READ path CONSTANT)
     Q_PROPERTY(QString serverUrl READ serverUrl WRITE setServerUrl NOTIFY serverUrlChanged)
 
 public:
@@ -28,26 +30,34 @@ public:
     int remoteGapMinutes() const { return number("remoteGapMinutes", 10, 1, 60); }
     QStringList ignoredApps() const { return m_values.value("ignoredApps").toStringList(); }
     QString serverUrl() const;
+    QString problem() const { return m_problem; }
+    QString path() const { return m_path; }
 
-    void setDayStartHour(int value) { set("dayStartHour", value, &Settings::changed); }
-    void setTargetHours(int value) { set("targetHours", value, &Settings::changed); }
-    void setFocusMinutes(int value) { set("focusMinutes", value, &Settings::changed); }
-    void setIdleMinutes(int value) { set("idleMinutes", value, &Settings::trackerSettingsChanged); }
-    void setRemoteWork(bool value) { set("remoteWork", value, &Settings::trackerSettingsChanged); }
-    void setRemoteGapMinutes(int value) { set("remoteGapMinutes", value, &Settings::trackerSettingsChanged); }
-    void setIgnoredApps(const QStringList &value) { set("ignoredApps", value, &Settings::trackerSettingsChanged); }
-    void setServerUrl(const QString &value) { set("serverUrl", value.trimmed(), &Settings::serverUrlChanged); }
+    Q_INVOKABLE void reload();
+
+    void setDayStartHour(int value) { set("dayStartHour", value); }
+    void setTargetHours(int value) { set("targetHours", value); }
+    void setFocusMinutes(int value) { set("focusMinutes", value); }
+    void setIdleMinutes(int value) { set("idleMinutes", value); }
+    void setRemoteWork(bool value) { set("remoteWork", value); }
+    void setRemoteGapMinutes(int value) { set("remoteGapMinutes", value); }
+    void setIgnoredApps(const QStringList &value) { set("ignoredApps", value); }
+    void setServerUrl(const QString &value) { set("serverUrl", value.trimmed()); }
 
 signals:
     void changed();
     void trackerSettingsChanged();
     void serverUrlChanged();
+    void problemChanged();
     void saveFailed(const QString &message);
 
 private:
     int number(const QString &key, int fallback, int low, int high) const;
-    void set(const QString &key, const QVariant &value, void (Settings::*notify)());
+    void set(const QString &key, const QVariant &value);
+    bool load();
+    void announce();
 
     QString m_path;
+    QString m_problem;
     QVariantMap m_values;
 };

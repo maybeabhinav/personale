@@ -35,6 +35,7 @@ public:
     QList<Request> writes;
     QDateTime focusStartedAt;
     QByteArray reviewKey = "k";
+    QByteArray newItem;
     QJsonArray rules{QJsonObject{{"id", 1}, {"client", "Globex"}, {"keyword", "globex"}}};
 
     FakeServer() {
@@ -85,7 +86,7 @@ private:
         }
         if (path == "/api/clients/report")
             return R"({"totalSeconds":7200,"clients":[{"client":"Globex","project":null,"seconds":3600,"percent":50}],
-                "unmatchedSeconds":3600,"unmatched":[
+                "unmatchedSeconds":3600,"unmatched":[)" + newItem + R"(
                 {"app":"firefox","bundleId":"firefox","domain":null,"detail":"Q3 plan - Studio Northwind - 3 new items — Firefox","seconds":3000},
                 {"app":"foot","bundleId":"foot","domain":null,"detail":"notes","seconds":600}]})";
         if (path == "/api/clients/apps")
@@ -231,6 +232,73 @@ private slots:
         QVERIFY(file.open(QIODevice::ReadOnly));
         QCOMPARE(QJsonDocument::fromJson(file.readAll())["dayStartHour"].toInt(), 6);
         QVERIFY(evaluate("Session.day('/x')").toString().contains("dayStartHour=6"));
+    }
+
+    void aBrokenSettingsFileIsNeverOverwritten() {
+        const QByteArray broken = R"({"ignoredApps":["vault"],"dayStartHour":6,})";
+        QFile file(m_config.filePath("personale/settings.json"));
+        QVERIFY(file.open(QIODevice::WriteOnly) && file.write(broken) == broken.size());
+        file.close();
+        evaluate("Settings.focusMinutes = 50");
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QCOMPARE(file.readAll(), broken);
+        file.close();
+        QVERIFY(!evaluate("Settings.problem").toString().isEmpty());
+        QCOMPARE(evaluate("Settings.focusMinutes").toInt(), 25);
+
+        QVERIFY(file.open(QIODevice::WriteOnly) && file.write(R"({"ignoredApps":["vault"],"idleMinutes":null})") > 0);
+        file.close();
+        evaluate("Settings.focusMinutes = 50");
+        QVERIFY(evaluate("Settings.problem").toString().isEmpty());
+        QCOMPARE(evaluate("Settings.ignoredApps[0]").toString(), "vault");
+        QCOMPARE(evaluate("Settings.idleMinutes").toInt(), 3);
+        evaluate("Settings.focusMinutes = 25");
+        evaluate("Settings.ignoredApps = []");
+    }
+
+    void theSelectionFollowsItsItemWhenNewTimeArrives() {
+        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "today"));
+        QTRY_COMPARE(evaluate("list?.rows?.length ?? 0").toInt(), 2);
+        press(Qt::Key_J);
+        QCOMPARE(evaluate("item.detail").toString(), "notes");
+        m_server.newItem = R"({"app":"zed","bundleId":"zed","domain":null,"detail":"cart.ts","seconds":9000},)";
+        evaluate("Api.refresh()");
+        QTRY_COMPARE(evaluate("list.rows.length").toInt(), 3);
+        QCOMPARE(evaluate("item.detail").toString(), "notes");
+        m_server.newItem.clear();
+        evaluate("Api.refresh()");
+        QTRY_COMPARE(evaluate("list.rows.length").toInt(), 2);
+    }
+
+    void anActivityRowIsSelectedOnlyAfterTheUserMovesToIt() {
+        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "activity"));
+        QTRY_VERIFY(evaluate("list?.count > 0").toBool());
+        press(Qt::Key_1);
+        QTest::qWait(100);
+        QVERIFY(m_server.writes.isEmpty());
+        press(Qt::Key_J);
+        press(Qt::Key_J);
+        QTRY_COMPARE(evaluate("item?.detail").toString(), "notes");
+    }
+
+    void enterPressesTheFocusedControl() {
+        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "today"));
+        for (int i = 0; i < 4 && evaluate("focused?.label").toString() != "Clients"; ++i)
+            press(Qt::Key_Tab);
+        QCOMPARE(evaluate("focused?.label").toString(), "Clients");
+        press(Qt::Key_Return);
+        QTRY_COMPARE(m_window->property("page").toString(), "clients");
+    }
+
+    void undoReachesBackPastTheLastMessage() {
+        evaluate("Session.ignoreApp({ app: 'a', bundleId: 'a' }, true)");
+        evaluate("Session.ignoreApp({ app: 'b', bundleId: 'b' }, true)");
+        evaluate("Session.toast('Copied', undefined)");
+        QCOMPARE(evaluate("Settings.ignoredApps.length").toInt(), 2);
+        press(Qt::Key_Z, Qt::ControlModifier);
+        QCOMPARE(evaluate("Settings.ignoredApps.length").toInt(), 1);
+        press(Qt::Key_Z, Qt::ControlModifier);
+        QCOMPARE(evaluate("Settings.ignoredApps.length").toInt(), 0);
     }
 
     void typingInTheFilterDoesNotTriggerShortcuts() {

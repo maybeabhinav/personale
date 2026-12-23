@@ -4,7 +4,8 @@ import QtQuick.Templates as T
 T.Popup {
     id: root
     property var item: ({})
-    readonly property bool canExclude: !!item.bundleId && !item.domain
+    readonly property bool isBrowser: [item.category, Desktop.app(item.bundleId ?? "", item.app ?? "").category].includes("Browsing")
+    readonly property bool canExclude: !!item.bundleId && !item.domain && !isBrowser
     padding: 6
     width: 260
     height: column.implicitHeight + 12

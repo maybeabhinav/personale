@@ -5,6 +5,7 @@ Rectangle {
     property string message
     property bool isError: false
     property var undo
+    property var history: []
     visible: opacity > 0
     opacity: 0
     width: Math.min(row.implicitWidth + 28, (parent?.width ?? 0) - 40)
@@ -17,16 +18,18 @@ Rectangle {
     function show(text, undoAction, error) {
         message = text
         undo = undoAction
+        if (undoAction) history = [...history, { message: text, action: undoAction }].slice(-30)
         isError = error ?? false
         opacity = 1
         timer.restart()
     }
 
     function undoLast() {
-        if (opacity === 0 || !undo) return
-        const action = undo
-        hide()
-        action()
+        if (history.length === 0) { show("Nothing to undo", undefined); return }
+        const last = history[history.length - 1]
+        history = history.slice(0, -1)
+        show("Undone: " + last.message, undefined)
+        last.action()
     }
 
     function hide() { opacity = 0; undo = undefined }

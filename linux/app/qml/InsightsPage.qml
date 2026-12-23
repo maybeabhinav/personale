@@ -260,7 +260,7 @@ Page {
                 model: (root.overview?.topDistractions ?? []).slice(0, 6)
                 ItemRow {
                     required property var modelData
-                    item: ({ app: modelData.appName, bundleId: modelData.bundleId, category: modelData.category, seconds: modelData.totalSeconds })
+                    item: ({ app: modelData.appName, bundleId: modelData.bundleId, domain: modelData.domain ?? null, category: modelData.category, seconds: modelData.totalSeconds })
                     showsCategory: true
                     onActivated: Session.menuRequested(item)
                 }

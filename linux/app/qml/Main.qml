@@ -6,6 +6,7 @@ T.ApplicationWindow {
     id: win
     property string page: "today"
     readonly property bool typing: activeFocusItem instanceof TextInput || chooser.visible || assignDialog.visible || shortcuts.visible || menu.visible
+    readonly property var focused: activeFocusItem?.visualFocus ? activeFocusItem : null
     readonly property var view: loader.item
     readonly property var list: view?.list
     readonly property var item: list?.current ?? null
@@ -26,6 +27,7 @@ T.ApplicationWindow {
 
     function refresh() {
         Session.tick()
+        Settings.reload()
         Desktop.refresh()
         Api.refresh()
     }
@@ -142,7 +144,8 @@ T.ApplicationWindow {
     Shortcut { sequence: "T"; enabled: !win.typing; onActivated: Session.date = Session.today }
     Shortcut { sequences: ["J", "Down"]; enabled: !win.typing && !!win.list; onActivated: win.list.move(1) }
     Shortcut { sequences: ["K", "Up"]; enabled: !win.typing && !!win.list; onActivated: win.list.move(-1) }
-    Shortcut { sequence: "Return"; enabled: !win.typing && !!win.item; onActivated: assignDialog.show(win.item) }
+    Shortcut { sequence: "Return"; enabled: !!win.focused; onActivated: win.focused.click ? win.focused.click() : win.focused.popup.open() }
+    Shortcut { sequence: "Return"; enabled: !win.typing && !win.focused && !!win.item; onActivated: assignDialog.show(win.item) }
     Shortcut { sequence: "C"; enabled: !win.typing && !!win.item; onActivated: win.chooseClient(win.item) }
     Shortcut { sequence: "G"; enabled: !win.typing && !!win.item; onActivated: win.chooseCategory(win.item) }
     Shortcut { sequences: ["/", "Ctrl+F"]; enabled: !win.typing && !!win.view?.focusFilter; onActivated: win.view.focusFilter() }

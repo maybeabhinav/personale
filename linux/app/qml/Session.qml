@@ -152,14 +152,15 @@ Item {
         const what = item.domain ? "Titles of " + item.domain + " and of browser windows" : "Titles of " + appName(item)
         Api.send("PUT", "/api/tracking-rules/titles", Object.assign({ enabled: enabled }, target(item)), ok => {
             if (ok) session.toast(what + (enabled ? " are recorded again" : " are no longer recorded"),
-                () => session.recordTitles(item, !enabled))
+                () => Api.send("PUT", "/api/tracking-rules/titles", Object.assign({ enabled: !enabled }, target(item))))
         })
     }
 
     function ignoreApp(item, ignored) {
         const id = item.bundleId || item.app
+        const before = [...Settings.ignoredApps]
         Settings.ignoredApps = ignored ? [...Settings.ignoredApps, id] : Settings.ignoredApps.filter(other => other !== id)
         session.toast(ignored ? appName(item) + " is no longer recorded" : appName(item) + " is recorded again",
-            () => session.ignoreApp(item, !ignored))
+            () => Settings.ignoredApps = before)
     }
 }

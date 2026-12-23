@@ -7,6 +7,7 @@ Card {
     property int limit: 6
     property bool showsSmall: false
     property int index: 0
+    property string chosen
 
     readonly property var known: (report?.unmatched ?? []).filter(item => item.detail || item.domain)
     readonly property var large: known.filter(item => item.seconds >= 60)
@@ -18,7 +19,17 @@ Card {
     hint: report?.unmatchedSeconds ? Format.duration(report.unmatchedSeconds) : ""
     spacing: 2
 
-    function move(step) { index = Math.max(0, Math.min(rows.length - 1, index + step)) }
+    onRowsChanged: {
+        const at = rows.findIndex(row => keyOf(row) === chosen)
+        select(at >= 0 ? at : index)
+    }
+
+    function keyOf(row) { return row ? [row.app, row.domain, row.detail].join("\n") : "" }
+    function select(at) {
+        index = Math.max(0, Math.min(rows.length - 1, at))
+        chosen = keyOf(rows[index])
+    }
+    function move(step) { select(index + step) }
 
     actions: AppButton {
         visible: root.showsSmall
@@ -39,7 +50,7 @@ Card {
             tint: Theme.muted
             assignable: true
             current: root.index === index
-            onActivated: { root.index = index; Session.assignRequested(modelData) }
+            onActivated: { root.select(index); Session.assignRequested(modelData) }
         }
     }
     AppButton {

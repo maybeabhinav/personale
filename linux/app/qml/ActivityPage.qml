@@ -54,7 +54,7 @@ Item {
     Query { id: reviewsQuery; path: Session.day("/api/reviews") }
     Query { id: logQuery; path: Session.day("/api/stats/activity") }
     Query { id: appsQuery; path: Session.range("/api/clients/apps", Session.date, Session.date) }
-    Connections { target: Session; function onDateChanged() { root.selected = "" } }
+    Connections { target: Session; function onDateChanged() { root.selected = ""; logList.chosen = "" } }
 
     ColumnLayout {
         x: Math.round((root.width - width) / 2)
@@ -110,14 +110,26 @@ Item {
 
                 ListView {
                     id: logList
-                    property var saved: 0
+                    property string chosen
                     readonly property var current: currentItem?.item
-                    function move(step) { currentIndex = Math.max(0, Math.min(count - 1, currentIndex + step)) }
+                    function keyOf(entry) { return entry ? [entry.time, entry.appName, entry.detail].join("\n") : "" }
+                    function select(at) {
+                        currentIndex = Math.max(0, Math.min(count - 1, at))
+                        chosen = keyOf(root.log[currentIndex])
+                    }
+                    function move(step) { select(currentIndex + step) }
+                    function reload() {
+                        const top = contentY
+                        model = root.log
+                        currentIndex = chosen ? root.log.findIndex(entry => keyOf(entry) === chosen) : -1
+                        contentY = Math.max(0, Math.min(top, contentHeight - height))
+                    }
+                    Component.onCompleted: reload()
+                    Connections { target: root; function onLogChanged() { logList.reload() } }
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     Layout.minimumHeight: 120
                     clip: true
-                    model: root.log
                     reuseItems: true
                     boundsBehavior: Flickable.StopAtBounds
                     highlightMoveDuration: 0
@@ -133,10 +145,10 @@ Item {
                         width: ListView.view.width
                         height: 34
                         radius: Theme.controlRadius
-                        color: ListView.isCurrentItem && logList.activeFocus ? Theme.secondary : hover.hovered ? Theme.raised : "transparent"
+                        color: ListView.isCurrentItem ? Theme.secondary : hover.hovered ? Theme.raised : "transparent"
                         HoverHandler { id: hover }
-                        TapHandler { acceptedButtons: Qt.RightButton; enabled: !entry.isAway; onTapped: { logList.currentIndex = entry.index; Session.menuRequested(entry.item) } }
-                        TapHandler { onTapped: { logList.currentIndex = entry.index; logList.forceActiveFocus() } onDoubleTapped: if (!entry.isAway) Session.assignRequested(entry.item) }
+                        TapHandler { acceptedButtons: Qt.RightButton; enabled: !entry.isAway; onTapped: { logList.select(entry.index); Session.menuRequested(entry.item) } }
+                        TapHandler { onTapped: { logList.select(entry.index); logList.forceActiveFocus() } onDoubleTapped: if (!entry.isAway) Session.assignRequested(entry.item) }
                         RowLayout {
                             anchors.fill: parent
                             anchors.leftMargin: 8
