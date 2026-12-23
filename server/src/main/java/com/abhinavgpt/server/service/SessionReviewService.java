@@ -58,6 +58,20 @@ public class SessionReviewService {
         return out;
     }
 
+    /** The written title of each session of a day that has one. */
+    public Map<FocusSessionEntry, String> titles(LocalDate date, ZoneId zone, Instant now, int dayStartHour) {
+        Map<FocusSessionEntry, String> titles = new java.util.HashMap<>();
+        match(statsService.getFocusSessions(date, zone, now, dayStartHour), repo.findByBlockDate(date), date, dayStartHour)
+            .forEach((session, review) -> {
+                if (review.getTitle() != null && !review.getTitle().isBlank()) titles.put(session, review.getTitle());
+            });
+        return titles;
+    }
+
+    public java.util.Set<LocalDate> titledDates(LocalDate from, LocalDate to) {
+        return new java.util.HashSet<>(repo.findTitledDates(from, to));
+    }
+
     public SessionReviewResponse update(String key, SessionReviewUpdateRequest req,
                                          LocalDate date, ZoneId zone, Instant now,
                                          int dayStartHour) {

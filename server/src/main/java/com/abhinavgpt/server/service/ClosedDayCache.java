@@ -30,7 +30,7 @@ import java.util.function.Supplier;
 public class ClosedDayCache {
 
     private static final int MAX_ENTRIES = 4_000;
-    private static final int DAYS_PER_READ = 31;
+    static final int DAYS_PER_READ = 31;
     private static final Set<String> WITHOUT_THRESHOLDS = Set.of("activities", "range");
     private static final Set<Class<?>> TIMED = Set.of(
         AppSession.class, BrowserEvent.class, TitleEvent.class, ClientBlock.class,

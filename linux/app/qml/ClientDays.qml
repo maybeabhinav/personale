@@ -48,6 +48,20 @@ Card {
         path: Session.range("/api/clients/days", root.from, root.to)
     }
 
+    Legend {
+        visible: root.client === "" && entries.length > 1
+        entries: {
+            const sums = {}
+            for (const bar of root.bars)
+                for (const [name, seconds] of Object.entries(bar.parts))
+                    sums[name] = (sums[name] ?? 0) + seconds
+            return Object.entries(sums).sort((a, b) => b[1] - a[1]).map(([name, seconds]) => ({
+                        name: name,
+                        color: Session.clientColor(name),
+                        seconds: seconds
+                    }))
+        }
+    }
     Item {
         id: area
         readonly property int gutter: 34

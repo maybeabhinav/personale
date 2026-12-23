@@ -155,6 +155,21 @@ public class ActivityTimeService {
             });
     }
 
+    Map<LocalDate, List<Span>> spansPerDay(LocalDate from, LocalDate to, ZoneId zone, Instant now, int dayStartHour) {
+        Map<LocalDate, List<Span>> days = new HashMap<>();
+        for (LocalDate first = from; !first.isAfter(to); first = first.plusDays(ClosedDayCache.DAYS_PER_READ)) {
+            LocalDate next = first.plusDays(ClosedDayCache.DAYS_PER_READ);
+            LocalDate end = next.isAfter(to) ? to.plusDays(1) : next;
+            Recorded recorded = load(startOf(first, zone, dayStartHour), startOf(end, zone, dayStartHour));
+            first.datesUntil(end).forEach(date -> {
+                Instant start = startOf(date, zone, dayStartHour);
+                Instant stop = startOf(date.plusDays(1), zone, dayStartHour);
+                days.put(date, spans(recorded.during(start, stop), start, stop, now));
+            });
+        }
+        return days;
+    }
+
     static Instant startOf(LocalDate date, ZoneId zone, int dayStartHour) {
         return date.atStartOfDay(zone).plusHours(dayStartHour).toInstant();
     }

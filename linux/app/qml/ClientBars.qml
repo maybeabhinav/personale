@@ -7,6 +7,11 @@ Card {
     required property var report
     property string selected
     property bool monthly: false
+    property string from
+    property string to
+    function clientSeconds(client) {
+        return (report?.clients ?? []).filter(entry => entry.client === client).reduce((sum, entry) => sum + entry.seconds, 0)
+    }
     property var project
     signal picked(string client, string project)
     readonly property var rows: {
@@ -68,6 +73,12 @@ Card {
                     Layout.leftMargin: 8
                     Layout.rightMargin: 8
                     spacing: 12
+                    Icon {
+                        visible: root.from !== "" && !!Session.coveringPeriod(entry.modelData.client, entry.modelData.project, root.from, root.to)
+                        name: "circle-check"
+                        size: 14
+                        color: Theme.success
+                    }
                     Label {
                         Layout.fillWidth: true
                         text: entry.modelData.name
@@ -90,10 +101,11 @@ Card {
                         color: Theme.soft
                     }
                     Label {
-                        readonly property real wanted: root.monthly && !entry.modelData.project ? Session.profileOf(entry.modelData.client).monthlyHours ?? 0 : 0
+                        readonly property real wanted: root.monthly && root.rows.find(row => row.client === entry.modelData.client)?.project === entry.modelData.project ? Session.profileOf(entry.modelData.client).monthlyHours ?? 0 : 0
+                        readonly property real used: root.clientSeconds(entry.modelData.client)
                         visible: wanted > 0
-                        text: "of " + wanted + "h"
-                        color: entry.modelData.seconds > wanted * 3600 ? Theme.warning : Theme.muted
+                        text: (used > entry.modelData.seconds ? "all " + Format.duration(used) + " " : "") + "of " + wanted + "h, " + Format.percent(used, wanted * 3600)
+                        color: used > wanted * 3600 ? Theme.destructive : used > wanted * 2880 ? Theme.warning : Theme.muted
                     }
                 }
                 Bar {

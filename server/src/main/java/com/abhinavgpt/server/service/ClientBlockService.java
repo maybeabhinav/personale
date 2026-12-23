@@ -6,6 +6,7 @@ import com.abhinavgpt.server.entity.ClientBlock;
 import com.abhinavgpt.server.repository.AppSessionRepository;
 import com.abhinavgpt.server.repository.BilledPeriodRepository;
 import com.abhinavgpt.server.repository.ClientBlockRepository;
+import com.abhinavgpt.server.repository.ClientNameRepository;
 import com.abhinavgpt.server.repository.ClientProfileRepository;
 import com.abhinavgpt.server.repository.ClientRuleRepository;
 import com.abhinavgpt.server.repository.TimesheetNoteRepository;
@@ -32,9 +33,11 @@ public class ClientBlockService {
     private final BilledPeriodRepository billed;
     private final ClientProfileRepository profiles;
     private final TimesheetNoteRepository notes;
+    private final ClientNameRepository names;
 
     public ClientBlockService(AppSessionRepository sessions, ClientBlockRepository blocks, ClientRuleRepository rules, BilledPeriodRepository billed,
-                              ClientProfileRepository profiles, TimesheetNoteRepository notes) {
+                              ClientProfileRepository profiles, TimesheetNoteRepository notes, ClientNameRepository names) {
+        this.names = names;
         this.notes = notes;
         this.sessions = sessions;
         this.billed = billed;
@@ -69,13 +72,14 @@ public class ClientBlockService {
         String name = to.strip();
         if (ClientNames.isReserved(name)) throw new ResponseStatusException(HttpStatus.CONFLICT, name + " is reserved");
         boolean isTaken = !name.equalsIgnoreCase(from)
-            && (rules.findAllSorted().stream().anyMatch(rule -> rule.client().equalsIgnoreCase(name)) || blocks.existsByClientIgnoreCase(name));
+            && names.findAll().stream().anyMatch(known -> known.equalsIgnoreCase(name));
         if (isTaken) throw new ResponseStatusException(HttpStatus.CONFLICT, name + " already exists");
         rules.renameClient(from, name);
         blocks.findByClient(from).forEach(block ->
             blocks.save(new ClientBlock(block.id(), block.startedAt(), block.endedAt(), name, block.project(), block.billedId())));
         billed.findByClient(from).forEach(period -> billed.save(period.named(name)));
         notes.rename(from, name);
+        names.renameFocusSessions(from, name);
         profiles.rename(from, name);
     }
 

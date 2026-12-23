@@ -77,13 +77,14 @@ T.ApplicationWindow {
 
     function markRow(step) {
         const marks = list.marks
+        const row = () => list.markable ?? item
         if (step === 0) {
-            marks.toggle(item)
+            marks.toggle(row())
             return
         }
-        marks.set(item, true)
+        marks.set(row(), true)
         list.step(step)
-        marks.set(item, true)
+        marks.set(row(), true)
     }
 
     function moveRow(step) {
@@ -118,7 +119,8 @@ T.ApplicationWindow {
             options: [...Session.activeClients.map(name => ({
                             label: name,
                             value: name,
-                            color: Session.clientColor(name)
+                            color: Session.clientColor(name),
+                            detail: !marked && name === item.client ? "Now" : ""
                         })),
                 {
                     label: Session.label(Session.internalClient),
@@ -344,6 +346,9 @@ T.ApplicationWindow {
         function onTimesheetRequested(client, project, from, to, period) {
             timesheet.show(client, project, from, to, period)
         }
+        function onRangeAdded(from, to) {
+            breakDialog.addAt(from, to)
+        }
         function onTimeRequested() {
             breakDialog.add()
         }
@@ -419,29 +424,29 @@ T.ApplicationWindow {
             required property int index
             Shortcut {
                 sequence: String(index + 1)
-                enabled: !win.typing && !!win.item && index < Session.quickClients.length
+                enabled: !win.typing && (!!win.item || !!win.list?.marks?.items.length) && index < Session.quickClients.length
                 onActivated: win.assign(Session.quickClients[index])
             }
         }
     }
     Shortcut {
         sequence: "0"
-        enabled: !win.typing && (!!win.item || !!win.view?.finish)
-        onActivated: win.item ? win.assign(Session.internalClient) : win.view.finish()
+        enabled: !win.typing && (!!win.item || !!win.list?.marks?.items.length || !!win.view?.finish)
+        onActivated: win.item || win.list?.marks?.items.length ? win.assign(Session.internalClient) : win.view.finish()
     }
     Shortcut {
         sequence: "X"
-        enabled: !win.typing && !!win.item && !!win.list.marks
+        enabled: !win.typing && !!win.list?.marks && !!(win.list.markable ?? win.item)
         onActivated: win.markRow(0)
     }
     Shortcut {
         sequences: ["Shift+J", "Shift+Down"]
-        enabled: !win.typing && !!win.item && !!win.list.marks
+        enabled: !win.typing && !!win.list?.marks && !!(win.list.markable ?? win.item)
         onActivated: win.markRow(1)
     }
     Shortcut {
         sequences: ["Shift+K", "Shift+Up"]
-        enabled: !win.typing && !!win.item && !!win.list.marks
+        enabled: !win.typing && !!win.list?.marks && !!(win.list.markable ?? win.item)
         onActivated: win.markRow(-1)
     }
     Shortcut {

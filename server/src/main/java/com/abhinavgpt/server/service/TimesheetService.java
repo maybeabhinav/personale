@@ -1,7 +1,6 @@
 package com.abhinavgpt.server.service;
 
 import com.abhinavgpt.server.dto.FocusSessionEntry;
-import com.abhinavgpt.server.dto.SessionReviewResponse;
 import com.abhinavgpt.server.dto.TimesheetNote;
 import com.abhinavgpt.server.dto.TimesheetRow;
 import com.abhinavgpt.server.entity.ClientRule;
@@ -37,16 +36,14 @@ public class TimesheetService {
 
     private final ActivityTimeService activities;
     private final ClientRuleRepository rules;
-    private final StatsService stats;
     private final SessionReviewService reviews;
     private final TimesheetNoteRepository notes;
 
-    public TimesheetService(ActivityTimeService activities, ClientRuleRepository rules, StatsService stats,
+    public TimesheetService(ActivityTimeService activities, ClientRuleRepository rules,
                             SessionReviewService reviews, TimesheetNoteRepository notes) {
         this.notes = notes;
         this.activities = activities;
         this.rules = rules;
-        this.stats = stats;
         this.reviews = reviews;
     }
 
@@ -55,15 +52,17 @@ public class TimesheetService {
         Map<String, String> written = new HashMap<>();
         notes.find(client, from, to).forEach(note -> written.put(note.date() + note.project(), note.note()));
         ClientMatcher matcher = new ClientMatcher(rules.findAllSorted());
+        Set<LocalDate> titled = reviews.titledDates(from, to);
+        Map<LocalDate, List<Span>> days = activities.spansPerDay(from, to, zone, now, dayStartHour);
         return from.datesUntil(to.plusDays(1)).flatMap(date -> {
             Map<String, List<Span>> projects = new TreeMap<>();
-            for (Span span : activities.spans(date, zone, now, dayStartHour)) {
+            for (Span span : days.get(date)) {
                 Optional<ClientRule> owner = ClientReportService.ownerOf(span.activity(), matcher).filter(rule -> rule.client().equals(client)
                     && (wanted == null || wanted.equals(Objects.requireNonNullElse(rule.project(), ""))));
                 owner.ifPresent(rule -> projects.computeIfAbsent(Objects.requireNonNullElse(rule.project(), ""), key -> new ArrayList<>()).add(span));
             }
             if (projects.isEmpty()) return java.util.stream.Stream.empty();
-            Map<FocusSessionEntry, String> titles = sessionTitles(date, zone, now, dayStartHour);
+            Map<FocusSessionEntry, String> titles = titled.contains(date) ? reviews.titles(date, zone, now, dayStartHour) : Map.of();
             return projects.entrySet().stream().map(project -> new TimesheetRow(date.toString(),
                 project.getKey().isEmpty() ? null : project.getKey(),
                 project.getValue().stream().mapToLong(span -> Duration.between(span.from(), span.to()).toMillis()).sum() / 1000,
@@ -79,20 +78,6 @@ public class TimesheetService {
         TimesheetNote note = new TimesheetNote(request.client(), Objects.requireNonNullElse(request.project(), ""), request.date(), text);
         if (text.isEmpty()) notes.delete(note);
         else notes.save(note);
-    }
-
-    private Map<FocusSessionEntry, String> sessionTitles(LocalDate date, ZoneId zone, Instant now, int dayStartHour) {
-        Map<String, String> byTime = new HashMap<>();
-        for (SessionReviewResponse review : reviews.listForDate(date, zone, now, dayStartHour, null)) {
-            if (review.title() != null && !review.title().isBlank()) byTime.put(review.startTime() + review.endTime(), review.title());
-        }
-        Map<FocusSessionEntry, String> titles = new HashMap<>();
-        if (byTime.isEmpty()) return titles;
-        for (FocusSessionEntry session : stats.getFocusSessions(date, zone, now, dayStartHour)) {
-            String title = byTime.get(session.startTime() + session.endTime());
-            if (title != null) titles.put(session, title);
-        }
-        return titles;
     }
 
     private static List<String> describe(List<Span> spans, Map<FocusSessionEntry, String> titles) {

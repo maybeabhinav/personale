@@ -133,10 +133,10 @@ class RealServerTest(unittest.TestCase):
         self.undo("today", "G Down Return")
 
     def test_a_rule_edit(self):
-        self.undo("clients", "/ Tab Tab Tab Return x Return")
+        self.undo("clients", "/ Tab Tab Tab Tab Return x Return")
 
     def test_a_client_name(self):
-        self.undo("clients", "/ Tab Tab Return n e w Return")
+        self.undo("clients", "/ Tab Tab Tab Return n e w Return")
 
     def test_not_client_work(self):
         self.undo("today", "0")
@@ -146,6 +146,19 @@ class RealServerTest(unittest.TestCase):
 
     def test_added_time(self):
         self.undo("activity", "N c a l l Tab g l o b e x Return")
+
+    def test_only_this_day_in_the_review(self):
+        self.undo("review", "Tab Tab Tab Right 1")
+
+    def test_a_focus_session_gives_its_open_time(self):
+        stamp = lambda: datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+        self.request("POST", "/api/events", {"appName": "paint", "bundleId": "paint", "windowTitle": "sketch", "timestamp": stamp()})
+        self.request("POST", "/api/pomodoro/start", {"goal": "Draw", "targetSeconds": 1500, "client": "Globex"})
+        time.sleep(2)
+        self.press("focus", "Ctrl+Return F5 F5")
+        self.request("POST", "/api/events/close", {"timestamp": stamp()})
+        rows = [row for row in self.get(f"/api/clients/log?date={TODAY}") if row["app"] == "paint"]
+        self.assertIn("Globex", [row["client"] for row in rows])
 
     def test_one_block_of_time(self):
         row = next(row for row in self.get(f"/api/clients/log?date={TODAY}") if row["client"] == "Globex")

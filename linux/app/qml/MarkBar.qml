@@ -36,6 +36,12 @@ Flow {
     AppButton {
         implicitHeight: 26
         font.pixelSize: Theme.small
+        text: "C  Other…"
+        onClicked: Session.clientRequested(root.marks.items[0])
+    }
+    AppButton {
+        implicitHeight: 26
+        font.pixelSize: Theme.small
         quiet: true
         text: "Clear"
         hint: "Esc"

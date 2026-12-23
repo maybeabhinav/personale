@@ -258,6 +258,8 @@ Page {
                 selected: work.client
                 project: work.project
                 monthly: root.span === "month"
+                from: root.from
+                to: root.to
                 onPicked: (client, project) => work.show(client, project)
             }
             OpenHours {
@@ -296,6 +298,13 @@ Page {
                     implicitWidth: Math.min(180, root.width * 0.3)
                     implicitHeight: 28
                     Accessible.name: "Filter rules"
+                },
+                AppButton {
+                    text: "Add client"
+                    quiet: true
+                    visible: root.width > 640
+                    implicitHeight: 28
+                    onClicked: Session.profileRequested("")
                 },
                 AppButton {
                     text: "Add rule"

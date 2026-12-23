@@ -159,7 +159,7 @@ public class ClientReportService {
 
     public List<ActivitySpan> log(LocalDate date, ZoneId zone, Instant now, int dayStartHour) {
         ClientMatcher matcher = new ClientMatcher(rules.findAllSorted());
-        Map<Activity, String> owners = new HashMap<>();
+        Map<Activity, Optional<ClientRule>> owners = new HashMap<>();
         List<LogRow> joined = new ArrayList<>();
         for (Span span : activities.dayWithBreaks(date, zone, now, dayStartHour)) {
             LogRow row = joined.isEmpty() ? null : joined.getLast();
@@ -176,11 +176,10 @@ public class ClientReportService {
             Span span = row.span();
             Activity a = span.activity();
             long seconds = row.millis() / 1000;
-            if (a == null) return new ActivitySpan(time.format(span.from()), span.from(), span.to(), true, null, null, null, null, null, null, false, span.sessionId(), seconds);
-            String client = owners.computeIfAbsent(a, key ->
-                ownerOf(key, matcher).map(ClientRule::client).orElse(""));
+            if (a == null) return new ActivitySpan(time.format(span.from()), span.from(), span.to(), true, null, null, null, null, null, null, null, false, span.sessionId(), seconds);
+            Optional<ClientRule> owner = owners.computeIfAbsent(a, key -> ownerOf(key, matcher));
             return new ActivitySpan(time.format(span.from()), span.from(), span.to(), false, a.appName(), a.bundleId(), a.domain(), a.detail(),
-                activities.categoryOf(a), client.isEmpty() ? null : client, a.client() != null,
+                activities.categoryOf(a), owner.map(ClientRule::client).orElse(null), owner.map(ClientRule::project).orElse(null), a.client() != null,
                 BreakService.OFFLINE_ID.equals(a.bundleId()) ? span.sessionId() : null, seconds);
         }).toList();
     }
@@ -188,7 +187,7 @@ public class ClientReportService {
     private static boolean sameRow(Activity a, Activity b) {
         if (a == null || b == null) return false;
         return Objects.equals(a.bundleId(), b.bundleId()) && Objects.equals(a.appName(), b.appName())
-            && Objects.equals(a.detail(), b.detail()) && Objects.equals(a.client(), b.client())
+            && Objects.equals(a.detail(), b.detail()) && Objects.equals(a.client(), b.client()) && Objects.equals(a.project(), b.project())
             && !BreakService.OFFLINE_ID.equals(a.bundleId());
     }
 

@@ -14,13 +14,21 @@ Dialog {
         root.entry = entry
         what.text = entry.detail ?? ""
         clientField.text = entry.client ? Session.label(entry.client) : ""
-        projectField.text = ""
+        projectField.text = entry.project ?? ""
         fromField.text = timeOf(entry.from)
         toField.text = timeOf(entry.to)
         problem.text = ""
         isPartlyTaken = false
         open()
         what.forceActiveFocus()
+    }
+
+    function addAt(from, to) {
+        show({
+            from: from,
+            to: to
+        })
+        dateField.text = Session.date
     }
 
     function add() {
@@ -123,6 +131,7 @@ Dialog {
         }
         Field {
             id: projectField
+            placeholderText: Session.projectsOf(root.client).join(", ")
             Layout.fillWidth: true
             Accessible.name: "Project"
             onAccepted: root.save()

@@ -7,6 +7,19 @@ Timeline {
     property var log: []
     isToday: Session.date === Session.today
     blocks: byClient ? clientBlocks() : sessions
+    readonly property var legend: {
+        if (!byClient)
+            return []
+        const sums = {}
+        for (const entry of log)
+            if (!entry.away)
+                sums[entry.client ?? ""] = (sums[entry.client ?? ""] ?? 0) + entry.seconds
+        return Object.entries(sums).sort((a, b) => b[1] - a[1]).map(([client, seconds]) => ({
+                    name: Session.label(client) || "No client",
+                    color: client ? Session.clientColor(client) : Theme.strongBorder,
+                    seconds: seconds
+                }))
+    }
 
     function clientBlocks() {
         const blocks = []

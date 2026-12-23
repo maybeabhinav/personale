@@ -142,9 +142,11 @@ The backend listens on 127.0.0.1 only, because the API has no login. Set `PERSON
 - `GET /api/clients/search?text=&from=&to=` — Recorded activities that contain all words, with the last day of each
 - `GET /api/clients/current` — What is recorded now, and for which client
 - `GET /api/clients/timesheet?client=&from=&to=` — Time per day and project, with descriptions
-- `GET /api/clients/billed` — Billed periods. `POST` fixes the hours of a client in a period, `DELETE /api/clients/billed/{id}` reopens it.
+- `GET /api/clients/billed` — Billed periods. `POST` fixes the hours of a client in a period, `DELETE /api/clients/billed/{id}` reopens it, and `POST /api/clients/billed/{id}/restore` fixes the same hours again. Both can hold one project.
+- `PUT /api/clients/timesheet/note` — Replace the description of one day and project
+- `GET /api/clients/names` — All known clients
 - `POST /api/clients/entries` — Add time that no device recorded. It fills only free time. `POST /api/clients/entries/undo` takes the answer back.
-- `GET /api/clients/profiles` — Hourly rate, hours per month and archive state. `PUT` changes one.
+- `GET /api/clients/profiles` — Hourly rate, hours per month, billing address and archive state. `PUT` changes one.
 - `POST /api/pomodoro/{id}/extend?minutes=` — Make the running focus session longer
 - `GET /api/events/browsers` — The last page of each browser extension
 - `GET /api/backup` — The last backup. `POST` makes one now.

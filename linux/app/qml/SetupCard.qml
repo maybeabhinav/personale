@@ -4,7 +4,9 @@ import QtQuick.Layouts
 Card {
     id: root
     required property bool hasTime
-    readonly property var names: namesField.text.split(",").map(name => name.trim()).filter(name => name.length >= 2)
+    property var items: []
+    readonly property var suggestions: [...new Set(items.map(item => Session.keywords(item)[0]).filter(word => word && word.length <= 30))].filter(word => !names.includes(word)).slice(0, 6)
+    readonly property var names: namesField.text.split(",").map(name => name.trim()).filter(name => name.length >= 2 && Session.clientNamed(name) !== Session.internalClient)
     readonly property var steps: [
         {
             done: Api.online && (Desktop.trackerRunning || !Desktop.installed),
@@ -113,6 +115,28 @@ Card {
                 primary: true
                 enabled: Api.online && root.names.length > 0
                 onClicked: Session.addClients(root.names)
+            }
+        }
+        Flow {
+            visible: root.suggestions.length > 0
+            Layout.fillWidth: true
+            spacing: 6
+            Label {
+                height: 26
+                verticalAlignment: Text.AlignVCenter
+                text: "From your recorded time:"
+                color: Theme.muted
+                font.pixelSize: Theme.small
+            }
+            Repeater {
+                model: root.suggestions
+                AppButton {
+                    required property string modelData
+                    text: modelData
+                    implicitHeight: 26
+                    font.pixelSize: Theme.small
+                    onClicked: namesField.text = [...root.names, modelData].join(", ")
+                }
             }
         }
     }

@@ -320,7 +320,13 @@ Page {
         spacing: 16
         SettingRow {
             label: "Backup"
-            help: !backup.data ? "" : (backup.data.lastAt ? "Last " + Qt.formatDateTime(new Date(backup.data.lastAt), "d MMM, HH:mm") : "No backup yet") + (backup.data.daily ? ", daily" : "") + ", in " + backup.data.folder
+            help: !backup.data ? "" : (backup.data.lastAt ? "Last " + Qt.formatDateTime(new Date(backup.data.lastAt), "d MMM, HH:mm") : "No backup yet") + (backup.data.count ? ", " + Format.plural(backup.data.count, "copy", "copies") : "") + (backup.data.daily ? ", daily" : "") + ", in " + backup.data.folder
+            AppButton {
+                visible: (backup.data?.files ?? backup.data?.count ?? 0) > 0
+                text: "Open folder"
+                quiet: true
+                onClicked: Desktop.openUrl("file://" + backup.data.folder)
+            }
             AppButton {
                 text: root.backingUp ? "Backing up…" : "Back up now"
                 enabled: Api.online && !root.backingUp

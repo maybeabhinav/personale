@@ -8,6 +8,16 @@ Item {
     property bool isToday: false
     property int current: 0
     signal picked(var block)
+    property bool draggable: false
+    signal dragged(real from, real to)
+
+    function hourAt(x) {
+        return Math.round((first + Math.max(0, Math.min(width, x)) / width * (last - first)) * 12) / 12
+    }
+    function timeAt(hour) {
+        const minutes = Math.round((hour + dayStart) * 60)
+        return String(Math.floor(minutes / 60) % 24).padStart(2, "0") + ":" + String(minutes % 60).padStart(2, "0")
+    }
 
     function move(step) {
         const next = Math.max(0, Math.min(spans.length - 1, current + step))
@@ -106,6 +116,37 @@ Item {
                 delay: 100
                 text: span.summary + (span.name ? "\n" + span.name : "")
             }
+        }
+    }
+    DragHandler {
+        id: drag
+        property real from
+        property real to
+        enabled: root.draggable
+        target: null
+        yAxis.enabled: false
+        onActiveChanged: {
+            if (active)
+                from = to = root.hourAt(centroid.pressPosition.x)
+            else if (from !== to)
+                root.dragged(Math.min(from, to), Math.max(from, to))
+        }
+        onCentroidChanged: if (active)
+            to = root.hourAt(centroid.position.x)
+    }
+    Rectangle {
+        id: range
+        visible: drag.active
+        x: root.at(Math.min(drag.from, drag.to))
+        width: root.at(Math.max(drag.from, drag.to)) - x
+        height: 36
+        radius: 3
+        color: Theme.fade(Theme.text, 0.25)
+        border.color: Theme.text
+        Hint {
+            visible: drag.active
+            delay: 0
+            text: root.timeAt(Math.min(drag.from, drag.to)) + " – " + root.timeAt(Math.max(drag.from, drag.to))
         }
     }
     Rectangle {

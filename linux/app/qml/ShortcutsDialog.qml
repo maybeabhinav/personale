@@ -3,28 +3,66 @@ import QtQuick.Layouts
 
 Dialog {
     id: root
+    width: Math.min(720, parent.width - 32)
+    readonly property var groups: [
+        {
+            title: "Go",
+            keys: [["Ctrl K", "Search everything"], ["Ctrl 1 – 5", "Go to a page"], ["Ctrl ,", "Settings"], ["← →", "Earlier, later"], ["T", "Today"], ["/", "Filter"], ["PgUp PgDn", "Scroll"], ["Esc", "Close or go back"], ["Ctrl Q", "Quit"]]
+        },
+        {
+            title: "Assign",
+            keys: [["J K", "Move in the list"], ["Enter", "Assign the selected row"], ["1 – 9", "To client 1 to 9"], ["0", "Not client work"], ["C", "Choose a client"], ["G", "Change the category"], ["M", "Menu of the row"], ["X", "Select several rows"], ["Shift J K", "Select the next rows"]]
+        },
+        {
+            title: "Time",
+            keys: [["N", "Add time"], ["R", "Review the day"], ["S", "Skip in the review"], ["Ctrl Enter", "Start or end focus"]]
+        },
+        {
+            title: "Undo",
+            keys: [["Ctrl Z", "Undo, up to 30 changes"]]
+        }
+    ]
     Label {
         text: "Keyboard shortcuts"
         font.pixelSize: 15
         font.weight: Font.DemiBold
     }
-    Repeater {
-        model: [["Ctrl K", "Search clients, pages, dates"], ["Ctrl 1 – 5", "Go to a page"], ["Ctrl ,", "Settings"], ["← →", "Earlier, later"], ["T", "Today"], ["J K", "Move in the list"], ["Enter", "Assign the selected row"], ["1 – 9", "Assign it to client 1 to 9"], ["0", "It is not client work"], ["X", "Select several rows, also Shift J K"], ["C", "Choose a client"], ["G", "Change its category"], ["N", "Add time"], ["R", "Review the day"], ["S", "Skip an item in the review"], ["M", "Menu of the selected row"], ["Esc", "Close a session or a client"], ["/", "Filter"], ["Ctrl Z", "Undo the last change"], ["Ctrl Enter", "Start or end focus"], ["Ctrl Q", "Quit"]]
-        RowLayout {
-            id: line
-            required property var modelData
-            Layout.fillWidth: true
-            Layout.topMargin: -6
-            Label {
-                Layout.preferredWidth: 110
-                text: line.modelData[0]
-                color: Theme.soft
-                font.weight: Font.Medium
-            }
-            Label {
+    GridLayout {
+        Layout.fillWidth: true
+        columns: root.width > 560 ? 2 : 1
+        columnSpacing: 32
+        rowSpacing: 20
+        uniformCellWidths: true
+        Repeater {
+            model: root.groups
+            ColumnLayout {
+                id: group
+                required property var modelData
                 Layout.fillWidth: true
-                text: line.modelData[1]
-                color: Theme.muted
+                Layout.alignment: Qt.AlignTop
+                spacing: 8
+                SectionTitle {
+                    text: group.modelData.title
+                }
+                Repeater {
+                    model: group.modelData.keys
+                    RowLayout {
+                        id: line
+                        required property var modelData
+                        Layout.fillWidth: true
+                        Label {
+                            Layout.preferredWidth: 90
+                            text: line.modelData[0]
+                            color: Theme.soft
+                            font.weight: Font.Medium
+                        }
+                        Label {
+                            Layout.fillWidth: true
+                            text: line.modelData[1]
+                            color: Theme.muted
+                        }
+                    }
+                }
             }
         }
     }

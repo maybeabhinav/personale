@@ -16,7 +16,11 @@
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QStandardPaths>
+#include <QAbstractTextDocumentLayout>
+#include <QTextBlock>
+#include <QTextCursor>
 #include <QTextDocument>
+#include <QTextTable>
 #include <QUrl>
 
 namespace {
@@ -64,6 +68,33 @@ QHash<QString, QString> desktopEntry(const QString &path) {
 }
 
 const QRegularExpression webApp("^(?:brave|chrome|chromium|msedge)-((.+?)__.*)$", QRegularExpression::CaseInsensitiveOption);
+
+void keepRowsWhole(QTextDocument &document) {
+    const qreal page = document.pageSize().height();
+    for (QTextFrame *frame : document.rootFrame()->childFrames()) {
+        auto *table = qobject_cast<QTextTable *>(frame);
+        if (!table || table->format().headerRowCount() == 0)
+            continue;
+        for (int row = 1; row < table->rows(); ++row) {
+            const auto *layout = document.documentLayout();
+            const qreal top = layout->blockBoundingRect(table->cellAt(row, 0).firstCursorPosition().block()).top();
+            qreal bottom = top;
+            for (int column = 0; column < table->columns(); ++column)
+                bottom = std::max(bottom, layout->blockBoundingRect(table->cellAt(row, column).lastCursorPosition().block()).bottom());
+            if (int(top / page) == int(bottom / page))
+                continue;
+            for (int column = 0; column < table->columns(); ++column) {
+                QTextTableCell cell = table->cellAt(row, column);
+                QTextTableCellFormat format = cell.format().toTableCellFormat();
+                format.setTopPadding((int(top / page) + 1) * page - top - 2);
+                format.setBottomPadding(table->format().cellPadding());
+                format.setLeftPadding(table->format().cellPadding());
+                format.setRightPadding(table->format().cellPadding());
+                cell.setFormat(format);
+            }
+        }
+    }
+}
 
 QString readable(const QString &name) {
     static const QRegularExpression reverseDomain("^[a-z]+(\\.[\\w-]+){2,}$");
@@ -199,6 +230,7 @@ QString Desktop::savePdf(const QString &name, const QString &html) {
     document.setDefaultFont(QFont("Inter Variable", 10));
     document.setHtml(html);
     document.setPageSize(writer.pageLayout().paintRectPoints().size());
+    keepRowsWhole(document);
     document.print(&writer);
     if (QFileInfo(path).size() > 0)
         return path;

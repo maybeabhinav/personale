@@ -46,9 +46,9 @@ def settings_version(path=SETTINGS_PATH):
         return None
 
 
-def minutes(settings, key):
+def minutes(settings, key, low=1):
     value = settings.get(key)
-    return min(60, max(1, int(value))) if type(value) in (int, float) else None
+    return min(60, max(low, int(value))) if type(value) in (int, float) else None
 
 
 def apply_settings(settings):
@@ -60,7 +60,7 @@ def apply_settings(settings):
     IDLE_SECONDS = 60 * idle_minutes if idle_minutes else int(os.environ.get("PERSONALE_IDLE_SECONDS", "180"))
     REMOTE_GAP_SECONDS = 60 * (remote_gap_minutes or int(os.environ.get("PERSONALE_REMOTE_GAP_MINUTES", "10")))
     IGNORED_APPS = frozenset(app.casefold() for app in ignored if isinstance(app, str)) if isinstance(ignored, list) else frozenset()
-    ASK_SECONDS = 60 * (minutes(settings, "askAfterMinutes") or 0)
+    ASK_SECONDS = 60 * (minutes(settings, "askAfterMinutes", low=0) or 0)
     REMOTE_WORK = remote_work if isinstance(remote_work, bool) else True
 
 

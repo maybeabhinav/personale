@@ -30,6 +30,7 @@ Item {
         const names = (monthQuery.data?.clients ?? []).map(entry => entry.client)
         for (const rule of clientRules)
             names.push(rule.client)
+        names.push(...(namesQuery.data ?? []))
         return [...new Set(names)].filter(name => name !== internalClient)
     }
     readonly property var sortedClients: [...clients].sort()
@@ -37,7 +38,7 @@ Item {
     readonly property var billed: billedQuery.data ?? []
     readonly property var activeClients: clients.filter(name => !profileOf(name).archived)
     readonly property var quickClients: Settings.clientOrder.filter(name => activeClients.includes(name)).slice(0, 9)
-    readonly property bool clientsReady: rulesQuery.ready && monthQuery.ready
+    readonly property bool clientsReady: rulesQuery.ready && monthQuery.ready && namesQuery.ready
 
     signal toast(string message, var undo)
     signal assignRequested(var item)
@@ -54,9 +55,15 @@ Item {
     signal activityRequested(string start)
     signal momentRequested(string date, string time)
     signal timeRequested
+    signal rangeAdded(string from, string to)
     signal profileRequested(string client)
     signal timesheetRequested(string client, var project, string from, string to, string period)
 
+    Query {
+        id: namesQuery
+        live: false
+        path: "/api/clients/names"
+    }
     Query {
         id: profilesQuery
         live: false
@@ -370,11 +377,10 @@ Item {
     }
 
     function addEntry(entry, done) {
-        Api.ask("POST", "/api/clients/entries", entry, (ok, data) => {
+        Api.send("POST", "/api/clients/entries", entry, (ok, data) => {
             reply(done, ok, data)
             if (!ok)
                 return
-            Api.changed()
             session.toast("Added “" + entry.title + "”", done => Api.send("POST", "/api/clients/entries/undo", data, done))
         }, true)
     }
@@ -483,6 +489,25 @@ Item {
             assignBlocks(items, client, done)
         else
             assignRules(items, client, done)
+    }
+
+    function creditFocus(focus) {
+        const [start, end] = [Date.parse(focus.startedAt), Date.parse(focus.endedAt)]
+        Api.ask("GET", "/api/clients/log" + Format.query({
+            date: today,
+            dayStartHour: Settings.dayStartHour
+        }), undefined, (ok, log) => {
+            const open = (ok ? log : []).filter(entry => !entry.away && !entry.client && Date.parse(entry.to) > start && Date.parse(entry.from) < end).map(entry => Object.assign({}, entry, {
+                    from: new Date(Math.max(start, Date.parse(entry.from))).toISOString(),
+                    to: new Date(Math.min(end, Date.parse(entry.to))).toISOString()
+                }))
+            if (open.length)
+                assignBlocks(open, focus.client, () => {})
+        })
+    }
+
+    function projectsOf(client) {
+        return [...new Set(clientRules.filter(rule => rule.client === client && rule.project).map(rule => rule.project))].sort()
     }
 
     function assignBlocks(items, client, done) {

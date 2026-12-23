@@ -32,7 +32,7 @@ public:
     void setBaseUrl(const QString &url);
 
     Q_INVOKABLE void send(const QString &method, const QString &path, const QVariant &body = {},
-                          const QJSValue &callback = {});
+                          const QJSValue &callback = {}, bool quiet = false);
     Q_INVOKABLE void ask(const QString &method, const QString &path, const QVariant &body, const QJSValue &callback,
                          bool quiet = false);
     Q_INVOKABLE void changed();

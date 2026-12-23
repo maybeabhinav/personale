@@ -755,7 +755,7 @@ private slots:
 
     void cardsNeverOverlapOrLeaveThePage_data() {
         QTest::addColumn<QString>("page");
-        for (const char *page : {"today", "clients", "insights", "settings"})
+        for (const char *page : {"today", "activity", "clients", "focus", "insights", "settings", "review"})
             QTest::newRow(page) << page;
     }
 
@@ -768,11 +768,19 @@ private slots:
             QTest::qWait(120);
             const QString wrong = evaluate(R"((() => {
                 const cards = []
+                const outside = []
                 const walk = item => {
                     if (!item.visible) return
                     if (item.actions !== undefined && item.hint !== undefined) {
                         const at = item.mapToItem(view, 0, 0)
                         cards.push({ name: item.title, x: at.x, y: at.y, w: item.width, h: item.height })
+                        const inside = child => {
+                            if (!child.visible || child.opacity === 0) return
+                            const right = child.mapToItem(item, child.width, 0).x
+                            if (child.text && right > item.width + 1) outside.push(child.text + ' leaves ' + item.title)
+                            for (const next of child.children) inside(next)
+                        }
+                        inside(item)
                         return
                     }
                     for (const child of item.children) walk(child)
@@ -781,7 +789,7 @@ private slots:
                 const wrong = cards.filter(card => card.x < 0 || card.x + card.w > view.width + 1).map(card => card.name + ' leaves the page')
                 for (const a of cards) for (const b of cards)
                     if (a !== b && a.x + 1 < b.x + b.w && b.x + 1 < a.x + a.w && a.y + 1 < b.y + b.h && b.y + 1 < a.y + a.h) wrong.push(a.name + ' covers ' + b.name)
-                return cards.length === 0 ? 'no cards' : wrong.join(', ')
+                return cards.length === 0 ? 'no cards' : [...wrong, ...outside].join(', ')
             })())").toString();
             QVERIFY2(wrong.isEmpty(), qPrintable(QString::number(size.width()) + ": " + wrong));
         }
@@ -854,6 +862,29 @@ private slots:
         QTRY_COMPARE(evaluate("list.marks.items.length").toInt(), 0);
         press(Qt::Key_Z, Qt::ControlModifier);
         QTRY_COMPARE(m_server.writes.size(), 2);
+    }
+
+    void changingARowNeverPicksTheWholeApp() {
+        evaluate("assignDialog.show({ app: 'foot', bundleId: 'foot', detail: 'globex api / routes.go', keyword: 'globex', client: 'Globex', ruleId: 1 })");
+        QTRY_VERIFY(evaluate("assignDialog.opened && Object.keys(assignDialog.preview).length > 0").toBool());
+        QCOMPARE(evaluate("assignDialog.keyword").toString(), "globex");
+        QVERIFY(evaluate("assignDialog.keywords.includes('foot')").toBool());
+        evaluate("assignDialog.close()");
+        QTRY_VERIFY(!evaluate("assignDialog.visible").toBool());
+    }
+
+    void draggingOnTheTimelineChoosesARange() {
+        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "activity"));
+        QTRY_VERIFY(evaluate("list?.count > 1").toBool());
+        QTest::qWait(100);
+        const QPoint start = evaluate("(() => { const find = item => { if (item.draggable) return item; for (const child of item.children) { const found = find(child); if (found) return found } return null }; const bar = find(view); const at = bar.mapToItem(contentItem, bar.width * 0.3, 18); return Qt.point(at.x, at.y) })()").toPointF().toPoint();
+        QTest::mousePress(m_window, Qt::LeftButton, {}, start);
+        for (int step = 1; step <= 10; ++step)
+            QTest::mouseMove(m_window, start + QPoint(step * 12, 0), 5);
+        QTest::mouseRelease(m_window, Qt::LeftButton, {}, start + QPoint(120, 0));
+        QTRY_VERIFY(evaluate("breakDialog.opened || assignDialog.opened && assignDialog.once").toBool());
+        evaluate("breakDialog.close(); assignDialog.close()");
+        QTRY_VERIFY(!evaluate("breakDialog.visible || assignDialog.visible").toBool());
     }
 
     void aWrongDateIsNotOffered() {

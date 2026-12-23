@@ -24,7 +24,7 @@ Dialog {
     function show(item) {
         root.item = item
         editing = undefined
-        keywords = [...new Set([...Session.keywords(item), wholeApp])].filter(word => word.length >= 2)
+        keywords = [...new Set([...(item.keyword ? [item.keyword] : []), ...Session.keywords(item), wholeApp])].filter(word => word.length >= 2)
         keyword = keywords[0] ?? ""
         customField.text = ""
         clientField.text = Session.label(item.newClient)
@@ -94,7 +94,7 @@ Dialog {
                 found[answer.keyword] = answer
             preview = found
             if (!picked && !customField.text)
-                keyword = Session.narrowest(answers)?.keyword ?? keyword
+                keyword = item.keyword && found[item.keyword] ? item.keyword : Session.narrowest(answers.filter(answer => answer.keyword !== wholeApp))?.keyword ?? keyword
         })
     }
 
@@ -102,6 +102,8 @@ Dialog {
         const answer = preview[keyword]
         if (!answer)
             return ""
+        if (item.keyword && keyword !== item.keyword && answer.seconds === 0 && answer.matchedSeconds === 0)
+            return "“" + item.keyword + "” is longer and wins"
         const moved = answer.movedSeconds > 0 ? ", " + Format.duration(answer.movedSeconds) + " from " + answer.movedFrom.map(Session.label).join(", ") : ""
         const lost = answer.lostSeconds > 0 ? ", " + Format.duration(answer.lostSeconds) + " loses its client" : ""
         return Format.duration(editing ? answer.matchedSeconds : answer.seconds) + moved + (editing ? lost : "")

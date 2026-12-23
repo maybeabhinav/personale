@@ -28,11 +28,15 @@ Dialog {
         const rate = numberOf(rateField.text)
         const hours = numberOf(hoursField.text)
         const name = nameField.text.trim()
+        if (saving)
+            return
         if (!name || isNaN(rate) || rate < 0 || isNaN(hours) || hours < 0) {
             problem.text = name ? "Enter numbers, for example 85 or 85.50" : "Enter a name"
             return
         }
+        saving = true
         const done = (ok, message) => {
+            saving = false
             if (ok)
                 close()
             else
@@ -47,15 +51,24 @@ Dialog {
         }
         const before = Session.profileOf(client)
         const isChanged = rate !== (before.rate ?? null) || hours !== (before.monthlyHours ?? null) || archived.checked !== before.archived || profile.address !== (before.address ?? null)
-        const saveRest = () => isChanged ? Session.saveProfile(profile, done) : done(true, "")
-        if (name === client)
+        const saveRest = () => isChanged || !client ? Session.saveProfile(profile, done) : done(true, "")
+        if (!client && Session.clients.some(known => known.toLowerCase() === name.toLowerCase()))
+            done(false, name + " already exists")
+        else if (!client || name === client)
             saveRest()
         else
-            Session.renameClient(client, name, (ok, message) => ok ? saveRest() : done(ok, message))
+            Session.renameClient(client, name, (ok, message) => {
+                if (!ok) {
+                    done(ok, message)
+                    return
+                }
+                client = name
+                saveRest()
+            })
     }
 
     Label {
-        text: "Client"
+        text: root.client ? "Client" : "New client"
         font.pixelSize: 15
         font.weight: Font.DemiBold
     }
@@ -143,7 +156,7 @@ Dialog {
         AppButton {
             text: "Save"
             primary: true
-            enabled: Api.online
+            enabled: Api.online && !root.saving
             onClicked: root.save()
         }
     ]

@@ -49,6 +49,11 @@ The colors, spacing and icons follow `design-system/`. These points differ from 
 - **A client keeps its number key and its color.** New clients come last. Client colors are lighter than category colors, so a purple block never looks like a client.
 - **A rule is checked against the last 12 months**, because it changes past time too.
 - **A billed period is fixed.** "Mark as billed" gives each matched minute to the client as exact time. Later rules cannot take it or add to it, and edits by hand are refused until you reopen the period.
+- **Reopen is exact too.** The server keeps the fixed minutes of a reopened period, so undo gives back the same hours even if a rule changed in between.
+- **The timesheet is the invoice.** With an invoice number, the PDF has your business, the billing address, tax and the amount to pay. Lines are rounded first and then added, so the sum of the lines is the total. A changed description stays on its day and project.
+- **A focus session with a client gives it the open time.** When it ends, only time without a client goes to that client.
+- **Drag on the timeline in Activity to choose a range.** Recorded time opens "Only this time", free time opens "Add time".
+- **Enter first completes a client name.** "glo" becomes Globex. A new client that starts like a known one needs the button.
 - **Added time never counts twice.** It fills only time without recorded work.
 - **Several rows are safe too.** In Activity they get exact time. In "Needs a client" they get one rule each, but only rules that take no time from another client. The others stay for a closer look.
 - **Nothing is selected in Activity until you move.** New entries arrive at the top, so a key could otherwise act on a row you did not choose.

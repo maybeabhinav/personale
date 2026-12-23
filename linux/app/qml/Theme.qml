@@ -59,7 +59,8 @@ QtObject {
             "Entertainment": "#c58af0",
             "Break": "#7f9172"
         })
-    readonly property var clients: ["#c4b0ff", "#86e3f0", "#ffd98a", "#ffa8bd", "#a4e8b4", "#a3c6ff", "#ffb68f", "#efb0f5", "#d8e88f", "#e0c3a8", "#9fe3d2"]
+    readonly property var clients: palette.map(color => onCard(color))
+    readonly property var palette: ["#c4b0ff", "#86e3f0", "#ffd98a", "#ffa8bd", "#a4e8b4", "#a3c6ff", "#ffb68f", "#efb0f5", "#d8e88f", "#e0c3a8", "#9fe3d2"]
 
     function category(name) {
         return categories[name] ?? "#5b6372"
@@ -79,6 +80,12 @@ QtObject {
         while (at < 1 && contrast(mix(at), raised) < wanted)
             at += 0.02
         return mix(Math.min(1, at))
+    }
+    function onCard(color) {
+        let at = 1
+        while (at < 3 && contrast(Qt.darker(color, at), card) < 3)
+            at += 0.1
+        return at > 1 ? Qt.darker(color, at) : color
     }
     function legible(color) {
         let at = 0

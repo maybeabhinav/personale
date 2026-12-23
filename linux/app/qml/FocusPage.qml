@@ -70,7 +70,7 @@ Page {
                 }
                 Segmented {
                     options: [15, 25, 50, 90].map(minutes => ({
-                                label: minutes + " min",
+                                label: root.width > 480 ? minutes + " min" : minutes + "m",
                                 value: String(minutes)
                             }))
                     value: String(Settings.focusMinutes)
@@ -103,6 +103,14 @@ Page {
                 id: clientField
                 Layout.fillWidth: true
                 onAccepted: root.start()
+            }
+            Label {
+                visible: clientField.client !== ""
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                text: "Time without a client in this session goes to " + Session.label(clientField.client) + " when it ends."
+                color: Theme.muted
+                font.pixelSize: Theme.small
             }
             AppButton {
                 Layout.fillWidth: true

@@ -23,7 +23,7 @@ BarWidget {
   property real focusEndsAt: 0
   property real now: Date.now()
   readonly property real focusLeft: Math.max(0, Math.ceil((focusEndsAt - now) / 1000))
-  readonly property string barText: focusLeft > 0 ? Math.floor(focusLeft / 60) + ":" + String(focusLeft % 60).padStart(2, "0") : duration(todaySeconds)
+  readonly property string barText: focusLeft > 0 ? (focusLeft >= 3600 ? Math.floor(focusLeft / 3600) + ":" + String(Math.floor(focusLeft / 60) % 60).padStart(2, "0") : Math.floor(focusLeft / 60)) + ":" + String(focusLeft % 60).padStart(2, "0") : duration(todaySeconds)
   property var report: ({ totalSeconds: 0, clients: [], unmatchedSeconds: 0, unmatched: [] })
 
   readonly property var rows: {

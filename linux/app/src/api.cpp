@@ -160,8 +160,8 @@ void Api::setOnline(bool online) {
         refresh();
 }
 
-void Api::send(const QString &method, const QString &path, const QVariant &body, const QJSValue &callback) {
-    exchange(method, path, body, callback, true);
+void Api::send(const QString &method, const QString &path, const QVariant &body, const QJSValue &callback, bool quiet) {
+    exchange(method, path, body, callback, true, quiet);
 }
 
 void Api::ask(const QString &method, const QString &path, const QVariant &body, const QJSValue &callback, bool quiet) {

@@ -49,8 +49,10 @@ public class BackupService {
         }
         Instant before = Instant.now().minusSeconds(1);
         try {
-            Process process = new ProcessBuilder("bash", "backup.sh").redirectErrorStream(true)
-                .redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
+            ProcessBuilder script = new ProcessBuilder("bash", "backup.sh").redirectErrorStream(true)
+                .redirectOutput(ProcessBuilder.Redirect.DISCARD);
+            script.environment().put("PERSONALE_BACKUP_DIR", folder.toString());
+            Process process = script.start();
             if (!process.waitFor(MAX_MINUTES, TimeUnit.MINUTES)) process.destroyForcibly();
         } catch (IOException problem) {
             throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "the backup did not start: " + problem.getMessage());

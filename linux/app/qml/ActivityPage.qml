@@ -83,6 +83,7 @@ Item {
                 rows.push({
                     group: key,
                     count: run.length,
+                    entries: run,
                     away: false,
                     time: run[0].time,
                     from: key,
@@ -104,6 +105,24 @@ Item {
         }
         flush()
         return rows
+    }
+
+    function assignRange(from, to) {
+        const day = Format.parse(Session.date)
+        const moment = hour => new Date(day.getFullYear(), day.getMonth(), day.getDate(), Settings.dayStartHour, Math.round(hour * 60)).toISOString()
+        const [start, end] = [moment(from), moment(to)]
+        const inside = (logQuery.data ?? []).filter(entry => !entry.away && entry.to > start && entry.from < end)
+        if (inside.length === 0)
+            Session.rangeAdded(start, end)
+        else
+            Session.assignRequested({
+                heading: Format.timeOf(start) + " – " + Format.timeOf(end),
+                app: "",
+                detail: "",
+                from: start,
+                to: end,
+                once: true
+            })
     }
 
     function openGroup(key) {
@@ -262,12 +281,18 @@ Item {
             title: "Timeline"
             actions: ByClientSwitch {}
             DayTimeline {
+                id: timeline
                 Layout.fillWidth: true
                 Layout.topMargin: 4
                 sessions: root.sessions
                 log: logQuery.data ?? []
                 selected: root.selected
+                draggable: true
+                onDragged: (from, to) => root.assignRange(from, to)
                 onPicked: block => block.color ? root.goTo(block.endTime) : root.select(block.startTime)
+            }
+            Legend {
+                entries: timeline.legend
             }
         }
 
@@ -315,11 +340,12 @@ Item {
                         keyOf: logList.keyOf
                     }
                     readonly property var current: currentItem?.item
+                    readonly property var markable: currentItem?.isAway ? null : currentItem?.modelData ?? null
                     readonly property Item currentRow: currentItem
                     readonly property string currentGroup: currentItem?.isGroup ? currentItem.modelData.group : ""
                     readonly property var currentBreak: currentItem?.isAway ? currentItem.modelData : null
                     function keyOf(entry) {
-                        return entry ? [entry.time, entry.app, entry.detail].join("\n") : ""
+                        return entry ? [entry.from, entry.app, entry.detail].join("\n") : ""
                     }
                     function select(at) {
                         currentIndex = Math.max(0, Math.min(count - 1, at))

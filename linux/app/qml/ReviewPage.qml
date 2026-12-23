@@ -14,7 +14,14 @@ Page {
     readonly property var queue: open.filter(entry => !skipped.includes(keyOf(entry)) && !passed.includes(keyOf(entry)))
     readonly property var entry: queue[0]
     readonly property real unassigned: open.filter(entry => !entry.away).reduce((sum, entry) => sum + entry.seconds, 0)
+    property bool onlyToday: false
+    readonly property QtObject marks: QtObject {
+        readonly property var items: !root.onlyToday || !root.entry || root.entry.away ? [] : (logQuery.data ?? []).filter(other => !other.away && root.keyOf(other) === root.keyOf(root.entry))
+        function clear() {
+        }
+    }
     readonly property QtObject list: QtObject {
+        readonly property var marks: root.marks
         readonly property var current: root.entry && !root.entry.away ? root.entry : null
         readonly property var currentBreak: root.entry?.away ? root.entry : null
         readonly property Item currentRow: card
@@ -28,6 +35,17 @@ Page {
 
     function keyOf(entry) {
         return entry.away ? "away" + entry.from : [entry.app, entry.domain, entry.detail].join("\n")
+    }
+
+    function back() {
+        Session.show("today")
+    }
+
+    function pick(client) {
+        if (onlyToday)
+            Session.assignMany(marks, client)
+        else
+            Session.assignClient(entry, client)
     }
 
     function skip() {
@@ -78,6 +96,13 @@ Page {
     PageHeader {
         title: "Review day"
         detail: Format.longDate(Session.date)
+        AppButton {
+            text: "Today"
+            glyph: "chevron-left"
+            quiet: true
+            hint: "Esc"
+            onClicked: root.back()
+        }
         DateNavigator {
             isNow: Session.date === Session.today
             onStepped: direction => root.step(direction)
@@ -132,16 +157,42 @@ Page {
                     required property string modelData
                     required property int index
                     text: (index + 1) + "  " + modelData
-                    onClicked: Session.assignClient(root.entry, modelData)
+                    onClicked: root.pick(modelData)
                 }
             }
             AppButton {
                 text: "0  " + Session.label(Session.internalClient)
-                onClicked: Session.assignClient(root.entry, Session.internalClient)
+                onClicked: root.pick(Session.internalClient)
             }
             AppButton {
                 text: "C  Other…"
                 onClicked: Session.clientRequested(root.entry)
+            }
+        }
+        RowLayout {
+            visible: !!root.entry && !root.entry.away
+            Layout.fillWidth: true
+            spacing: 12
+            Segmented {
+                implicitHeight: 28
+                options: [
+                    {
+                        label: "Always",
+                        value: "always"
+                    },
+                    {
+                        label: "Only this day",
+                        value: "day"
+                    }
+                ]
+                value: root.onlyToday ? "day" : "always"
+                onPicked: value => root.onlyToday = value === "day"
+            }
+            Label {
+                Layout.fillWidth: true
+                text: root.onlyToday ? "Gives exact time and makes no rule." : "Makes a rule for past and future time. Ctrl+Z takes it back."
+                color: Theme.muted
+                font.pixelSize: Theme.small
             }
         }
         RowLayout {

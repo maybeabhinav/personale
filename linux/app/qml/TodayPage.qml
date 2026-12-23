@@ -135,39 +135,19 @@ Page {
             }
         }
         DayTimeline {
+            id: timeline
             Layout.fillWidth: true
             Layout.topMargin: 4
             sessions: root.sessions
             log: logQuery.data ?? []
             onPicked: block => block.color ? Session.momentRequested(Session.date, block.endTime) : Session.activityRequested(block.startTime)
         }
-        Flow {
-            visible: root.categories.length > 0 && !Settings.byClient
-            Layout.fillWidth: true
-            spacing: 18
-            Repeater {
-                model: root.categories
-                Row {
-                    id: legend
-                    required property var modelData
-                    spacing: 7
-                    Rectangle {
-                        width: 8
-                        height: 8
-                        radius: 4
-                        color: Theme.category(legend.modelData.name)
-                        anchors.verticalCenter: parent.verticalCenter
-                    }
-                    Label {
-                        text: legend.modelData.name
-                        color: Theme.soft
-                    }
-                    Label {
-                        text: Format.duration(legend.modelData.seconds)
-                        color: Theme.muted
-                    }
-                }
-            }
+        Legend {
+            entries: Settings.byClient ? timeline.legend : root.categories.map(category => ({
+                        name: category.name,
+                        color: Theme.category(category.name),
+                        seconds: category.seconds
+                    }))
         }
     }
 
@@ -175,6 +155,7 @@ Page {
         visible: root.isToday && Session.rulesReady && !Settings.setupDone && (Session.hasNoRules || !isDone)
         Layout.fillWidth: true
         hasTime: root.total > 0
+        items: root.report?.unmatched ?? []
     }
 
     Card {

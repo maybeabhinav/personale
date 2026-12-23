@@ -118,6 +118,13 @@ class TrackerTest(unittest.TestCase):
         self.tracker.idled(1010 - pt.IDLE_SECONDS)
         self.assertEqual(self.sent[-1][1]["timestamp"], pt.iso(1000))
 
+    def test_never_ask_about_breaks_stays_never(self):
+        for value, seconds in ((0, 0), (15, 900)):
+            pt.apply_settings({"askAfterMinutes": value})
+            self.assertEqual(pt.ASK_SECONDS, seconds)
+        pt.apply_settings({})
+        self.assertEqual(pt.ASK_SECONDS, 0)
+
     def test_suspend_ends_the_session_at_the_last_tick(self):
         self.tracker.tick(1000, ("editor", "acme"))
         self.tracker.tick(5000, ("editor", "acme"))

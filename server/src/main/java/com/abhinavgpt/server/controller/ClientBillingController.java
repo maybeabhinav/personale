@@ -8,6 +8,7 @@ import com.abhinavgpt.server.dto.TimesheetNote;
 import com.abhinavgpt.server.dto.TimesheetRow;
 import com.abhinavgpt.server.entity.BilledPeriod;
 import com.abhinavgpt.server.entity.ClientProfile;
+import com.abhinavgpt.server.repository.ClientNameRepository;
 import com.abhinavgpt.server.repository.ClientProfileRepository;
 import com.abhinavgpt.server.service.BillingService;
 import com.abhinavgpt.server.service.ClientReportService;
@@ -41,9 +42,11 @@ public class ClientBillingController {
     private final EntryService entries;
     private final ClientReportService reports;
     private final ClientProfileRepository profiles;
+    private final ClientNameRepository names;
 
     public ClientBillingController(BillingService billing, TimesheetService timesheets, EntryService entries,
-                                   ClientReportService reports, ClientProfileRepository profiles) {
+                                   ClientReportService reports, ClientProfileRepository profiles, ClientNameRepository names) {
+        this.names = names;
         this.billing = billing;
         this.timesheets = timesheets;
         this.entries = entries;
@@ -103,6 +106,11 @@ public class ClientBillingController {
     public ClientActivity current() {
         return reports.current(Instant.now())
             .orElse(new ClientActivity(null, null, null, null, null, null, null, null, null, null, false, 0));
+    }
+
+    @GetMapping("/names")
+    public List<String> names() {
+        return names.findAll();
     }
 
     @GetMapping("/profiles")

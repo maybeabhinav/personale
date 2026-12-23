@@ -20,6 +20,4 @@ public interface ClientBlockRepository extends CrudRepository<ClientBlock, Long>
     List<ClientBlock> findByBilledId(Long billedId);
 
     List<ClientBlock> findByClient(String client);
-
-    boolean existsByClientIgnoreCase(String client);
 }
