@@ -48,6 +48,8 @@ The colors, spacing and icons follow `design-system/`. These points differ from 
 - **Review is part of Activity.** Select a session to name it or to give all of it to one client.
 - **A rule is the normal way, one block of time is the exception.** "Only this time" gives an exact time range to a client. It wins over the rules, and "Follow the rules again" removes it.
 - **Settings has one page.** It has no fields that no code reads.
+- **The desktop theme is a choice.** The colors follow `design-system/`. "Use desktop colors" in Settings takes background, text and accent from the Omarchy theme. Category colors stay, because they carry meaning.
+- **Lists update in place.** `Rows` in `src/rows.h` matches rows by key, so a refresh never closes an open menu or moves the focus.
 - **Media is green here.** In `design-system/` it is a second purple, which looks like Code in the timeline.
 - **"Not client work" is not a client.** It has its own row and stays out of the client total and the copied tables.
 - **A stopped tracker or server shows a banner.** An error never looks like an empty day.

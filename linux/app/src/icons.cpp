@@ -9,7 +9,8 @@
 static QImage appIcon(const QString &name, QSize *size, const QSize &pixels) {
     const QIcon icon = QFileInfo(name).isAbsolute() ? QIcon(name) : QIcon::fromTheme(name);
     *size = pixels;
-    return icon.pixmap(pixels, 1.0).toImage();
+    const QSize large = pixels.expandedTo({64, 64});
+    return icon.pixmap(large, 1.0).toImage().scaled(pixels, Qt::KeepAspectRatio, Qt::SmoothTransformation);
 }
 
 QImage Icons::requestImage(const QString &id, QSize *size, const QSize &requested) {

@@ -10,6 +10,7 @@ Item {
     property bool followToday: true
     property date clock: new Date()
     property var summaries: ({})
+    property var clientsView: ({ span: "month", anchor: "", client: "", project: undefined })
     property string summarizing
     property string writingSession
     readonly property string internalClient: "Internal"
@@ -84,6 +85,10 @@ Item {
     function show(name) { page = name }
 
     function label(client) { return client === internalClient ? "Not client work" : client ?? "" }
+    function headingOf(block, reviews) {
+        const review = (reviews ?? []).find(review => review.startTime === block.startTime && review.endTime === block.endTime)
+        return review?.title || review?.aiTitle || ""
+    }
     function clientColor(name) { return name === internalClient ? Theme.muted : Theme.clients[Math.max(0, sortedClients.indexOf(name)) % Theme.clients.length] }
 
     function appName(item) {
@@ -201,7 +206,7 @@ Item {
         const ask = () => assignRequested(Object.assign({}, item, { newClient: client }))
         if (words.length === 0) { ask(); return }
         preview(words.map(word => ({ client: client, keyword: word })), null, answers => {
-            const best = narrowest(answers)
+            const best = narrowest(answers.filter(answer => answer.keyword !== item.domain && answer.keyword !== item.app))
             if (best && best.movedSeconds === 0) saveRule({ client: client, keyword: best.keyword }, best.seconds)
             else ask()
         })
@@ -214,10 +219,7 @@ Item {
     }
 
     function setBreak(entry, title, blocks, done) {
-        Api.send("PUT", "/api/clients/breaks/" + entry.breakId, { title: title, from: entry.from, to: entry.to }, ok => {
-            if (ok && blocks.length) Api.send("PUT", "/api/clients/blocks", blocks, done)
-            else done(ok, [])
-        })
+        Api.send("PUT", "/api/clients/breaks/" + entry.breakId, { title: title, from: entry.from, to: entry.to, blocks: blocks }, done)
     }
 
     function describeBreak(entry, title, client) {
@@ -243,6 +245,7 @@ Item {
     function target(item) { return { kind: item.domain ? "website" : "app", name: item.domain || item.bundleId || item.app } }
 
     function assignCategory(item, category) {
+        if (category === item.category) return
         assignCategories([Object.assign({ category: category }, target(item))], "All time in " + appName(item) + " is now " + category,
             [Object.assign({ category: item.category || "Other" }, target(item))])
     }

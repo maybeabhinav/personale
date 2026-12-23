@@ -1,5 +1,7 @@
 package com.abhinavgpt.server.service;
 
+import com.abhinavgpt.server.dto.BreakRequest;
+import com.abhinavgpt.server.dto.ClientBlockRequest;
 import com.abhinavgpt.server.entity.AppSession;
 import com.abhinavgpt.server.repository.AppSessionRepository;
 import org.springframework.http.HttpStatus;
@@ -8,6 +10,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Instant;
+import java.util.List;
 
 @Service
 public class BreakService {
@@ -17,13 +20,20 @@ public class BreakService {
     private static final int MAX_TITLE = 200;
 
     private final AppSessionRepository sessions;
+    private final ClientBlockService blocks;
 
-    public BreakService(AppSessionRepository sessions) {
+    public BreakService(AppSessionRepository sessions, ClientBlockService blocks) {
         this.sessions = sessions;
+        this.blocks = blocks;
     }
 
     @Transactional
-    public void describe(long id, String title, Instant from, Instant to) {
+    public List<ClientBlockRequest> describe(long id, BreakRequest request) {
+        describe(id, request.title(), request.from(), request.to());
+        return request.blocks() == null || request.blocks().isEmpty() ? List.of() : blocks.assign(request.blocks());
+    }
+
+    private void describe(long id, String title, Instant from, Instant to) {
         AppSession session = sessions.findById(id).filter(BreakService::isBreak)
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "no break with id " + id));
         if (session.getEndedAt() == null) {

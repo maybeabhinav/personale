@@ -11,7 +11,7 @@ Card {
     spacing: 0
 
     Repeater {
-        model: root.rows
+        model: Rows { keys: ["app", "bundleId", "domain"]; items: root.rows }
         ItemRow {
             required property var modelData
             item: modelData

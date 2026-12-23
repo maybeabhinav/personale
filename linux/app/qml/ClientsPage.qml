@@ -3,8 +3,10 @@ import QtQuick.Layouts
 
 Page {
     id: root
-    property string span: "month"
-    property string anchor: Session.today
+    property string span: Session.clientsView.span
+    property string anchor: Session.clientsView.anchor || Session.today
+    Component.onCompleted: { work.project = Session.clientsView.project; work.client = Session.clientsView.client }
+    Component.onDestruction: Session.clientsView = { span: span, anchor: isNow ? "" : anchor, client: work.client, project: work.project }
     readonly property bool wide: width > 860
     readonly property string from: start(anchor)
     readonly property string to: {
@@ -66,7 +68,14 @@ Page {
         const client = work.client
         Api.ask("GET", Session.range("/api/clients/days", from, to), undefined, (ok, days) => {
             if (!ok) return
-            const lines = days.filter(day => client ? day.client === client && (work.project === undefined || (day.project ?? "") === work.project) : day.client && day.client !== Session.internalClient).map(day => [day.date, day.client, day.project ?? "", hours(day.seconds)].join("\t"))
+            const sums = {}
+            const share = day => {
+                const key = day.client + "\n" + (day.project ?? "")
+                const before = sums[key] ?? 0
+                sums[key] = before + day.seconds
+                return hours(Math.round(sums[key] / 36) * 36 - Math.round(before / 36) * 36)
+            }
+            const lines = days.filter(day => client ? day.client === client && (work.project === undefined || (day.project ?? "") === work.project) : day.client && day.client !== Session.internalClient).map(day => [day.date, day.client, day.project ?? "", share(day)].join("\t"))
             Desktop.copy(["Date\tClient\tProject\tHours", ...lines].join("\n"))
             Session.toast("Copied " + Format.plural(lines.length, "row", "rows") + (client ? " for " + client : "") + ", " + period, undefined)
         })

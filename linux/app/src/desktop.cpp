@@ -82,7 +82,25 @@ Desktop::Desktop(QObject *parent) : QObject(parent) {
     for (const char *unit : {"personale_2dtracker_2eservice", "personale_2dbackend_2eservice"})
         bus.connect(systemd, QString("/org/freedesktop/systemd1/unit/") + unit, "org.freedesktop.DBus.Properties",
                     "PropertiesChanged", this, SLOT(refreshSoon()));
+    connect(&m_themes, &QFileSystemWatcher::directoryChanged, this, &Desktop::readColors);
+    readColors();
     refresh();
+}
+
+void Desktop::readColors() {
+    const QString folder = QStandardPaths::writableLocation(QStandardPaths::GenericStateLocation) + "/omarchy/current";
+    if (QFileInfo::exists(folder) && !m_themes.directories().contains(folder))
+        m_themes.addPath(folder);
+    static const QRegularExpression color("^\\s*(\\w+)\\s*=\\s*\"?(#[0-9a-fA-F]{6})", QRegularExpression::MultilineOption);
+    QVariantMap colors;
+    QFile file(folder + "/theme/colors.toml");
+    if (file.open(QIODevice::ReadOnly))
+        for (const auto &match : color.globalMatch(QString::fromUtf8(file.readAll())))
+            colors.insert(match.captured(1), match.captured(2));
+    if (colors == m_colors)
+        return;
+    m_colors = colors;
+    emit colorsChanged();
 }
 
 void Desktop::run(const QStringList &arguments, const Done &done) {
@@ -102,6 +120,7 @@ void Desktop::run(const QStringList &arguments, const Done &done) {
 }
 
 void Desktop::refresh() {
+    readColors();
     run({"show", trackerUnit, backendUnit, "-p", "LoadState,ActiveState,UnitFileState"},
         [this](bool ok, const QByteArray &output) {
             const QStringList units = ok ? QString::fromUtf8(output).split("\n\n") : QStringList{};

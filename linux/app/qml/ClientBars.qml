@@ -21,7 +21,7 @@ Card {
     spacing: 0
 
     Repeater {
-        model: root.rows
+        model: Rows { keys: ["client", "project"]; items: root.rows }
         T.AbstractButton {
             id: entry
             required property var modelData

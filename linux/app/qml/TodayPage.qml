@@ -26,6 +26,8 @@ Page {
     Query { id: appsQuery; live: root.isToday; path: Session.range("/api/clients/apps", Session.date, Session.date) }
     Query { id: sessionsQuery; live: root.isToday; path: Session.day("/api/stats/sessions") }
 
+    Query { id: reviewsQuery; live: root.isToday; path: Session.day("/api/reviews") }
+
     PageHeader {
         title: root.isToday ? "Today" : Session.date === Format.addDays(Session.today, -1) ? "Yesterday" : Format.longDate(Session.date)
         detail: root.isToday || title === "Yesterday" ? Format.longDate(Session.date) : ""
@@ -133,10 +135,11 @@ Page {
                 hint: root.sessions.length || ""
                 spacing: 2
                 Repeater {
-                    model: [...root.sessions].reverse().slice(0, 8)
+                    model: Rows { keys: ["startTime"]; items: [...root.sessions].reverse().slice(0, 8) }
                     SessionRow {
                         required property var modelData
                         session: modelData
+                        heading: Session.headingOf(modelData, reviewsQuery.data)
                         onActivated: Session.activityRequested(modelData.startTime)
                     }
                 }

@@ -116,9 +116,8 @@ public class ClientController {
     }
 
     @PutMapping("/breaks/{id}")
-    @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void describeBreak(@PathVariable long id, @RequestBody BreakRequest request) {
-        breaks.describe(id, request.title(), request.from(), request.to());
+    public List<ClientBlockRequest> describeBreak(@PathVariable long id, @RequestBody BreakRequest request) {
+        return breaks.describe(id, request);
     }
 
     @GetMapping("/log")

@@ -20,6 +20,7 @@ import urllib.request
 import t3code
 
 BASE_URL = os.environ.get("PERSONALE_BASE_URL", f"http://localhost:{os.environ.get('PERSONALE_PORT', '8696')}")
+PENDING_PATH = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "personale/unsent.jsonl")
 SETTINGS_PATH = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "personale/settings.json")
 
 
@@ -185,16 +186,53 @@ class Tracker:
 
 
 class Outbox:
-    def __init__(self, base_url):
+    def __init__(self, base_url, path=None):
         self.base_url = base_url
+        self.path = path
         self.http = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-        self.pending = collections.deque(maxlen=MAX_PENDING_EVENTS)
+        self.pending = collections.deque(self.load(), maxlen=MAX_PENDING_EVENTS)
+        self.on_disk = bool(self.pending)
+        self.changed = False
         self.online = True
+
+    def load(self):
+        if self.path is None:
+            return []
+        try:
+            with open(self.path, encoding="utf-8") as file:
+                return [(path, body.encode()) for path, body in map(json.loads, file)]
+        except FileNotFoundError:
+            return []
+        except (OSError, ValueError) as error:
+            print(f"cannot read unsent events: {error}", file=sys.stderr, flush=True)
+            return []
+
+    def save(self):
+        if self.path is None or not self.changed or not (self.pending or self.on_disk):
+            return
+        try:
+            if self.pending:
+                os.makedirs(os.path.dirname(self.path), exist_ok=True)
+                new = os.open(self.path + ".new", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+                with open(new, "w", encoding="utf-8") as file:
+                    file.writelines(json.dumps([path, body.decode()]) + "\n" for path, body in self.pending)
+                os.replace(self.path + ".new", self.path)
+            else:
+                os.unlink(self.path)
+            self.on_disk = bool(self.pending)
+            self.changed = False
+        except OSError as error:
+            print(f"cannot keep unsent events: {error}", file=sys.stderr, flush=True)
 
     def add(self, path, payload):
         self.pending.append((path, json.dumps(payload).encode()))
+        self.changed = True
 
     def flush(self, limit=MAX_EVENTS_PER_FLUSH):
+        self.send(limit)
+        self.save()
+
+    def send(self, limit):
         for _ in range(min(limit, len(self.pending))):
             path, body = self.pending[0]
             request = urllib.request.Request(self.base_url + path, body, {"Content-Type": "application/json"})
@@ -207,6 +245,7 @@ class Outbox:
             except OSError:
                 return self.report(False)
             self.pending.popleft()
+            self.changed = True
             self.report(True)
 
     def report(self, online):
@@ -406,7 +445,7 @@ def stop(*_):
 def main():
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
-    outbox = Outbox(BASE_URL)
+    outbox = Outbox(BASE_URL, PENDING_PATH)
     tracker = Tracker(outbox.add)
     desktop = Hyprland()
     settings_seen = settings_version()

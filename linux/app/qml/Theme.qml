@@ -2,21 +2,23 @@ pragma Singleton
 import QtQuick
 
 QtObject {
-    readonly property color background: "#101014"
-    readonly property color card: "#17171c"
-    readonly property color raised: "#1f1f25"
-    readonly property color secondary: "#26262d"
-    readonly property color hover: "#2e2e36"
-    readonly property color border: "#2b2b31"
-    readonly property color strongBorder: "#5c5c68"
-    readonly property color text: "#e6e6ea"
-    readonly property color soft: "#b4b4be"
-    readonly property color muted: "#92929e"
-    readonly property color primary: "#7b56d2"
-    readonly property color primaryHover: "#8a67dc"
-    readonly property color primaryText: "#ab8ff2"
-    readonly property color primaryInk: "#fafafa"
-    readonly property color accent: "#00ccb8"
+    readonly property var desktop: Settings.desktopColors ? Desktop.colors : ({})
+    readonly property bool follows: !!desktop.background && !!desktop.foreground && !!desktop.accent
+    readonly property color background: follows ? desktop.background : "#101014"
+    readonly property color text: follows ? desktop.foreground : "#e6e6ea"
+    readonly property color primary: follows ? desktop.accent : "#7b56d2"
+    readonly property color card: follows ? mix(0.04) : "#17171c"
+    readonly property color raised: follows ? mix(0.08) : "#1f1f25"
+    readonly property color secondary: follows ? mix(0.12) : "#26262d"
+    readonly property color hover: follows ? mix(0.17) : "#2e2e36"
+    readonly property color border: follows ? mix(0.14) : "#2b2b31"
+    readonly property color strongBorder: follows ? mix(0.4) : "#5c5c68"
+    readonly property color soft: follows ? mix(0.8) : "#b4b4be"
+    readonly property color muted: follows ? mix(0.62) : "#92929e"
+    readonly property color primaryHover: follows ? Qt.tint(primary, fade(text, 0.15)) : "#8a67dc"
+    readonly property color primaryText: follows ? primary : "#ab8ff2"
+    readonly property color primaryInk: follows && 0.3 * primary.r + 0.59 * primary.g + 0.11 * primary.b > 0.55 ? "#101014" : "#fafafa"
+    readonly property color accent: follows ? primary : "#00ccb8"
     readonly property color success: "#2bab7c"
     readonly property color warning: "#f59f0a"
     readonly property color destructive: "#f0605f"
@@ -45,5 +47,6 @@ QtObject {
 
     function category(name) { return categories[name] ?? "#5b6372" }
 
+    function mix(share) { return Qt.rgba(background.r + (text.r - background.r) * share, background.g + (text.g - background.g) * share, background.b + (text.b - background.b) * share, 1) }
     function fade(color, alpha) { return Qt.rgba(color.r, color.g, color.b, alpha) }
 }

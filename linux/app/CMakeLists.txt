@@ -30,6 +30,7 @@ qt_add_qml_module(personale_core
     src/api.h src/api.cpp
     src/desktop.h src/desktop.cpp
     src/icons.h src/icons.cpp
+    src/rows.h src/rows.cpp
     src/settings.h src/settings.cpp
 )
 set_target_properties(personale_core PROPERTIES UNITY_BUILD ON UNITY_BUILD_BATCH_SIZE 12)

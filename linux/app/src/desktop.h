@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QFileSystemWatcher>
 #include <QHash>
 #include <QObject>
 #include <QTimer>
@@ -16,6 +17,7 @@ class Desktop : public QObject {
     Q_PROPERTY(bool backendRunning READ backendRunning NOTIFY servicesChanged)
     Q_PROPERTY(bool autostart READ autostart WRITE setAutostart NOTIFY servicesChanged)
     Q_PROPERTY(bool hasT3Code READ hasT3Code CONSTANT)
+    Q_PROPERTY(QVariantMap colors READ colors NOTIFY colorsChanged)
     Q_PROPERTY(bool busy READ busy NOTIFY servicesChanged)
 
 public:
@@ -27,6 +29,7 @@ public:
     bool autostart() const { return m_tracker.value("UnitFileState") == "enabled"; }
     bool busy() const { return m_busy > 0; }
     bool hasT3Code() const;
+    QVariantMap colors() const { return m_colors; }
     void setAutostart(bool enabled);
 
     Q_INVOKABLE void startTracker() { systemctl({"start", trackerUnit}); }
@@ -43,6 +46,7 @@ public slots:
 
 signals:
     void servicesChanged();
+    void colorsChanged();
     void failed(const QString &message);
 
 private:
@@ -54,10 +58,13 @@ private:
     void run(const QStringList &arguments, const Done &done);
     void systemctl(const QStringList &arguments);
     void indexApplications();
+    void readColors();
 
     State m_tracker, m_backend;
     int m_busy = 0;
     bool m_indexed = false;
+    QVariantMap m_colors;
+    QFileSystemWatcher m_themes;
     QTimer m_soon;
     QHash<QString, QVariantMap> m_applications;
 };

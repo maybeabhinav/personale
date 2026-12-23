@@ -42,6 +42,23 @@ class SettingsTest(unittest.TestCase):
         self.assertEqual((pt.IDLE_SECONDS, pt.IGNORED_APPS), (3600, {"vault"}))
 
 
+class OutboxTest(unittest.TestCase):
+    def test_unsent_events_survive_a_restart_and_the_file_goes_when_they_are_sent(self):
+        with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()):
+            path = Path(folder, "state", "unsent.jsonl")
+            outbox = pt.Outbox("http://127.0.0.1:1", str(path))
+            outbox.add("/api/events", {"appName": "éditeur"})
+            outbox.flush()
+            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+            later = pt.Outbox("http://127.0.0.1:1", str(path))
+            self.assertEqual(list(later.pending), list(outbox.pending))
+            sent = []
+            later.http = SimpleNamespace(open=lambda request, timeout: sent.append(request.data) or io.BytesIO())
+            later.flush()
+            self.assertEqual(len(sent), 1)
+            self.assertFalse(path.exists())
+
+
 class EventSocketTest(unittest.TestCase):
     def test_events_a_lost_socket_and_a_reconnect(self):
         desktop = pt.Hyprland()

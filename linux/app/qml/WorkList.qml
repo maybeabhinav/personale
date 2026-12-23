@@ -60,7 +60,7 @@ Card {
 
     Repeater {
         id: repeater
-        model: root.rows
+        model: Rows { keys: ["app", "bundleId", "domain", "detail", "ruleId"]; items: root.rows }
         ItemRow {
             required property var modelData
             required property int index

@@ -205,12 +205,12 @@ class ClientReportIntegrationTest {
         int id = com.jayway.jsonpath.JsonPath.read(body, "$[0].breakId");
         String range = ",\"from\":\"" + at(10, 0) + "\",\"to\":\"" + at(11, 0) + "\"}";
         mockMvc.perform(put("/api/clients/breaks/" + id).contentType(MediaType.APPLICATION_JSON)
-            .content("{\"title\":\"Workshop\"" + range)).andExpect(status().isNoContent());
+            .content("{\"title\":\"Workshop\"" + range)).andExpect(status().isOk());
         mockMvc.perform(get(log)).andExpect(jsonPath("$.length()").value(3))
             .andExpect(jsonPath("$[1].detail").value("Workshop")).andExpect(jsonPath("$[1].seconds").value(3600))
             .andExpect(jsonPath("$[2].away").value(true));
         mockMvc.perform(put("/api/clients/breaks/" + id).contentType(MediaType.APPLICATION_JSON)
-            .content("{\"title\":null" + range)).andExpect(status().isNoContent());
+            .content("{\"title\":null" + range)).andExpect(status().isOk());
         mockMvc.perform(get(log)).andExpect(jsonPath("$.length()").value(1)).andExpect(jsonPath("$[0].seconds").value(21600));
     }
 
@@ -271,12 +271,12 @@ class ClientReportIntegrationTest {
             """).andExpect(status().isOk());
         String days = "/api/clients/days?from=2026-03-06&to=2026-03-07";
         mockMvc.perform(get(days)).andExpect(jsonPath("$.length()").value(0));
-        describeBreak(away.getId(), "\"Call with Acme\"").andExpect(status().isNoContent());
+        describeBreak(away.getId(), "\"Call with Acme\"").andExpect(status().isOk());
         mockMvc.perform(get(days))
             .andExpect(jsonPath("$[0].date").value("2026-03-07"))
             .andExpect(jsonPath("$[0].client").value("Acme"))
             .andExpect(jsonPath("$[0].seconds").value(2700));
-        describeBreak(away.getId(), "null").andExpect(status().isNoContent());
+        describeBreak(away.getId(), "null").andExpect(status().isOk());
         mockMvc.perform(get(days)).andExpect(jsonPath("$.length()").value(0));
         open("editor", "notes", at(13, 0));
         close(at(13, 30));

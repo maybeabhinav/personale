@@ -16,6 +16,7 @@ class Settings : public QObject {
     Q_PROPERTY(int remoteGapMinutes READ remoteGapMinutes WRITE setRemoteGapMinutes NOTIFY trackerSettingsChanged)
     Q_PROPERTY(QStringList ignoredApps READ ignoredApps WRITE setIgnoredApps NOTIFY trackerSettingsChanged)
     Q_PROPERTY(QStringList clientOrder READ clientOrder WRITE setClientOrder NOTIFY changed)
+    Q_PROPERTY(bool desktopColors READ desktopColors WRITE setDesktopColors NOTIFY changed)
     Q_PROPERTY(QString problem READ problem NOTIFY problemChanged)
     Q_PROPERTY(QString path READ path CONSTANT)
     Q_PROPERTY(QString localUrl READ localUrl CONSTANT)
@@ -32,6 +33,7 @@ public:
     int remoteGapMinutes() const { return number("remoteGapMinutes", 10, 1, 60); }
     QStringList ignoredApps() const { return m_values.value("ignoredApps").toStringList(); }
     QStringList clientOrder() const { return m_values.value("clientOrder").toStringList(); }
+    bool desktopColors() const { return m_values.value("desktopColors").toBool(); }
     QString serverUrl() const;
     QString problem() const { return m_problem; }
     QString path() const { return m_path; }
@@ -47,6 +49,7 @@ public:
     void setRemoteGapMinutes(int value) { set("remoteGapMinutes", value); }
     void setIgnoredApps(const QStringList &value) { set("ignoredApps", value); }
     void setClientOrder(const QStringList &value) { set("clientOrder", value); }
+    void setDesktopColors(bool value) { set("desktopColors", value); }
     void setServerUrl(const QString &value) { set("serverUrl", withScheme(value.trimmed())); }
 
 signals:

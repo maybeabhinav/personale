@@ -146,6 +146,12 @@ Page {
             Toggle { checked: Desktop.autostart; enabled: !Desktop.busy; Accessible.name: "Start at login"; onToggled: Desktop.autostart = checked }
         }
         SettingRow {
+            visible: Object.keys(Desktop.colors).length > 0
+            label: "Use desktop colors"
+            help: "Background, text and accent follow the Omarchy theme."
+            Toggle { checked: Settings.desktopColors; Accessible.name: "Use desktop colors"; onToggled: Settings.desktopColors = checked }
+        }
+        SettingRow {
             id: server
             property bool editing: false
             label: "Server"

@@ -50,7 +50,6 @@ Item {
     }
 
     function reviewOf(session) { return reviews.find(review => review.startTime === session.startTime && review.endTime === session.endTime) }
-    function headingOf(session) { const review = reviewOf(session); return review?.title || review?.aiTitle || "" }
     function select(start) { mode = "day"; selected = selected === start ? "" : start }
     function editTitle() { detail.editTitle() }
     function enterList() { root.forceActiveFocus(); logList.select(0) }
@@ -170,11 +169,17 @@ Item {
                             spacing: 12
                             Label { text: entry.modelData.time.slice(0, 5); color: Theme.muted }
                             Rectangle { width: 8; height: 8; radius: 4; color: entry.isAway ? "transparent" : Theme.category(entry.modelData.category); border.width: entry.isAway ? 1 : 0; border.color: Theme.strongBorder }
-                            Label { visible: root.width > 480 || entry.isAway; Layout.preferredWidth: Math.max(110, Math.min(200, logList.width * 0.28)); text: entry.isAway ? "Away" : Session.appName(entry.item); color: entry.isAway ? Theme.muted : Theme.text }
+                            Label { visible: root.width > 480 || entry.isAway; Layout.preferredWidth: Math.max(100, Math.min(190, logList.width * 0.22)); text: entry.isAway ? "Away" : Session.appName(entry.item); color: entry.isAway ? Theme.muted : Theme.text }
                             ColumnLayout {
                                 Layout.fillWidth: true
                                 spacing: 1
-                                Label { Layout.fillWidth: true; text: entry.isAway ? "" : Session.title(entry.item); color: Theme.soft }
+                                Label {
+                                    id: titleLabel
+                                    Layout.fillWidth: true
+                                    text: entry.isAway ? "" : Session.title(entry.item)
+                                    color: Theme.soft
+                                    Hint { visible: hover.hovered && titleLabel.truncated; delay: 600; text: titleLabel.text }
+                                }
                                 Label { Layout.fillWidth: true; visible: root.width <= 480 && !entry.isAway; text: entry.isAway ? "" : Session.appName(entry.item); color: Theme.muted; font.pixelSize: Theme.small }
                             }
                             AppButton {
@@ -185,7 +190,7 @@ Item {
                                 onClicked: Session.breakRequested(entry.modelData)
                             }
                             Rectangle { visible: root.width > 640 && !!entry.modelData.client; width: 6; height: 6; radius: 3; color: Session.clientColor(entry.modelData.client) }
-                            Label { visible: root.width > 640 && !entry.isAway; Layout.preferredWidth: 90; text: Session.label(entry.modelData.client); color: Theme.muted }
+                            Label { visible: root.width > 640 && !!entry.modelData.client; Layout.maximumWidth: 100; text: Session.label(entry.modelData.client); color: Theme.muted }
                             Label { Layout.preferredWidth: 56; horizontalAlignment: Text.AlignRight; text: Format.duration(entry.modelData.seconds); color: Theme.muted }
                         }
                     }
@@ -197,7 +202,7 @@ Item {
                 visible: root.wide || root.session !== undefined || root.pane === "sessions"
                 Layout.fillHeight: true
                 Layout.fillWidth: !root.wide
-                Layout.preferredWidth: 400
+                Layout.preferredWidth: root.width > 1100 ? 380 : 330
                 contentHeight: panel.implicitHeight
                 boundsBehavior: Flickable.StopAtBounds
                 clip: true
@@ -221,11 +226,11 @@ Item {
                         hint: root.sessions.length || ""
                         spacing: 2
                         Repeater {
-                            model: [...root.sessions].reverse()
+                            model: Rows { keys: ["startTime"]; items: [...root.sessions].reverse() }
                             SessionRow {
                                 required property var modelData
                                 session: modelData
-                                heading: root.headingOf(modelData)
+                                heading: Session.headingOf(modelData, root.reviews)
                                 onActivated: { const byKey = visualFocus; root.select(modelData.startTime); if (byKey) Qt.callLater(root.editTitle) }
                             }
                         }

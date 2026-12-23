@@ -387,12 +387,12 @@ private slots:
         for (const char letter : QByteArray("globex"))
             QTest::keyClick(m_window, letter);
         press(Qt::Key_Return);
-        QTRY_COMPARE(m_server.writes.size(), 2);
+        QTRY_COMPARE(m_server.writes.size(), 1);
         const QJsonObject work = QJsonDocument::fromJson(m_server.writes[0].body).object();
         QCOMPARE(m_server.writes[0].path, "/api/clients/breaks/5");
         QCOMPARE(work["title"].toString(), "call");
         QCOMPARE(work["to"].toString(), "2026-01-05T09:20:00Z");
-        QCOMPARE(QJsonDocument::fromJson(m_server.writes[1].body).array().first()["client"].toString(), "Globex");
+        QCOMPARE(work["blocks"].toArray().first()["client"].toString(), "Globex");
     }
 
     void aClientKeepsItsNumber() {
@@ -578,6 +578,42 @@ private slots:
         QTRY_VERIFY(!evaluate("assignDialog.visible").toBool());
         m_server.rules.removeLast();
         evaluate("Api.refresh()");
+    }
+
+    void aRowKeepsItsFocusWhenNumbersChange() {
+        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "today"));
+        QTRY_COMPARE(evaluate("list?.rows?.length ?? 0").toInt(), 2);
+        QTest::qWait(50);
+        evaluate("list.currentRow.forceActiveFocus(Qt.TabFocusReason)");
+        QTRY_VERIFY(evaluate("!!focused?.item").toBool());
+        const QString before = evaluate("focused.item.detail").toString();
+        m_server.newItem = R"({"app":"zed","bundleId":"zed","domain":null,"detail":"cart.ts","category":"Code","seconds":9000},)";
+        evaluate("Api.refresh()");
+        QTRY_COMPARE(evaluate("list.rows.length").toInt(), 3);
+        QCOMPARE(evaluate("focused?.item?.detail").toString(), before);
+        m_server.newItem.clear();
+        evaluate("Api.refresh()");
+        QTRY_COMPARE(evaluate("list.rows.length").toInt(), 2);
+    }
+
+    void aKeyNeverClaimsAWholeApp() {
+        evaluate("Session.assignClient({ app: 'Zotero', bundleId: 'Zotero', detail: '', seconds: 60 }, 'Globex')");
+        QTRY_VERIFY(evaluate("assignDialog.opened").toBool());
+        QVERIFY(m_server.writes.isEmpty());
+        evaluate("assignDialog.close()");
+        QTRY_VERIFY(!evaluate("assignDialog.visible").toBool());
+    }
+
+    void theClientsPageKeepsItsPeriod() {
+        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "clients"));
+        QTRY_VERIFY(evaluate("!!view?.openClient").toBool());
+        evaluate("view.step(-1)");
+        const QString from = evaluate("view.from").toString();
+        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "today"));
+        QTRY_COMPARE(m_window->property("page").toString(), "today");
+        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "clients"));
+        QTRY_COMPARE(evaluate("view?.from ?? ''").toString(), from);
+        evaluate("view.step(0)");
     }
 
     void undoReachesBackPastTheLastMessage() {
