@@ -195,7 +195,12 @@ T.ApplicationWindow {
     onClosing: close => {
         close.accepted = false
         sidebar.forceActiveFocus()
-        FocusTimer.active ? hide() : leave()
+        if (!FocusTimer.active) {
+            leave()
+            return
+        }
+        hide()
+        Desktop.notify("Focus continues", "Personale closes when the session ends.")
     }
 
     function leave() {

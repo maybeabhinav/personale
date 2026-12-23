@@ -94,6 +94,7 @@ Page {
 
     function copyDays() {
         const client = work.client
+        const project = work.project
         Api.ask("GET", Session.range("/api/clients/days", from, to), undefined, (ok, days) => {
             if (!ok)
                 return
@@ -104,7 +105,7 @@ Page {
                 sums[key] = before + day.seconds
                 return hours(Math.round(sums[key] / 36) * 36 - Math.round(before / 36) * 36)
             }
-            const lines = days.filter(day => client ? client !== Session.internalClient && day.client === client && (work.project === undefined || (day.project ?? "") === work.project) : day.client && day.client !== Session.internalClient).map(day => [day.date, day.client, day.project ?? "", share(day)].join("\t"))
+            const lines = days.filter(day => client ? client !== Session.internalClient && day.client === client && (project === undefined || (day.project ?? "") === project) : day.client && day.client !== Session.internalClient).map(day => [day.date, day.client, day.project ?? "", share(day)].join("\t"))
             Desktop.copy(["Date\tClient\tProject\tHours", ...lines].join("\n"))
             Session.toast("Copied " + Format.plural(lines.length, "row", "rows") + (client ? " for " + client : "") + ", " + period, undefined)
         })
@@ -282,6 +283,7 @@ Page {
                                 font.pixelSize: Theme.small
                                 glyph: "tag"
                                 hint: "Edit this rule"
+                                width: Math.min(implicitWidth, parent.width)
                                 text: modelData.keyword + (modelData.project ? " → " + modelData.project : "") + (modelData.app ? " in " + Session.appName({
                                         app: modelData.app,
                                         bundleId: modelData.app

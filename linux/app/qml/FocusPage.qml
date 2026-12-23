@@ -10,6 +10,8 @@ Page {
     readonly property var done: FocusTimer.sessions.filter(session => session.status === "completed")
 
     function start() {
+        if (!Api.online)
+            return
         FocusTimer.start(goal.text, Settings.focusMinutes, () => goal.text = "")
     }
 

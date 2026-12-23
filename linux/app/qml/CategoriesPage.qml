@@ -4,6 +4,7 @@ import QtQuick.Layouts
 Page {
     id: root
     maximumWidth: 860
+    property bool showsAll: false
     readonly property var apps: query.data ?? []
     readonly property bool isBlank: !query.ready
     readonly property string problem: query.error
@@ -16,7 +17,7 @@ Page {
         return apps.filter(app => Session.appName(app).toLowerCase().includes(words))
     }
     readonly property var unsorted: found.filter(app => app.category === "Other")
-    readonly property var sorted: found.filter(app => app.category !== "Other").slice(0, 60)
+    readonly property var sorted: found.filter(app => app.category !== "Other")
     readonly property var suggested: apps.filter(app => app.category === "Other" && guess(app))
 
     function guess(app) {
@@ -116,7 +117,7 @@ Page {
                 Repeater {
                     model: Rows {
                         keys: ["app", "bundleId", "domain"]
-                        items: group.apps
+                        items: root.showsAll ? group.apps : group.apps.slice(0, 40)
                     }
                     RowLayout {
                         id: row
@@ -134,6 +135,7 @@ Page {
                             text: Session.appName(row.modelData)
                         }
                         Label {
+                            visible: root.width > 480
                             text: Format.duration(row.modelData.seconds)
                             color: Theme.muted
                         }
@@ -149,6 +151,13 @@ Page {
                     }
                 }
             }
+        }
+        AppButton {
+            visible: !root.showsAll && (root.sorted.length > 40 || root.unsorted.length > 40)
+            Layout.fillWidth: true
+            quiet: true
+            text: "Show all"
+            onClicked: root.showsAll = true
         }
         EmptyState {
             visible: query.ready && root.found.length === 0

@@ -154,8 +154,9 @@ public class ClientReportService {
     public List<AppUsageEntry> apps(LocalDate from, LocalDate to, ZoneId zone, Instant now, int dayStartHour) {
         Map<App, Long> millis = new HashMap<>();
         activities.millis(from, to, zone, now, dayStartHour).forEach((activity, ms) ->
-            millis.merge(new App(activity.appName(), activity.bundleId(), activity.domain(), activities.categoryOf(activity)),
-                ms, Long::sum));
+            millis.merge(activity.domain() != null
+                ? new App(activity.domain(), null, activity.domain(), activities.categoryOf(activity))
+                : new App(activity.appName(), activity.bundleId(), null, activities.categoryOf(activity)), ms, Long::sum));
         return largestFirst(millis)
             .map(e -> new AppUsageEntry(e.getKey().name(), e.getKey().bundleId(), e.getKey().domain(),
                 e.getKey().category(), e.getValue() / 1000))

@@ -370,7 +370,7 @@ Item {
                 visible: root.wide || root.session !== undefined || root.pane === "sessions"
                 Layout.fillHeight: true
                 Layout.fillWidth: !root.wide
-                Layout.preferredWidth: root.width > 1100 ? 380 : 330
+                Layout.preferredWidth: root.width > 1090 ? 380 : 330
                 contentHeight: panel.implicitHeight
                 boundsBehavior: Flickable.StopAtBounds
                 clip: true

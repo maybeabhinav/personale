@@ -37,6 +37,7 @@ T.Button {
             Label {
                 visible: text !== ""
                 text: button.text
+                width: Math.min(implicitWidth, button.width - button.leftPadding - button.rightPadding - (button.glyph ? 21 : 0))
                 color: button.ink
                 font.pixelSize: button.font.pixelSize
                 font.weight: Font.Medium

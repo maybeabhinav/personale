@@ -181,6 +181,8 @@ class ClientReportIntegrationTest {
         clientSeconds("Umbrella", 1800);
         mockMvc.perform(put("/api/clients/name").contentType(MediaType.APPLICATION_JSON)
             .content("{\"from\":\"Acme\",\"to\":\"umbrella\"}")).andExpect(status().isConflict());
+        mockMvc.perform(put("/api/clients/name").contentType(MediaType.APPLICATION_JSON)
+            .content("{\"from\":\"Acme\",\"to\":\"Internal\"}")).andExpect(status().isConflict());
         assignBlock(at(10, 0), at(12, 0), "null").andExpect(jsonPath("$.length()").value(2));
         clientSeconds("Acme", 7200);
     }
@@ -241,6 +243,16 @@ class ClientReportIntegrationTest {
         title("editor", "notes", at(10, 40));
         close(at(11, 0));
         mockMvc.perform(get("/api/stats/sessions?date=2026-03-07")).andExpect(jsonPath("$[0].main.detail").value("acme cart"));
+    }
+
+    @Test
+    void aWebsiteInTwoBrowsersIsOneRow() throws Exception {
+        open("firefox", "Pull request", at(10, 0));
+        page("github.com", "Pull request", at(10, 0));
+        open("chromium", "Pull request", at(10, 30));
+        page("github.com", "Pull request", at(10, 30));
+        close(at(11, 0));
+        apps().andExpect(jsonPath("$[?(@.domain == 'github.com')].seconds").value(3600));
     }
 
     @Test

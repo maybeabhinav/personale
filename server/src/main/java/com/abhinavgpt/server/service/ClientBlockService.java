@@ -13,12 +13,15 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
+import java.util.Set;
 
 @Service
 public class ClientBlockService {
 
     private static final int MAX_BLOCKS = 200;
     private static final int MAX_NAME = 200;
+    private static final Set<String> RESERVED = Set.of("internal", "not client work");
     private static final Duration LONGEST = Duration.ofHours(48);
 
     private final ClientBlockRepository blocks;
@@ -52,6 +55,7 @@ public class ClientBlockService {
     public void rename(String from, String to) {
         if (from == null || to == null || to.isBlank() || to.length() > MAX_NAME) throw badRequest("send the old and the new name");
         String name = to.strip();
+        if (RESERVED.contains(name.toLowerCase(Locale.ROOT))) throw new ResponseStatusException(HttpStatus.CONFLICT, name + " is reserved");
         boolean isTaken = !name.equalsIgnoreCase(from)
             && (rules.findAllSorted().stream().anyMatch(rule -> rule.client().equalsIgnoreCase(name)) || blocks.existsByClientIgnoreCase(name));
         if (isTaken) throw new ResponseStatusException(HttpStatus.CONFLICT, name + " already exists");

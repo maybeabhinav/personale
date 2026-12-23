@@ -66,6 +66,12 @@ T.Popup {
             }
         }
         MenuRow {
+            visible: !!root.item.app && root.item.client !== Session.internalClient
+            swatch: Session.clientColor(Session.internalClient)
+            text: Session.label(Session.internalClient)
+            onClicked: root.run(() => Session.assignClient(root.item, Session.internalClient))
+        }
+        MenuRow {
             visible: !!root.item.app
             glyph: "briefcase"
             text: "Assign to client…"

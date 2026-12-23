@@ -168,7 +168,7 @@ void Desktop::copy(const QString &text) { QGuiApplication::clipboard()->setText(
 void Desktop::indexApplications() {
     QStringList folders = QStandardPaths::standardLocations(QStandardPaths::ApplicationsLocation);
     std::reverse(folders.begin(), folders.end());
-    QHash<QString, QVariantMap> byWindowClass;
+    QHash<QString, QVariantMap> byWindowClass, byName;
     for (const QString &folder : std::as_const(folders)) {
         QDirIterator files(folder, {"*.desktop"}, QDir::Files, QDirIterator::Subdirectories);
         while (files.hasNext()) {
@@ -179,6 +179,7 @@ void Desktop::indexApplications() {
             const QVariantMap app{{"name", entry.value("Name")},
                                   {"icon", knownIcon(entry.value("Icon"))},
                                   {"category", categoryFor(entry.value("Categories").split(';', Qt::SkipEmptyParts))}};
+            byName.insert(entry.value("Name").toLower(), app);
             m_applications.insert(QFileInfo(path).completeBaseName().toLower(), app);
             if (const QString id = entry.value("StartupWMClass"); !id.isEmpty()) {
                 byWindowClass.insert(id.toLower(), app);
@@ -189,8 +190,9 @@ void Desktop::indexApplications() {
             }
         }
     }
-    byWindowClass.insert(m_applications);
-    m_applications = byWindowClass;
+    byName.insert(byWindowClass);
+    byName.insert(m_applications);
+    m_applications = byName;
 }
 
 QVariantMap Desktop::app(const QString &id, const QString &name) {

@@ -75,7 +75,7 @@ Card {
                         anchors.horizontalCenter: parent.horizontalCenter
                         bottomPadding: 4
                         visible: day.modelData.totalTrackedSeconds > 0
-                        text: Format.duration(day.modelData.totalTrackedSeconds)
+                        text: day.width < 58 ? Math.round(day.modelData.totalTrackedSeconds / 3600) + "h" : Format.duration(day.modelData.totalTrackedSeconds)
                         color: Theme.soft
                     }
                     Repeater {
