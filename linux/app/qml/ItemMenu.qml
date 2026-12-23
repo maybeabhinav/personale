@@ -105,6 +105,12 @@ T.Popup {
         }
         MenuRow {
             visible: !!root.item.breakId
+            glyph: "pencil"
+            text: "Edit…"
+            onClicked: root.run(() => Session.breakRequested(root.item))
+        }
+        MenuRow {
+            visible: !!root.item.breakId
             glyph: "x"
             text: "Mark as away again"
             onClicked: root.run(() => Session.clearBreak(root.item))

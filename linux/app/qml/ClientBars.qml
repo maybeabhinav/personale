@@ -6,6 +6,7 @@ Card {
     id: root
     required property var report
     property string selected
+    property bool monthly: false
     property var project
     signal picked(string client, string project)
     readonly property var rows: {
@@ -81,6 +82,12 @@ Card {
                         horizontalAlignment: Text.AlignRight
                         text: Format.duration(entry.modelData.seconds)
                         color: Theme.soft
+                    }
+                    Label {
+                        readonly property real wanted: root.monthly && !entry.modelData.project ? Session.profileOf(entry.modelData.client).monthlyHours ?? 0 : 0
+                        visible: wanted > 0
+                        text: "of " + wanted + "h"
+                        color: entry.modelData.seconds > wanted * 3600 ? Theme.warning : Theme.muted
                     }
                 }
                 Bar {

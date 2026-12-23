@@ -33,7 +33,9 @@ public:
 
     Q_INVOKABLE void send(const QString &method, const QString &path, const QVariant &body = {},
                           const QJSValue &callback = {});
-    Q_INVOKABLE void ask(const QString &method, const QString &path, const QVariant &body, const QJSValue &callback);
+    Q_INVOKABLE void ask(const QString &method, const QString &path, const QVariant &body, const QJSValue &callback,
+                         bool quiet = false);
+    Q_INVOKABLE void changed();
     Q_INVOKABLE void refresh();
     Q_INVOKABLE void refreshLive();
 
@@ -55,7 +57,7 @@ signals:
 private:
     explicit Api(QObject *parent);
     void exchange(const QString &method, const QString &path, const QVariant &body, const QJSValue &callback,
-                  bool isWrite);
+                  bool isWrite, bool quiet = false);
     QNetworkRequest request(const QString &path) const;
     void setOnline(bool online);
     void probe();

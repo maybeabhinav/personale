@@ -16,7 +16,7 @@ Item {
         const words = filter.text.trim().toLowerCase().split(/\s+/)
         const start = session ? Date.parse(session.startedAt) : -Infinity
         const end = session ? Date.parse(session.endedAt) : Infinity
-        const found = joined(logQuery.data ?? []).filter(entry => {
+        const found = grouped(joined(logQuery.data ?? [])).filter(entry => {
             const text = [entry.away ? "Away" : Session.appName(entry), entry.app, entry.detail, Session.label(entry.client)].join(" ").toLowerCase()
             return Date.parse(entry.to) > start && Date.parse(entry.from) < end && words.every(word => text.includes(word))
         })
@@ -61,6 +61,50 @@ Item {
                 rows.push(entry)
         }
         return rows
+    }
+
+    property var opened: ({})
+
+    function grouped(entries) {
+        if (!Settings.groupShort || filter.text || session)
+            return entries
+        const rows = []
+        let run = []
+        const flush = () => {
+            const key = run[0]?.from
+            if (run.length < 4 || opened[key])
+                rows.push(...run)
+            else
+                rows.push({
+                    group: key,
+                    count: run.length,
+                    away: false,
+                    time: run[0].time,
+                    from: key,
+                    to: run[run.length - 1].to,
+                    seconds: run.reduce((sum, entry) => sum + entry.seconds, 0),
+                    app: "",
+                    detail: "",
+                    names: [...new Set(run.map(entry => Session.appName(entry)))].join(", ")
+                })
+            run = []
+        }
+        for (const entry of entries) {
+            if (!entry.away && !entry.breakId && entry.seconds < 60)
+                run.push(entry)
+            else {
+                flush()
+                rows.push(entry)
+            }
+        }
+        flush()
+        return rows
+    }
+
+    function openGroup(key) {
+        opened = Object.assign({}, opened, {
+            [key]: true
+        })
     }
 
     function reviewOf(session) {
@@ -181,6 +225,13 @@ Item {
                 value: root.pane
                 onPicked: value => root.pane = value
             }
+            AppButton {
+                glyph: "plus"
+                quiet: true
+                hint: "Add time  N"
+                enabled: Api.online
+                onClicked: Session.timeRequested()
+            }
             DateNavigator {
                 isNow: Session.date === Session.today
                 onStepped: direction => root.step(direction)
@@ -241,6 +292,7 @@ Item {
                     property string chosen
                     readonly property var current: currentItem?.item
                     readonly property Item currentRow: currentItem
+                    readonly property string currentGroup: currentItem?.isGroup ? currentItem.modelData.group : ""
                     readonly property var currentBreak: currentItem?.isAway ? currentItem.modelData : null
                     function keyOf(entry) {
                         return entry ? [entry.time, entry.app, entry.detail].join("\n") : ""
@@ -278,19 +330,20 @@ Item {
                         required property var modelData
                         required property int index
                         readonly property bool isAway: modelData.away
-                        readonly property var item: isAway ? null : modelData
+                        readonly property bool isGroup: !!modelData.group
+                        readonly property var item: isAway || isGroup ? null : modelData
                         width: ListView.view.width
                         height: root.width > 480 || isAway ? 34 : 46
                         radius: Theme.controlRadius
                         color: ListView.isCurrentItem ? Theme.raised : hover.hovered ? Theme.fade(Theme.raised, 0.6) : "transparent"
                         Accessible.role: Accessible.ListItem
-                        Accessible.name: [modelData.time.slice(0, 5), isAway ? "Away" : Session.appName(modelData), modelData.detail, modelData.client, Format.duration(modelData.seconds)].filter(text => text).join(", ")
+                        Accessible.name: [modelData.time.slice(0, 5), isAway ? "Away" : isGroup ? modelData.count + " short visits" : Session.appName(modelData), modelData.detail, modelData.client, Format.duration(modelData.seconds)].filter(text => text).join(", ")
                         HoverHandler {
                             id: hover
                         }
                         TapHandler {
                             acceptedButtons: Qt.RightButton
-                            enabled: !entry.isAway
+                            enabled: !!entry.item
                             onTapped: {
                                 logList.select(entry.index)
                                 Session.menuRequested(entry.item)
@@ -301,7 +354,7 @@ Item {
                                 logList.select(entry.index)
                                 logList.forceActiveFocus()
                             }
-                            onDoubleTapped: entry.isAway ? Session.breakRequested(entry.modelData) : Session.assignRequested(entry.item)
+                            onDoubleTapped: entry.isGroup ? root.openGroup(entry.modelData.group) : entry.isAway ? Session.breakRequested(entry.modelData) : Session.assignRequested(entry.item)
                         }
                         RowLayout {
                             anchors.fill: parent
@@ -316,14 +369,14 @@ Item {
                                 implicitWidth: 8
                                 implicitHeight: 8
                                 radius: 4
-                                color: entry.isAway ? "transparent" : Theme.category(entry.modelData.category)
-                                border.width: entry.isAway ? 1 : 0
+                                color: entry.isAway || entry.isGroup ? "transparent" : Theme.category(entry.modelData.category)
+                                border.width: entry.isAway || entry.isGroup ? 1 : 0
                                 border.color: Theme.strongBorder
                             }
                             Label {
                                 visible: root.width > 480 || entry.isAway
                                 Layout.preferredWidth: Math.max(100, Math.min(190, logList.width * 0.22))
-                                text: entry.isAway ? "Away" : Session.appName(entry.item)
+                                text: entry.isAway ? "Away" : entry.isGroup ? entry.modelData.count + " short visits" : Session.appName(entry.item)
                                 color: entry.isAway ? Theme.muted : Theme.text
                             }
                             ColumnLayout {
@@ -332,7 +385,7 @@ Item {
                                 Label {
                                     id: titleLabel
                                     Layout.fillWidth: true
-                                    text: entry.isAway ? "" : Session.title(entry.item)
+                                    text: entry.isAway ? "" : entry.isGroup ? entry.modelData.names : Session.title(entry.item)
                                     color: Theme.soft
                                     Hint {
                                         visible: hover.hovered && titleLabel.truncated
@@ -343,7 +396,7 @@ Item {
                                 Label {
                                     Layout.fillWidth: true
                                     visible: root.width <= 480 && !entry.isAway
-                                    text: entry.isAway ? "" : [Session.appName(entry.item), Session.label(entry.modelData.client)].filter(part => part).join("  ·  ")
+                                    text: entry.isAway || entry.isGroup ? "" : [Session.appName(entry.item), Session.label(entry.modelData.client)].filter(part => part).join("  ·  ")
                                     color: Theme.muted
                                     font.pixelSize: Theme.small
                                 }

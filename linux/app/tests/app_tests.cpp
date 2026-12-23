@@ -98,6 +98,19 @@ private:
             return R"([{"name":"Code","startTime":"09:00","endTime":"10:30","startedAt":"2026-01-05T09:00:00Z","endedAt":"2026-01-05T10:30:00Z","durationSeconds":5400,"apps":[
                 {"appName":"foot","bundleId":"foot","category":"Code","totalSeconds":5400,"percent":100}],
                 "categories":[],"topDomains":[{"domain":"github.com","seconds":60}]}])";
+        if (path == "/api/clients/current")
+            return R"({"app":"foot","bundleId":"foot","domain":null,"detail":"globex api","category":"Code","client":"Globex","project":null,"ruleId":1,"keyword":"globex","lastDate":null,"seconds":0})";
+        if (path == "/api/clients/profiles")
+            return R"([{"client":"Globex","rate":80,"monthlyHours":60,"archived":false}])";
+        if (path == "/api/clients/timesheet")
+            return QJsonDocument(QJsonArray{QJsonObject{{"date", "2026-01-05"}, {"project", QJsonValue()}, {"seconds", 3700}, {"descriptions", QJsonArray{"Cart fix", "Call, \"launch\""}}},
+                QJsonObject{{"date", "2026-01-06"}, {"project", "Shop"}, {"seconds", 1800}, {"descriptions", QJsonArray{"Shop"}}}}).toJson();
+        if (path == "/api/clients/days")
+            return QJsonDocument(QJsonArray{QJsonObject{{"date", QDate::currentDate().toString(Qt::ISODate)}, {"client", "Globex"}, {"project", QJsonValue()}, {"seconds", 3600}}}).toJson();
+        if (path == "/api/clients/billed" && request.method == "POST")
+            return R"({"id":3,"client":"Globex","fromDate":"2026-01-01","toDate":"2026-01-31","seconds":3600})";
+        if (path == "/api/clients/entries")
+            return R"({"ids":[1],"breaks":[],"blocks":[]})";
         if (path == "/api/clients/log")
             return R"([{"time":"09:00:00","from":"2026-01-05T09:00:00Z","to":"2026-01-05T09:10:00Z","assigned":false,"away":false,"app":"foot","bundleId":"foot","domain":null,"detail":"notes","category":"Code","client":"Globex","seconds":600},
                 {"time":"09:10:00","from":"2026-01-05T09:10:00Z","to":"2026-01-05T09:20:00Z","assigned":false,"away":true,"app":null,"bundleId":null,"domain":null,"detail":null,"category":null,"client":null,"breakId":5,"seconds":600}])";
@@ -173,7 +186,7 @@ private slots:
 
     void everyPageLoadsWithoutWarnings_data() {
         QTest::addColumn<QString>("page");
-        for (const char *page : {"today", "activity", "clients", "focus", "insights", "settings", "categories"})
+        for (const char *page : {"today", "activity", "clients", "focus", "insights", "settings", "categories", "review"})
             QTest::newRow(page) << page;
     }
 
@@ -191,7 +204,8 @@ private slots:
 
     void aNumberKeyAssignsTheSelectedRowAndCtrlZTakesItBack() {
         QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "today"));
-        QTRY_VERIFY(!evaluate("item?.detail ?? ''").toString().isEmpty());
+        QTRY_VERIFY(evaluate("!!item?.detail && Session.quickClients.length > 0").toBool());
+        QTest::qWait(150);
         press(Qt::Key_1);
         QTRY_COMPARE(m_server.writes.size(), 1);
         const QJsonObject rule = QJsonDocument::fromJson(m_server.writes[0].body).array().first().toObject();
@@ -768,6 +782,78 @@ private slots:
             QVERIFY2(wrong.isEmpty(), qPrintable(QString::number(size.width()) + ": " + wrong));
         }
         m_window->resize(1280, 860);
+    }
+
+    void aTimesheetRoundsUpAndHasTheAmount() {
+        evaluate("timesheet.show('Globex', '2026-01-01', '2026-01-31', 'January 2026')");
+        QTRY_COMPARE(evaluate("timesheet.rows.length").toInt(), 2);
+        QCOMPARE(evaluate("timesheet.hours").toDouble(), 1.53);
+        evaluate("Settings.rounding = 15");
+        QCOMPARE(evaluate("timesheet.hours").toDouble(), 1.75);
+        QCOMPARE(evaluate("timesheet.rate").toDouble(), 80.0);
+        const QString table = evaluate("timesheet.table(',', true)").toString();
+        QVERIFY2(table.contains("\"2026-01-05\",\"\",\"Cart fix, Call, \"\"launch\"\"\",\"1.25\",\"100.00\""), qPrintable(table));
+        QVERIFY(table.endsWith("\"1.75\",\"140.00\"\n"));
+        qputenv("HOME", m_config.path().toUtf8());
+        const QString pdf = evaluate("Desktop.savePdf('Globex.pdf', timesheet.page())").toString();
+        QFile file(pdf);
+        QVERIFY2(pdf.startsWith(m_config.path()) && file.open(QIODevice::ReadOnly) && file.read(4) == "%PDF", qPrintable(pdf));
+        evaluate("Settings.rounding = 0");
+        evaluate("timesheet.close()");
+        QTRY_VERIFY(!evaluate("timesheet.visible").toBool());
+    }
+
+    void addedTimeIsSentWithItsDateAndClient() {
+        evaluate("Session.date = '2026-01-05'");
+        press(Qt::Key_N);
+        QTRY_VERIFY(evaluate("breakDialog.opened && breakDialog.adding").toBool());
+        for (const char letter : QByteArray("visit"))
+            QTest::keyClick(m_window, letter);
+        press(Qt::Key_Tab);
+        for (const char letter : QByteArray("globex"))
+            QTest::keyClick(m_window, letter);
+        press(Qt::Key_Return);
+        QTRY_COMPARE(m_server.writes.size(), 1);
+        const QJsonObject entry = QJsonDocument::fromJson(m_server.writes[0].body).object();
+        QCOMPARE(m_server.writes[0].path, "/api/clients/entries");
+        QCOMPARE(entry["client"].toString(), "Globex");
+        QCOMPARE(QDateTime::fromString(entry["from"].toString(), Qt::ISODateWithMs).toLocalTime(), QDateTime(QDate(2026, 1, 5), QTime(9, 30)));
+        QTRY_VERIFY(!evaluate("breakDialog.visible").toBool());
+        evaluate("Session.date = Session.today");
+    }
+
+    void theDayReviewGoesThroughEachItem() {
+        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "review"));
+        QTRY_VERIFY(evaluate("view?.queue?.length === 3").toBool());
+        QVERIFY(evaluate("item.detail").toString().startsWith("Q3 plan"));
+        press(Qt::Key_S);
+        QCOMPARE(evaluate("item.detail").toString(), "notes");
+        press(Qt::Key_S);
+        QVERIFY(evaluate("item === null && !!list.currentBreak").toBool());
+        press(Qt::Key_S);
+        QVERIFY(evaluate("view.queue.length === 0").toBool());
+    }
+
+    void anArchivedClientHasNoKey() {
+        QVERIFY(evaluate("Session.quickClients.includes('Globex')").toBool());
+        QVERIFY(evaluate("Session.activeClients.includes('Globex') && Session.profileOf('Nobody').archived === false").toBool());
+    }
+
+    void aKeyFirstShowsARowOutsideTheWindow() {
+        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "today"));
+        QTRY_VERIFY(evaluate("list?.rows?.length > 0").toBool());
+        m_window->resize(700, 430);
+        QTest::qWait(150);
+        evaluate("view.contentY = 0");
+        press(Qt::Key_1);
+        QTest::qWait(100);
+        QVERIFY(m_server.writes.isEmpty());
+        QVERIFY(evaluate("view.contentY > 0").toBool());
+        press(Qt::Key_1);
+        QTRY_COMPARE(m_server.writes.size(), 1);
+        m_window->resize(1280, 860);
+        press(Qt::Key_Z, Qt::ControlModifier);
+        QTRY_COMPARE(m_server.writes.size(), 2);
     }
 
     void undoReachesBackPastTheLastMessage() {

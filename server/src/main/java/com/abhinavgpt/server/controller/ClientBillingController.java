@@ -13,7 +13,6 @@ import com.abhinavgpt.server.service.ClientReportService;
 import com.abhinavgpt.server.service.EntryService;
 import com.abhinavgpt.server.service.TimesheetService;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.ResponseEntity;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -88,8 +87,9 @@ public class ClientBillingController {
     }
 
     @GetMapping("/current")
-    public ResponseEntity<ClientActivity> current() {
-        return ResponseEntity.of(reports.current(Instant.now()));
+    public ClientActivity current() {
+        return reports.current(Instant.now())
+            .orElse(new ClientActivity(null, null, null, null, null, null, null, null, null, null, 0));
     }
 
     @GetMapping("/profiles")

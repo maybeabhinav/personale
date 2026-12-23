@@ -74,7 +74,7 @@ Card {
         }
         Label {
             Layout.fillWidth: true
-            text: root.session?.name ?? ""
+            text: root.session ? Session.headingOf(root.session, [root.review].filter(review => review)) || root.session.name : ""
             font.pixelSize: 15
             font.weight: Font.DemiBold
         }
@@ -116,7 +116,7 @@ Card {
             leavesOnEscape: true
             Layout.fillWidth: true
             Accessible.name: "Title"
-            placeholderText: "What did you do?"
+            placeholderText: root.session ? Session.headingOf(root.session, []) || "What did you do?" : ""
             onTextEdited: root.dirty = true
             onEditingFinished: root.save()
         }

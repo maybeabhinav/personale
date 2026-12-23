@@ -186,6 +186,7 @@ Page {
             report: root.report
             selected: work.client
             project: work.project
+            monthly: root.span === "month"
             onPicked: (client, project) => work.show(client, project)
         }
         WorkList {
@@ -197,6 +198,7 @@ Page {
             page: root
             from: root.from
             to: root.to
+            period: root.period
             limit: Math.max(10, Math.floor((root.height - 230) / 48))
         }
         Card {
@@ -261,8 +263,8 @@ Page {
                         quiet: true
                         implicitHeight: 26
                         implicitWidth: 26
-                        hint: "Rename " + group.modelData.client
-                        onClicked: Session.renameRequested(group.modelData.client)
+                        hint: "Name, rate, hours per month, archive"
+                        onClicked: Session.profileRequested(group.modelData.client)
                     }
                     Label {
                         visible: group.modelData.rules.length === 0
@@ -305,5 +307,14 @@ Page {
             visible: root.wide && !root.roomy
             Layout.fillHeight: true
         }
+    }
+
+    ClientDays {
+        visible: root.span !== "day" && root.billable.length > 0
+        Layout.fillWidth: true
+        from: root.from
+        to: root.to
+        live: root.isNow
+        client: work.client === Session.internalClient ? "" : work.client
     }
 }

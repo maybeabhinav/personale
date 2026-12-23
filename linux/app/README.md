@@ -24,6 +24,8 @@ qmlformat -i qml/*.qml    # format, settings are in .qmlformat.ini
 | Enter | Assign the selected row to a client, or say what you did while away |
 | 1 to 9 | Assign it to client 1 to 9 |
 | C, G | Choose a client, choose a category |
+| N | Add time that no device recorded |
+| R, S | Review the day, skip an item |
 | M | Menu of the selected row |
 | Esc | Close an open session or client |
 | Tab, Enter | Move to a control, press it. In the timeline and the charts, ← → move between items |
@@ -44,6 +46,9 @@ The colors, spacing and icons follow `design-system/`. These points differ from 
 - **Time away can become work.** Select an Away row in Activity and say what you did, for whom, and in which part of the break. It counts like other time.
 - **A client keeps its number key and its color.** New clients come last. Client colors are lighter than category colors, so a purple block never looks like a client.
 - **A rule is checked against the last 12 months**, because it changes past time too.
+- **A billed period is fixed.** "Mark as billed" gives each matched minute to the client as exact time. Later rules cannot take it or add to it, and edits by hand are refused until you reopen the period.
+- **Added time never counts twice.** It fills only time without recorded work.
+- **A key acts only on a row you can see.** If the row is outside the window, the first press shows it.
 - **Undo is exact and has a history.** It restores the earlier value, up to 30 changes back.
 - **A private browser is private everywhere.** "Do not record" stops the tracker and also makes the server drop the pages that the browser extension sends.
 - **A settings file with an error is never overwritten.**

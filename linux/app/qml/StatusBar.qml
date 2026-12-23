@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Templates as T
 
 Rectangle {
     id: root
@@ -18,10 +19,7 @@ Rectangle {
 
     Query {
         id: currentQuery
-        path: "/api/activity/current" + Format.query({
-            dayStartHour: Settings.dayStartHour,
-            targetHours: 0
-        })
+        path: "/api/clients/current"
     }
 
     RowLayout {
@@ -46,10 +44,40 @@ Rectangle {
             hint: Desktop.trackerRunning ? "Pause tracking" : "Resume tracking"
             onClicked: Desktop.trackerRunning ? Desktop.stopTracker() : Desktop.startTracker()
         }
-        Label {
+        T.AbstractButton {
+            id: now
+            visible: root.recording
+            Layout.maximumWidth: implicitWidth
             Layout.fillWidth: true
-            text: root.recording ? Desktop.app("", root.current.app).name + "  ·  " + root.current.category : ""
-            color: Theme.muted
+            implicitHeight: 28
+            leftPadding: 6
+            rightPadding: 6
+            focusPolicy: Qt.TabFocus
+            Accessible.name: nowText.text
+            onClicked: Session.assignRequested(root.current)
+            HoverHandler {
+                cursorShape: Qt.PointingHandCursor
+            }
+            background: Rectangle {
+                radius: Theme.controlRadius
+                color: now.hovered ? Theme.raised : "transparent"
+                FocusRing {
+                    control: now
+                }
+            }
+            contentItem: Label {
+                id: nowText
+                verticalAlignment: Text.AlignVCenter
+                text: root.recording ? Session.appName(root.current) + "  ·  " + (Session.label(root.current.client) || "No client") : ""
+                color: Theme.muted
+            }
+            Hint {
+                visible: now.hovered
+                text: (Session.title(root.current ?? {}) || "No title") + "\nClick to choose the client"
+            }
+        }
+        Item {
+            Layout.fillWidth: true
         }
         Ring {
             visible: FocusTimer.active

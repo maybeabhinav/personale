@@ -28,6 +28,8 @@ Dialog {
         clientField.text = Session.label(item.newClient)
         projectField.text = ""
         appField.text = ""
+        fromField.text = item.from ? Format.timeOf(item.from) : ""
+        toField.text = item.to ? Format.timeOf(item.to) : ""
         editing = undefined
         once = !!item.once || !!item.assigned
         preview = {}
@@ -116,8 +118,14 @@ Dialog {
             return
         }
         if (once) {
+            const from = Format.instantIn(fromField.text, item.from, item)
+            const to = Format.instantIn(toField.text, item.to, item)
+            if (!from || !to || Date.parse(from) >= Date.parse(to)) {
+                problem.text = "Use times from " + Format.timeOf(item.from) + " to " + Format.timeOf(item.to)
+                return
+            }
             saving = true
-            Session.assignBlock(item.from, item.to, clientName(), projectField.text.trim() || null, finish)
+            Session.assignBlock(from, to, clientName(), projectField.text.trim() || null, finish)
             return
         }
         if (keyword.trim().length < 2) {
@@ -235,12 +243,34 @@ Dialog {
         value: root.once ? "once" : "rule"
         onPicked: value => root.once = value === "once"
     }
-    Label {
+    RowLayout {
         visible: root.once
-        Layout.fillWidth: true
-        wrapMode: Text.WordWrap
-        color: Theme.muted
-        text: root.item.from ? Qt.formatTime(new Date(root.item.from), "HH:mm") + " – " + Qt.formatTime(new Date(root.item.to), "HH:mm") + " goes to this client, whatever the rules say." : ""
+        spacing: 8
+        Label {
+            text: "From"
+            color: Theme.soft
+        }
+        Field {
+            id: fromField
+            implicitWidth: 70
+            Accessible.name: "From"
+            onAccepted: root.save()
+        }
+        Label {
+            text: "to"
+            color: Theme.soft
+        }
+        Field {
+            id: toField
+            implicitWidth: 70
+            Accessible.name: "To"
+            onAccepted: root.save()
+        }
+        Label {
+            Layout.fillWidth: true
+            text: "goes to this client, whatever the rules say."
+            color: Theme.muted
+        }
     }
 
     ColumnLayout {

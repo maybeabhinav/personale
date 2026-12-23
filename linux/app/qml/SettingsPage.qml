@@ -7,6 +7,18 @@ Page {
     readonly property var hidden: Session.untitled
     readonly property var apps: recent.data ?? []
 
+    property bool backingUp: false
+
+    Query {
+        id: backup
+        live: false
+        path: "/api/backup"
+    }
+    Query {
+        id: browsers
+        live: false
+        path: "/api/events/browsers"
+    }
     Query {
         id: recent
         live: false
@@ -213,6 +225,41 @@ Page {
         Layout.fillWidth: true
         title: "System"
         spacing: 16
+        SettingRow {
+            label: "Backup"
+            help: !backup.data ? "" : (backup.data.lastAt ? "Last " + Qt.formatDateTime(new Date(backup.data.lastAt), "d MMM, HH:mm") : "No backup yet") + (backup.data.daily ? ", daily" : "") + ", in " + backup.data.folder
+            AppButton {
+                text: root.backingUp ? "Backing up…" : "Back up now"
+                enabled: Api.online && !root.backingUp
+                onClicked: {
+                    root.backingUp = true
+                    Api.send("POST", "/api/backup", undefined, (ok, status) => {
+                        root.backingUp = false
+                        if (ok)
+                            Session.toast("Backed up to " + status.folder, undefined)
+                    })
+                }
+            }
+        }
+        SettingRow {
+            label: "Browser extension"
+            help: (browsers.data ?? []).length ? browsers.data.map(browser => browser.browser + ", last page " + Qt.formatDateTime(new Date(browser.lastAt), "d MMM, HH:mm")).join("  ·  ") : "Not connected. It tells websites apart by address."
+            AppButton {
+                text: "How to"
+                onClicked: Desktop.openUrl("https://github.com/maybeabhinav/personale#browser-extension")
+            }
+        }
+        SettingRow {
+            label: "Currency"
+            help: "For hourly rates in timesheets."
+            Field {
+                implicitWidth: 70
+                text: Settings.currency
+                Accessible.name: "Currency"
+                onEditingFinished: if (text.trim())
+                    Settings.currency = text
+            }
+        }
         SettingRow {
             visible: Desktop.installed
             label: "Start at login"

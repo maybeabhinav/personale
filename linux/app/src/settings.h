@@ -16,6 +16,9 @@ class Settings : public QObject {
     Q_PROPERTY(int remoteGapMinutes READ remoteGapMinutes WRITE setRemoteGapMinutes NOTIFY trackerSettingsChanged)
     Q_PROPERTY(QStringList ignoredApps READ ignoredApps WRITE setIgnoredApps NOTIFY trackerSettingsChanged)
     Q_PROPERTY(QStringList clientOrder READ clientOrder WRITE setClientOrder NOTIFY changed)
+    Q_PROPERTY(int rounding READ rounding WRITE setRounding NOTIFY changed)
+    Q_PROPERTY(QString currency READ currency WRITE setCurrency NOTIFY changed)
+    Q_PROPERTY(bool groupShort READ groupShort WRITE setGroupShort NOTIFY changed)
     Q_PROPERTY(bool desktopColors READ desktopColors WRITE setDesktopColors NOTIFY changed)
     Q_PROPERTY(QString problem READ problem NOTIFY problemChanged)
     Q_PROPERTY(QString path READ path CONSTANT)
@@ -33,6 +36,9 @@ public:
     int remoteGapMinutes() const { return number("remoteGapMinutes", 10, 1, 60); }
     QStringList ignoredApps() const { return m_values.value("ignoredApps").toStringList(); }
     QStringList clientOrder() const { return m_values.value("clientOrder").toStringList(); }
+    int rounding() const { return number("rounding", 0, 0, 60); }
+    QString currency() const { return m_values.value("currency", "€").toString(); }
+    bool groupShort() const { return m_values.value("groupShort", true).toBool(); }
     bool desktopColors() const { return m_values.value("desktopColors").toBool(); }
     QString serverUrl() const;
     QString problem() const { return m_problem; }
@@ -49,6 +55,9 @@ public:
     void setRemoteGapMinutes(int value) { set("remoteGapMinutes", value); }
     void setIgnoredApps(const QStringList &value) { set("ignoredApps", value); }
     void setClientOrder(const QStringList &value) { set("clientOrder", value); }
+    void setRounding(int value) { set("rounding", value); }
+    void setCurrency(const QString &value) { set("currency", value.trimmed()); }
+    void setGroupShort(bool value) { set("groupShort", value); }
     void setDesktopColors(bool value) { set("desktopColors", value); }
     void setServerUrl(const QString &value) { set("serverUrl", withScheme(value.trimmed())); }
 

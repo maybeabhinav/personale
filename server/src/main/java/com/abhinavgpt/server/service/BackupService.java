@@ -29,8 +29,11 @@ public class BackupService {
 
     private final Path folder;
     private final boolean daily;
+    private final boolean isScriptDatabase;
 
-    public BackupService(@Value("${personale.backup.folder:${user.home}/personale-backups}") String folder, @Value("${personale.backup.daily:false}") boolean daily) {
+    public BackupService(@Value("${personale.backup.folder:${user.home}/personale-backups}") String folder, @Value("${personale.backup.daily:false}") boolean daily,
+                         @Value("${spring.datasource.url:}") String database) {
+        this.isScriptDatabase = database.contains("//localhost:5432/");
         this.folder = Path.of(folder);
         this.daily = daily;
     }
@@ -41,6 +44,9 @@ public class BackupService {
     }
 
     public synchronized BackupStatus run() {
+        if (!isScriptDatabase) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "backup.sh saves the database on port 5432, but this server uses another one");
+        }
         Instant before = Instant.now().minusSeconds(1);
         try {
             Process process = new ProcessBuilder("bash", "backup.sh").redirectErrorStream(true)
@@ -61,7 +67,7 @@ public class BackupService {
     @Scheduled(fixedDelay = 60 * 60 * 1000L, initialDelay = 10 * 60 * 1000L)
     public void runDaily() {
         Instant last = status().lastAt();
-        if (!daily || last != null && last.isAfter(Instant.now().minus(EVERY))) return;
+        if (!daily || !isScriptDatabase || last != null && last.isAfter(Instant.now().minus(EVERY))) return;
         try {
             run();
         } catch (ResponseStatusException problem) {

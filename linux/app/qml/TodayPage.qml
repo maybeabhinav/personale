@@ -58,6 +58,20 @@ Page {
     PageHeader {
         title: root.isToday ? "Today" : Session.date === Format.addDays(Session.today, -1) ? "Yesterday" : Format.longDate(Session.date)
         detail: root.isToday || title === "Yesterday" ? Format.longDate(Session.date) : ""
+        AppButton {
+            visible: !root.isEmpty && !Session.hasNoRules
+            text: "Review day"
+            quiet: true
+            hint: "Give every hour a place  R"
+            onClicked: Session.show("review")
+        }
+        AppButton {
+            glyph: "plus"
+            quiet: true
+            hint: "Add time  N"
+            enabled: Api.online
+            onClicked: Session.timeRequested()
+        }
         DateNavigator {
             isNow: root.isToday
             onStepped: direction => root.step(direction)
@@ -147,8 +161,14 @@ Page {
         }
     }
 
+    SetupCard {
+        visible: root.isToday && Session.hasNoRules
+        Layout.fillWidth: true
+        hasTime: root.total > 0
+    }
+
     Card {
-        visible: root.isEmpty
+        visible: root.isEmpty && !(root.isToday && Session.hasNoRules)
         Layout.fillWidth: true
         EmptyState {
             minimumHeight: 200

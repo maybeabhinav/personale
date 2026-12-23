@@ -70,7 +70,26 @@ Card {
         client = isOpen ? "" : name
     }
 
+    property string period
+    readonly property var billedPeriod: client ? Session.billedPeriod(client, from, to) : undefined
+    readonly property bool canBill: period !== "" && client !== "" && client !== Session.internalClient
+
     actions: [
+        AppButton {
+            visible: root.canBill
+            text: "Timesheet"
+            hint: "Hours per day with descriptions, as CSV or PDF"
+            implicitHeight: 24
+            onClicked: Session.timesheetRequested(root.client, root.from, root.to, root.period)
+        },
+        AppButton {
+            visible: root.canBill && (!!root.billedPeriod || root.to < Session.today)
+            text: root.billedPeriod ? "Reopen" : "Mark as billed"
+            glyph: root.billedPeriod ? "circle-check" : ""
+            hint: root.billedPeriod ? "Billed " + Format.shortDate(root.billedPeriod.fromDate) + " – " + Format.shortDate(root.billedPeriod.toDate) + ". Reopen to change it" : "Fixes these hours, so no rule changes them later"
+            implicitHeight: 24
+            onClicked: root.billedPeriod ? Session.reopen(root.billedPeriod) : Session.bill(root.client, root.from, root.to, root.period)
+        },
         AppButton {
             visible: root.showsSmall
             text: "Show less"

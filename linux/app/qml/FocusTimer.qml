@@ -50,13 +50,14 @@ Item {
         }
     }
 
-    function start(goal, minutes, done) {
+    function start(goal, minutes, client, done) {
         if (starting || active)
             return
         starting = true
         Api.send("POST", "/api/pomodoro/start", {
             goal: goal,
-            targetSeconds: minutes * 60
+            targetSeconds: minutes * 60,
+            client: client || null
         }, ok => {
             starting = false
             if (ok)
@@ -80,6 +81,6 @@ Item {
         if (active)
             end(false)
         else
-            start("", Settings.focusMinutes)
+            start("", Settings.focusMinutes, "")
     }
 }

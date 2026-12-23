@@ -35,6 +35,25 @@ QtObject {
         return Format.iso(date)
     }
 
+    function timeOf(instant) {
+        return Qt.formatTime(new Date(instant), "HH:mm")
+    }
+
+    function instantIn(text, original, range) {
+        if (text.trim().padStart(5, "0") === timeOf(original))
+            return original
+        const parts = text.trim().match(/^(\d{1,2}):(\d{2})$/)
+        if (!parts || parts[1] > 23 || parts[2] > 59)
+            return ""
+        const start = new Date(range.from)
+        const moment = new Date(start.getFullYear(), start.getMonth(), start.getDate(), Number(parts[1]), Number(parts[2]))
+        if (timeOf(moment) === timeOf(start))
+            return range.from
+        if (moment < start)
+            moment.setDate(moment.getDate() + 1)
+        return moment <= new Date(range.to) ? moment.toISOString() : ""
+    }
+
     function pastYear(month, day) {
         const now = new Date()
         return new Date(now.getFullYear(), month, day) > now ? now.getFullYear() - 1 : now.getFullYear()

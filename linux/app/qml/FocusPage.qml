@@ -12,7 +12,7 @@ Page {
     function start() {
         if (!Api.online)
             return
-        FocusTimer.start(goal.text, Settings.focusMinutes, () => goal.text = "")
+        FocusTimer.start(goal.text, Settings.focusMinutes, clientField.client, () => goal.text = "")
     }
 
     PageHeader {
@@ -47,7 +47,7 @@ Page {
                 Label {
                     width: 170
                     horizontalAlignment: Text.AlignHCenter
-                    text: FocusTimer.active ? FocusTimer.running.goal : "Ready"
+                    text: FocusTimer.active ? [FocusTimer.running.goal, FocusTimer.running.client].filter(part => part).join(", ") : "Ready"
                     color: Theme.muted
                 }
             }
@@ -81,6 +81,11 @@ Page {
                     placeholderText: "Draft the migration spec"
                     onAccepted: root.start()
                 }
+            }
+            ClientField {
+                id: clientField
+                Layout.fillWidth: true
+                onAccepted: root.start()
             }
             AppButton {
                 Layout.fillWidth: true
@@ -128,7 +133,7 @@ Page {
                 }
                 Label {
                     Layout.fillWidth: true
-                    text: entry.modelData.goal
+                    text: [entry.modelData.goal, entry.modelData.client].filter(part => part).join("  ·  ")
                     color: entry.isDone ? Theme.text : Theme.muted
                 }
                 Label {

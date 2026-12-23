@@ -38,6 +38,8 @@ public:
     Q_INVOKABLE void notify(const QString &title, const QString &body);
     Q_INVOKABLE void openUrl(const QString &url);
     Q_INVOKABLE void copy(const QString &text);
+    Q_INVOKABLE QString saveText(const QString &name, const QString &text);
+    Q_INVOKABLE QString savePdf(const QString &name, const QString &html);
     Q_INVOKABLE QVariantMap app(const QString &id, const QString &name);
 
 public slots:
@@ -59,6 +61,7 @@ private:
     void systemctl(const QStringList &arguments);
     void indexApplications();
     void readColors();
+    QString documentPath(const QString &name) const;
 
     State m_tracker, m_backend;
     int m_busy = 0;

@@ -6,8 +6,8 @@ T.ApplicationWindow {
     id: win
     property string page: "today"
     property bool leaving: false
-    readonly property var pages: ["today", "activity", "clients", "focus", "insights", "settings", "categories"]
-    readonly property bool typing: activeFocusItem instanceof TextInput || activeFocusItem instanceof TextEdit || chooser.visible || assignDialog.visible || breakDialog.visible || shortcuts.visible || menu.visible
+    readonly property var pages: ["today", "activity", "clients", "focus", "insights", "settings", "categories", "review"]
+    readonly property bool typing: activeFocusItem instanceof TextInput || activeFocusItem instanceof TextEdit || chooser.visible || assignDialog.visible || breakDialog.visible || timesheet.visible || profile.visible || shortcuts.visible || menu.visible
     readonly property T.Control control: activeFocusItem as T.Control
     readonly property var focused: control?.visualFocus ? control : null
     readonly property var view: loader.item
@@ -43,6 +43,15 @@ T.ApplicationWindow {
                 return found
         }
         return null
+    }
+
+    function onRow(action) {
+        const row = list?.currentRow
+        const top = row && view.holds?.(row) && view.contentY !== undefined ? row.mapToItem(view, 0, 0).y : 0
+        if (top < 0 || row && top + row.height > view.height)
+            view.reveal(row)
+        else
+            action()
     }
 
     function moveRow(step) {
@@ -156,6 +165,13 @@ T.ApplicationWindow {
                             value: () => win.openClient(name)
                         })),
                 {
+                    label: "Add time",
+                    detail: "N",
+                    glyph: "plus",
+                    value: () => breakDialog.add()
+                },
+                go("Review day", "review", "R", "check"),
+                {
                     label: "Add client rule",
                     glyph: "plus",
                     value: () => assignDialog.show({
@@ -262,13 +278,14 @@ T.ApplicationWindow {
         function onRuleOpened(rule) {
             assignDialog.edit(rule)
         }
-        function onRenameRequested(client) {
-            chooser.choose({
-                placeholder: "New name for " + client,
-                createLabel: "Rename to “%1”",
-                options: [],
-                handler: name => Session.renameClient(client, name)
-            })
+        function onProfileRequested(client) {
+            profile.show(client)
+        }
+        function onTimesheetRequested(client, from, to, period) {
+            timesheet.show(client, from, to, period)
+        }
+        function onTimeRequested() {
+            breakDialog.add()
         }
         function onActivityRequested(start) {
             Session.show("activity")
@@ -343,7 +360,7 @@ T.ApplicationWindow {
             Shortcut {
                 sequence: String(index + 1)
                 enabled: !win.typing && !!win.item && index < Session.quickClients.length
-                onActivated: Session.assignClient(win.item, Session.quickClients[index])
+                onActivated: win.onRow(() => Session.assignClient(win.item, Session.quickClients[index]))
             }
         }
     }
@@ -366,7 +383,7 @@ T.ApplicationWindow {
     }
     Shortcut {
         sequence: "Ctrl+Return"
-        enabled: Api.online && ![assignDialog, breakDialog, chooser, shortcuts, menu].some(popup => popup.visible)
+        enabled: Api.online && ![assignDialog, breakDialog, timesheet, profile, chooser, shortcuts, menu].some(popup => popup.visible)
         onActivated: win.page === "focus" && !FocusTimer.active ? win.view.start() : FocusTimer.toggle()
     }
     Shortcut {
@@ -383,6 +400,26 @@ T.ApplicationWindow {
         sequences: ["Right", "]"]
         enabled: !win.typing && !!win.view?.step
         onActivated: win.view.step(1)
+    }
+    Shortcut {
+        sequence: "Return"
+        enabled: !win.typing && !win.focused && !!win.list?.currentGroup
+        onActivated: win.view.openGroup(win.list.currentGroup)
+    }
+    Shortcut {
+        sequence: "N"
+        enabled: !win.typing && Api.online
+        onActivated: breakDialog.add()
+    }
+    Shortcut {
+        sequence: "R"
+        enabled: !win.typing && ["today", "activity"].includes(win.page)
+        onActivated: Session.show("review")
+    }
+    Shortcut {
+        sequence: "S"
+        enabled: !win.typing && !!win.view?.skip
+        onActivated: win.view.skip()
     }
     Shortcut {
         sequence: "T"
@@ -412,17 +449,17 @@ T.ApplicationWindow {
     Shortcut {
         sequence: "Return"
         enabled: !win.typing && !win.focused && !!win.item
-        onActivated: assignDialog.show(win.item)
+        onActivated: win.onRow(() => assignDialog.show(win.item))
     }
     Shortcut {
         sequence: "C"
         enabled: !win.typing && !!win.item
-        onActivated: win.chooseClient(win.item)
+        onActivated: win.onRow(() => win.chooseClient(win.item))
     }
     Shortcut {
         sequence: "G"
         enabled: !win.typing && !!win.item
-        onActivated: win.chooseCategory(win.item)
+        onActivated: win.onRow(() => win.chooseCategory(win.item))
     }
     Shortcut {
         sequences: ["M", "Menu", "Shift+F10"]
@@ -515,6 +552,12 @@ T.ApplicationWindow {
     }
     BreakDialog {
         id: breakDialog
+    }
+    TimesheetDialog {
+        id: timesheet
+    }
+    ProfileDialog {
+        id: profile
     }
     ShortcutsDialog {
         id: shortcuts

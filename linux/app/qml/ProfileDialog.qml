@@ -1,0 +1,132 @@
+import QtQuick
+import QtQuick.Layouts
+
+Dialog {
+    id: root
+    property string client
+    property bool saving: false
+
+    function show(name) {
+        const profile = Session.profileOf(name)
+        client = name
+        nameField.text = name
+        rateField.text = profile.rate ?? ""
+        hoursField.text = profile.monthlyHours ?? ""
+        archived.checked = profile.archived
+        problem.text = ""
+        open()
+        nameField.forceActiveFocus()
+    }
+
+    function numberOf(text) {
+        const plain = text.trim().replace(",", ".")
+        return plain === "" ? null : Number(plain)
+    }
+
+    function save() {
+        const rate = numberOf(rateField.text)
+        const hours = numberOf(hoursField.text)
+        const name = nameField.text.trim()
+        if (!name || isNaN(rate) || rate < 0 || isNaN(hours) || hours < 0) {
+            problem.text = name ? "Enter numbers, for example 85 or 85.50" : "Enter a name"
+            return
+        }
+        const done = (ok, message) => {
+            if (ok)
+                close()
+            else
+                problem.text = message
+        }
+        const profile = {
+            client: name,
+            rate: rate,
+            monthlyHours: hours,
+            archived: archived.checked
+        }
+        if (name === client)
+            Session.saveProfile(profile, done)
+        else
+            Session.renameClient(client, name, (ok, message) => ok ? Session.saveProfile(profile, done) : done(ok, message))
+    }
+
+    Label {
+        text: "Client"
+        font.pixelSize: 15
+        font.weight: Font.DemiBold
+    }
+    ColumnLayout {
+        Layout.fillWidth: true
+        spacing: 6
+        Label {
+            text: "Name"
+            color: Theme.soft
+        }
+        Field {
+            id: nameField
+            Layout.fillWidth: true
+            Accessible.name: "Name"
+            onAccepted: root.save()
+        }
+    }
+    RowLayout {
+        Layout.fillWidth: true
+        spacing: 12
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: 6
+            Label {
+                text: "Hourly rate, " + Settings.currency
+                color: Theme.soft
+            }
+            Field {
+                id: rateField
+                Layout.fillWidth: true
+                Accessible.name: "Hourly rate"
+                placeholderText: "85"
+                onAccepted: root.save()
+            }
+        }
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: 6
+            Label {
+                text: "Hours per month"
+                color: Theme.soft
+            }
+            Field {
+                id: hoursField
+                Layout.fillWidth: true
+                Accessible.name: "Hours per month"
+                placeholderText: "60"
+                onAccepted: root.save()
+            }
+        }
+    }
+    SettingRow {
+        label: "Archived"
+        help: "Keeps the rules and past time, and frees the number key."
+        Toggle {
+            id: archived
+            Accessible.name: "Archived"
+        }
+    }
+    buttons: [
+        Label {
+            id: problem
+            Layout.fillWidth: true
+            wrapMode: Text.WordWrap
+            color: Theme.destructive
+        },
+        AppButton {
+            text: "Cancel"
+            quiet: true
+            onClicked: root.close()
+        },
+        AppButton {
+            text: "Save"
+            primary: true
+            enabled: Api.online
+            onClicked: root.save()
+        }
+    ]
+}

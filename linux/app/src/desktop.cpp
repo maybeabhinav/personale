@@ -10,9 +10,13 @@
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QIcon>
+#include <QPageSize>
+#include <QPdfWriter>
 #include <QProcess>
 #include <QRegularExpression>
+#include <QSaveFile>
 #include <QStandardPaths>
+#include <QTextDocument>
 #include <QUrl>
 
 namespace {
@@ -162,6 +166,39 @@ void Desktop::notify(const QString &title, const QString &body) {
 }
 
 void Desktop::openUrl(const QString &url) { QDesktopServices::openUrl(QUrl(url)); }
+
+QString Desktop::documentPath(const QString &name) const {
+    static const QRegularExpression unsafe("[/\\\\:*?\"<>|\\x00-\\x1f]");
+    const QString folder = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
+    QDir().mkpath(folder);
+    return folder + '/' + QString(name).replace(unsafe, "-");
+}
+
+QString Desktop::saveText(const QString &name, const QString &text) {
+    const QString path = documentPath(name);
+    QSaveFile file(path);
+    const QByteArray data = text.toUtf8();
+    if (file.open(QIODevice::WriteOnly) && file.write(data) == data.size() && file.commit())
+        return path;
+    emit failed(tr("Could not save %1: %2").arg(path, file.errorString()));
+    return {};
+}
+
+QString Desktop::savePdf(const QString &name, const QString &html) {
+    const QString path = documentPath(name);
+    QPdfWriter writer(path);
+    writer.setPageSize(QPageSize(QPageSize::A4));
+    writer.setPageMargins(QMarginsF(20, 20, 20, 20), QPageLayout::Millimeter);
+    QTextDocument document;
+    document.setDefaultFont(QFont("Inter Variable", 10));
+    document.setHtml(html);
+    document.setPageSize(writer.pageLayout().paintRectPoints().size());
+    document.print(&writer);
+    if (QFileInfo(path).size() > 0)
+        return path;
+    emit failed(tr("Could not save %1").arg(path));
+    return {};
+}
 
 void Desktop::copy(const QString &text) { QGuiApplication::clipboard()->setText(text); }
 

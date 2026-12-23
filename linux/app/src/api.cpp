@@ -164,12 +164,17 @@ void Api::send(const QString &method, const QString &path, const QVariant &body,
     exchange(method, path, body, callback, true);
 }
 
-void Api::ask(const QString &method, const QString &path, const QVariant &body, const QJSValue &callback) {
-    exchange(method, path, body, callback, false);
+void Api::ask(const QString &method, const QString &path, const QVariant &body, const QJSValue &callback, bool quiet) {
+    exchange(method, path, body, callback, false, quiet);
+}
+
+void Api::changed() {
+    m_cache.clear();
+    refresh();
 }
 
 void Api::exchange(const QString &method, const QString &path, const QVariant &body, const QJSValue &callback,
-                   bool isWrite) {
+                   bool isWrite, bool quiet) {
     QNetworkRequest message = request(path);
     message.setTransferTimeout(writeTimeoutMs);
     message.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
@@ -183,15 +188,14 @@ void Api::exchange(const QString &method, const QString &path, const QVariant &b
         ++m_writes;
         emit writesChanged();
     }
-    connect(reply, &QNetworkReply::finished, this, [this, reply, callback, isWrite] {
+    connect(reply, &QNetworkReply::finished, this, [this, reply, callback, isWrite, quiet] {
         reply->deleteLater();
         const QByteArray answer = reply->readAll();
         const bool ok = reply->error() == QNetworkReply::NoError;
         setOnline(!isUnreachable(reply));
         if (ok && isWrite) {
-            m_cache.clear();
-            refresh();
-        } else if (!ok) {
+            changed();
+        } else if (!ok && !quiet) {
             emit failed(errorText(reply, answer));
         }
         if (callback.isCallable()) {

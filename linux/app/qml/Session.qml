@@ -33,7 +33,10 @@ Item {
         return [...new Set(names)].filter(name => name !== internalClient)
     }
     readonly property var sortedClients: [...clients].sort()
-    readonly property var quickClients: Settings.clientOrder.filter(name => clients.includes(name)).slice(0, 9)
+    readonly property var profiles: profilesQuery.data ?? []
+    readonly property var billed: billedQuery.data ?? []
+    readonly property var activeClients: clients.filter(name => !profileOf(name).archived)
+    readonly property var quickClients: Settings.clientOrder.filter(name => activeClients.includes(name)).slice(0, 9)
     readonly property bool clientsReady: rulesQuery.ready && monthQuery.ready
 
     signal toast(string message, var undo)
@@ -45,11 +48,23 @@ Item {
     signal ruleOpened(var rule)
     signal entryOpened(var item)
     signal privacyRequested(var options)
-    signal renameRequested(string client)
     signal clientRenamed(string from, string to)
     signal activityRequested(string start)
     signal momentRequested(string date, string time)
+    signal timeRequested
+    signal profileRequested(string client)
+    signal timesheetRequested(string client, string from, string to, string period)
 
+    Query {
+        id: profilesQuery
+        live: false
+        path: "/api/clients/profiles"
+    }
+    Query {
+        id: billedQuery
+        live: false
+        path: "/api/clients/billed"
+    }
     Query {
         id: trackingQuery
         live: false
@@ -85,6 +100,13 @@ Item {
 
     onClientsReadyChanged: Qt.callLater(numberClients)
     onClientsChanged: Qt.callLater(numberClients)
+
+    Connections {
+        target: Settings
+        function onChanged() {
+            Qt.callLater(session.numberClients)
+        }
+    }
 
     function numberClients() {
         if (!clientsReady || Settings.problem)
@@ -240,30 +262,90 @@ Item {
         })
     }
 
-    function renameClient(from, to) {
+    function profileOf(client) {
+        return profiles.find(profile => profile.client === client) ?? {
+            client: client,
+            rate: null,
+            monthlyHours: null,
+            archived: false
+        }
+    }
+
+    function saveProfile(profile, done) {
+        const before = profileOf(profile.client)
+        Api.send("PUT", "/api/clients/profiles", profile, (ok, data) => {
+            answer(done, ok, data)
+            if (ok)
+                session.toast("Saved " + profile.client, done => Api.send("PUT", "/api/clients/profiles", before, done))
+        })
+    }
+
+    function addClients(names) {
+        const rules = names.map(name => ({
+                    client: name,
+                    keyword: name
+                }))
+        Api.send("POST", "/api/clients/rules", rules, ok => {
+            if (ok)
+                session.toast("Added " + names.join(", "), undefined)
+        })
+    }
+
+    function billedPeriod(client, from, to) {
+        return billed.find(period => period.client === client && period.fromDate <= to && period.toDate >= from)
+    }
+
+    function bill(client, from, to, period) {
+        Api.send("POST", "/api/clients/billed", {
+            client: client,
+            from: from,
+            to: to,
+            dayStartHour: Settings.dayStartHour
+        }, (ok, saved) => {
+            if (ok)
+                session.toast(client + ", " + period + " is billed. Its " + Format.duration(saved.seconds) + " cannot change now", done => Api.send("DELETE", "/api/clients/billed/" + saved.id, undefined, done))
+        })
+    }
+
+    function reopen(period) {
+        Api.send("DELETE", "/api/clients/billed/" + period.id, undefined, ok => {
+            if (ok)
+                session.toast(period.client + " is open again", done => Api.send("POST", "/api/clients/billed", {
+                        client: period.client,
+                        from: period.fromDate,
+                        to: period.toDate,
+                        dayStartHour: Settings.dayStartHour
+                    }, done))
+        })
+    }
+
+    function addEntry(entry, done) {
+        Api.ask("POST", "/api/clients/entries", entry, (ok, data) => {
+            answer(done, ok, data)
+            if (!ok)
+                return
+            Api.changed()
+            session.toast("Added “" + entry.title + "”", done => Api.send("POST", "/api/clients/entries/undo", data, done))
+        }, true)
+    }
+
+    function renameClient(from, to, done) {
         const path = "/api/clients/name";
         const before = [...Settings.clientOrder]
-        Settings.clientOrder = before.map(name => name === from ? to : name)
-        Api.send("PUT", path, {
-            from: from,
-            to: to
-        }, ok => {
-            if (!ok)
-                Settings.clientOrder = before
+        const put = (old, name, order, done) => Api.send("PUT", path, {
+                from: old,
+                to: name
+            }, (ok, data) => {
+                if (ok) {
+                    Settings.clientOrder = order
+                    clientRenamed(old, name)
+                }
+                answer(done, ok, data)
+            })
+        put(from, to, before.map(name => name === from ? to : name), (ok, message) => {
             if (ok)
-                clientRenamed(from, to)
-            if (ok)
-                session.toast(from + " is now " + to, done => {
-                    Settings.clientOrder = before
-                    Api.send("PUT", path, {
-                        from: to,
-                        to: from
-                    }, ok => {
-                        if (ok)
-                            clientRenamed(to, from)
-                        done(ok)
-                    })
-                })
+                session.toast(from + " is now " + to, done => put(to, from, before, done))
+            done?.(ok, message)
         })
     }
 
@@ -374,17 +456,19 @@ Item {
         }, done)
     }
 
-    function describeBreak(entry, title, client, done) {
+    function describeBreak(range, title, client, project, before, done) {
         const block = {
-            from: entry.from,
-            to: entry.to
+            from: range.from,
+            to: range.to
         }
-        setBreak(entry, title, client ? [Object.assign({
-                client: client
-            }, block)] : [], (ok, data) => {
+        const blocks = client ? [Object.assign({
+                client: client,
+                project: project
+            }, block)] : before.client ? [block] : []
+        setBreak(range, title, blocks, (ok, data) => {
             answer(done, ok, data)
             if (ok)
-                session.toast("“" + title + "” is recorded as offline work", done => setBreak(entry, null, [block, ...data], done))
+                session.toast("“" + title + "” is recorded as offline work", done => setBreak(range, before.away === false ? before.detail : null, [block, ...data], done))
         })
     }
 
