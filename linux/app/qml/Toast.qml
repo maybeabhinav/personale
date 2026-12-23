@@ -46,12 +46,13 @@ Rectangle {
             return
         const last = history[history.length - 1]
         undoing = true
-        last.action(ok => {
+        last.action((ok, data) => {
             undoing = false
-            if (!ok)
+            const isFinal = !ok && data?.status >= 400 && data.status < 500
+            if (!ok && !isFinal)
                 return
             history = history.filter(entry => entry !== last)
-            show("Undone: " + last.message, undefined)
+            show(ok ? "Undone: " + last.message : "This cannot be undone any more: " + last.message, undefined, !ok)
         })
     }
 

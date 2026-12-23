@@ -173,7 +173,11 @@ QString Desktop::documentPath(const QString &name) const {
     static const QRegularExpression unsafe("[/\\\\:*?\"<>|\\x00-\\x1f]");
     const QString folder = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
     QDir().mkpath(folder);
-    return folder + '/' + QString(name).replace(unsafe, "-");
+    const QFileInfo wanted(folder + '/' + QString(name).replace(unsafe, "-"));
+    QString path = wanted.filePath();
+    for (int copy = 2; QFileInfo::exists(path); ++copy)
+        path = QString("%1/%2 (%3).%4").arg(folder, wanted.completeBaseName(), QString::number(copy), wanted.suffix());
+    return path;
 }
 
 QString Desktop::saveText(const QString &name, const QString &text) {

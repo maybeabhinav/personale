@@ -246,15 +246,29 @@ Page {
         columnSpacing: Theme.gap
         rowSpacing: Theme.gap
         uniformCellWidths: true
-        ClientBars {
-            hint: root.report?.totalSeconds ? Format.duration(root.clientSeconds) + " of " + Format.duration(root.report.totalSeconds) : ""
+        ColumnLayout {
             Layout.fillWidth: true
             Layout.alignment: Qt.AlignTop
-            report: root.report
-            selected: work.client
-            project: work.project
-            monthly: root.span === "month"
-            onPicked: (client, project) => work.show(client, project)
+            spacing: Theme.gap
+            ClientBars {
+                hint: root.report?.totalSeconds ? Format.duration(root.clientSeconds) + " of " + Format.duration(root.report.totalSeconds) : ""
+                Layout.fillWidth: true
+                Layout.alignment: Qt.AlignTop
+                report: root.report
+                selected: work.client
+                project: work.project
+                monthly: root.span === "month"
+                onPicked: (client, project) => work.show(client, project)
+            }
+            OpenHours {
+                Layout.fillWidth: true
+                Layout.alignment: Qt.AlignTop
+                onPicked: (client, month) => {
+                    root.span = "month"
+                    root.anchor = month
+                    root.openClient(client)
+                }
+            }
         }
         WorkList {
             id: work

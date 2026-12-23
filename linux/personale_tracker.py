@@ -107,7 +107,7 @@ def ask_about(started_at, ended_at):
         try:
             answer = subprocess.run(command, capture_output=True, text=True, timeout=600).stdout.strip()
             if answer == "add":
-                subprocess.Popen(["personale-app", "review"], start_new_session=True)
+                subprocess.Popen(["personale-app", f"break:{iso(started_at)}"], start_new_session=True)
         except (OSError, subprocess.TimeoutExpired) as error:
             print(f"cannot ask about a break: {error}", file=sys.stderr, flush=True)
 

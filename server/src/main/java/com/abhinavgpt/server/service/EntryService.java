@@ -34,7 +34,7 @@ public class EntryService {
     @Transactional
     public EntryUndo add(EntryRequest request, Instant now) {
         check(request, now);
-        blocks.rejectIfBilled(request.from(), request.to(), request.client());
+        blocks.rejectIfBilled(request.from(), request.to(), request.client(), request.project());
         List<AppSession> known = sessions.findSessionsOverlapping(request.from(), request.to()).stream()
             .sorted(Comparator.comparing(AppSession::getStartedAt)).toList();
         List<EntryUndo.Range> gaps = gaps(request, known, now);

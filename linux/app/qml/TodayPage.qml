@@ -55,6 +55,12 @@ Page {
         path: Session.day("/api/reviews")
     }
 
+    Query {
+        id: logQuery
+        live: root.isToday
+        path: Settings.byClient ? Session.day("/api/clients/log") : ""
+    }
+
     PageHeader {
         title: root.isToday ? "Today" : Session.date === Format.addDays(Session.today, -1) ? "Yesterday" : Format.longDate(Session.date)
         detail: root.isToday || title === "Yesterday" ? Format.longDate(Session.date) : ""
@@ -100,6 +106,10 @@ Page {
             Item {
                 Layout.fillWidth: true
             }
+            ByClientSwitch {
+                visible: !Session.hasNoRules && root.width > 480
+                Layout.alignment: Qt.AlignBottom
+            }
             ColumnLayout {
                 visible: Settings.targetHours > 0
                 Layout.preferredWidth: 220
@@ -124,15 +134,15 @@ Page {
                 }
             }
         }
-        Timeline {
+        DayTimeline {
             Layout.fillWidth: true
             Layout.topMargin: 4
-            blocks: root.sessions
-            isToday: root.isToday
-            onPicked: block => Session.activityRequested(block.startTime)
+            sessions: root.sessions
+            log: logQuery.data ?? []
+            onPicked: block => block.color ? Session.momentRequested(Session.date, block.endTime) : Session.activityRequested(block.startTime)
         }
         Flow {
-            visible: root.categories.length > 0
+            visible: root.categories.length > 0 && !Settings.byClient
             Layout.fillWidth: true
             spacing: 18
             Repeater {
@@ -162,7 +172,7 @@ Page {
     }
 
     SetupCard {
-        visible: root.isToday && Session.hasNoRules
+        visible: root.isToday && Session.rulesReady && !Settings.setupDone && (Session.hasNoRules || !isDone)
         Layout.fillWidth: true
         hasTime: root.total > 0
     }

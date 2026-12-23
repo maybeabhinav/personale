@@ -32,7 +32,13 @@ ColumnLayout {
         Layout.fillWidth: true
         Accessible.name: "Client"
         onTextEdited: root.edited()
-        onAccepted: root.accepted()
+        onAccepted: {
+            const whole = Session.completed(text)
+            if (whole)
+                text = whole
+            else
+                root.accepted()
+        }
     }
     Flow {
         visible: root.suggestions.length > 0

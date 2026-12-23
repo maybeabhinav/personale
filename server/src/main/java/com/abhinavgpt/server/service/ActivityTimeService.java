@@ -40,9 +40,11 @@ public class ActivityTimeService {
     private static final Duration LONGEST_SESSION = Duration.ofHours(4);
     private static final Pattern LEADING_NOISE = Pattern.compile("^(?:[^\\p{L}\\p{N}(]+|\\(\\d+\\+?\\)\\s*)+");
 
+    public record BilledKey(String client, String project) {}
+
     public record Activity(String appName, String bundleId, String title, String context,
                            String domain, String pageTitle, String url,
-                           String client, String project, Set<String> billed) {
+                           String client, String project, Set<BilledKey> billed) {
 
         static Activity of(AppSession s) {
             return new Activity(s.getAppName(), s.getBundleId(), s.getWindowTitle(), s.getEnrichedContext(),
@@ -66,12 +68,16 @@ public class ActivityTimeService {
                 block == null ? null : block.client(), block == null ? null : block.project(), billed);
         }
 
-        Activity billedFor(Set<String> clients) {
+        Activity billedFor(Set<BilledKey> clients) {
             return new Activity(appName, bundleId, title, context, domain, pageTitle, url, client, project, clients);
         }
 
         boolean isOpenFor(ClientRule rule) {
-            return !billed.contains(rule.client());
+            return !isBilled(rule.client(), rule.project());
+        }
+
+        boolean isBilled(String owner, String part) {
+            return billed.contains(new BilledKey(owner, null)) || billed.contains(new BilledKey(owner, part == null ? "" : part));
         }
 
         String text() {
@@ -226,8 +232,8 @@ public class ActivityTimeService {
     private List<Span> markBilled(List<Span> spans, List<BilledPeriod> periods) {
         if (periods.isEmpty()) return spans;
         return spans.stream().map(span -> {
-            Set<String> clients = periods.stream().filter(period -> period.covers(span.from(), span.to()))
-                .map(BilledPeriod::client).collect(Collectors.toUnmodifiableSet());
+            Set<BilledKey> clients = periods.stream().filter(period -> period.covers(span.from(), span.to()))
+                .map(period -> new BilledKey(period.client(), period.project())).collect(Collectors.toUnmodifiableSet());
             return new Span(span.activity().billedFor(clients), span.sessionId(), span.from(), span.to());
         }).toList();
     }

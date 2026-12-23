@@ -77,7 +77,8 @@ Card {
     }
 
     property string period
-    readonly property var billedPeriod: client ? Session.billedPeriod(client, from, to) : undefined
+    readonly property var billedPeriod: client ? Session.coveringPeriod(client, project, from, to) : undefined
+    readonly property var billedParts: client && !billedPeriod ? Session.billedPeriods(client, project, from, to) : []
     readonly property bool canBill: period !== "" && client !== "" && client !== Session.internalClient
 
     actions: [
@@ -86,15 +87,28 @@ Card {
             text: "Timesheet"
             hint: "Hours per day with descriptions, as CSV or PDF"
             implicitHeight: 24
-            onClicked: Session.timesheetRequested(root.client, root.from, root.to, root.period)
+            onClicked: Session.timesheetRequested(root.client, root.project, root.from, root.to, root.period)
         },
         AppButton {
-            visible: root.canBill && (!!root.billedPeriod || root.to < Session.today)
+            visible: root.billedParts.length > 0
+            text: root.billedParts.length + " billed"
+            glyph: "circle-check"
+            hint: "Parts of this period are billed. Click to reopen one"
+            implicitHeight: 24
+            onClicked: Session.choiceRequested("Reopen which period?", root.billedParts.map(period => ({
+                        label: period.client + (period.project ? " · " + period.project : ""),
+                        detail: Format.shortDate(period.fromDate) + " – " + Format.shortDate(period.toDate) + "  ·  " + Format.duration(period.seconds),
+                        glyph: "circle-check",
+                        value: () => Session.reopen(period)
+                    })))
+        },
+        AppButton {
+            visible: root.canBill && root.billedParts.length === 0 && (!!root.billedPeriod || root.to < Session.today)
             text: root.billedPeriod ? "Reopen" : "Mark as billed"
             glyph: root.billedPeriod ? "circle-check" : ""
             hint: root.billedPeriod ? "Billed " + Format.shortDate(root.billedPeriod.fromDate) + " – " + Format.shortDate(root.billedPeriod.toDate) + ". Reopen to change it" : "Fixes these hours, so no rule changes them later"
             implicitHeight: 24
-            onClicked: root.billedPeriod ? Session.reopen(root.billedPeriod) : Session.bill(root.client, root.from, root.to, root.period)
+            onClicked: root.billedPeriod ? Session.reopen(root.billedPeriod) : Session.bill(root.client, root.project, root.from, root.to, root.period)
         },
         AppButton {
             visible: root.showsSmall
@@ -125,7 +139,7 @@ Card {
             required property int index
             item: modelData
             heading: Session.title(modelData) || Session.appName(modelData)
-            subheading: Session.appName(modelData) + (modelData.keyword ? "  ·  “" + modelData.keyword + "”" + (modelData.project ? " → " + modelData.project : "") : root.client ? "  ·  set by hand" : "")
+            subheading: Session.appName(modelData) + (modelData.keyword ? "  ·  “" + modelData.keyword + "”" + (modelData.project ? " → " + modelData.project : "") : modelData.billed ? "  ·  billed" : root.client ? "  ·  set by hand" : "")
             verb: root.isByHand(modelData) ? "Show" : root.client ? "Change" : "Assign"
             tint: Theme.muted
             assignable: true

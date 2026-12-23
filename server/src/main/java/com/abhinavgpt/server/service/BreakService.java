@@ -49,7 +49,7 @@ public class BreakService {
         if (!start.isBefore(end)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "the start must be before the end, inside the break");
         }
-        blocks.rejectIfBilled(start, end, null);
+        blocks.rejectIfBilled(start, end, null, null);
         keepRest(session, session.getStartedAt(), start);
         keepRest(session, end, session.getEndedAt());
         session.setStartedAt(start);

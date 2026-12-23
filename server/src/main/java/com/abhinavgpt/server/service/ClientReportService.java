@@ -120,7 +120,7 @@ public class ClientReportService {
         return largestFirst(millis).limit(limit).map(e -> {
             ClientActivity a = e.getKey();
             return new ClientActivity(a.app(), a.bundleId(), a.domain(), a.detail(), a.category(), a.client(),
-                a.project(), a.ruleId(), a.keyword(), lastDates.get(a).toString(), e.getValue() / 1000);
+                a.project(), a.ruleId(), a.keyword(), lastDates.get(a).toString(), a.billed(), e.getValue() / 1000);
         }).toList();
     }
 
@@ -146,7 +146,8 @@ public class ClientReportService {
         return new ClientActivity(activity.appName(), activity.bundleId(), activity.domain(), activity.detail(),
             activities.categoryOf(activity), owner.map(ClientRule::client).orElse(null),
             owner.map(ClientRule::project).orElse(null), owner.map(ClientRule::id).orElse(null),
-            owner.map(ClientRule::keyword).orElse(null), null, 0);
+            owner.map(ClientRule::keyword).orElse(null), null,
+            owner.filter(rule -> activity.isBilled(rule.client(), rule.project())).isPresent(), 0);
     }
 
     private void eachDay(LocalDate from, LocalDate to, ZoneId zone, Instant now, int dayStartHour, EachActivity each) {

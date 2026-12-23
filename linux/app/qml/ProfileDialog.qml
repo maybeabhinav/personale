@@ -13,6 +13,7 @@ Dialog {
         rateField.text = profile.rate ?? ""
         hoursField.text = profile.monthlyHours ?? ""
         archived.checked = profile.archived
+        addressField.text = profile.address ?? ""
         problem.text = ""
         open()
         nameField.forceActiveFocus()
@@ -41,10 +42,11 @@ Dialog {
             client: name,
             rate: rate,
             monthlyHours: hours,
-            archived: archived.checked
+            archived: archived.checked,
+            address: addressField.text.trim() || null
         }
         const before = Session.profileOf(client)
-        const isChanged = rate !== (before.rate ?? null) || hours !== (before.monthlyHours ?? null) || archived.checked !== before.archived
+        const isChanged = rate !== (before.rate ?? null) || hours !== (before.monthlyHours ?? null) || archived.checked !== before.archived || profile.address !== (before.address ?? null)
         const saveRest = () => isChanged ? Session.saveProfile(profile, done) : done(true, "")
         if (name === client)
             saveRest()
@@ -103,6 +105,19 @@ Dialog {
                 placeholderText: "60"
                 onAccepted: root.save()
             }
+        }
+    }
+    ColumnLayout {
+        Layout.fillWidth: true
+        spacing: 6
+        Label {
+            text: "Billing address, for invoices"
+            color: Theme.soft
+        }
+        NotesField {
+            id: addressField
+            Layout.fillWidth: true
+            Accessible.name: "Billing address"
         }
     }
     SettingRow {

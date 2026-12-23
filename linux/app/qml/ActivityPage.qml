@@ -26,32 +26,6 @@ Item {
         return shown.reverse()
     }
     property bool onlyOpen: false
-    readonly property var clientBlocks: {
-        const blocks = []
-        for (const entry of logQuery.data ?? []) {
-            const last = blocks[blocks.length - 1]
-            const isNear = last && Date.parse(entry.from) - Date.parse(last.to) < 300000
-            if (entry.away)
-                continue
-            if (isNear && (last.client === entry.client || entry.seconds < 120)) {
-                last.to = entry.to
-                last.durationSeconds += entry.seconds
-            } else
-                blocks.push({
-                    client: entry.client,
-                    from: entry.from,
-                    to: entry.to,
-                    durationSeconds: entry.seconds
-                })
-        }
-        return blocks.map(block => ({
-                    startTime: Format.timeOf(block.from),
-                    endTime: Format.timeOf(block.to),
-                    durationSeconds: block.durationSeconds,
-                    name: Session.label(block.client) || "No client",
-                    color: block.client ? Session.clientColor(block.client) : Theme.strongBorder
-                }))
-    }
     readonly property var list: logCard.visible && mode === "day" ? logList : null
     readonly property bool isBlank: mode === "week" ? !week.ready : !logQuery.ready
     readonly property string problem: mode === "week" ? week.error : logQuery.error || sessionsQuery.error || reviewsQuery.error
@@ -286,27 +260,13 @@ Item {
             visible: root.mode === "day"
             Layout.fillWidth: true
             title: "Timeline"
-            actions: Segmented {
-                implicitHeight: 28
-                options: [
-                    {
-                        label: "Categories",
-                        value: "category"
-                    },
-                    {
-                        label: "Clients",
-                        value: "client"
-                    }
-                ]
-                value: Settings.byClient ? "client" : "category"
-                onPicked: value => Settings.byClient = value === "client"
-            }
-            Timeline {
+            actions: ByClientSwitch {}
+            DayTimeline {
                 Layout.fillWidth: true
                 Layout.topMargin: 4
-                blocks: Settings.byClient ? root.clientBlocks : root.sessions
+                sessions: root.sessions
+                log: logQuery.data ?? []
                 selected: root.selected
-                isToday: Session.date === Session.today
                 onPicked: block => block.color ? root.goTo(block.endTime) : root.select(block.startTime)
             }
         }
@@ -322,7 +282,7 @@ Item {
                 visible: root.wide || !root.session && root.pane === "log"
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                title: root.session ? root.session.startTime + " – " + root.session.endTime : "Everything recorded"
+                title: root.session ? root.session.startTime + " – " + root.session.endTime : root.width > 480 ? "Everything recorded" : "Log"
                 hint: logQuery.ready && root.width > 480 ? Format.plural(root.log.length, "entry", "entries") : ""
                 actions: [
                     AppButton {
@@ -463,7 +423,7 @@ Item {
                                 Label {
                                     id: titleLabel
                                     Layout.fillWidth: true
-                                    text: entry.isAway ? "" : entry.isGroup ? entry.modelData.names : Session.title(entry.item)
+                                    text: entry.isAway ? "" : entry.isGroup ? (root.width > 480 ? entry.modelData.names : entry.modelData.count + " short visits") : Session.title(entry.item)
                                     color: Theme.soft
                                     Hint {
                                         visible: hover.hovered && titleLabel.truncated
@@ -474,7 +434,7 @@ Item {
                                 Label {
                                     Layout.fillWidth: true
                                     visible: root.width <= 480 && !entry.isAway
-                                    text: entry.isAway || entry.isGroup ? "" : [Session.appName(entry.item), Session.label(entry.modelData.client)].filter(part => part).join("  ·  ")
+                                    text: entry.isAway ? "" : entry.isGroup ? entry.modelData.names : [Session.appName(entry.item), Session.label(entry.modelData.client)].filter(part => part).join("  ·  ")
                                     color: Theme.muted
                                     font.pixelSize: Theme.small
                                 }

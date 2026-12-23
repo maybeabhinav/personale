@@ -49,12 +49,13 @@ Item {
     signal entryOpened(var item)
     signal privacyRequested(var options, var named)
     signal serverEditRequested
+    signal choiceRequested(string placeholder, var options)
     signal clientRenamed(string from, string to)
     signal activityRequested(string start)
     signal momentRequested(string date, string time)
     signal timeRequested
     signal profileRequested(string client)
-    signal timesheetRequested(string client, string from, string to, string period)
+    signal timesheetRequested(string client, var project, string from, string to, string period)
 
     Query {
         id: profilesQuery
@@ -168,6 +169,11 @@ Item {
             return internalClient
         return clients.find(name => name.toLowerCase() === typed.toLowerCase()) ?? typed
     }
+    function completed(text) {
+        const typed = text.trim().toLowerCase()
+        const found = typed ? activeClients.filter(name => name.toLowerCase().startsWith(typed)) : []
+        return found.length === 1 && found[0].toLowerCase() !== typed ? found[0] : ""
+    }
     function headingOf(block, reviews) {
         const review = (reviews ?? []).find(review => review.startTime === block.startTime && review.endTime === block.endTime)
         const main = block.main
@@ -218,14 +224,14 @@ Item {
         return rule.keyword.toLowerCase() === other.keyword.toLowerCase() && (rule.app ?? "").toLowerCase() === (other.app ?? "").toLowerCase()
     }
 
-    function answer(done, ok, data) {
+    function reply(done, ok, data) {
         done?.(ok, data?.message ?? "The server did not answer. Nothing was saved.")
     }
 
     function saveRule(rule, seconds, done) {
         const replaced = clientRules.find(saved => sameRule(saved, rule))
         Api.send("POST", "/api/clients/rules", [rule], (ok, data) => {
-            answer(done, ok, data)
+            reply(done, ok, data)
             if (!ok)
                 return
             session.toast("“" + rule.keyword + "” counts for " + label(rule.client) + (seconds ? "  ·  " + Format.duration(seconds) + " in 12 months" : ""), done => {
@@ -263,7 +269,7 @@ Item {
             app: old.app
         }
         Api.send("PUT", path, rule, (ok, data) => {
-            answer(done, ok, data)
+            reply(done, ok, data)
             if (ok)
                 session.toast("Rule saved", done => Api.send("PUT", path, before, done))
         })
@@ -274,14 +280,15 @@ Item {
             client: client,
             rate: null,
             monthlyHours: null,
-            archived: false
+            archived: false,
+            address: null
         }
     }
 
     function saveProfile(profile, done) {
         const before = profileOf(profile.client)
         Api.send("PUT", "/api/clients/profiles", profile, (ok, data) => {
-            answer(done, ok, data)
+            reply(done, ok, data)
             if (ok)
                 session.toast("Saved " + profile.client, done => Api.send("PUT", "/api/clients/profiles", before, done))
         })
@@ -298,37 +305,73 @@ Item {
         })
     }
 
-    function billedPeriod(client, from, to) {
-        return billed.find(period => period.client === client && period.fromDate <= to && period.toDate >= from)
+    function billedPeriods(client, project, from, to) {
+        return billed.filter(period => period.client === client && (project === undefined || (period.project ?? project) === project) && period.fromDate <= to && period.toDate >= from)
     }
 
-    function bill(client, from, to, period) {
+    function coveringPeriod(client, project, from, to) {
+        return billedPeriods(client, project, from, to).find(period => (period.project === null || period.project === project) && period.fromDate <= from && period.toDate >= to)
+    }
+
+    function amount(client, seconds) {
+        return seconds / 3600 * (profileOf(client).rate ?? 0)
+    }
+
+    function bill(client, project, from, to, period) {
         Api.send("POST", "/api/clients/billed", {
             client: client,
+            project: project ?? null,
             from: from,
             to: to,
-            dayStartHour: Settings.dayStartHour
+            dayStartHour: Settings.dayStartHour,
+            rate: profileOf(client).rate,
+            rounding: Settings.rounding
         }, (ok, saved) => {
             if (ok)
-                session.toast(client + ", " + period + " is billed. Its " + Format.duration(saved.seconds) + " cannot change now", done => Api.send("DELETE", "/api/clients/billed/" + saved.id, undefined, done))
+                session.toast(client + (project ? " · " + project : "") + ", " + period + " is billed. Its " + Format.duration(saved.seconds) + " cannot change now", done => Api.send("DELETE", "/api/clients/billed/" + saved.id, undefined, done))
         })
     }
 
     function reopen(period) {
         Api.send("DELETE", "/api/clients/billed/" + period.id, undefined, ok => {
             if (ok)
-                session.toast(period.client + " is open again", done => Api.send("POST", "/api/clients/billed", {
-                        client: period.client,
-                        from: period.fromDate,
-                        to: period.toDate,
-                        dayStartHour: Settings.dayStartHour
-                    }, done))
+                session.toast(period.client + " is open again", done => Api.send("POST", "/api/clients/billed/" + period.id + "/restore", undefined, done))
+        })
+    }
+
+    function describeDay(client, row, note) {
+        const path = "/api/clients/timesheet/note";
+        const body = text => ({
+                    client: client,
+                    project: row.project,
+                    date: row.date,
+                    note: text
+                })
+        Api.send("PUT", path, body(note), ok => {
+            if (ok)
+                session.toast("Description saved", done => Api.send("PUT", path, body(row.note), done))
+        })
+    }
+
+    function answer(key) {
+        const oldest = Format.addDays(today, -60)
+        const known = Object.assign({}, Settings.answered)
+        for (const day of Object.keys(known))
+            if (day < oldest)
+                delete known[day]
+        known[date] = [...(known[date] ?? []), key]
+        Settings.answered = known
+    }
+
+    function takeBack(key) {
+        Settings.answered = Object.assign({}, Settings.answered, {
+            [date]: (Settings.answered[date] ?? []).filter(other => other !== key)
         })
     }
 
     function addEntry(entry, done) {
         Api.ask("POST", "/api/clients/entries", entry, (ok, data) => {
-            answer(done, ok, data)
+            reply(done, ok, data)
             if (!ok)
                 return
             Api.changed()
@@ -347,7 +390,7 @@ Item {
                     Settings.clientOrder = order
                     clientRenamed(old, name)
                 }
-                answer(done, ok, data)
+                reply(done, ok, data)
             })
         put(from, to, [...new Set(before.map(name => name === from ? to : name))], (ok, message) => {
             if (ok)
@@ -367,7 +410,7 @@ Item {
                 project: project
             }
         ], (ok, replaced) => {
-            answer(done, ok, replaced)
+            reply(done, ok, replaced)
             if (ok)
                 session.toast(time + (client ? " counts for " + label(client) : " follows the rules again"), done => Api.send("PUT", path, [
                         {
@@ -383,7 +426,7 @@ Item {
         if (!rule)
             return
         Api.send("DELETE", "/api/clients/rules/" + rule.id, undefined, (ok, data) => {
-            answer(done, ok, data)
+            reply(done, ok, data)
             if (ok)
                 session.toast("Removed “" + rule.keyword + "” from " + label(rule.client), done => Api.send("POST", "/api/clients/rules", [
                         {
@@ -565,7 +608,7 @@ Item {
                 project: project
             }, block)] : before.client ? [block] : []
         setBreak(range, title, blocks, (ok, data) => {
-            answer(done, ok, data)
+            reply(done, ok, data)
             if (ok)
                 session.toast("“" + title + "” is recorded as offline work", done => setBreak(range, before.away === false ? before.detail : null, blocks.length ? [block, ...data] : [], done))
         })

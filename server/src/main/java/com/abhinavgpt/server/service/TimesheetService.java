@@ -2,12 +2,16 @@ package com.abhinavgpt.server.service;
 
 import com.abhinavgpt.server.dto.FocusSessionEntry;
 import com.abhinavgpt.server.dto.SessionReviewResponse;
+import com.abhinavgpt.server.dto.TimesheetNote;
 import com.abhinavgpt.server.dto.TimesheetRow;
 import com.abhinavgpt.server.entity.ClientRule;
 import com.abhinavgpt.server.repository.ClientRuleRepository;
+import com.abhinavgpt.server.repository.TimesheetNoteRepository;
 import com.abhinavgpt.server.service.ActivityTimeService.Activity;
 import com.abhinavgpt.server.service.ActivityTimeService.Span;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -28,28 +32,34 @@ import java.util.TreeMap;
 public class TimesheetService {
 
     private static final int MAX_DESCRIPTIONS = 4;
+    private static final int MAX_NOTE = 1000;
     private static final Duration SHORTEST_PART = Duration.ofMinutes(1);
 
     private final ActivityTimeService activities;
     private final ClientRuleRepository rules;
     private final StatsService stats;
     private final SessionReviewService reviews;
+    private final TimesheetNoteRepository notes;
 
     public TimesheetService(ActivityTimeService activities, ClientRuleRepository rules, StatsService stats,
-                            SessionReviewService reviews) {
+                            SessionReviewService reviews, TimesheetNoteRepository notes) {
+        this.notes = notes;
         this.activities = activities;
         this.rules = rules;
         this.stats = stats;
         this.reviews = reviews;
     }
 
-    public List<TimesheetRow> rows(String client, LocalDate from, LocalDate to, ZoneId zone, Instant now, int dayStartHour) {
+    public List<TimesheetRow> rows(String client, String wanted, LocalDate from, LocalDate to, ZoneId zone, Instant now, int dayStartHour) {
         ActivityTimeService.checkRange(from, to);
+        Map<String, String> written = new HashMap<>();
+        notes.find(client, from, to).forEach(note -> written.put(note.date() + note.project(), note.note()));
         ClientMatcher matcher = new ClientMatcher(rules.findAllSorted());
         return from.datesUntil(to.plusDays(1)).flatMap(date -> {
             Map<String, List<Span>> projects = new TreeMap<>();
             for (Span span : activities.spans(date, zone, now, dayStartHour)) {
-                Optional<ClientRule> owner = ClientReportService.ownerOf(span.activity(), matcher).filter(rule -> rule.client().equals(client));
+                Optional<ClientRule> owner = ClientReportService.ownerOf(span.activity(), matcher).filter(rule -> rule.client().equals(client)
+                    && (wanted == null || wanted.equals(Objects.requireNonNullElse(rule.project(), ""))));
                 owner.ifPresent(rule -> projects.computeIfAbsent(Objects.requireNonNullElse(rule.project(), ""), key -> new ArrayList<>()).add(span));
             }
             if (projects.isEmpty()) return java.util.stream.Stream.empty();
@@ -57,8 +67,18 @@ public class TimesheetService {
             return projects.entrySet().stream().map(project -> new TimesheetRow(date.toString(),
                 project.getKey().isEmpty() ? null : project.getKey(),
                 project.getValue().stream().mapToLong(span -> Duration.between(span.from(), span.to()).toMillis()).sum() / 1000,
-                describe(project.getValue(), titles)));
+                describe(project.getValue(), titles), written.get(date + project.getKey())));
         }).toList();
+    }
+
+    public void write(TimesheetNote request) {
+        if (request.client() == null || request.date() == null || request.note() != null && request.note().length() > MAX_NOTE) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "a description needs a client, a date and at most " + MAX_NOTE + " characters");
+        }
+        String text = request.note() == null ? "" : request.note().strip();
+        TimesheetNote note = new TimesheetNote(request.client(), Objects.requireNonNullElse(request.project(), ""), request.date(), text);
+        if (text.isEmpty()) notes.delete(note);
+        else notes.save(note);
     }
 
     private Map<FocusSessionEntry, String> sessionTitles(LocalDate date, ZoneId zone, Instant now, int dayStartHour) {

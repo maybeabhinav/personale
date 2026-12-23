@@ -162,4 +162,32 @@ class ClientBillingIntegrationTest {
         send("PUT", "/api/clients/breaks/999999", part.formatted("\"Call\"", at(12, 5), at(12, 20))).andExpect(status().isOk());
         mockMvc.perform(get("/api/clients/log?date=2026-03-07")).andExpect(jsonPath("$[?(@.detail == 'Call')].seconds").value(900));
     }
+
+    @Test
+    void undoOfAReopenedPeriodFixesTheSameHours() throws Exception {
+        String bill = "{\"client\":\"Acme\",\"project\":%s,\"from\":\"2026-03-07\",\"to\":\"2026-03-07\",\"dayStartHour\":0,\"rate\":85.5,\"rounding\":15}";
+        send("POST", "/api/clients/billed", bill.formatted("\"\"")).andExpect(status().isConflict());
+        int id = JsonPath.read(send("POST", "/api/clients/billed", bill.formatted("\"Shop\"")).andExpect(jsonPath("$.seconds").value(3600))
+            .andExpect(jsonPath("$.rate").value(85.5)).andReturn().getResponse().getContentAsString(), "$.id");
+        send("POST", "/api/clients/billed", bill.formatted("null")).andExpect(status().isConflict());
+        send("DELETE", "/api/clients/billed/" + id, "").andExpect(status().isNoContent());
+        send("POST", "/api/clients/rules", "[{\"client\":\"Globex\",\"keyword\":\"acme cart\"},{\"client\":\"Acme\",\"project\":\"Shop\",\"keyword\":\"holiday\"}]");
+        expectSeconds("Acme", 1800 + 3600);
+        send("POST", "/api/clients/billed/" + id + "/restore", "").andExpect(jsonPath("$.seconds").value(3600));
+        expectSeconds("Acme", 3600);
+        send("DELETE", "/api/clients/billed/" + id, "");
+        send("PUT", "/api/clients/blocks", "[{\"from\":\"%s\",\"to\":\"%s\",\"client\":\"Globex\"}]".formatted(at(10, 0), at(10, 10))).andExpect(status().isOk());
+        send("POST", "/api/clients/billed/" + id + "/restore", "").andExpect(status().isConflict());
+    }
+
+    @Test
+    void aWrittenDescriptionStaysOnItsDayAndProject() throws Exception {
+        String note = "{\"client\":\"Acme\",\"project\":\"Shop\",\"date\":\"2026-03-07\",\"note\":\"%s\"}";
+        String sheet = "/api/clients/timesheet?client=Acme&project=Shop&" + DAY;
+        send("PUT", "/api/clients/timesheet/note", note.formatted("Built the cart")).andExpect(status().isNoContent());
+        mockMvc.perform(get(sheet)).andExpect(jsonPath("$[0].note").value("Built the cart")).andExpect(jsonPath("$[0].seconds").value(3600));
+        send("PUT", "/api/clients/timesheet/note", note.formatted("")).andExpect(status().isNoContent());
+        mockMvc.perform(get(sheet)).andExpect(jsonPath("$[0].note").doesNotExist());
+        mockMvc.perform(get("/api/clients/timesheet?client=Acme&project=&" + DAY)).andExpect(jsonPath("$.length()").value(0));
+    }
 }

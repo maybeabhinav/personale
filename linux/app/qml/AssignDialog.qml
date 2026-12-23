@@ -19,7 +19,7 @@ Dialog {
     readonly property bool isNewClient: clientField.text.trim() !== "" && clientName() !== Session.internalClient && !Session.clients.includes(clientName())
     readonly property string heading: editing ? "Edit rule" : item.heading || (isGeneral ? "New client rule" : Session.title(item) || Session.appName(item))
     readonly property string appLimit: item.domain || item.bundleId || item.app || ""
-    readonly property var suggestions: Session.clients.filter(name => name.toLowerCase().includes(clientField.text.trim().toLowerCase()) && name !== clientField.text.trim()).slice(0, 5)
+    readonly property var suggestions: Session.activeClients.filter(name => name.toLowerCase().includes(clientField.text.trim().toLowerCase()) && name !== clientField.text.trim()).slice(0, 5)
 
     function show(item) {
         root.item = item
@@ -200,7 +200,13 @@ Dialog {
                 problem.text = ""
                 later.restart()
             }
-            onAccepted: root.save()
+            onAccepted: {
+                const whole = Session.completed(text)
+                if (whole)
+                    root.pickClient(whole)
+                else
+                    root.save()
+            }
         }
         Flow {
             visible: root.suggestions.length > 0 || clientField.text === ""

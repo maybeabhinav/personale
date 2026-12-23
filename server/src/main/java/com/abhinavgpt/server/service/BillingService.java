@@ -53,7 +53,7 @@ public class BillingService {
         Instant start = request.from().atStartOfDay(zone).plusHours(shift).toInstant();
         Instant end = request.to().plusDays(1).atStartOfDay(zone).plusHours(shift).toInstant();
         if (end.isAfter(now)) throw new ResponseStatusException(HttpStatus.CONFLICT, "this period has not ended yet");
-        if (billed.findOverlapping(start, end).stream().anyMatch(period -> period.client().equals(request.client()))) {
+        if (billed.findOverlapping(start, end).stream().anyMatch(period -> isSame(period, request))) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "a part of this period is already billed");
         }
 
@@ -63,27 +63,54 @@ public class BillingService {
         for (LocalDate date = request.from(); !date.isAfter(request.to()); date = date.plusDays(1)) {
             for (Span span : activities.spans(date, zone, now, shift)) {
                 Optional<ClientRule> owner = ClientReportService.ownerOf(span.activity(), matcher)
-                    .filter(rule -> rule.client().equals(request.client()));
+                    .filter(rule -> rule.client().equals(request.client())
+                        && (request.project() == null || request.project().equals(Objects.requireNonNullElse(rule.project(), ""))));
                 if (owner.isEmpty()) continue;
                 millis += Duration.between(span.from(), span.to()).toMillis();
                 if (span.activity().client() == null) append(matched, span, owner.get());
             }
         }
         if (millis == 0) throw new ResponseStatusException(HttpStatus.CONFLICT, request.client() + " has no time in this period");
-        BilledPeriod period = billed.save(new BilledPeriod(null, request.client(), request.from(), request.to(), start, end,
-            millis / 1000, now));
+        for (BilledPeriod old : billed.findReopened(request.client(), start, end)) {
+            blocks.deleteAll(blocks.findByBilledId(old.id()));
+            billed.delete(old);
+        }
+        BilledPeriod period = billed.save(new BilledPeriod(null, request.client(), request.project(), request.from(), request.to(), start, end,
+            millis / 1000, request.rate(), request.rounding(), now, null));
         blocks.saveAll(matched.stream().map(block -> new ClientBlock(null, block.startedAt(), block.endedAt(), block.client(),
             block.project(), period.id())).toList());
         return period;
     }
 
     @Transactional
-    public void reopen(long id) {
-        BilledPeriod period = billed.findById(id)
-            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "no billed period with id " + id));
-        blocks.findOverlapping(period.startedAt(), period.endedAt()).stream()
-            .filter(block -> period.id().equals(block.billedId())).forEach(blocks::delete);
-        billed.delete(period);
+    public void reopen(long id, Instant now) {
+        billed.save(find(id).reopened(now));
+    }
+
+    /** Fixes the same minutes again, not the ones that match the rules of today. */
+    @Transactional
+    public BilledPeriod restore(long id) {
+        BilledPeriod period = find(id);
+        if (period.reopenedAt() == null) return period;
+        boolean isTaken = billed.findOverlapping(period.startedAt(), period.endedAt()).stream()
+            .anyMatch(other -> other.client().equals(period.client())
+                && (other.project() == null || period.project() == null || other.project().equals(period.project())));
+        List<ClientBlock> edited = blocks.findOverlapping(period.startedAt(), period.endedAt());
+        boolean isEdited = blocks.findByBilledId(id).stream().anyMatch(block -> edited.stream()
+            .anyMatch(other -> other.startedAt().isBefore(block.endedAt()) && other.endedAt().isAfter(block.startedAt())));
+        if (isTaken || isEdited) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "time in this period changed since it was reopened. Mark it as billed again.");
+        }
+        return billed.save(period.reopened(null));
+    }
+
+    private BilledPeriod find(long id) {
+        return billed.findById(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "no billed period with id " + id));
+    }
+
+    private static boolean isSame(BilledPeriod period, BillRequest request) {
+        return period.client().equals(request.client())
+            && (period.project() == null || request.project() == null || period.project().equals(request.project()));
     }
 
     private static void append(List<ClientBlock> matched, Span span, ClientRule owner) {

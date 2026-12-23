@@ -86,6 +86,10 @@ QtObject {
         return Qt.formatDate(parse(iso), "d MMM" + yearOf(iso))
     }
 
+    function money(value) {
+        return Settings.currency + " " + value.toFixed(2).replace(/\B(?=(\d{3})+(?!\d)\.)/g, ",")
+    }
+
     function hours(time) {
         const parts = time.split(":").map(Number)
         return parts[0] + parts[1] / 60 + (parts[2] ?? 0) / 3600

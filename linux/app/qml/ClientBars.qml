@@ -78,6 +78,12 @@ Card {
                         color: Theme.muted
                     }
                     Label {
+                        readonly property real amount: Session.amount(entry.modelData.client, entry.modelData.seconds)
+                        visible: amount > 0 && root.width > 380
+                        text: Format.money(amount)
+                        color: Theme.muted
+                    }
+                    Label {
                         Layout.preferredWidth: 70
                         horizontalAlignment: Text.AlignRight
                         text: Format.duration(entry.modelData.seconds)

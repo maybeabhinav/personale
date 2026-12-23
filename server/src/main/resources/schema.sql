@@ -291,12 +291,26 @@ CREATE TABLE IF NOT EXISTS billed_periods (
     billed_at   TIMESTAMPTZ NOT NULL
 );
 
+ALTER TABLE billed_periods ADD COLUMN IF NOT EXISTS project TEXT;
+ALTER TABLE billed_periods ADD COLUMN IF NOT EXISTS rate NUMERIC(10, 2);
+ALTER TABLE billed_periods ADD COLUMN IF NOT EXISTS rounding INT;
+ALTER TABLE billed_periods ADD COLUMN IF NOT EXISTS reopened_at TIMESTAMPTZ;
+
+CREATE TABLE IF NOT EXISTS timesheet_notes (
+    client      TEXT NOT NULL,
+    project     TEXT NOT NULL,
+    date        DATE NOT NULL,
+    note        TEXT NOT NULL,
+    PRIMARY KEY (client, project, date)
+);
+
 CREATE TABLE IF NOT EXISTS client_profiles (
     client         TEXT PRIMARY KEY,
     rate           NUMERIC(10, 2),
     monthly_hours  NUMERIC(6, 1),
     archived       BOOLEAN NOT NULL DEFAULT FALSE
 );
+ALTER TABLE client_profiles ADD COLUMN IF NOT EXISTS address TEXT;
 
 CREATE TABLE IF NOT EXISTS title_events (
     id          BIGSERIAL PRIMARY KEY,

@@ -4,6 +4,7 @@ import com.abhinavgpt.server.dto.BillRequest;
 import com.abhinavgpt.server.dto.ClientActivity;
 import com.abhinavgpt.server.dto.EntryRequest;
 import com.abhinavgpt.server.dto.EntryUndo;
+import com.abhinavgpt.server.dto.TimesheetNote;
 import com.abhinavgpt.server.dto.TimesheetRow;
 import com.abhinavgpt.server.entity.BilledPeriod;
 import com.abhinavgpt.server.entity.ClientProfile;
@@ -63,16 +64,28 @@ public class ClientBillingController {
     @DeleteMapping("/billed/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void reopen(@PathVariable long id) {
-        billing.reopen(id);
+        billing.reopen(id, Instant.now());
+    }
+
+    @PostMapping("/billed/{id}/restore")
+    public BilledPeriod restore(@PathVariable long id) {
+        return billing.restore(id);
     }
 
     @GetMapping("/timesheet")
     public List<TimesheetRow> timesheet(
             @RequestParam String client,
+            @RequestParam(required = false) String project,
             @RequestParam LocalDate from,
             @RequestParam LocalDate to,
             @RequestParam(defaultValue = "0") int dayStartHour) {
-        return timesheets.rows(client, from, to, ZoneId.systemDefault(), Instant.now(), Math.clamp(dayStartHour, 0, 23));
+        return timesheets.rows(client, project, from, to, ZoneId.systemDefault(), Instant.now(), Math.clamp(dayStartHour, 0, 23));
+    }
+
+    @PutMapping("/timesheet/note")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void writeNote(@RequestBody TimesheetNote note) {
+        timesheets.write(note);
     }
 
     @PostMapping("/entries")
@@ -89,7 +102,7 @@ public class ClientBillingController {
     @GetMapping("/current")
     public ClientActivity current() {
         return reports.current(Instant.now())
-            .orElse(new ClientActivity(null, null, null, null, null, null, null, null, null, null, 0));
+            .orElse(new ClientActivity(null, null, null, null, null, null, null, null, null, null, false, 0));
     }
 
     @GetMapping("/profiles")
@@ -105,6 +118,7 @@ public class ClientBillingController {
             || profile.rate() != null && profile.rate().signum() < 0
             || profile.monthlyHours() != null && profile.monthlyHours().signum() < 0;
         if (isWrong) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "a profile needs a client, and no negative numbers");
-        profiles.upsert(profile.client(), profile.rate(), profile.monthlyHours(), profile.archived());
+        profiles.upsert(profile.client(), profile.rate(), profile.monthlyHours(), profile.archived(),
+            profile.address() == null || profile.address().isBlank() ? null : profile.address().strip());
     }
 }

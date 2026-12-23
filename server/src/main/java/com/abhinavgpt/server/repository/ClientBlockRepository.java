@@ -10,8 +10,14 @@ import java.util.List;
 
 public interface ClientBlockRepository extends CrudRepository<ClientBlock, Long> {
 
-    @Query("SELECT * FROM client_blocks WHERE started_at < :end AND ended_at > :start ORDER BY started_at")
+    @Query("""
+        SELECT * FROM client_blocks b WHERE started_at < :end AND ended_at > :start
+          AND NOT EXISTS (SELECT 1 FROM billed_periods p WHERE p.id = b.billed_id AND p.reopened_at IS NOT NULL)
+        ORDER BY started_at
+        """)
     List<ClientBlock> findOverlapping(@Param("start") Instant start, @Param("end") Instant end);
+
+    List<ClientBlock> findByBilledId(Long billedId);
 
     List<ClientBlock> findByClient(String client);
 

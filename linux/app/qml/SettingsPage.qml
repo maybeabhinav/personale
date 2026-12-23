@@ -262,6 +262,60 @@ Page {
 
     Card {
         Layout.fillWidth: true
+        title: "Invoices"
+        spacing: 16
+        SettingRow {
+            label: "Currency"
+            help: "For hourly rates in timesheets."
+            Field {
+                implicitWidth: 70
+                text: Settings.currency
+                Accessible.name: "Currency"
+                onEditingFinished: if (text.trim())
+                    Settings.currency = text
+            }
+        }
+        SettingRow {
+            label: "Tax"
+            help: "Percent added on invoices. 0 leaves it out."
+            Field {
+                implicitWidth: 70
+                text: Settings.taxPercent
+                Accessible.name: "Tax percent"
+                onEditingFinished: {
+                    const value = Number(text.replace(",", "."))
+                    if (value >= 0 && value < 100)
+                        Settings.taxPercent = value
+                    else
+                        text = Settings.taxPercent
+                }
+            }
+        }
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: 6
+            Label {
+                text: "Your business"
+            }
+            Label {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                text: "Name, address, tax number and bank details. It is printed at the top of a PDF and stays on this computer."
+                color: Theme.muted
+                font.pixelSize: 12
+            }
+            NotesField {
+                Layout.fillWidth: true
+                text: Settings.business
+                Accessible.name: "Your business"
+                onActiveFocusChanged: if (!activeFocus)
+                    Settings.business = text
+            }
+        }
+    }
+
+    Card {
+        Layout.fillWidth: true
         title: "System"
         spacing: 16
         SettingRow {
@@ -286,17 +340,6 @@ Page {
             AppButton {
                 text: "How to"
                 onClicked: Desktop.openUrl("https://github.com/maybeabhinav/personale#browser-extension")
-            }
-        }
-        SettingRow {
-            label: "Currency"
-            help: "For hourly rates in timesheets."
-            Field {
-                implicitWidth: 70
-                text: Settings.currency
-                Accessible.name: "Currency"
-                onEditingFinished: if (text.trim())
-                    Settings.currency = text
             }
         }
         SettingRow {

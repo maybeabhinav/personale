@@ -443,7 +443,7 @@ private slots:
     void enterInTheClientFieldSavesTheTypedClient_data() {
         QTest::addColumn<QString>("typed");
         QTest::addColumn<QString>("saved");
-        QTest::newRow("part of a name") << "glo" << "glo";
+        QTest::newRow("part of a name") << "glo" << "Globex";
         QTest::newRow("other case") << "gLOBEX" << "Globex";
     }
 
@@ -456,6 +456,10 @@ private slots:
         for (const QChar letter : typed)
             QTest::keyClick(m_window, letter.toLatin1());
         press(Qt::Key_Return);
+        if (typed == "glo") {
+            QCOMPARE(evaluate("assignDialog.clientName()").toString(), "Globex");
+            press(Qt::Key_Return);
+        }
         QTRY_COMPARE(m_server.writes.size(), 1);
         QFETCH(QString, saved);
         QCOMPARE(QJsonDocument::fromJson(m_server.writes[0].body).array().first()["client"].toString(), saved);
@@ -785,7 +789,7 @@ private slots:
     }
 
     void aTimesheetRoundsUpAndHasTheAmount() {
-        evaluate("timesheet.show('Globex', '2026-01-01', '2026-01-31', 'January 2026')");
+        evaluate("timesheet.show('Globex', undefined, '2026-01-01', '2026-01-31', 'January 2026')");
         QTRY_COMPARE(evaluate("timesheet.rows.length").toInt(), 2);
         QCOMPARE(evaluate("timesheet.hours").toDouble(), 1.53);
         evaluate("Settings.rounding = 15");

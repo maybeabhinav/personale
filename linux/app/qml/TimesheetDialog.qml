@@ -9,34 +9,40 @@ Dialog {
     property string to
     property string period
     readonly property var profile: Session.profileOf(client)
-    readonly property real rate: Number(rateField.text.trim().replace(",", ".")) || 0
+    property var project
+    property string saved
+    readonly property var billed: Session.coveringPeriod(client, project, from, to)
+    readonly property real rate: billed ? billed.rate ?? 0 : Number(rateField.text.trim().replace(",", ".")) || 0
+    readonly property int rounding: billed ? billed.rounding ?? 0 : Settings.rounding
+    readonly property real subtotal: hours * rate
+    readonly property real tax: Math.round(subtotal * Settings.taxPercent) / 100
     readonly property var rows: (sheet.data ?? []).map(row => ({
                 date: row.date,
                 project: row.project ?? "",
-                text: row.descriptions.join(", "),
+                text: row.note ?? row.descriptions.join(", "),
+                note: row.note ?? "",
                 hours: hoursOf(row.seconds)
             }))
     readonly property real hours: rows.reduce((sum, row) => sum + row.hours, 0)
 
-    width: Math.min(720, parent.width - 32)
+    width: Math.min(840, parent.width - 32)
 
-    function show(name, start, end, label) {
+    function show(name, part, start, end, label) {
         client = name
+        project = part
+        saved = ""
+        numberField.text = ""
         from = start
         to = end
         period = label
         rateField.text = profile.rate ?? ""
         open()
-        rateField.forceActiveFocus()
+        numberField.forceActiveFocus()
     }
 
     function hoursOf(seconds) {
-        const step = Settings.rounding * 60
+        const step = rounding * 60
         return Math.round((step ? Math.ceil(Math.round(seconds) / step) * step : seconds) / 36) / 100
-    }
-
-    function money(value) {
-        return Settings.currency + " " + value.toFixed(2)
     }
 
     function table(separator, quote) {
@@ -47,28 +53,35 @@ Dialog {
     }
 
     function page() {
-        const safe = text => String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
-        const cells = (values, tag) => "<tr>" + values.map((value, at) => "<" + tag + " align='" + (at > (withProject ? 2 : 1) ? "right" : "left") + "' width='" + (widths[at] ?? "") + "'>" + safe(value) + "</" + tag + ">").join("") + "</tr>"
-        const amount = value => rate ? [money(value * rate)] : []
+        const safe = text => String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\n/g, "<br>")
         const withProject = rows.some(row => row.project)
-        const widths = withProject ? ["15%", "15%", "42%"] : ["15%", "57%"]
-        const project = name => withProject ? [name] : []
-        return "<h1>" + safe(client) + "</h1><p>" + safe(period) + "</p><table width='100%' cellpadding='6' cellspacing='0'>" + cells(["Date", ...project("Project"), "Description", "Hours", ...(rate ? ["Amount"] : [])], "th") + rows.map(row => cells([Qt.formatDate(Format.parse(row.date), "ddd d MMM"), ...project(row.project), row.text, row.hours.toFixed(2), ...amount(row.hours)], "td")).join("") + cells(["Total", ...project(""), "", hours.toFixed(2), ...amount(hours)], "th") + "</table>"
+        const numbers = withProject ? 3 : 2
+        const widths = withProject ? ["14%", "16%", "42%"] : ["14%", "58%"]
+        const cells = (values, tag) => "<tr>" + values.map((value, at) => "<" + tag + " align='" + (at >= numbers ? "right" : "left") + "' width='" + (widths[at] ?? "") + "'>" + safe(value) + "</" + tag + ">").join("") + "</tr>"
+        const part = name => withProject ? [name] : []
+        const amount = value => rate ? [Format.money(value)] : []
+        const total = (label, value, tag) => cells([label, ...part(""), "", "", Format.money(value)], tag)
+        const number = numberField.text.trim()
+        const head = "<table width='100%'><tr><td width='55%'><h1>" + (number ? "Invoice " + safe(number) : "Timesheet") + "</h1><p>" + safe(period) + "</p><p><b>" + safe(client) + "</b>" + (project ? "<br>" + safe(project) : "") + (profile.address ? "<br>" + safe(profile.address) : "") + "</p></td><td align='right'>" + safe(Settings.business) + (number ? "<p>" + Qt.formatDate(Format.parse(Session.today), "d MMMM yyyy") + "</p>" : "") + "</td></tr></table><p></p>"
+        const titles = "<thead>" + cells(["Date", ...part("Project"), "Description", "Hours", ...(rate ? ["Amount"] : [])], "th") + "</thead>"
+        const lines = rows.map(row => cells([Qt.formatDate(Format.parse(row.date), "d MMM"), ...part(row.project), row.text, row.hours.toFixed(2), ...amount(row.hours * rate)], "td")).join("")
+        const sums = cells([rate && Settings.taxPercent ? "Subtotal" : "Total", ...part(""), "", hours.toFixed(2), ...amount(subtotal)], "th") + (rate && Settings.taxPercent ? total("Tax " + Settings.taxPercent + "%", tax, "td") + total("To pay", subtotal + tax, "th") : "")
+        return head + "<table width='100%' cellpadding='5' cellspacing='0'>" + titles + lines + sums + "</table>"
     }
 
     function save(kind) {
-        const name = client + " " + from + " to " + to
-        const path = kind === "pdf" ? Desktop.savePdf(name + ".pdf", page()) : Desktop.saveText(name + ".csv", table(",", true))
-        if (path)
-            Session.toast("Saved " + path, undefined)
+        const name = (numberField.text.trim() ? "Invoice " + numberField.text.trim() + " " : "") + client + " " + from + " to " + to
+        saved = kind === "pdf" ? Desktop.savePdf(name + ".pdf", page()) : Desktop.saveText(name + ".csv", table(",", true))
     }
 
     Query {
         id: sheet
         live: false
-        path: root.visible ? Session.range("/api/clients/timesheet", root.from, root.to, {
+        path: root.visible ? Session.range("/api/clients/timesheet", root.from, root.to, Object.assign({
             client: root.client
-        }) : ""
+        }, root.project === undefined ? {} : {
+            project: root.project
+        })) : ""
     }
 
     RowLayout {
@@ -81,41 +94,64 @@ Dialog {
         }
         Label {
             Layout.fillWidth: true
-            text: root.client + ", " + root.period
+            text: root.client + (root.project ? " · " + root.project : "") + ", " + root.period + (root.billed ? "  ·  Billed" : "")
             color: Theme.muted
         }
     }
     Flow {
         Layout.fillWidth: true
-        spacing: 12
-        Label {
-            height: Theme.controlHeight
-            verticalAlignment: Text.AlignVCenter
-            text: "Round each line up to"
-            color: Theme.soft
+        spacing: 20
+        Row {
+            spacing: 8
+            Label {
+                height: Theme.controlHeight
+                verticalAlignment: Text.AlignVCenter
+                text: "Invoice no."
+                color: Theme.soft
+            }
+            Field {
+                id: numberField
+                implicitWidth: 110
+                placeholderText: "Optional"
+                Accessible.name: "Invoice number"
+            }
         }
-        Segmented {
-            options: [0, 6, 15, 30].map(minutes => ({
-                        label: minutes ? minutes + " min" : "Exact",
-                        value: String(minutes)
+        Row {
+            spacing: 8
+            Label {
+                height: Theme.controlHeight
+                verticalAlignment: Text.AlignVCenter
+                text: "Round each line up to"
+                color: Theme.soft
+            }
+            Segmented {
+                options: [0, 6, 15, 30].map(minutes => ({
+                            label: minutes ? minutes + " min" : "Exact",
+                            value: String(minutes)
+                        }))
+                value: String(root.rounding)
+                enabled: !root.billed
+                onPicked: value => Settings.rounding = Number(value)
+            }
+        }
+        Row {
+            spacing: 8
+            Label {
+                height: Theme.controlHeight
+                verticalAlignment: Text.AlignVCenter
+                text: "Rate, " + Settings.currency + (root.billed ? "  " + root.rate.toFixed(2) : "")
+                color: Theme.soft
+            }
+            Field {
+                id: rateField
+                implicitWidth: 80
+                visible: !root.billed
+                Accessible.name: "Hourly rate"
+                onEditingFinished: if (root.visible && root.rate !== Number(root.profile.rate ?? 0))
+                    Session.saveProfile(Object.assign({}, root.profile, {
+                        rate: root.rate || null
                     }))
-            value: String(Settings.rounding)
-            onPicked: value => Settings.rounding = Number(value)
-        }
-        Label {
-            height: Theme.controlHeight
-            verticalAlignment: Text.AlignVCenter
-            text: "Rate, " + Settings.currency
-            color: Theme.soft
-        }
-        Field {
-            id: rateField
-            implicitWidth: 80
-            Accessible.name: "Hourly rate"
-            onEditingFinished: if (root.visible && root.rate !== Number(root.profile.rate ?? 0))
-                Session.saveProfile(Object.assign({}, root.profile, {
-                    rate: root.rate || null
-                }))
+            }
         }
     }
     ListView {
@@ -137,16 +173,21 @@ Dialog {
                 color: Theme.muted
             }
             Label {
-                id: lineText
+                visible: line.modelData.project !== ""
+                Layout.maximumWidth: 120
+                text: line.modelData.project
+                color: Theme.soft
+            }
+            Field {
                 Layout.fillWidth: true
-                text: (line.modelData.project ? line.modelData.project + "  ·  " : "") + line.modelData.text
-                HoverHandler {
-                    id: lineHover
-                }
-                Hint {
-                    visible: lineHover.hovered && lineText.truncated
-                    text: line.modelData.text
-                }
+                implicitHeight: 28
+                text: line.modelData.text
+                Accessible.name: "Description, " + Format.longDate(line.modelData.date)
+                onEditingFinished: if (text.trim() !== line.modelData.text)
+                    Session.describeDay(root.client, line.modelData, text.trim())
+                onActiveFocusChanged: if (!activeFocus)
+                    cursorPosition = 0
+                Component.onCompleted: cursorPosition = 0
             }
             Label {
                 Layout.preferredWidth: 56
@@ -158,7 +199,7 @@ Dialog {
                 visible: root.rate > 0
                 Layout.preferredWidth: 90
                 horizontalAlignment: Text.AlignRight
-                text: root.money(line.modelData.hours * root.rate)
+                text: Format.money(line.modelData.hours * root.rate)
                 color: Theme.soft
             }
         }
@@ -176,17 +217,28 @@ Dialog {
             font.weight: Font.DemiBold
         }
         Label {
-            text: root.hours.toFixed(2) + " h" + (root.rate ? "   " + root.money(root.hours * root.rate) : "")
+            text: root.hours.toFixed(2) + " h" + (root.rate ? "   " + Format.money(root.subtotal) + (Settings.taxPercent ? "  +  " + Format.money(root.tax) + " tax" : "") : "")
             font.weight: Font.DemiBold
         }
     }
     buttons: [
         Label {
             Layout.fillWidth: true
-            text: "Descriptions come from session titles, offline work, or the largest activities."
+            text: root.saved ? "Saved in Documents as " + root.saved.split("/").pop() : "Click a description to change it. Your address and tax are in Settings."
             wrapMode: Text.WordWrap
             color: Theme.muted
             font.pixelSize: Theme.small
+        },
+        AppButton {
+            visible: root.saved !== ""
+            text: "Open"
+            onClicked: Desktop.openUrl("file://" + root.saved)
+        },
+        AppButton {
+            visible: !root.billed && root.to < Session.today && root.rows.length > 0
+            text: "Mark as billed"
+            hint: "Fixes the hours, the rate and the rounding"
+            onClicked: Session.bill(root.client, root.project, root.from, root.to, root.period)
         },
         AppButton {
             text: "Copy"

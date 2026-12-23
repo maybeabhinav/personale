@@ -4,13 +4,14 @@ import QtQuick.Layouts
 Page {
     id: root
     maximumWidth: 720
-    property var skipped: ({})
+    readonly property var skipped: Settings.answered[Session.date] ?? []
+    property var passed: []
     readonly property int shortestBreak: 600
     readonly property int shortestItem: 120
     readonly property bool isBlank: !reportQuery.ready || !logQuery.ready
     readonly property string problem: reportQuery.error || logQuery.error
     readonly property var open: [...(reportQuery.data?.unmatched ?? []).filter(item => item.seconds >= shortestItem), ...(logQuery.data ?? []).filter(entry => entry.away && entry.seconds >= shortestBreak)]
-    readonly property var queue: open.filter(entry => !skipped[keyOf(entry)])
+    readonly property var queue: open.filter(entry => !skipped.includes(keyOf(entry)) && !passed.includes(keyOf(entry)))
     readonly property var entry: queue[0]
     readonly property real unassigned: open.filter(entry => !entry.away).reduce((sum, entry) => sum + entry.seconds, 0)
     readonly property QtObject list: QtObject {
@@ -18,7 +19,10 @@ Page {
         readonly property var currentBreak: root.entry?.away ? root.entry : null
         readonly property Item currentRow: card
         function step(count) {
-            root.skip()
+            if (count > 0)
+                root.skip()
+            else
+                root.passed = root.passed.slice(0, -1)
         }
     }
 
@@ -28,13 +32,35 @@ Page {
 
     function skip() {
         if (entry)
-            skipped = Object.assign({}, skipped, {
-                [keyOf(entry)]: true
-            })
+            passed = [...passed, keyOf(entry)]
+    }
+
+    function finish() {
+        if (!entry?.away)
+            return
+        const key = keyOf(entry)
+        Session.answer(key)
+        Session.toast("It was a break", done => {
+            Session.takeBack(key)
+            done(true)
+        })
+    }
+
+    function neighbours(entry) {
+        const log = (logQuery.data ?? []).filter(other => !other.away)
+        const same = log.filter(other => entry.away ? false : keyOf(other) === keyOf(entry))
+        const from = entry.away ? entry : [...same].sort((a, b) => b.seconds - a.seconds)[0]
+        if (!from)
+            return ""
+        const before = [...log].reverse().find(other => other.client && Date.parse(other.to) <= Date.parse(from.from))
+        const after = log.find(other => other.client && Date.parse(other.from) >= Date.parse(from.to))
+        const sides = [...new Set([before, after].filter(other => other).map(other => Session.label(other.client)))]
+        const time = Format.timeOf(from.from) + " – " + Format.timeOf(from.to)
+        return (same.length > 1 ? same.length + " times, longest " + time : time) + (sides.length === 2 ? ", between " + sides.join(" and ") : sides.length ? ", next to " + sides[0] : "")
     }
 
     function step(direction) {
-        skipped = {}
+        passed = []
         Session.stepDate(direction, 1)
     }
 
@@ -59,6 +85,17 @@ Page {
     }
 
     Card {
+        visible: !root.isBlank
+        Layout.fillWidth: true
+        DayTimeline {
+            Layout.fillWidth: true
+            byClient: true
+            log: logQuery.data ?? []
+            onPicked: block => Session.momentRequested(Session.date, block.endTime)
+        }
+    }
+
+    Card {
         id: card
         visible: !!root.entry
         Layout.fillWidth: true
@@ -78,6 +115,12 @@ Page {
         Label {
             text: !root.entry ? "" : (root.entry.away ? "" : Session.appName(root.entry) + "  ·  ") + Format.duration(root.entry.seconds)
             color: Theme.soft
+        }
+        Label {
+            Layout.fillWidth: true
+            visible: text !== ""
+            text: root.entry ? root.neighbours(root.entry) : ""
+            color: Theme.muted
         }
         Flow {
             visible: !!root.entry && !root.entry.away
@@ -111,6 +154,11 @@ Page {
                 primary: true
                 onClicked: Session.breakRequested(root.entry)
             }
+            AppButton {
+                visible: !!root.entry?.away
+                text: "0  It was a break"
+                onClicked: root.finish()
+            }
             Item {
                 Layout.fillWidth: true
             }
@@ -127,10 +175,10 @@ Page {
         Layout.fillWidth: true
         EmptyState {
             minimumHeight: 240
-            title: root.open.length === 0 ? "Every hour has a place" : "Skipped " + Format.plural(root.open.length, "item", "items")
-            detail: root.open.length === 0 ? "Items under 2 minutes and breaks under 10 minutes are not asked." : ""
-            action: root.open.length === 0 ? "Back to the day" : "Show them again"
-            onTriggered: root.open.length === 0 ? Session.show("today") : root.skipped = {}
+            title: root.passed.length === 0 ? "Every hour has a place" : "Skipped " + Format.plural(root.passed.length, "item", "items")
+            detail: root.passed.length === 0 ? "Items under 2 minutes and breaks under 10 minutes are not asked." : ""
+            action: root.passed.length === 0 ? "Back to the day" : "Show them again"
+            onTriggered: root.passed.length === 0 ? Session.show("today") : root.passed = []
         }
     }
 }

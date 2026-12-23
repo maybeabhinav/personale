@@ -3,14 +3,29 @@ package com.abhinavgpt.server.entity;
 import org.springframework.data.annotation.Id;
 import org.springframework.data.relational.core.mapping.Table;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 
+/** Without a project it holds all projects of the client. An empty project is the time without a project. */
 @Table("billed_periods")
-public record BilledPeriod(@Id Long id, String client, LocalDate fromDate, LocalDate toDate,
-                           Instant startedAt, Instant endedAt, long seconds, Instant billedAt) {
+public record BilledPeriod(@Id Long id, String client, String project, LocalDate fromDate, LocalDate toDate,
+                           Instant startedAt, Instant endedAt, long seconds, BigDecimal rate, Integer rounding,
+                           Instant billedAt, Instant reopenedAt) {
 
     public boolean covers(Instant from, Instant to) {
         return from.isBefore(endedAt) && to.isAfter(startedAt);
+    }
+
+    public boolean holds(String otherClient, String otherProject) {
+        return client.equals(otherClient) && (project == null || project.equals(otherProject == null ? "" : otherProject));
+    }
+
+    public BilledPeriod named(String name) {
+        return new BilledPeriod(id, name, project, fromDate, toDate, startedAt, endedAt, seconds, rate, rounding, billedAt, reopenedAt);
+    }
+
+    public BilledPeriod reopened(Instant at) {
+        return new BilledPeriod(id, client, project, fromDate, toDate, startedAt, endedAt, seconds, rate, rounding, billedAt, at);
     }
 }

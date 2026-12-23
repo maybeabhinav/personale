@@ -23,10 +23,24 @@ T.ApplicationWindow {
     color: Theme.background
 
     function open(name) {
-        if (pages.includes(name))
+        const start = Date.parse(name.startsWith("break:") ? name.slice(6) : "")
+        if (start)
+            openBreak(new Date(start))
+        else if (pages.includes(name))
             Session.show(name)
         show()
         requestActivate()
+    }
+
+    function openBreak(start) {
+        const date = Format.iso(new Date(start.getTime() - Settings.dayStartHour * 3600000))
+        Session.date = date
+        Session.show("activity")
+        Api.ask("GET", Session.day("/api/clients/log"), undefined, (ok, entries) => {
+            const entry = ok ? entries.find(entry => entry.away && Math.abs(Date.parse(entry.from) - start) < 60000) : undefined
+            if (entry)
+                breakDialog.show(entry)
+        })
     }
 
     function focusPage() {
@@ -101,7 +115,7 @@ T.ApplicationWindow {
         chooser.choose({
             placeholder: marked ? "Assign " + marked + " rows to…" : "Assign “" + (Session.title(item) || Session.appName(item)) + "” to…",
             createLabel: "New client “%1”",
-            options: [...Session.clients.map(name => ({
+            options: [...Session.activeClients.map(name => ({
                             label: name,
                             value: name,
                             color: Session.clientColor(name)
@@ -224,8 +238,11 @@ T.ApplicationWindow {
 
     Component.onCompleted: {
         Api.baseUrl = Qt.binding(() => Settings.serverUrl)
+        const wanted = page
         Session.page = pages.includes(page) ? page : "today"
         page = Session.page
+        if (wanted.startsWith("break:"))
+            open(wanted)
         Qt.callLater(() => win.focusPage())
     }
     onActiveChanged: if (active)
@@ -311,14 +328,21 @@ T.ApplicationWindow {
                 handler: action => typeof action === "string" ? named(action) : action()
             })
         }
+        function onChoiceRequested(placeholder, options) {
+            chooser.choose({
+                placeholder: placeholder,
+                options: options,
+                handler: action => action()
+            })
+        }
         function onRuleOpened(rule) {
             assignDialog.edit(rule)
         }
         function onProfileRequested(client) {
             profile.show(client)
         }
-        function onTimesheetRequested(client, from, to, period) {
-            timesheet.show(client, from, to, period)
+        function onTimesheetRequested(client, project, from, to, period) {
+            timesheet.show(client, project, from, to, period)
         }
         function onTimeRequested() {
             breakDialog.add()
@@ -402,8 +426,8 @@ T.ApplicationWindow {
     }
     Shortcut {
         sequence: "0"
-        enabled: !win.typing && !!win.item
-        onActivated: win.assign(Session.internalClient)
+        enabled: !win.typing && (!!win.item || !!win.view?.finish)
+        onActivated: win.item ? win.assign(Session.internalClient) : win.view.finish()
     }
     Shortcut {
         sequence: "X"

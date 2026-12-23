@@ -6,4 +6,4 @@ import org.springframework.data.relational.core.mapping.Table;
 import java.math.BigDecimal;
 
 @Table("client_profiles")
-public record ClientProfile(@Id String client, BigDecimal rate, BigDecimal monthlyHours, boolean archived) {}
+public record ClientProfile(@Id String client, BigDecimal rate, BigDecimal monthlyHours, boolean archived, String address) {}

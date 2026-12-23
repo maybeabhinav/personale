@@ -8,6 +8,7 @@ import com.abhinavgpt.server.repository.BilledPeriodRepository;
 import com.abhinavgpt.server.repository.ClientBlockRepository;
 import com.abhinavgpt.server.repository.ClientProfileRepository;
 import com.abhinavgpt.server.repository.ClientRuleRepository;
+import com.abhinavgpt.server.repository.TimesheetNoteRepository;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -30,9 +31,11 @@ public class ClientBlockService {
     private final ClientRuleRepository rules;
     private final BilledPeriodRepository billed;
     private final ClientProfileRepository profiles;
+    private final TimesheetNoteRepository notes;
 
     public ClientBlockService(AppSessionRepository sessions, ClientBlockRepository blocks, ClientRuleRepository rules, BilledPeriodRepository billed,
-                              ClientProfileRepository profiles) {
+                              ClientProfileRepository profiles, TimesheetNoteRepository notes) {
+        this.notes = notes;
         this.sessions = sessions;
         this.billed = billed;
         this.profiles = profiles;
@@ -46,7 +49,7 @@ public class ClientBlockService {
         rejectWithoutTime(requests);
         List<ClientBlockRequest> replaced = new ArrayList<>();
         for (ClientBlockRequest request : requests) {
-            rejectIfBilled(request.from(), request.to(), request.client());
+            rejectIfBilled(request.from(), request.to(), request.client(), request.project());
             for (ClientBlock old : blocks.findOverlapping(request.from(), request.to())) {
                 Instant from = latest(old.startedAt(), request.from());
                 Instant to = earliest(old.endedAt(), request.to());
@@ -71,8 +74,8 @@ public class ClientBlockService {
         rules.renameClient(from, name);
         blocks.findByClient(from).forEach(block ->
             blocks.save(new ClientBlock(block.id(), block.startedAt(), block.endedAt(), name, block.project(), block.billedId())));
-        billed.findByClient(from).forEach(period -> billed.save(new BilledPeriod(period.id(), name, period.fromDate(),
-            period.toDate(), period.startedAt(), period.endedAt(), period.seconds(), period.billedAt())));
+        billed.findByClient(from).forEach(period -> billed.save(period.named(name)));
+        notes.rename(from, name);
         profiles.rename(from, name);
     }
 
@@ -88,11 +91,11 @@ public class ClientBlockService {
         return sessions.findSessionsOverlapping(from, to).stream().anyMatch(session -> !"idle".equals(session.getKind()));
     }
 
-    void rejectIfBilled(Instant from, Instant to, String newClient) {
+    void rejectIfBilled(Instant from, Instant to, String newClient, String newProject) {
         for (BilledPeriod period : billed.findOverlapping(from, to)) {
             boolean takesTime = blocks.findOverlapping(latest(from, period.startedAt()), earliest(to, period.endedAt())).stream()
-                .anyMatch(block -> block.client().equals(period.client()));
-            if (takesTime || period.client().equalsIgnoreCase(newClient)) {
+                .anyMatch(block -> period.holds(block.client(), block.project()));
+            if (takesTime || newClient != null && period.holds(ClientNames.clean(newClient), newProject)) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT, period.client() + " is billed from " + period.fromDate()
                     + " to " + period.toDate() + ". Reopen that period on Clients first.");
             }

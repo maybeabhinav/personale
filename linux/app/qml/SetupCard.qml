@@ -25,10 +25,28 @@ Card {
             help: "Tells websites apart by address. Without it, Personale uses the window title.",
             action: "How to",
             run: () => Desktop.openUrl("https://github.com/maybeabhinav/personale#browser-extension")
+        },
+        {
+            done: Settings.askAfterMinutes > 0,
+            title: "Ask about breaks, optional",
+            help: "After 15 minutes away, one notification asks if it was work, for example a call.",
+            action: "Turn on",
+            run: () => Settings.askAfterMinutes = 15
         }
     ]
 
+    readonly property bool isDone: !Session.hasNoRules && steps.slice(0, 3).every(step => step.done)
+
     title: "Get started"
+    actions: AppButton {
+        visible: !Session.hasNoRules
+        glyph: "x"
+        quiet: true
+        hint: "Do not show this again"
+        implicitHeight: 24
+        implicitWidth: 24
+        onClicked: Settings.setupDone = true
+    }
     spacing: 14
 
     Query {
@@ -71,6 +89,7 @@ Card {
         }
     }
     ColumnLayout {
+        visible: Session.hasNoRules
         Layout.fillWidth: true
         spacing: 6
         Label {
