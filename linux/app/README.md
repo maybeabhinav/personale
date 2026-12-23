@@ -50,7 +50,11 @@ The colors, spacing and icons follow `design-system/`. These points differ from 
 - **A rule is checked against the last 12 months**, because it changes past time too.
 - **A billed period is fixed.** "Mark as billed" gives each matched minute to the client as exact time. Later rules cannot take it or add to it, and edits by hand are refused until you reopen the period.
 - **Reopen is exact too.** The server keeps the fixed minutes of a reopened period, so undo gives back the same hours even if a rule changed in between.
-- **The timesheet is the invoice.** With an invoice number, the PDF has your business, the billing address, tax and the amount to pay. Lines are rounded first and then added, so the sum of the lines is the total. A changed description stays on its day and project.
+- **An invoice is a record.** "Create invoice" keeps the printed page, fixes the hours and refuses a number that exists. The same page can be saved again later, whatever the rate, tax or rules are then. A canceled invoice keeps its number.
+- **Window titles stay off invoices.** A line without a written description says the project or "Work". You can switch titles on in the timesheet.
+- **A click first finishes the text you type.** Buttons take the focus, and saving waits for that text.
+- **A client row holds all its projects.** The rows below it open one project or the time without a project.
+- **The timesheet prints your business, the billing address, tax and the amount to pay.** Lines are rounded first and then added, so the sum of the lines is the total. A changed description stays on its day and project.
 - **A focus session with a client gives it the open time.** When it ends, only time without a client goes to that client.
 - **Drag on the timeline in Activity to choose a range.** Recorded time opens "Only this time", free time opens "Add time".
 - **Enter first completes a client name.** "glo" becomes Globex. A new client that starts like a known one needs the button.

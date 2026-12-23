@@ -93,9 +93,15 @@ Page {
         anchor = next > Session.today ? Session.today : next
     }
 
+    function showWork() {
+        if (!wide && work.client)
+            Qt.callLater(() => contentY = Math.max(0, Math.min(contentHeight - height, work.mapToItem(contentItem, 0, 0).y - 20)))
+    }
+
     function openClient(client) {
         work.project = undefined
         work.client = client
+        showWork()
     }
     function back() {
         if (filter.text)
@@ -114,7 +120,7 @@ Page {
     function copyTotals() {
         const lines = billable.map(entry => [entry.client, entry.project ?? "", hours(entry.seconds)].join("\t"))
         Desktop.copy(["Client\tProject\tHours", ...lines].join("\n"))
-        Session.toast("Copied " + Format.plural(lines.length, "row", "rows") + ", " + period, undefined)
+        Session.toast("Copied exact hours, " + Format.plural(lines.length, "row", "rows") + ", " + period, undefined)
     }
 
     function copyDays() {
@@ -133,7 +139,7 @@ Page {
             const lines = days.filter(day => client ? client !== Session.internalClient && day.client === client && (project === undefined || (day.project ?? "") === project) : day.client && day.client !== Session.internalClient).map(day => [day.date, day.client, day.project ?? "", share(day)].join("\t"))
             const filled = lines.filter(line => !line.endsWith("\t0.00"))
             Desktop.copy(["Date\tClient\tProject\tHours", ...filled].join("\n"))
-            Session.toast("Copied " + Format.plural(filled.length, "row", "rows") + (client ? " for " + client : "") + ", " + period, undefined)
+            Session.toast("Copied exact hours, " + Format.plural(filled.length, "row", "rows") + (client ? " for " + client : "") + ", " + period, undefined)
         })
     }
 
@@ -260,7 +266,10 @@ Page {
                 monthly: root.span === "month"
                 from: root.from
                 to: root.to
-                onPicked: (client, project) => work.show(client, project)
+                onPicked: (client, project) => {
+                    work.show(client, project)
+                    root.showWork()
+                }
             }
             OpenHours {
                 Layout.fillWidth: true
@@ -270,6 +279,9 @@ Page {
                     root.anchor = month
                     root.openClient(client)
                 }
+            }
+            InvoicesCard {
+                Layout.fillWidth: true
             }
         }
         WorkList {

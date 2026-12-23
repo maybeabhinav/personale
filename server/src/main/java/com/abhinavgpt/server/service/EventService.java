@@ -39,6 +39,8 @@ public class EventService {
     // beyond is almost certainly a crashed Swift app that never closed.
     private static final Duration MAX_ACTIVE_SESSION = Duration.ofHours(4);
     // Fallback duration applied to an orphan when we have no signal of real activity.
+    /** The Linux tracker reports an unchanged window every 10 minutes. A younger session is still alive after a server restart. */
+    private static final Duration LONGEST_SILENCE = Duration.ofMinutes(15);
     private static final Duration ORPHAN_RECOVERY_DURATION = Duration.ofMinutes(5);
 
     private static Instant cappedEnd(Instant startedAt, Instant proposedEnd) {
@@ -51,6 +53,8 @@ public class EventService {
     @Transactional
     public void closeOrphanedSessions() {
         repository.findActiveSession().ifPresent(orphan -> {
+            Instant now = Instant.now();
+            if (Duration.between(orphan.getStartedAt(), now).compareTo(LONGEST_SILENCE) < 0) return;
             Instant end = orphan.getStartedAt().plus(ORPHAN_RECOVERY_DURATION);
             orphan.setEndedAt(end);
             repository.save(orphan);

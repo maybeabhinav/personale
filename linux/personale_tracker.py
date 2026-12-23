@@ -51,8 +51,13 @@ def minutes(settings, key, low=1):
     return min(60, max(low, int(value))) if type(value) in (int, float) else None
 
 
+def hour(settings, key, fallback):
+    value = settings.get(key)
+    return value if type(value) is int and 0 <= value <= 23 else fallback
+
+
 def apply_settings(settings):
-    global IDLE_SECONDS, REMOTE_GAP_SECONDS, IGNORED_APPS, REMOTE_WORK, ASK_SECONDS
+    global IDLE_SECONDS, REMOTE_GAP_SECONDS, IGNORED_APPS, REMOTE_WORK, ASK_SECONDS, REMIND_HOUR, DAY_START_HOUR
     idle_minutes = minutes(settings, "idleMinutes")
     remote_gap_minutes = minutes(settings, "remoteGapMinutes")
     ignored = settings.get("ignoredApps")
@@ -60,6 +65,8 @@ def apply_settings(settings):
     IDLE_SECONDS = 60 * idle_minutes if idle_minutes else int(os.environ.get("PERSONALE_IDLE_SECONDS", "180"))
     REMOTE_GAP_SECONDS = 60 * (remote_gap_minutes or int(os.environ.get("PERSONALE_REMOTE_GAP_MINUTES", "10")))
     IGNORED_APPS = frozenset(app.casefold() for app in ignored if isinstance(app, str)) if isinstance(ignored, list) else frozenset()
+    REMIND_HOUR = hour(settings, "remindAtHour", 0)
+    DAY_START_HOUR = hour(settings, "dayStartHour", 4)
     ASK_SECONDS = 60 * (minutes(settings, "askAfterMinutes", low=0) or 0)
     REMOTE_WORK = remote_work if isinstance(remote_work, bool) else True
 
@@ -70,6 +77,7 @@ QUIET_POLL_SECONDS = 10
 MIN_CHECK_SECONDS = 1
 REMOTE_POLL_SECONDS = 10
 SUSPEND_GAP_SECONDS = 30
+MIN_OPEN_SECONDS = 15 * 60
 HEARTBEAT_SECONDS = 10 * 60
 MAX_PENDING_EVENTS = 20_000
 MAX_EVENTS_PER_FLUSH = 200
@@ -100,18 +108,42 @@ def ask_about(started_at, ended_at):
     if not ASK_SECONDS or ended_at - started_at < ASK_SECONDS:
         return
     start, end = (datetime.datetime.fromtimestamp(at).strftime("%H:%M") for at in (started_at, ended_at))
-    command = ["notify-send", "--app-name=Personale", "--icon=personale", "--expire-time=30000", "--action=add=Add work",
-               f"Away {start} – {end}", "Was it work, for example a call?"]
+    notify(f"Away {start} – {end}", "Was it work, for example a call?", "Add work", f"break:{iso(started_at)}")
+
+
+def notify(title, text, action, page):
+    command = ["notify-send", "--app-name=Personale", "--icon=personale", "--expire-time=30000", f"--action=open={action}", title, text]
 
     def ask():
         try:
-            answer = subprocess.run(command, capture_output=True, text=True, timeout=600).stdout.strip()
-            if answer == "add":
-                subprocess.Popen(["personale-app", f"break:{iso(started_at)}"], start_new_session=True)
+            if subprocess.run(command, capture_output=True, text=True, timeout=600).stdout.strip() == "open":
+                subprocess.Popen(["personale-app", page], start_new_session=True)
         except (OSError, subprocess.TimeoutExpired) as error:
-            print(f"cannot ask about a break: {error}", file=sys.stderr, flush=True)
+            print(f"cannot show a notification: {error}", file=sys.stderr, flush=True)
 
     threading.Thread(target=ask, daemon=True).start()
+
+
+class Reminder:
+    """Once a day, after the chosen hour, tells how much time has no client."""
+
+    def __init__(self, load, show=notify):
+        self.load = load
+        self.show = show
+        self.done_on = None
+
+    def check(self, now):
+        moment = datetime.datetime.fromtimestamp(now)
+        if not REMIND_HOUR or moment.hour < REMIND_HOUR or self.done_on == moment.date():
+            return
+        self.done_on = moment.date()
+        try:
+            seconds = self.load((moment - datetime.timedelta(hours=DAY_START_HOUR)).date())
+        except (OSError, ValueError, KeyError) as error:
+            print(f"cannot read the day: {error}", file=sys.stderr, flush=True)
+            return
+        if seconds >= MIN_OPEN_SECONDS:
+            self.show(f"{int(seconds // 3600)}h {int(seconds % 3600 // 60):02}m need a client", "Two minutes now save a guess at the end of the month.", "Review", "review")
 
 
 class Tracker:
@@ -287,6 +319,11 @@ class Outbox:
             self.pending.popleft()
             self.changed = True
             self.report(True)
+
+    def open_seconds(self, date):
+        path = f"/api/clients/report?from={date}&to={date}&dayStartHour={DAY_START_HOUR}&unmatchedLimit=0"
+        with self.http.open(self.base_url + path, timeout=5) as answer:
+            return json.load(answer)["unmatchedSeconds"]
 
     def report(self, online):
         if online != self.online:
@@ -487,6 +524,7 @@ def main():
     signal.signal(signal.SIGINT, stop)
     outbox = Outbox(BASE_URL, PENDING_PATH)
     tracker = Tracker(outbox.add, ask_about)
+    reminder = Reminder(outbox.open_seconds)
     desktop = Hyprland()
     settings_seen = settings_version()
     presence = Presence(tracker, WaylandIdle(IDLE_SECONDS), remote_source())
@@ -515,6 +553,8 @@ def main():
                 window = None
             tracker.tick(time.time(), window)
             outbox.flush()
+            if window and outbox.online:
+                reminder.check(time.time())
             checked_at = time.monotonic()
             check_at = checked_at + (QUIET_POLL_SECONDS if events and outbox.online else POLL_SECONDS)
     finally:

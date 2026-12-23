@@ -33,7 +33,7 @@ public:
     void setAutostart(bool enabled);
 
     Q_INVOKABLE void startTracker() { systemctl({"start", trackerUnit}); }
-    Q_INVOKABLE void stopTracker() { systemctl({"stop", trackerUnit}); }
+    Q_INVOKABLE void stopTracker(int minutes = 0);
     Q_INVOKABLE void startBackend() { systemctl({"restart", backendUnit}); }
     Q_INVOKABLE void notify(const QString &title, const QString &body);
     Q_INVOKABLE void openUrl(const QString &url);

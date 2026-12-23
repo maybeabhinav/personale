@@ -19,6 +19,10 @@ class Settings : public QObject {
     Q_PROPERTY(int rounding READ rounding WRITE setRounding NOTIFY changed)
     Q_PROPERTY(QString currency READ currency WRITE setCurrency NOTIFY changed)
     Q_PROPERTY(double taxPercent READ taxPercent WRITE setTaxPercent NOTIFY changed)
+    Q_PROPERTY(int dueDays READ dueDays WRITE setDueDays NOTIFY changed)
+    Q_PROPERTY(bool decimalComma READ decimalComma WRITE setDecimalComma NOTIFY changed)
+    Q_PROPERTY(bool windowTitles READ windowTitles WRITE setWindowTitles NOTIFY changed)
+    Q_PROPERTY(int remindAtHour READ remindAtHour WRITE setRemindAtHour NOTIFY trackerSettingsChanged)
     Q_PROPERTY(QString business READ business WRITE setBusiness NOTIFY changed)
     Q_PROPERTY(QVariantMap answered READ answered WRITE setAnswered NOTIFY changed)
     Q_PROPERTY(bool setupDone READ setupDone WRITE setSetupDone NOTIFY changed)
@@ -45,6 +49,10 @@ public:
     int rounding() const { return number("rounding", 0, 0, 60); }
     QString currency() const { return m_values.value("currency", "€").toString(); }
     double taxPercent() const { return m_values.value("taxPercent").toDouble(); }
+    int dueDays() const { return number("dueDays", 14, 0, 120); }
+    bool decimalComma() const { return m_values.value("decimalComma").toBool(); }
+    bool windowTitles() const { return m_values.value("windowTitles").toBool(); }
+    int remindAtHour() const { return number("remindAtHour", 0, 0, 23); }
     QString business() const { return m_values.value("business").toString(); }
     QVariantMap answered() const { return m_values.value("answered").toMap(); }
     bool setupDone() const { return m_values.value("setupDone").toBool(); }
@@ -70,6 +78,10 @@ public:
     void setRounding(int value) { set("rounding", value); }
     void setCurrency(const QString &value) { set("currency", value.trimmed()); }
     void setTaxPercent(double value) { set("taxPercent", value); }
+    void setDueDays(int value) { set("dueDays", value); }
+    void setDecimalComma(bool value) { set("decimalComma", value); }
+    void setWindowTitles(bool value) { set("windowTitles", value); }
+    void setRemindAtHour(int value) { set("remindAtHour", value); }
     void setBusiness(const QString &value) { set("business", value.trimmed()); }
     void setAnswered(const QVariantMap &value) { set("answered", value); }
     void setSetupDone(bool value) { set("setupDone", value); }

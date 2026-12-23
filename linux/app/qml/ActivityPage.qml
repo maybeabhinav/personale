@@ -126,6 +126,7 @@ Item {
     }
 
     function openGroup(key) {
+        logList.chosen = logList.keyOf(log.find(entry => entry.group === key)?.entries.slice(-1)[0])
         opened = Object.assign({}, opened, {
             [key]: true
         })
@@ -289,7 +290,7 @@ Item {
                 selected: root.selected
                 draggable: true
                 onDragged: (from, to) => root.assignRange(from, to)
-                onPicked: block => block.color ? root.goTo(block.endTime) : root.select(block.startTime)
+                onPicked: block => block.color ? root.goTo(block.lastTime) : root.select(block.startTime)
             }
             Legend {
                 entries: timeline.legend

@@ -8,7 +8,7 @@ Card {
     readonly property string thisMonth: Session.today.slice(0, 8) + "01"
     readonly property string first: {
         const day = Format.parse(thisMonth)
-        day.setMonth(day.getMonth() - 3)
+        day.setMonth(day.getMonth() - 12)
         return Format.iso(day)
     }
     readonly property var rows: {
@@ -23,17 +23,27 @@ Card {
             map[key] = map[key] ?? {
                 month: month,
                 client: day.client,
-                seconds: 0
+                seconds: 0,
+                hours: 0
             }
             map[key].seconds += day.seconds
+            map[key].hours += Settings.rounding ? Session.roundedHours(day.seconds, Settings.rounding) : day.seconds / 3600
         }
         return Object.values(map).filter(row => row.seconds >= 60).sort((a, b) => b.month.localeCompare(a.month) || b.seconds - a.seconds)
     }
-    readonly property real amount: rows.reduce((sum, row) => sum + (Session.amount(row.client, row.seconds) || 0), 0)
+    readonly property real amount: rows.reduce((sum, row) => sum + row.hours * (Session.profileOf(row.client).rate ?? 0), 0)
 
     visible: rows.length > 0
     title: "Not billed yet"
-    hint: amount ? Format.money(amount) : "Last 3 months"
+    hint: amount ? Format.money(amount) : ""
+    property bool showsAll: false
+    actions: AppButton {
+        visible: root.rows.length > 6
+        text: root.showsAll ? "Show less" : "Show all " + root.rows.length
+        quiet: true
+        implicitHeight: 24
+        onClicked: root.showsAll = !root.showsAll
+    }
     spacing: 2
 
     Query {
@@ -42,17 +52,18 @@ Card {
         path: Session.range("/api/clients/days", root.first, Format.addDays(root.thisMonth, -1))
     }
     Repeater {
-        model: root.rows
+        model: root.showsAll ? root.rows : root.rows.slice(0, 6)
         T.AbstractButton {
             id: row
             required property var modelData
-            readonly property real amount: Session.amount(modelData.client, modelData.seconds)
+            readonly property string month: Qt.formatDate(Format.parse(modelData.month), modelData.month.slice(0, 4) === Session.today.slice(0, 4) ? "MMMM" : "MMMM yyyy")
+            readonly property real amount: modelData.hours * (Session.profileOf(modelData.client).rate ?? 0)
             Layout.fillWidth: true
             implicitHeight: 34
             leftPadding: 8
             rightPadding: 8
             focusPolicy: Qt.TabFocus
-            Accessible.name: modelData.client + ", " + monthLabel.text + ", " + Format.duration(modelData.seconds)
+            Accessible.name: modelData.client + ", " + month + ", " + Format.duration(modelData.seconds)
             onClicked: root.picked(modelData.client, modelData.month)
             HoverHandler {
                 cursorShape: Qt.PointingHandCursor
@@ -74,22 +85,22 @@ Card {
                 }
                 Label {
                     Layout.fillWidth: true
+                    Layout.minimumWidth: 60
                     text: row.modelData.client
                 }
                 Label {
-                    id: monthLabel
-                    text: Qt.formatDate(Format.parse(row.modelData.month), "MMMM")
+                    text: root.width > 380 ? row.month : row.month.slice(0, 3)
                     color: Theme.muted
                 }
                 Label {
-                    Layout.preferredWidth: 80
+                    Layout.preferredWidth: root.width > 380 ? 80 : 60
                     horizontalAlignment: Text.AlignRight
                     text: Format.duration(row.modelData.seconds)
                     color: Theme.soft
                 }
                 Label {
                     visible: root.amount > 0
-                    Layout.preferredWidth: 90
+                    Layout.preferredWidth: root.width > 380 ? 90 : 76
                     horizontalAlignment: Text.AlignRight
                     text: row.amount ? Format.money(row.amount) : ""
                     color: Theme.soft

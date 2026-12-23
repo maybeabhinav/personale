@@ -5,7 +5,13 @@ Card {
     id: root
     required property bool hasTime
     property var items: []
-    readonly property var suggestions: [...new Set(items.map(item => Session.keywords(item)[0]).filter(word => word && word.length <= 30))].filter(word => !names.includes(word)).slice(0, 6)
+    readonly property var suggestions: {
+        const places = {}
+        for (const item of items.filter(item => !["Media", "Entertainment", "Gaming", "Utilities"].includes(item.category)))
+            for (const word of Session.title(item).toLowerCase().match(/[a-z][a-z0-9-]{3,}/g) ?? [])
+                places[word] = new Set([...(places[word] ?? []), item.domain || item.app])
+        return Object.keys(places).filter(word => places[word].size > 1 && !names.some(name => name.toLowerCase() === word)).sort((a, b) => places[b].size - places[a].size).slice(0, 6)
+    }
     readonly property var names: namesField.text.split(",").map(name => name.trim()).filter(name => name.length >= 2 && Session.clientNamed(name) !== Session.internalClient)
     readonly property var steps: [
         {

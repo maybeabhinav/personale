@@ -16,8 +16,12 @@ Page {
     readonly property real unassigned: open.filter(entry => !entry.away).reduce((sum, entry) => sum + entry.seconds, 0)
     property bool onlyToday: false
     readonly property QtObject marks: QtObject {
-        readonly property var items: !root.onlyToday || !root.entry || root.entry.away ? [] : (logQuery.data ?? []).filter(other => !other.away && root.keyOf(other) === root.keyOf(root.entry))
+        readonly property var items: !root.onlyToday || !root.entry || root.entry.away ? [] : (logQuery.data ?? []).filter(other => !other.away && !other.client && root.keyOf(other) === root.keyOf(root.entry))
         function clear() {
+        }
+        function toggle() {
+        }
+        function set() {
         }
     }
     readonly property QtObject list: QtObject {
@@ -64,18 +68,25 @@ Page {
         })
     }
 
-    function neighbours(entry) {
+    readonly property var place: {
         const log = (logQuery.data ?? []).filter(other => !other.away)
-        const same = log.filter(other => entry.away ? false : keyOf(other) === keyOf(entry))
-        const from = entry.away ? entry : [...same].sort((a, b) => b.seconds - a.seconds)[0]
-        if (!from)
-            return ""
-        const before = [...log].reverse().find(other => other.client && Date.parse(other.to) <= Date.parse(from.from))
-        const after = log.find(other => other.client && Date.parse(other.from) >= Date.parse(from.to))
+        const same = !entry || entry.away ? [] : log.filter(other => keyOf(other) === keyOf(entry))
+        const main = entry?.away ? entry : [...same].sort((a, b) => b.seconds - a.seconds)[0]
+        if (!main)
+            return {
+                text: "",
+                client: ""
+            }
+        const before = [...log].reverse().find(other => other.client && Date.parse(other.to) <= Date.parse(main.from))
+        const after = log.find(other => other.client && Date.parse(other.from) >= Date.parse(main.to))
         const sides = [...new Set([before, after].filter(other => other).map(other => Session.label(other.client)))]
-        const time = Format.timeOf(from.from) + " – " + Format.timeOf(from.to)
-        return (same.length > 1 ? same.length + " times, longest " + time : time) + (sides.length === 2 ? ", between " + sides.join(" and ") : sides.length ? ", next to " + sides[0] : "")
+        const time = Format.timeOf(main.from) + " – " + Format.timeOf(main.to)
+        return {
+            text: (same.length > 1 ? same.length + " times, longest " + time : time) + (sides.length === 2 ? ", between " + sides.join(" and ") : sides.length ? ", between two parts of " + sides[0] : ""),
+            client: before && after && before.client === after.client && !entry.away && before.client !== Session.internalClient ? before.client : ""
+        }
     }
+    readonly property string suggested: place.client
 
     function step(direction) {
         passed = []
@@ -84,12 +95,14 @@ Page {
 
     Query {
         id: reportQuery
+        live: Session.date === Session.today
         path: Session.range("/api/clients/report", Session.date, Session.date, {
             unmatchedLimit: 100
         })
     }
     Query {
         id: logQuery
+        live: Session.date === Session.today
         path: Session.day("/api/clients/log")
     }
 
@@ -116,7 +129,7 @@ Page {
             Layout.fillWidth: true
             byClient: true
             log: logQuery.data ?? []
-            onPicked: block => Session.momentRequested(Session.date, block.endTime)
+            onPicked: block => Session.momentRequested(Session.date, block.lastTime)
         }
     }
 
@@ -144,13 +157,19 @@ Page {
         Label {
             Layout.fillWidth: true
             visible: text !== ""
-            text: root.entry ? root.neighbours(root.entry) : ""
+            text: root.place.text
             color: Theme.muted
         }
         Flow {
             visible: !!root.entry && !root.entry.away
             Layout.fillWidth: true
             spacing: 8
+            AppButton {
+                visible: root.suggested !== ""
+                text: "Enter  " + root.suggested
+                primary: true
+                onClicked: root.pick(root.suggested)
+            }
             Repeater {
                 model: Session.quickClients
                 AppButton {
@@ -217,6 +236,32 @@ Page {
                 text: "S  Skip"
                 quiet: true
                 onClicked: root.skip()
+            }
+        }
+    }
+
+    Card {
+        visible: root.queue.length > 1
+        Layout.fillWidth: true
+        title: "Next"
+        spacing: 2
+        Repeater {
+            model: root.queue.slice(1, 6)
+            RowLayout {
+                id: coming
+                required property var modelData
+                Layout.fillWidth: true
+                Layout.preferredHeight: 30
+                spacing: 12
+                Label {
+                    Layout.fillWidth: true
+                    text: coming.modelData.away ? "Away from " + coming.modelData.time.slice(0, 5) : Session.title(coming.modelData) || Session.appName(coming.modelData)
+                    color: Theme.soft
+                }
+                Label {
+                    text: Format.duration(coming.modelData.seconds)
+                    color: Theme.muted
+                }
             }
         }
     }

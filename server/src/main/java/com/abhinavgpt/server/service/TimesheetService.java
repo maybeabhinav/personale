@@ -4,6 +4,7 @@ import com.abhinavgpt.server.dto.FocusSessionEntry;
 import com.abhinavgpt.server.dto.TimesheetNote;
 import com.abhinavgpt.server.dto.TimesheetRow;
 import com.abhinavgpt.server.entity.ClientRule;
+import com.abhinavgpt.server.repository.BilledPeriodRepository;
 import com.abhinavgpt.server.repository.ClientRuleRepository;
 import com.abhinavgpt.server.repository.TimesheetNoteRepository;
 import com.abhinavgpt.server.service.ActivityTimeService.Activity;
@@ -38,9 +39,11 @@ public class TimesheetService {
     private final ClientRuleRepository rules;
     private final SessionReviewService reviews;
     private final TimesheetNoteRepository notes;
+    private final BilledPeriodRepository billed;
 
     public TimesheetService(ActivityTimeService activities, ClientRuleRepository rules,
-                            SessionReviewService reviews, TimesheetNoteRepository notes) {
+                            SessionReviewService reviews, TimesheetNoteRepository notes, BilledPeriodRepository billed) {
+        this.billed = billed;
         this.notes = notes;
         this.activities = activities;
         this.rules = rules;
@@ -66,7 +69,7 @@ public class TimesheetService {
             return projects.entrySet().stream().map(project -> new TimesheetRow(date.toString(),
                 project.getKey().isEmpty() ? null : project.getKey(),
                 project.getValue().stream().mapToLong(span -> Duration.between(span.from(), span.to()).toMillis()).sum() / 1000,
-                describe(project.getValue(), titles), written.get(date + project.getKey())));
+                describe(project.getValue(), titles), written.get(date + project.getKey()), written(project.getValue(), titles).isEmpty()));
         }).toList();
     }
 
@@ -74,13 +77,16 @@ public class TimesheetService {
         if (request.client() == null || request.date() == null || request.note() != null && request.note().length() > MAX_NOTE) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "a description needs a client, a date and at most " + MAX_NOTE + " characters");
         }
+        boolean isBilled = billed.findAllSorted().stream().anyMatch(period -> period.holds(request.client(), request.project())
+            && !request.date().isBefore(period.fromDate()) && !request.date().isAfter(period.toDate()));
+        if (isBilled) throw new ResponseStatusException(HttpStatus.CONFLICT, "This day is billed. Reopen the period to change its text.");
         String text = request.note() == null ? "" : request.note().strip();
         TimesheetNote note = new TimesheetNote(request.client(), Objects.requireNonNullElse(request.project(), ""), request.date(), text);
         if (text.isEmpty()) notes.delete(note);
         else notes.save(note);
     }
 
-    private static List<String> describe(List<Span> spans, Map<FocusSessionEntry, String> titles) {
+    private static Set<String> written(List<Span> spans, Map<FocusSessionEntry, String> titles) {
         Set<String> written = new LinkedHashSet<>();
         titles.forEach((session, title) -> {
             Duration shared = spans.stream().map(span -> overlap(span, session)).reduce(Duration.ZERO, Duration::plus);
@@ -88,6 +94,11 @@ public class TimesheetService {
         });
         spans.stream().map(Span::activity).filter(activity -> BreakService.OFFLINE_ID.equals(activity.bundleId()))
             .map(Activity::title).filter(Objects::nonNull).forEach(written::add);
+        return written;
+    }
+
+    private static List<String> describe(List<Span> spans, Map<FocusSessionEntry, String> titles) {
+        Set<String> written = written(spans, titles);
         if (written.isEmpty()) {
             Map<String, Long> millis = new HashMap<>();
             for (Span span : spans) {

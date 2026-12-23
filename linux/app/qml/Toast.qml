@@ -46,7 +46,8 @@ Rectangle {
             return
         const last = history[history.length - 1]
         undoing = true
-        last.action((ok, data) => {
+        last.action((ok, answer, raw) => {
+            const data = raw ?? answer
             undoing = false
             const isFinal = !ok && data?.status >= 400 && data.status < 500
             if (!ok && !isFinal)

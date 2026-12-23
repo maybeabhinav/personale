@@ -21,6 +21,7 @@ fi
 ts="$(date -u +%Y%m%dT%H%M%SZ)"
 out="$DEST/personale-${ts}.sql.gz"
 tmp="${out}.partial"
+umask 077
 
 # Dump → gzip atomically (write to .partial, then rename).
 if docker compose exec -T postgres pg_dump -U personale personale | gzip > "$tmp"; then
@@ -31,6 +32,10 @@ else
     echo "$(date -u +%FT%TZ) backup FAILED" >&2
     exit 1
 fi
+
+# The app keeps clients' order, business details and private apps in its own file.
+settings="${XDG_CONFIG_HOME:-$HOME/.config}/personale/settings.json"
+if [[ -f "$settings" ]]; then install -m 600 "$settings" "$DEST/settings.json"; fi
 
 # Prune: keep the newest $KEEP, delete the rest.
 ls -1t "$DEST"/personale-*.sql.gz 2>/dev/null | tail -n +$((KEEP + 1)) | while read -r old; do

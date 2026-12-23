@@ -99,7 +99,7 @@ Card {
                 x: area.gutter + index * width
                 width: (area.width - area.gutter) / root.bars.length
                 height: area.height
-                focusPolicy: index === root.current ? Qt.TabFocus : Qt.NoFocus
+                focusPolicy: index === Math.min(root.current, root.bars.length - 1) ? Qt.TabFocus : Qt.NoFocus
                 Accessible.name: summary
                 Keys.onShortcutOverride: event => event.accepted = event.key === Qt.Key_Left || event.key === Qt.Key_Right
                 Keys.onLeftPressed: root.move(-1)

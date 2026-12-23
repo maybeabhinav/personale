@@ -16,7 +16,7 @@ T.Button {
     leftPadding: text ? 12 : 0
     rightPadding: text ? 12 : 0
     opacity: enabled ? 1 : 0.5
-    focusPolicy: Qt.TabFocus
+    focusPolicy: Qt.StrongFocus
     font.pixelSize: Theme.body
     Accessible.name: text || hint
     HoverHandler {

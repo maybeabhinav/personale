@@ -87,7 +87,16 @@ QtObject {
     }
 
     function money(value) {
-        return Settings.currency + " " + value.toFixed(2).replace(/\B(?=(\d{3})+(?!\d)\.)/g, ",")
+        const text = value.toFixed(2).replace(/\B(?=(\d{3})+(?!\d)\.)/g, ",")
+        return Settings.decimalComma ? text.replace(/[.,]/g, mark => mark === "." ? "," : ".") + " " + Settings.currency : Settings.currency + " " + text
+    }
+
+    function plain(text) {
+        return text.replace(/&/g, "&amp;").replace(/</g, "&lt;")
+    }
+
+    function decimal(value) {
+        return Settings.decimalComma ? value.toFixed(2).replace(".", ",") : value.toFixed(2)
     }
 
     function hours(time) {

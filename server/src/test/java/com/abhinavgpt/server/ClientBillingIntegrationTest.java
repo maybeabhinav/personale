@@ -190,4 +190,37 @@ class ClientBillingIntegrationTest {
         mockMvc.perform(get(sheet)).andExpect(jsonPath("$[0].note").doesNotExist());
         mockMvc.perform(get("/api/clients/timesheet?client=Acme&project=&" + DAY)).andExpect(jsonPath("$.length()").value(0));
     }
+
+    @Test
+    void anInvoiceKeepsItsPageAndCannotUseANumberTwice() throws Exception {
+        String invoice = """
+            {"number":"%s","bill":{"client":"Acme","from":"2026-03-07","to":"2026-03-07","dayStartHour":0,"rate":85,"rounding":0},
+             "issuedOn":"2026-03-08","dueOn":"2026-03-22","net":85.00,"tax":16.15,"currency":"€","page":"<h1>Invoice</h1>"}
+            """;
+        int id = JsonPath.read(send("POST", "/api/invoices", invoice.formatted("2026-1")).andExpect(status().isOk()).andReturn().getResponse().getContentAsString(), "$.id");
+        send("POST", "/api/invoices", invoice.formatted("2026-1")).andExpect(status().isConflict());
+        send("POST", "/api/invoices", invoice.formatted("2026-2")).andExpect(status().isConflict());
+        send("PUT", "/api/clients/timesheet/note", "{\"client\":\"Acme\",\"project\":\"Shop\",\"date\":\"2026-03-07\",\"note\":\"New\"}").andExpect(status().isConflict());
+        mockMvc.perform(get("/api/invoices/" + id + "/page")).andExpect(jsonPath("$.page").value("<h1>Invoice</h1>"));
+        send("PUT", "/api/invoices/" + id, "{\"paidOn\":\"2026-03-20\",\"canceled\":false}").andExpect(jsonPath("$.paidOn").value("2026-03-20"));
+        send("PUT", "/api/invoices/" + id, "{\"paidOn\":null,\"canceled\":true}").andExpect(jsonPath("$.canceled").value(true));
+        mockMvc.perform(get("/api/clients/billed")).andExpect(jsonPath("$.length()").value(0));
+        send("PUT", "/api/invoices/" + id, "{\"paidOn\":null,\"canceled\":false}").andExpect(status().isOk());
+        mockMvc.perform(get("/api/clients/billed")).andExpect(jsonPath("$[0].seconds").value(3600));
+        send("DELETE", "/api/invoices/" + id, "").andExpect(status().isNoContent());
+        mockMvc.perform(get("/api/clients/billed")).andExpect(jsonPath("$.length()").value(0));
+    }
+
+    @Autowired private com.abhinavgpt.server.service.EventService events;
+
+    @Test
+    void aServerRestartKeepsAWindowThatIsStillOpen() throws Exception {
+        for (int minutes : new int[]{2, 40}) {
+            java.time.Instant start = java.time.Instant.now().minusSeconds(minutes * 60L);
+            send("POST", "/api/events", "{\"appName\":\"live\",\"bundleId\":\"live\",\"windowTitle\":\"x\",\"timestamp\":\"" + start + "\"}");
+            events.closeOrphanedSessions();
+            org.assertj.core.api.Assertions.assertThat(sessions.readActiveSession().isPresent()).isEqualTo(minutes == 2);
+            sessions.deleteAll();
+        }
+    }
 }

@@ -26,7 +26,7 @@ Run `./personale help` for the full subcommand list.
 
 ### Linux
 
-The same commands work on Linux with Hyprland. You need Docker, Java 25 and Python 3. `./personale install` creates systemd user services. The server saves a backup to `~/personale-backups` every day and keeps the last 14.
+The same commands work on Linux with Hyprland. You need Docker, Java 25 and Python 3. `./personale install` creates systemd user services. The server saves a backup to `~/personale-backups` every day and keeps the last 14, with a copy of the app settings.
 
 The tracker follows the Hyprland event socket and stops counting after 3 minutes without input. Change that in the app settings. Other compositors need a window reader like `Hyprland` in `linux/personale_tracker.py`.
 
@@ -144,6 +144,7 @@ The backend listens on 127.0.0.1 only, because the API has no login. Set `PERSON
 - `GET /api/clients/timesheet?client=&from=&to=` — Time per day and project, with descriptions
 - `GET /api/clients/billed` — Billed periods. `POST` fixes the hours of a client in a period, `DELETE /api/clients/billed/{id}` reopens it, and `POST /api/clients/billed/{id}/restore` fixes the same hours again. Both can hold one project.
 - `PUT /api/clients/timesheet/note` — Replace the description of one day and project
+- `GET /api/invoices` — Invoices. `POST` creates one and fixes its hours, `PUT /api/invoices/{id}` marks it as paid or canceled, `GET /api/invoices/{id}/page` returns the printed page.
 - `GET /api/clients/names` — All known clients
 - `POST /api/clients/entries` — Add time that no device recorded. It fills only free time. `POST /api/clients/entries/undo` takes the answer back.
 - `GET /api/clients/profiles` — Hourly rate, hours per month, billing address and archive state. `PUT` changes one.

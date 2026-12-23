@@ -171,7 +171,7 @@ Page {
                     width: (trend.width - trend.gutter) / trend.points.length
                     height: trend.height
                     readonly property string summary: Qt.formatDate(Format.parse(modelData.date), "ddd d MMM") + "   " + Format.duration(modelData.productiveSeconds) + " focus, " + Format.duration(modelData.totalSeconds) + " tracked"
-                    focusPolicy: index === trend.current ? Qt.TabFocus : Qt.NoFocus
+                    focusPolicy: index === Math.min(trend.current, trend.points.length - 1) ? Qt.TabFocus : Qt.NoFocus
                     Accessible.name: summary
                     Keys.onShortcutOverride: event => event.accepted = event.key === Qt.Key_Left || event.key === Qt.Key_Right
                     Keys.onLeftPressed: trend.move(-1)

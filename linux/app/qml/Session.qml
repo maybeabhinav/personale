@@ -50,6 +50,7 @@ Item {
     signal entryOpened(var item)
     signal privacyRequested(var options, var named)
     signal serverEditRequested
+    signal pauseRequested
     signal choiceRequested(string placeholder, var options)
     signal clientRenamed(string from, string to)
     signal activityRequested(string start)
@@ -232,7 +233,7 @@ Item {
     }
 
     function reply(done, ok, data) {
-        done?.(ok, data?.message ?? "The server did not answer. Nothing was saved.")
+        done?.(ok, data?.message ?? "The server did not answer. Nothing was saved.", data)
     }
 
     function saveRule(rule, seconds, done) {
@@ -308,7 +309,7 @@ Item {
                 }))
         Api.send("POST", "/api/clients/rules", rules, ok => {
             if (ok)
-                session.toast("Added " + names.join(", "), undefined)
+                session.toast("Added " + names.join(", "), done => forgetRules(rules, done))
         })
     }
 
@@ -324,14 +325,34 @@ Item {
         return seconds / 3600 * (profileOf(client).rate ?? 0)
     }
 
-    function bill(client, project, from, to, period) {
+    property var waiting: []
+
+    /** Runs an action after the writes that are on their way, so it never works on older text or rates. */
+    function whenSaved(action) {
+        if (Api.writes === 0)
+            action()
+        else
+            waiting = [...waiting, action]
+    }
+    Connections {
+        target: Api
+        function onWritesChanged() {
+            if (Api.writes > 0 || session.waiting.length === 0)
+                return
+            const actions = session.waiting
+            session.waiting = []
+            actions.forEach(action => action())
+        }
+    }
+
+    function bill(client, project, from, to, period, rate) {
         Api.send("POST", "/api/clients/billed", {
             client: client,
             project: project ?? null,
             from: from,
             to: to,
             dayStartHour: Settings.dayStartHour,
-            rate: profileOf(client).rate,
+            rate: rate ?? profileOf(client).rate,
             rounding: Settings.rounding
         }, (ok, saved) => {
             if (ok)
@@ -398,7 +419,7 @@ Item {
                 }
                 reply(done, ok, data)
             })
-        put(from, to, [...new Set(before.map(name => name === from ? to : name))], (ok, message) => {
+        put(from, to, [...new Set(before.map(name => name === from ? to : name))], (ok, message, data) => {
             if (ok)
                 session.toast(from + " is now " + to, done => put(to, from, before, done))
             done?.(ok, message)
@@ -491,19 +512,52 @@ Item {
             assignRules(items, client, done)
     }
 
-    function creditFocus(focus) {
-        const [start, end] = [Date.parse(focus.startedAt), Date.parse(focus.endedAt)]
-        Api.ask("GET", "/api/clients/log" + Format.query({
-            date: today,
-            dayStartHour: Settings.dayStartHour
-        }), undefined, (ok, log) => {
-            const open = (ok ? log : []).filter(entry => !entry.away && !entry.client && Date.parse(entry.to) > start && Date.parse(entry.from) < end).map(entry => Object.assign({}, entry, {
-                    from: new Date(Math.max(start, Date.parse(entry.from))).toISOString(),
-                    to: new Date(Math.min(end, Date.parse(entry.to))).toISOString()
-                }))
-            if (open.length)
-                assignBlocks(open, focus.client, () => {})
+    function showGiven(focus) {
+        const ranges = focus.given ?? []
+        if (ranges.length === 0)
+            return
+        const seconds = ranges.reduce((sum, range) => sum + (Date.parse(range.to) - Date.parse(range.from)) / 1000, 0)
+        toast(Format.duration(seconds) + " of this session counts for " + label(focus.client), done => Api.send("PUT", "/api/clients/blocks", ranges.map(range => ({
+                        from: range.from,
+                        to: range.to
+                    })), done))
+    }
+
+    function createInvoice(invoice, done) {
+        Api.send("POST", "/api/invoices", invoice, (ok, saved) => {
+            reply(done, ok, saved)
+            if (ok)
+                session.toast("Invoice " + saved.number + " is saved and its hours are fixed", done => Api.send("DELETE", "/api/invoices/" + saved.id, undefined, done))
+        }, true)
+    }
+
+    function changeInvoice(invoice, paidOn, canceled) {
+        const path = "/api/invoices/" + invoice.id
+        Api.send("PUT", path, {
+            paidOn: paidOn,
+            canceled: canceled
+        }, ok => {
+            if (ok)
+                session.toast("Invoice " + invoice.number + (canceled ? " is canceled" : paidOn ? " is paid" : " is open"), done => Api.send("PUT", path, {
+                        paidOn: invoice.paidOn,
+                        canceled: invoice.canceled
+                    }, done))
         })
+    }
+
+    function printInvoice(invoice) {
+        Api.ask("GET", "/api/invoices/" + invoice.id + "/page", undefined, (ok, answer) => {
+            const path = ok ? Desktop.savePdf("Invoice " + invoice.number + " " + invoice.client + ".pdf", answer.page) : ""
+            if (path) {
+                session.toast("Saved in Documents", undefined)
+                Desktop.openUrl("file://" + path)
+            }
+        })
+    }
+
+    function roundedHours(seconds, rounding) {
+        const step = rounding * 60
+        return Math.round((step ? Math.ceil(Math.round(seconds) / step) * step : seconds) / 36) / 100
     }
 
     function projectsOf(client) {
@@ -568,12 +622,16 @@ Item {
         if (rules.length === 0)
             done(true)
         else
-            forgetRule(rules[0], ok => ok ? forgetRules(rules.slice(1), done) : done(false))
+            forgetRule(rules[0], (ok, data) => ok ? forgetRules(rules.slice(1), done) : done(false, data))
     }
 
     function assignClient(item, client) {
         if (item.client === client)
             return
+        if (item.billed) {
+            toast("This time is billed. Reopen its period on Clients to change it", undefined)
+            return
+        }
         if (item.client && !item.ruleId && item.lastDate) {
             entryOpened(item)
             return

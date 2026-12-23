@@ -191,6 +191,13 @@ void Desktop::setAutostart(bool enabled) {
     systemctl({enabled ? "enable" : "disable", trackerUnit, backendUnit});
 }
 
+void Desktop::stopTracker(int minutes) {
+    systemctl({"stop", trackerUnit});
+    if (minutes > 0)
+        QProcess::startDetached("systemd-run", {"--user", "--collect", QString("--on-active=%1min").arg(minutes),
+                                                "systemctl", "--user", "start", trackerUnit});
+}
+
 void Desktop::notify(const QString &title, const QString &body) {
     QDBusMessage message = QDBusMessage::createMethodCall("org.freedesktop.Notifications",
         "/org/freedesktop/Notifications", "org.freedesktop.Notifications", "Notify");
@@ -198,7 +205,9 @@ void Desktop::notify(const QString &title, const QString &body) {
     QDBusConnection::sessionBus().send(message);
 }
 
-void Desktop::openUrl(const QString &url) { QDesktopServices::openUrl(QUrl(url)); }
+void Desktop::openUrl(const QString &url) {
+    QDesktopServices::openUrl(url.startsWith("file://") ? QUrl::fromLocalFile(url.mid(7)) : QUrl(url));
+}
 
 QString Desktop::documentPath(const QString &name) const {
     static const QRegularExpression unsafe("[/\\\\:*?\"<>|\\x00-\\x1f]");

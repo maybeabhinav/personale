@@ -109,6 +109,8 @@ private:
             return QJsonDocument(QJsonArray{QJsonObject{{"date", QDate::currentDate().toString(Qt::ISODate)}, {"client", "Globex"}, {"project", QJsonValue()}, {"seconds", 3600}}}).toJson();
         if (path == "/api/clients/billed" && request.method == "POST")
             return R"({"id":3,"client":"Globex","fromDate":"2026-01-01","toDate":"2026-01-31","seconds":3600})";
+        if (path == "/api/invoices")
+            return request.method == "POST" ? R"({"id":4,"number":"2026-08"})" : R"([{"id":3,"number":"2026-07","client":"Globex","project":null,"fromDate":"2025-12-01","toDate":"2025-12-31","issuedOn":"2026-01-02","dueOn":"2026-01-16","net":100,"tax":19,"currency":"€","billedId":1,"paidOn":null,"canceled":false}])";
         if (path == "/api/clients/entries")
             return R"({"ids":[1],"breaks":[],"blocks":[]})";
         if (path == "/api/clients/log")
@@ -811,6 +813,60 @@ private slots:
         QFile file(pdf);
         QVERIFY2(pdf.startsWith(m_config.path()) && file.open(QIODevice::ReadOnly) && file.read(4) == "%PDF", qPrintable(pdf));
         evaluate("Settings.rounding = 0");
+        evaluate("timesheet.close()");
+        QTRY_VERIFY(!evaluate("timesheet.visible").toBool());
+    }
+
+    void anInvoiceIsSentWithItsPageAndFixesItsHours() {
+        qputenv("HOME", m_config.path().toUtf8());
+        evaluate("Settings.taxPercent = 19; timesheet.show('Globex', undefined, '2026-01-01', '2026-01-31', 'January 2026')");
+        QTRY_COMPARE(evaluate("timesheet.nextNumber").toString(), "2026-08");
+        QTRY_COMPARE(evaluate("timesheet.rows.length").toInt(), 2);
+        QVERIFY(!evaluate("timesheet.canInvoice").toBool());
+        for (const char letter : QByteArray("2026-08"))
+            QTest::keyClick(m_window, letter);
+        QVERIFY(evaluate("timesheet.canInvoice").toBool());
+        evaluate("timesheet.createInvoice()");
+        QTRY_COMPARE(m_server.writes.size(), 1);
+        const QJsonObject invoice = QJsonDocument::fromJson(m_server.writes[0].body).object();
+        QCOMPARE(m_server.writes[0].path, "/api/invoices");
+        QCOMPARE(invoice["net"].toDouble(), 122.40);
+        QCOMPARE(invoice["tax"].toDouble(), 23.26);
+        QCOMPARE(invoice["bill"].toObject()["rate"].toDouble(), 80.0);
+        QVERIFY(invoice["page"].toString().contains("Invoice 2026-08"));
+        QTRY_VERIFY(evaluate("timesheet.saved").toString().endsWith("Invoice 2026-08 Globex.pdf"));
+        evaluate("Settings.taxPercent = 0; timesheet.close()");
+        QTRY_VERIFY(!evaluate("timesheet.visible").toBool());
+    }
+
+    void aClickedButtonUsesTheTextThatIsStillBeingTyped() {
+        qputenv("HOME", m_config.path().toUtf8());
+        evaluate("timesheet.show('Globex', undefined, '2026-01-01', '2026-01-31', 'January 2026')");
+        QTRY_COMPARE(evaluate("timesheet.rows.length").toInt(), 2);
+        QTest::qWait(100);
+        const auto click = [this](const char *name) {
+            QTest::qWait(80);
+            const QPointF at = evaluate(QString("(() => { const find = item => { if (item.visible && item.text === '%1' && (item.cursorPosition !== undefined || item.iconSpace !== undefined)) return item; for (const child of item.children) { const found = find(child); if (found) return found } return null }; const item = find(timesheet.contentItem); const at = item.mapToItem(null, item.width / 2, item.height / 2); return Qt.point(at.x, at.y) })()").arg(name)).toPointF();
+            QTest::mouseClick(m_window, Qt::LeftButton, {}, at.toPoint());
+        };
+        click("Shop");
+        press(Qt::Key_A, Qt::ControlModifier);
+        for (const char letter : QByteArray("Built it"))
+            QTest::keyClick(m_window, letter);
+        QVERIFY(m_server.writes.isEmpty());
+        click("Save PDF");
+        QTRY_COMPARE(m_server.writes.size(), 1);
+        QCOMPARE(m_server.writes[0].path, "/api/clients/timesheet/note");
+        QVERIFY(evaluate("timesheet.page()").toString().contains("Built it"));
+        QTRY_VERIFY(evaluate("timesheet.saved").toString().endsWith(".pdf"));
+        click("80");
+        press(Qt::Key_A, Qt::ControlModifier);
+        press(Qt::Key_9);
+        press(Qt::Key_5);
+        click("Mark as billed");
+        QTRY_COMPARE(m_server.writes.size(), 3);
+        QCOMPARE(m_server.writes[1].path, "/api/clients/profiles");
+        QCOMPARE(QJsonDocument::fromJson(m_server.writes[2].body).object()["rate"].toDouble(), 95.0);
         evaluate("timesheet.close()");
         QTRY_VERIFY(!evaluate("timesheet.visible").toBool());
     }

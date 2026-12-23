@@ -3,6 +3,7 @@ package com.abhinavgpt.server.service;
 import com.abhinavgpt.server.dto.ActivitySpan;
 import com.abhinavgpt.server.dto.AppUsageEntry;
 import com.abhinavgpt.server.dto.ClientActivity;
+import com.abhinavgpt.server.dto.ClientBlockRequest;
 import com.abhinavgpt.server.dto.ClientDay;
 import com.abhinavgpt.server.dto.ClientReportResponse;
 import com.abhinavgpt.server.dto.ClientReportResponse.ClientTime;
@@ -24,7 +25,10 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -37,6 +41,7 @@ import java.util.stream.Stream;
 public class ClientReportService {
 
     private static final int MAX_PREVIEW_RULES = 10;
+    private static final int MAX_FOUND = 500;
     private static final Duration LONGEST_JOINED_GAP = Duration.ofMinutes(1);
 
     private record Client(String name, String project) {}
@@ -98,10 +103,20 @@ public class ClientReportService {
 
     public List<ClientActivity> search(String text, LocalDate from, LocalDate to, ZoneId zone, Instant now, int dayStartHour, int limit) {
         List<String> words = List.of(text.strip().toLowerCase(Locale.ROOT).split("\\s+"));
-        return largest(from, to, zone, now, dayStartHour, limit, (activity, owner) -> {
+        return joined(largest(from, to, zone, now, dayStartHour, MAX_FOUND, (activity, owner) -> {
             String known = activity.text().toLowerCase(Locale.ROOT);
             return words.stream().allMatch(known::contains);
-        });
+        }), limit);
+    }
+
+    private static List<ClientActivity> joined(List<ClientActivity> found, int limit) {
+        Map<List<String>, ClientActivity> rows = new LinkedHashMap<>();
+        for (ClientActivity a : found) {
+            rows.merge(Arrays.asList(a.app(), a.domain(), a.detail(), a.client()), a, (one, other) -> new ClientActivity(one.app(), one.bundleId(),
+                one.domain(), one.detail(), one.category(), one.client(), one.project(), one.ruleId(), one.keyword(),
+                one.lastDate().compareTo(other.lastDate()) > 0 ? one.lastDate() : other.lastDate(), one.billed(), one.seconds() + other.seconds()));
+        }
+        return rows.values().stream().sorted(Comparator.comparingLong(ClientActivity::seconds).reversed()).limit(limit).toList();
     }
 
     private List<ClientActivity> largest(LocalDate from, LocalDate to, ZoneId zone, Instant now, int dayStartHour, int limit,
@@ -244,6 +259,20 @@ public class ClientReportService {
         }
         return new ClientRulePreview(request.keyword(), gained / 1000, sum(moved) / 1000,
             largestFirst(moved).map(Map.Entry::getKey).toList(), matched / 1000, lost / 1000);
+    }
+
+    /** The parts of a time that no client has. */
+    public List<ClientBlockRequest> openRanges(Instant from, Instant to, String client) {
+        ClientMatcher matcher = new ClientMatcher(rules.findAllSorted());
+        List<ClientBlockRequest> open = new ArrayList<>();
+        for (Span span : activities.spans(activities.load(from, to), from, to, to)) {
+            if (ownerOf(span.activity(), matcher).isPresent()) continue;
+            ClientBlockRequest last = open.isEmpty() ? null : open.getLast();
+            boolean continues = last != null && last.to().equals(span.from());
+            if (continues) open.removeLast();
+            open.add(new ClientBlockRequest(continues ? last.from() : span.from(), span.to(), client, null));
+        }
+        return open;
     }
 
     private static boolean isReplacedBy(ClientRule rule, ClientRule candidate) {

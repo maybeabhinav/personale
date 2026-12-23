@@ -66,7 +66,9 @@ Page {
         detail: root.isToday || title === "Yesterday" ? Format.longDate(Session.date) : ""
         AppButton {
             visible: !root.isEmpty && !Session.hasNoRules
-            text: "Review day"
+            readonly property int open: (root.report?.unmatched ?? []).filter(item => item.seconds >= 120).length
+            text: open ? "Review " + open : "Reviewed"
+            glyph: open ? "" : "circle-check"
             quiet: true
             hint: "Give every hour a place  R"
             onClicked: Session.show("review")
@@ -134,13 +136,17 @@ Page {
                 }
             }
         }
+        ByClientSwitch {
+            visible: !Session.hasNoRules && root.width <= 480
+        }
         DayTimeline {
             id: timeline
+            visible: !root.isEmpty || root.isToday
             Layout.fillWidth: true
             Layout.topMargin: 4
             sessions: root.sessions
             log: logQuery.data ?? []
-            onPicked: block => block.color ? Session.momentRequested(Session.date, block.endTime) : Session.activityRequested(block.startTime)
+            onPicked: block => block.color ? Session.momentRequested(Session.date, block.lastTime) : Session.activityRequested(block.startTime)
         }
         Legend {
             entries: Settings.byClient ? timeline.legend : root.categories.map(category => ({

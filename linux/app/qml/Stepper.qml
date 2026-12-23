@@ -13,7 +13,6 @@ Row {
     AppButton {
         text: "–"
         hint: "Less"
-        implicitWidth: 32
         enabled: root.value > root.from
         onClicked: root.moved(Math.max(root.from, root.value - root.step))
     }
@@ -27,7 +26,6 @@ Row {
     AppButton {
         text: "+"
         hint: "More"
-        implicitWidth: 32
         enabled: root.value < root.to
         onClicked: root.moved(Math.min(root.to, root.value + root.step))
     }

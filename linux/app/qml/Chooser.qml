@@ -69,8 +69,9 @@ T.Popup {
     function accept(option) {
         if (!option)
             return
+        const act = handler
         close()
-        handler(option.value)
+        act(option.value)
     }
 
     onOpened: field.forceActiveFocus()

@@ -177,7 +177,7 @@ T.ApplicationWindow {
         const tracking = !Desktop.installed || !Api.online ? [] : [Desktop.trackerRunning ? {
                 label: "Pause tracking",
                 glyph: "pause",
-                value: () => Desktop.stopTracker()
+                value: () => Session.pauseRequested()
             } : {
                 label: "Resume tracking",
                 glyph: "play",
@@ -317,6 +317,18 @@ T.ApplicationWindow {
             Session.date = item.lastDate
             Session.show("activity")
             win.view.search(Session.title(item) || item.app)
+        }
+        function onPauseRequested() {
+            chooser.choose({
+                placeholder: "Pause tracking for how long?",
+                options: [["Until I resume it", 0], ["15 minutes", 15], ["1 hour", 60], ["3 hours", 180]].map(([label, minutes]) => ({
+                            label: label,
+                            detail: minutes ? "Resumes at " + Qt.formatTime(new Date(Date.now() + minutes * 60000), "HH:mm") : "",
+                            glyph: "pause",
+                            value: () => Desktop.stopTracker(minutes)
+                        })),
+                handler: action => action()
+            })
         }
         function onServerEditRequested() {
             Session.show("settings")
@@ -534,12 +546,12 @@ T.ApplicationWindow {
     Shortcut {
         sequence: "Return"
         enabled: !win.typing && !win.focused && !!win.item
-        onActivated: win.onRow(() => assignDialog.show(win.item))
+        onActivated: win.view.suggested ? win.view.pick(win.view.suggested) : win.view.onlyToday ? win.chooseClient(win.item) : win.onRow(() => assignDialog.show(win.item))
     }
     Shortcut {
         sequence: "C"
-        enabled: !win.typing && !!win.item
-        onActivated: win.onRow(() => win.chooseClient(win.item))
+        enabled: !win.typing && (!!win.item || !!win.list?.marks?.items.length)
+        onActivated: win.item ? win.onRow(() => win.chooseClient(win.item)) : win.chooseClient(win.list.marks.items[0])
     }
     Shortcut {
         sequence: "G"
@@ -569,7 +581,7 @@ T.ApplicationWindow {
     Shortcut {
         sequence: "Escape"
         enabled: !win.typing && !!win.view?.back
-        onActivated: win.list?.marks?.items.length ? win.list.marks.clear() : win.view.back()
+        onActivated: win.list?.marks?.items.length && !win.view.onlyToday ? win.list.marks.clear() : win.view.back()
     }
 
     Item {

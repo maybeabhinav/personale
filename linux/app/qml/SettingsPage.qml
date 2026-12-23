@@ -128,6 +128,23 @@ Page {
             }
         }
         SettingRow {
+            label: "Remind me to review the day"
+            help: "One notification a day, only if 15 minutes or more have no client."
+            Picker {
+                readonly property var choices: [0, 15, 16, 17, 18, 19, 20, 21]
+                readonly property var name: hour => hour ? "At " + hour + ":00" : "Never"
+                implicitWidth: 150
+                model: choices.map(hour => ({
+                            label: name(hour),
+                            value: hour
+                        }))
+                currentIndex: choices.indexOf(Settings.remindAtHour)
+                displayText: name(Settings.remindAtHour)
+                Accessible.name: "Remind me to review the day"
+                onActivated: Settings.remindAtHour = currentValue
+            }
+        }
+        SettingRow {
             visible: Desktop.hasT3Code
             label: "Count T3 Code from other devices"
             help: "Counts the prompts you send while you are away from this computer."
@@ -273,6 +290,36 @@ Page {
                 Accessible.name: "Currency"
                 onEditingFinished: if (text.trim())
                     Settings.currency = text
+            }
+        }
+        SettingRow {
+            label: "Amounts"
+            Picker {
+                implicitWidth: 150
+                model: [
+                    {
+                        label: "€ 1,234.50".replace("€", Settings.currency),
+                        value: false
+                    },
+                    {
+                        label: "1.234,50 €".replace("€", Settings.currency),
+                        value: true
+                    }
+                ]
+                currentIndex: Settings.decimalComma ? 1 : 0
+                Accessible.name: "Amounts"
+                onActivated: Settings.decimalComma = currentValue
+            }
+        }
+        SettingRow {
+            label: "Days to pay"
+            help: "Printed as the due date. 0 leaves it out."
+            Stepper {
+                value: Settings.dueDays
+                from: 0
+                to: 120
+                step: 7
+                onMoved: value => Settings.dueDays = value
             }
         }
         SettingRow {

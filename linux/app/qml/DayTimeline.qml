@@ -42,6 +42,7 @@ Timeline {
         return blocks.map(block => ({
                     startTime: Format.timeOf(block.from),
                     endTime: Format.timeOf(block.to),
+                    lastTime: Format.timeOf(Math.max(Date.parse(block.from), Date.parse(block.to) - 60000)),
                     durationSeconds: block.durationSeconds,
                     name: Session.label(block.client) || "No client",
                     color: block.client ? Session.clientColor(block.client) : Theme.strongBorder

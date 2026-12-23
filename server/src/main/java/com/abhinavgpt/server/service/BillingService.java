@@ -72,6 +72,7 @@ public class BillingService {
         }
         if (millis == 0) throw new ResponseStatusException(HttpStatus.CONFLICT, request.client() + " has no time in this period");
         for (BilledPeriod old : billed.findReopened(request.client(), start, end)) {
+            if (!isSame(old, request)) continue;
             blocks.deleteAll(blocks.findByBilledId(old.id()));
             billed.delete(old);
         }
@@ -80,6 +81,12 @@ public class BillingService {
         blocks.saveAll(matched.stream().map(block -> new ClientBlock(null, block.startedAt(), block.endedAt(), block.client(),
             block.project(), period.id())).toList());
         return period;
+    }
+
+    Optional<BilledPeriod> covering(BillRequest request) {
+        return billed.findAllSorted().stream().filter(period -> period.client().equals(request.client())
+            && Objects.equals(period.project(), request.project())
+            && period.fromDate().equals(request.from()) && period.toDate().equals(request.to())).findFirst();
     }
 
     @Transactional
@@ -101,7 +108,14 @@ public class BillingService {
         if (isTaken || isEdited) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "time in this period changed since it was reopened. Mark it as billed again.");
         }
-        return billed.save(period.reopened(null));
+        BilledPeriod restored = billed.save(period.reopened(null));
+        long seconds = activities.spans(activities.load(period.startedAt(), period.endedAt()), period.startedAt(), period.endedAt(), period.endedAt()).stream()
+            .filter(span -> period.holds(span.activity().client(), span.activity().project()))
+            .mapToLong(span -> Duration.between(span.from(), span.to()).toMillis()).sum() / 1000;
+        if (seconds != period.seconds()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "time in this period changed since it was reopened. Mark it as billed again.");
+        }
+        return restored;
     }
 
     private BilledPeriod find(long id) {

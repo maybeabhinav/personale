@@ -11,6 +11,13 @@ Dialog {
     readonly property var profile: Session.profileOf(client)
     property var project
     property string saved
+    property bool creating: false
+    readonly property var invoices: invoicesQuery.data ?? []
+    readonly property string nextNumber: {
+        const last = invoices[0]?.number ?? Session.today.slice(0, 4) + "-0";
+        return last.replace(/(\d+)(?!.*\d)/, digits => String(Number(digits) + 1).padStart(digits.length, "0"))
+    }
+    readonly property bool canInvoice: numberField.text.trim() !== "" && rate > 0 && to < Session.today && rows.length > 0 && !invoices.some(invoice => !invoice.canceled && invoice.billedId === billed?.id)
     readonly property var billed: Session.coveringPeriod(client, project, from, to)
     readonly property real rate: billed ? billed.rate ?? 0 : Number(rateField.text.trim().replace(",", ".")) || 0
     readonly property int rounding: billed ? billed.rounding ?? 0 : Settings.rounding
@@ -22,12 +29,13 @@ Dialog {
         let [before, shown] = [0, 0]
         return (sheet.data ?? []).map(row => {
             before += row.seconds
-            const hours = rounding ? hoursOf(row.seconds) : Math.round(before / 36) / 100 - shown
+            const hours = rounding ? Session.roundedHours(row.seconds, rounding) : Math.round(before / 36) / 100 - shown
             shown += hours
             return {
                 date: row.date,
                 project: row.project ?? "",
-                text: row.note ?? row.descriptions.join(", "),
+                text: edited[row.date + (row.project ?? "")] ?? row.note ?? (row.raw && !Settings.windowTitles ? row.project ?? "Work" : row.descriptions.join(", ")),
+                titles: row.descriptions.join(", "),
                 note: row.note ?? "",
                 hours: hours,
                 amount: Math.round(hours * rate * 100) / 100
@@ -42,6 +50,8 @@ Dialog {
         client = name
         project = part
         saved = ""
+        problem = ""
+        edited = {}
         numberField.text = ""
         from = start
         to = end
@@ -49,11 +59,6 @@ Dialog {
         rateField.text = profile.rate ?? ""
         open()
         numberField.forceActiveFocus()
-    }
-
-    function hoursOf(seconds) {
-        const step = rounding * 60
-        return Math.round((step ? Math.ceil(Math.round(seconds) / step) * step : seconds) / 36) / 100
     }
 
     function table(separator, quote) {
@@ -68,16 +73,63 @@ Dialog {
         const withProject = rows.some(row => row.project)
         const numbers = withProject ? 3 : 2
         const widths = withProject ? ["14%", "16%", "42%"] : ["14%", "58%"]
-        const cells = (values, tag) => "<tr>" + values.map((value, at) => "<" + tag + " align='" + (at >= numbers ? "right" : "left") + "' width='" + (widths[at] ?? "") + "'>" + safe(value) + "</" + tag + ">").join("") + "</tr>"
+        const cells = (values, tag) => "<tr>" + values.map((value, at) => "<" + tag + (tag === "th" ? " style='border-bottom: 1px solid #999999'" : "") + " align='" + (at >= numbers ? "right" : "left") + "' width='" + (widths[at] ?? "") + "'>" + safe(value) + "</" + tag + ">").join("") + "</tr>"
         const part = name => withProject ? [name] : []
         const amount = value => rate ? [Format.money(value)] : []
         const total = (label, value, tag) => cells([label, ...part(""), "", "", Format.money(value)], tag)
         const number = numberField.text.trim()
-        const head = "<table width='100%'><tr><td width='55%'><h1>" + (number ? "Invoice " + safe(number) : "Timesheet") + "</h1><p>" + safe(period) + "</p><p><b>" + safe(client) + "</b>" + (project ? "<br>" + safe(project) : "") + (profile.address ? "<br>" + safe(profile.address) : "") + "</p></td><td align='right'>" + safe(Settings.business) + (number ? "<p>" + Qt.formatDate(Format.parse(Session.today), "d MMMM yyyy") + "</p>" : "") + "</td></tr></table><p></p>"
+        const head = "<table width='100%'><tr><td width='55%'><h1>" + (number ? "Invoice " + safe(number) : "Timesheet") + "</h1><p>" + safe(period) + (rate ? "<br>Hourly rate " + Format.money(rate) : "") + "</p><p><b>" + safe(client) + "</b>" + (project ? "<br>" + safe(project) : "") + (profile.address ? "<br>" + safe(profile.address) : "") + "</p></td><td align='right'>" + safe(Settings.business) + (number ? "<p>" + Qt.formatDate(Format.parse(Session.today), "d MMMM yyyy") + (Settings.dueDays ? "<br>Due " + Qt.formatDate(Format.parse(Format.addDays(Session.today, Settings.dueDays)), "d MMMM yyyy") : "") + "</p>" : "") + "</td></tr></table><p></p>"
         const titles = "<thead>" + cells(["Date", ...part("Project"), "Description", "Hours", ...(rate ? ["Amount"] : [])], "th") + "</thead>"
-        const lines = rows.map(row => cells([Qt.formatDate(Format.parse(row.date), "d MMM"), ...part(row.project), row.text, row.hours.toFixed(2), ...amount(row.amount)], "td")).join("")
-        const sums = cells([rate && Settings.taxPercent ? "Subtotal" : "Total", ...part(""), "", hours.toFixed(2), ...amount(subtotal)], "th") + (rate && Settings.taxPercent ? total("Tax " + Settings.taxPercent + "%", tax, "td") + total("To pay", subtotal + tax, "th") : "")
+        const lines = rows.map(row => cells([Qt.formatDate(Format.parse(row.date), row.date.slice(0, 4) === Session.today.slice(0, 4) ? "d MMM" : "d MMM yyyy"), ...part(row.project), row.text, Format.decimal(row.hours), ...amount(row.amount)], "td")).join("")
+        const sums = cells([rate && Settings.taxPercent ? "Subtotal" : "Total", ...part(""), "", Format.decimal(hours), ...amount(subtotal)], "th") + (rate && Settings.taxPercent ? total("Tax " + Settings.taxPercent + "%", tax, "td") + total("To pay", subtotal + tax, "th") : "")
         return head + "<table width='100%' cellpadding='5' cellspacing='0'>" + titles + lines + sums + "</table>"
+    }
+
+    function write(row, wanted) {
+        if (wanted === row.text)
+            return
+        Session.describeDay(client, row, wanted)
+        edited = Object.assign({}, edited, {
+            [row.date + row.project]: wanted || undefined
+        })
+    }
+
+    function createInvoice() {
+        creating = true
+        problem = ""
+        const html = page()
+        Session.createInvoice({
+            number: numberField.text.trim(),
+            bill: {
+                client: client,
+                project: project ?? null,
+                from: from,
+                to: to,
+                dayStartHour: Settings.dayStartHour,
+                rate: rate,
+                rounding: rounding
+            },
+            issuedOn: Session.today,
+            dueOn: Format.addDays(Session.today, Settings.dueDays),
+            net: subtotal,
+            tax: tax,
+            currency: Settings.currency,
+            page: html
+        }, (ok, message) => {
+            creating = false
+            if (ok)
+                saved = Desktop.savePdf("Invoice " + numberField.text.trim() + " " + client + ".pdf", html)
+            else
+                problem = message
+        })
+    }
+    property string problem
+    property var edited: ({})
+
+    Query {
+        id: invoicesQuery
+        live: false
+        path: root.visible ? "/api/invoices" : ""
     }
 
     function save(kind) {
@@ -87,6 +139,7 @@ Dialog {
 
     Query {
         id: sheet
+        onDataChanged: root.edited = {}
         live: false
         path: root.visible ? Session.range("/api/clients/timesheet", root.from, root.to, Object.assign({
             client: root.client
@@ -105,7 +158,7 @@ Dialog {
         }
         Label {
             Layout.fillWidth: true
-            text: root.client + (root.project ? " · " + root.project : "") + ", " + root.period + (root.billed ? "  ·  Billed" : "")
+            text: root.client + (root.project === undefined ? "" : " · " + (root.project || "No project")) + ", " + root.period + (root.billed ? "  ·  Billed" : "")
             color: Theme.muted
         }
         AppButton {
@@ -131,8 +184,14 @@ Dialog {
             Field {
                 id: numberField
                 implicitWidth: 110
-                placeholderText: "Optional"
+                placeholderText: root.nextNumber
                 Accessible.name: "Invoice number"
+            }
+            AppButton {
+                visible: numberField.text === ""
+                text: "Use " + root.nextNumber
+                quiet: true
+                onClicked: numberField.text = root.nextNumber
             }
         }
         Row {
@@ -173,11 +232,29 @@ Dialog {
             }
         }
     }
+    RowLayout {
+        visible: !root.billed && (sheet.data ?? []).some(row => row.raw && !row.note)
+        Layout.fillWidth: true
+        spacing: 10
+        Label {
+            Layout.fillWidth: true
+            text: "Print window titles where nothing is written. They can show private names."
+            color: Theme.muted
+        }
+        Toggle {
+            checked: Settings.windowTitles
+            Accessible.name: "Print window titles"
+            onToggled: Settings.windowTitles = checked
+        }
+    }
     ListView {
         Layout.fillWidth: true
         Layout.preferredHeight: Math.min(contentHeight, Math.max(120, root.parent.height - 360))
         clip: true
-        model: root.rows
+        model: Rows {
+            keys: ["date", "project"]
+            items: root.rows
+        }
         boundsBehavior: Flickable.StopAtBounds
         T.ScrollBar.vertical: ScrollThumb {}
         delegate: RowLayout {
@@ -201,17 +278,27 @@ Dialog {
                 Layout.fillWidth: true
                 implicitHeight: 28
                 text: line.modelData.text
+                readOnly: !!root.billed
                 Accessible.name: "Description, " + Format.longDate(line.modelData.date)
-                onEditingFinished: if (text.trim() !== line.modelData.text)
-                    Session.describeDay(root.client, line.modelData, text.trim())
+                readonly property string known: line.modelData.text
+                onKnownChanged: text = known
+                onEditingFinished: root.write(line.modelData, text.trim())
                 onActiveFocusChanged: if (!activeFocus)
                     cursorPosition = 0
+                Hint {
+                    visible: textHover.hovered && line.modelData.text !== line.modelData.titles
+                    delay: 500
+                    text: line.modelData.titles
+                }
+                HoverHandler {
+                    id: textHover
+                }
                 Component.onCompleted: cursorPosition = 0
             }
             Label {
                 Layout.preferredWidth: 56
                 horizontalAlignment: Text.AlignRight
-                text: line.modelData.hours.toFixed(2)
+                text: Format.decimal(line.modelData.hours)
                 color: Theme.soft
             }
             Label {
@@ -236,16 +323,16 @@ Dialog {
             font.weight: Font.DemiBold
         }
         Label {
-            text: root.hours.toFixed(2) + " h" + (root.rate ? "   " + Format.money(root.subtotal) + (Settings.taxPercent ? "  +  " + Format.money(root.tax) + " tax" : "") : "")
+            text: Format.decimal(root.hours) + " h" + (root.rate ? "   " + Format.money(root.subtotal) + (Settings.taxPercent ? "  +  " + Format.money(root.tax) + " tax" : "") : "")
             font.weight: Font.DemiBold
         }
     }
     buttons: [
         Label {
             Layout.fillWidth: true
-            text: root.isRateWrong ? "The rate is not a number" : root.saved ? "Saved in Documents as " + root.saved.split("/").pop() : "Click a description to change it. Your address and tax are in Settings."
+            color: root.problem ? Theme.destructive : Theme.muted
+            text: root.problem ? root.problem : root.isRateWrong ? "The rate is not a number" : root.canInvoice && !Settings.business ? "This invoice has no sender. Add your business in Settings first." : root.saved ? "Saved in Documents as " + root.saved.split("/").pop() : root.billed ? "This period is billed. Its text is fixed." : "Click a description to change it. Your address and tax are in Settings."
             wrapMode: Text.WordWrap
-            color: Theme.muted
             font.pixelSize: Theme.small
         },
         AppButton {
@@ -254,10 +341,10 @@ Dialog {
             onClicked: Desktop.openUrl("file://" + root.saved)
         },
         AppButton {
-            visible: !root.billed && root.to < Session.today && root.rows.length > 0
+            visible: !root.billed && root.to < Session.today && root.rows.length > 0 && !root.canInvoice
             text: "Mark as billed"
             hint: "Fixes the hours, the rate and the rounding"
-            onClicked: Session.bill(root.client, root.project, root.from, root.to, root.period)
+            onClicked: Session.whenSaved(() => Session.bill(root.client, root.project, root.from, root.to, root.period, root.rate))
         },
         AppButton {
             text: "Copy"
@@ -270,13 +357,21 @@ Dialog {
         AppButton {
             text: "Save CSV"
             enabled: root.rows.length > 0
-            onClicked: root.save("csv")
+            onClicked: Session.whenSaved(() => root.save("csv"))
         },
         AppButton {
             text: "Save PDF"
-            primary: true
+            primary: !root.canInvoice
             enabled: root.rows.length > 0
-            onClicked: root.save("pdf")
+            onClicked: Session.whenSaved(() => root.save("pdf"))
+        },
+        AppButton {
+            visible: root.canInvoice
+            text: root.creating ? "Saving…" : "Create invoice"
+            hint: "Saves the PDF, keeps the invoice and fixes the hours"
+            primary: true
+            enabled: Api.online && !root.creating
+            onClicked: Session.whenSaved(root.createInvoice)
         }
     ]
 }

@@ -72,7 +72,7 @@ Item {
         const session = running
         Api.send("POST", "/api/pomodoro/" + running.id + "/end?discard=" + discard, undefined, (ok, saved) => {
             if (ok && !discard && session.client)
-                Session.creditFocus(saved)
+                Session.showGiven(saved)
             if (ok)
                 finished()
             else

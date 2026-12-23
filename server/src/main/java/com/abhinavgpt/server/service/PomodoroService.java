@@ -84,7 +84,8 @@ public class PomodoroService {
             s.getTargetSeconds(),
             Math.max(0, duration),
             s.getStatus(),
-            s.getClient()
+            s.getClient(),
+            List.of()
         );
     }
 }

@@ -1,8 +1,11 @@
 package com.abhinavgpt.server.controller;
 
+import com.abhinavgpt.server.dto.ClientBlockRequest;
 import com.abhinavgpt.server.dto.PomodoroSessionResponse;
 import com.abhinavgpt.server.dto.PomodoroStartRequest;
 import com.abhinavgpt.server.dto.SessionInsightResponse;
+import com.abhinavgpt.server.service.ClientBlockService;
+import com.abhinavgpt.server.service.ClientReportService;
 import com.abhinavgpt.server.service.PomodoroService;
 import com.abhinavgpt.server.service.SessionInsightService;
 import org.springframework.http.HttpStatus;
@@ -10,6 +13,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.List;
@@ -20,8 +24,13 @@ public class PomodoroController {
 
     private final PomodoroService service;
     private final SessionInsightService insightService;
+    private final ClientReportService reports;
+    private final ClientBlockService blocks;
 
-    public PomodoroController(PomodoroService service, SessionInsightService insightService) {
+    public PomodoroController(PomodoroService service, SessionInsightService insightService, ClientReportService reports,
+                              ClientBlockService blocks) {
+        this.reports = reports;
+        this.blocks = blocks;
         this.service = service;
         this.insightService = insightService;
     }
@@ -35,7 +44,13 @@ public class PomodoroController {
     public ResponseEntity<PomodoroSessionResponse> end(
             @PathVariable Long id,
             @RequestParam(defaultValue = "false") boolean discard) {
-        return ResponseEntity.ok(service.end(id, discard));
+        PomodoroSessionResponse ended = service.end(id, discard);
+        if (!discard && ended.client() != null) {
+            List<ClientBlockRequest> open = reports.openRanges(Instant.parse(ended.startedAt()), Instant.parse(ended.endedAt()), ended.client());
+            if (!open.isEmpty()) blocks.assign(open);
+            return ResponseEntity.ok(ended.withGiven(open));
+        }
+        return ResponseEntity.ok(ended);
     }
 
     @PostMapping("/{id}/extend")

@@ -42,7 +42,7 @@ Rectangle {
             quiet: true
             enabled: !Desktop.busy
             hint: Desktop.trackerRunning ? "Pause tracking" : "Resume tracking"
-            onClicked: Desktop.trackerRunning ? Desktop.stopTracker() : Desktop.startTracker()
+            onClicked: Desktop.trackerRunning ? Session.pauseRequested() : Desktop.startTracker()
         }
         T.AbstractButton {
             id: now

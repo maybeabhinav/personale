@@ -23,3 +23,5 @@ fi
 sql postgres -c "ALTER DATABASE personale RENAME TO $old" || { sql postgres -c "DROP DATABASE personale_restore"; exit 1; }
 sql postgres -c "ALTER DATABASE personale_restore RENAME TO personale"
 echo "Restored $sessions sessions. The earlier database is kept as $old."
+settings="$(dirname "$file")/settings.json"
+if [[ -f "$settings" ]]; then echo "The settings of the app are in $settings. Copy that file to ~/.config/personale/ on a new computer."; fi

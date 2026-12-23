@@ -28,7 +28,7 @@ Card {
     readonly property Item currentRow: repeater.count ? repeater.itemAt(index) : null
     readonly property var current: rows[Math.min(index, rows.length - 1)]
 
-    title: client ? Session.label(client) + (project ? " · " + project : "") : "Needs a client"
+    title: client ? Session.label(client) + (project === undefined ? "" : " · " + (project || "No project")) : "Needs a client"
     hint: total ? Format.duration(total) + (showsSmall && rest >= 60 ? "  ·  " + Format.duration(rest) + " in smaller items not shown" : "") : ""
 
     Query {
@@ -118,6 +118,15 @@ Card {
             onClicked: root.showsSmall = false
         },
         AppButton {
+            visible: root.canBill
+            glyph: "pencil"
+            quiet: true
+            hint: "Rate, hours per month, address"
+            implicitHeight: 24
+            implicitWidth: 24
+            onClicked: Session.profileRequested(root.client)
+        },
+        AppButton {
             visible: root.client !== ""
             glyph: "x"
             quiet: true
@@ -171,7 +180,7 @@ Card {
         marks: root.marks
     }
     Flow {
-        visible: root.rows.length > 0 && root.marks.items.length === 0
+        visible: root.rows.length > 0 && root.marks.items.length === 0 && !root.current?.billed
         Layout.fillWidth: true
         Layout.topMargin: 8
         spacing: 6

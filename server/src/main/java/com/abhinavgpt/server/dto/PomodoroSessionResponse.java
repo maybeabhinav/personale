@@ -1,5 +1,7 @@
 package com.abhinavgpt.server.dto;
 
+import java.util.List;
+
 public record PomodoroSessionResponse(
     Long id,
     String goal,
@@ -8,5 +10,10 @@ public record PomodoroSessionResponse(
     int targetSeconds,
     int durationSeconds,
     String status,
-    String client
-) {}
+    String client,
+    List<ClientBlockRequest> given    // open time that the client got when the session ended
+) {
+    public PomodoroSessionResponse withGiven(List<ClientBlockRequest> ranges) {
+        return new PomodoroSessionResponse(id, goal, startedAt, endedAt, targetSeconds, durationSeconds, status, client, ranges);
+    }
+}

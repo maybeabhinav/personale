@@ -1,3 +1,4 @@
+import datetime
 import contextlib
 import io
 import json
@@ -117,6 +118,18 @@ class TrackerTest(unittest.TestCase):
         self.tracker.tick(1000, ("editor", "acme"))
         self.tracker.idled(1010 - pt.IDLE_SECONDS)
         self.assertEqual(self.sent[-1][1]["timestamp"], pt.iso(1000))
+
+    def test_the_reminder_comes_once_and_only_for_open_time(self):
+        shown = []
+        evening = datetime.datetime(2026, 12, 1, 18, 5).timestamp()
+        pt.apply_settings({"remindAtHour": 18})
+        for seconds, expected in ((600, 0), (5400, 1)):
+            reminder = pt.Reminder(lambda date: seconds, lambda *parts: shown.append(parts))
+            for moment in (evening - 3600, evening, evening + 600):
+                reminder.check(moment)
+            self.assertEqual(len(shown), expected)
+        self.assertEqual(shown[0][0], "1h 30m need a client")
+        pt.apply_settings({})
 
     def test_never_ask_about_breaks_stays_never(self):
         for value, seconds in ((0, 0), (15, 900)):

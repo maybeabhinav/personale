@@ -296,6 +296,24 @@ ALTER TABLE billed_periods ADD COLUMN IF NOT EXISTS rate NUMERIC(10, 2);
 ALTER TABLE billed_periods ADD COLUMN IF NOT EXISTS rounding INT;
 ALTER TABLE billed_periods ADD COLUMN IF NOT EXISTS reopened_at TIMESTAMPTZ;
 
+CREATE TABLE IF NOT EXISTS invoices (
+    id          BIGSERIAL PRIMARY KEY,
+    number      TEXT NOT NULL UNIQUE,
+    client      TEXT NOT NULL,
+    project     TEXT,
+    from_date   DATE NOT NULL,
+    to_date     DATE NOT NULL,
+    issued_on   DATE NOT NULL,
+    due_on      DATE NOT NULL,
+    net         NUMERIC(12, 2) NOT NULL,
+    tax         NUMERIC(12, 2) NOT NULL,
+    currency    TEXT NOT NULL,
+    page        TEXT NOT NULL,
+    billed_id   BIGINT NOT NULL,
+    paid_on     DATE,
+    canceled    BOOLEAN NOT NULL DEFAULT FALSE
+);
+
 CREATE TABLE IF NOT EXISTS timesheet_notes (
     client      TEXT NOT NULL,
     project     TEXT NOT NULL,

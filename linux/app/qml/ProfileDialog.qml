@@ -134,6 +134,7 @@ Dialog {
         }
     }
     SettingRow {
+        visible: root.client !== ""
         label: "Archived"
         help: "Keeps the rules and past time, and frees the number key."
         Toggle {

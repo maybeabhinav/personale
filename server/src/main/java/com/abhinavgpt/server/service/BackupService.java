@@ -29,11 +29,11 @@ public class BackupService {
 
     private final Path folder;
     private final boolean daily;
-    private final boolean isScriptDatabase;
+    private final String port;
 
     public BackupService(@Value("${personale.backup.folder:${user.home}/personale-backups}") String folder, @Value("${personale.backup.daily:false}") boolean daily,
                          @Value("${spring.datasource.url:}") String database) {
-        this.isScriptDatabase = database.contains("//localhost:5432/");
+        this.port = database.replaceAll(".*:(\\d+)/.*", "$1");
         this.folder = Path.of(folder);
         this.daily = daily;
     }
@@ -44,8 +44,8 @@ public class BackupService {
     }
 
     public synchronized BackupStatus run() {
-        if (!isScriptDatabase) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "backup.sh saves the database on port 5432, but this server uses another one");
+        if (!isScriptDatabase()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "backup.sh saves the database of docker-compose.yaml, but this server uses another one");
         }
         Instant before = Instant.now().minusSeconds(1);
         try {
@@ -66,10 +66,24 @@ public class BackupService {
         return status;
     }
 
+    /** backup.sh reads the compose database. A server on another database must not report that as its own backup. */
+    private boolean isScriptDatabase() {
+        try {
+            Process process = new ProcessBuilder("docker", "compose", "port", "postgres", "5432").start();
+            String address = new String(process.getInputStream().readAllBytes()).strip();
+            return process.waitFor(30, TimeUnit.SECONDS) && address.endsWith(":" + port);
+        } catch (IOException problem) {
+            return false;
+        } catch (InterruptedException stopped) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
+    }
+
     @Scheduled(fixedDelay = 60 * 60 * 1000L, initialDelay = 10 * 60 * 1000L)
     public void runDaily() {
         Instant last = status().lastAt();
-        if (!daily || !isScriptDatabase || last != null && last.isAfter(Instant.now().minus(EVERY))) return;
+        if (!daily || last != null && last.isAfter(Instant.now().minus(EVERY))) return;
         try {
             run();
         } catch (ResponseStatusException problem) {

@@ -9,6 +9,7 @@ import com.abhinavgpt.server.repository.ClientBlockRepository;
 import com.abhinavgpt.server.repository.ClientNameRepository;
 import com.abhinavgpt.server.repository.ClientProfileRepository;
 import com.abhinavgpt.server.repository.ClientRuleRepository;
+import com.abhinavgpt.server.repository.InvoiceRepository;
 import com.abhinavgpt.server.repository.TimesheetNoteRepository;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -34,9 +35,11 @@ public class ClientBlockService {
     private final ClientProfileRepository profiles;
     private final TimesheetNoteRepository notes;
     private final ClientNameRepository names;
+    private final InvoiceRepository invoices;
 
     public ClientBlockService(AppSessionRepository sessions, ClientBlockRepository blocks, ClientRuleRepository rules, BilledPeriodRepository billed,
-                              ClientProfileRepository profiles, TimesheetNoteRepository notes, ClientNameRepository names) {
+                              ClientProfileRepository profiles, TimesheetNoteRepository notes, ClientNameRepository names, InvoiceRepository invoices) {
+        this.invoices = invoices;
         this.names = names;
         this.notes = notes;
         this.sessions = sessions;
@@ -80,6 +83,7 @@ public class ClientBlockService {
         billed.findByClient(from).forEach(period -> billed.save(period.named(name)));
         notes.rename(from, name);
         names.renameFocusSessions(from, name);
+        invoices.rename(from, name);
         profiles.rename(from, name);
     }
 
