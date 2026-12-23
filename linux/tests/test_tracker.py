@@ -59,6 +59,15 @@ class OutboxTest(unittest.TestCase):
             self.assertFalse(path.exists())
 
 
+class DamagedOutboxTest(unittest.TestCase):
+    def test_a_damaged_line_does_not_discard_the_others(self):
+        with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stderr(io.StringIO()):
+            path = Path(folder, "unsent.jsonl")
+            path.write_text('["/api/events", "{}"]\n["/api/ev', encoding="utf-8")
+            self.assertEqual(list(pt.Outbox("http://127.0.0.1:1", str(path)).pending), [("/api/events", b"{}")])
+            self.assertTrue(Path(folder, "unsent.jsonl.damaged").exists())
+
+
 class EventSocketTest(unittest.TestCase):
     def test_events_a_lost_socket_and_a_reconnect(self):
         desktop = pt.Hyprland()

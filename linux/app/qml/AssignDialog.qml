@@ -14,6 +14,7 @@ Dialog {
     readonly property bool isGeneral: appLimit === ""
     property var editing
     property bool once: false
+    property bool saving: false
     readonly property bool isNewClient: clientField.text.trim() !== "" && clientName() !== Session.internalClient && !Session.clients.includes(clientName())
     readonly property string heading: editing ? "Edit rule" : item.heading || (isGeneral ? "New client rule" : Session.title(item) || Session.appName(item))
     readonly property string appLimit: item.domain || item.bundleId || item.app || ""
@@ -106,14 +107,16 @@ Dialog {
     }
 
     function save() {
+        if (saving)
+            return
         if (!clientField.text.trim()) {
             problem.text = "Enter a client"
             clientField.forceActiveFocus()
             return
         }
         if (once) {
-            Session.assignBlock(item.from, item.to, clientName(), projectField.text.trim() || null)
-            close()
+            saving = true
+            Session.assignBlock(item.from, item.to, clientName(), projectField.text.trim() || null, finish)
             return
         }
         if (keyword.trim().length < 2) {
@@ -127,11 +130,19 @@ Dialog {
             problem.text = "This word already counts for " + Session.label(other.client)
             return
         }
+        saving = true
         if (editing)
-            Session.replaceRule(editing, rule(keyword.trim()))
+            Session.replaceRule(editing, wanted, finish)
         else
-            Session.saveRule(rule(keyword.trim()), preview[keyword.trim()]?.seconds)
-        close()
+            Session.saveRule(wanted, preview[wanted.keyword]?.seconds, finish)
+    }
+
+    function finish(ok, message) {
+        saving = false
+        if (ok)
+            close()
+        else
+            problem.text = message
     }
 
     Timer {
@@ -332,6 +343,7 @@ Dialog {
         Label {
             id: problem
             Layout.fillWidth: true
+            wrapMode: Text.WordWrap
             color: Theme.destructive
         },
         AppButton {
@@ -342,7 +354,7 @@ Dialog {
         AppButton {
             text: root.editing ? "Save" : root.isNewClient ? "Create and assign" : "Assign"
             primary: true
-            enabled: Api.online && clientField.text.trim() !== ""
+            enabled: Api.online && !root.saving && clientField.text.trim() !== ""
             onClicked: root.save()
         }
     ]

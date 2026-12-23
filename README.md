@@ -126,7 +126,14 @@ The backend listens on 127.0.0.1 only, because the API has no login. Set `PERSON
 - `GET /api/clients/rules` — List client rules
 - `POST /api/clients/rules` — Add or change client rules (a list)
 - `POST /api/clients/rules/preview` — How much time a rule would add, and from which clients. It saves nothing.
+- `PUT /api/clients/rules/{id}` — Replace a client rule. It answers 409 if another rule has the same keyword and app.
 - `DELETE /api/clients/rules/{id}` — Delete a client rule
+- `PUT /api/clients/blocks` — Give exact time ranges to a client, against the rules. A range without a client clears it. It returns the ranges it replaced, for undo.
+- `PUT /api/clients/breaks/{id}` — Turn a break, or a part of it, into offline work. Without a title it is a break again. It returns the replaced blocks.
+- `PUT /api/clients/name` — Rename a client
+- `GET /api/clients/log?date=` — Everything recorded on a day, with the client of each entry
+- `GET /api/clients/activities?client=&from=&to=` — The activities of a client and the rule that matched each one
+- `GET /api/clients/days?from=&to=` — Time per day and client
 - `GET /api/clients/apps?from=&to=` — Time per app and website, with its category
 - `PUT /api/categories/assignments` — Set the category of apps and websites
 - `GET /api/clients/report?from=&to=` — Time per client, and the largest activities without a client

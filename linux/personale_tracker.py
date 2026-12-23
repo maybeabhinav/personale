@@ -8,6 +8,7 @@ import json
 import os
 import re
 import select
+import shutil
 import signal
 import socket
 import sqlite3
@@ -198,14 +199,24 @@ class Outbox:
     def load(self):
         if self.path is None:
             return []
+        events = []
+        damaged = False
         try:
-            with open(self.path, encoding="utf-8") as file:
-                return [(path, body.encode()) for path, body in map(json.loads, file)]
+            with open(self.path, encoding="utf-8", errors="replace") as file:
+                for line in file:
+                    try:
+                        path, body = json.loads(line)
+                        events.append((path, body.encode()))
+                    except (ValueError, TypeError, AttributeError):
+                        damaged = True
+            if damaged:
+                print(f"some unsent events are damaged, see {self.path}.damaged", file=sys.stderr, flush=True)
+                shutil.copy2(self.path, self.path + ".damaged")
         except FileNotFoundError:
-            return []
-        except (OSError, ValueError) as error:
+            pass
+        except OSError as error:
             print(f"cannot read unsent events: {error}", file=sys.stderr, flush=True)
-            return []
+        return events
 
     def save(self):
         if self.path is None or not self.changed or not (self.pending or self.on_disk):
@@ -216,6 +227,8 @@ class Outbox:
                 new = os.open(self.path + ".new", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
                 with open(new, "w", encoding="utf-8") as file:
                     file.writelines(json.dumps([path, body.decode()]) + "\n" for path, body in self.pending)
+                    file.flush()
+                    os.fsync(file.fileno())
                 os.replace(self.path + ".new", self.path)
             else:
                 os.unlink(self.path)

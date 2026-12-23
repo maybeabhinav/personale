@@ -4,6 +4,7 @@ import QtQuick.Layouts
 Dialog {
     id: root
     property var entry: ({})
+    property bool saving: false
     readonly property string wanted: clientField.text.trim()
     readonly property string client: Session.clients.find(name => name.toLowerCase() === wanted.toLowerCase()) ?? wanted
     readonly property var suggestions: Session.clients.filter(name => name !== client && name.toLowerCase().includes(wanted.toLowerCase())).slice(0, 5)
@@ -37,6 +38,8 @@ Dialog {
     }
 
     function save() {
+        if (saving)
+            return
         const from = instantOf(fromField.text, entry.from)
         const to = instantOf(toField.text, entry.to)
         const title = what.text.trim() || client
@@ -48,12 +51,18 @@ Dialog {
             problem.text = "Use times from " + timeOf(entry.from) + " to " + timeOf(entry.to)
             return
         }
+        saving = true
         Session.describeBreak({
             breakId: entry.breakId,
             from: from,
             to: to
-        }, title, client)
-        close()
+        }, title, client, (ok, message) => {
+            saving = false
+            if (ok)
+                close()
+            else
+                problem.text = message
+        })
     }
 
     Label {
@@ -130,6 +139,7 @@ Dialog {
         Label {
             id: problem
             Layout.fillWidth: true
+            wrapMode: Text.WordWrap
             color: Theme.destructive
         },
         AppButton {
@@ -140,7 +150,7 @@ Dialog {
         AppButton {
             text: "Record"
             primary: true
-            enabled: Api.online
+            enabled: Api.online && !root.saving
             onClicked: root.save()
         }
     ]

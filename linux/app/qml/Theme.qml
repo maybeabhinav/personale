@@ -59,7 +59,7 @@ QtObject {
             "Entertainment": "#c58af0",
             "Break": "#7f9172"
         })
-    readonly property var clients: ["#7c5cfc", "#00ccbf", "#f5a623", "#d64d8a", "#3b82f6", "#35a882", "#e0865a", "#b565d8", "#5aa2f7", "#c2a14d", "#e2719f"]
+    readonly property var clients: ["#c4b0ff", "#86e3f0", "#ffd98a", "#ffa8bd", "#a4e8b4", "#a3c6ff", "#ffb68f", "#efb0f5", "#d8e88f", "#e0c3a8", "#9fe3d2"]
 
     function category(name) {
         return categories[name] ?? "#5b6372"

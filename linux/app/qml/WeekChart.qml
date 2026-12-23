@@ -9,6 +9,13 @@ Card {
     readonly property string error: query.error
     signal picked(string date)
     readonly property var days: query.data?.days ?? []
+    readonly property var order: {
+        const sums = {}
+        for (const day of days)
+            for (const entry of day.categories)
+                sums[entry.category] = (sums[entry.category] ?? 0) + entry.seconds
+        return Object.keys(sums).sort((a, b) => sums[b] - sums[a])
+    }
     readonly property real longest: Math.max(3600, ...days.map(day => day.totalTrackedSeconds))
     readonly property real total: days.reduce((sum, day) => sum + day.totalTrackedSeconds, 0)
 
@@ -72,7 +79,7 @@ Card {
                         color: Theme.soft
                     }
                     Repeater {
-                        model: [...day.modelData.categories].reverse()
+                        model: [...root.order].reverse().map(name => day.modelData.categories.find(entry => entry.category === name)).filter(entry => entry)
                         Rectangle {
                             required property var modelData
                             width: Math.min(56, day.width * 0.5)
@@ -107,7 +114,7 @@ Card {
         Layout.fillWidth: true
         spacing: 18
         Repeater {
-            model: [...new Set([].concat(...root.days.map(day => day.categories.map(category => category.category))))]
+            model: root.order
             Row {
                 id: legend
                 required property string modelData

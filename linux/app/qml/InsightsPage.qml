@@ -338,7 +338,7 @@ Page {
         Card {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            title: "Longest focus sessions"
+            title: "Longest stretches of focus work"
             spacing: 2
             Repeater {
                 model: (root.overview?.longestFocusSessions ?? []).slice(0, 6)
@@ -399,7 +399,7 @@ Page {
             }
             EmptyState {
                 visible: (root.overview?.longestFocusSessions ?? []).length === 0
-                title: "No focus sessions"
+                title: "No focus work"
             }
             Item {
                 Layout.fillHeight: true

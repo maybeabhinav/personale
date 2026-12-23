@@ -140,7 +140,7 @@ Item {
                         value: "day"
                     },
                     {
-                        label: "Week",
+                        label: "7 days",
                         value: "week"
                     }
                 ]

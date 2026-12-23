@@ -35,9 +35,17 @@ QtObject {
         return Format.iso(date)
     }
 
+    function pastYear(month, day) {
+        const now = new Date()
+        return new Date(now.getFullYear(), month, day) > now ? now.getFullYear() - 1 : now.getFullYear()
+    }
+
     function readDate(text) {
         const full = text.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/)
         const short = text.toLowerCase().match(/^(\d{1,2})[ .]*([a-z]{3})[a-z]*(?: (\d{4}))?$/)
+        const plain = text.match(/^(\d{1,2})\.(\d{1,2})\.?(\d{4})?$/)
+        if (plain)
+            return readDate([plain[3] ?? pastYear(plain[2] - 1, plain[1]), plain[2], plain[1]].join("-"))
         const month = short ? "janfebmaraprmayjunjulaugsepoctnovdec".indexOf(short[2]) / 3 : -1
         const now = new Date()
         let date = full ? new Date(full[1], full[2] - 1, full[3]) : Number.isInteger(month) && month >= 0 ? new Date(short[3] ?? now.getFullYear(), month, short[1]) : null

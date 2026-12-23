@@ -143,7 +143,7 @@ Item {
         return review?.title || review?.aiTitle || ""
     }
     function clientColor(name) {
-        return name === internalClient ? Theme.muted : Theme.clients[Math.max(0, sortedClients.indexOf(name)) % Theme.clients.length]
+        return name === internalClient ? Theme.muted : Theme.clients[Math.max(0, Settings.clientOrder.indexOf(name)) % Theme.clients.length]
     }
 
     function appName(item) {
@@ -187,9 +187,14 @@ Item {
         return rule.keyword.toLowerCase() === other.keyword.toLowerCase() && (rule.app ?? "").toLowerCase() === (other.app ?? "").toLowerCase()
     }
 
-    function saveRule(rule, seconds) {
+    function answer(done, ok, data) {
+        done?.(ok, data?.message ?? "The server did not answer. Nothing was saved.")
+    }
+
+    function saveRule(rule, seconds, done) {
         const replaced = clientRules.find(saved => sameRule(saved, rule))
-        Api.send("POST", "/api/clients/rules", [rule], ok => {
+        Api.send("POST", "/api/clients/rules", [rule], (ok, data) => {
+            answer(done, ok, data)
             if (!ok)
                 return
             session.toast("“" + rule.keyword + "” counts for " + label(rule.client) + (seconds ? "  ·  " + Format.duration(seconds) + " in 12 months" : ""), done => {
@@ -218,7 +223,7 @@ Item {
         })
     }
 
-    function replaceRule(old, rule) {
+    function replaceRule(old, rule, done) {
         const path = "/api/clients/rules/" + old.id
         const before = {
             client: old.client,
@@ -226,7 +231,8 @@ Item {
             keyword: old.keyword,
             app: old.app
         }
-        Api.send("PUT", path, rule, ok => {
+        Api.send("PUT", path, rule, (ok, data) => {
+            answer(done, ok, data)
             if (ok)
                 session.toast("Rule saved", done => Api.send("PUT", path, before, done))
         })
@@ -259,7 +265,7 @@ Item {
         })
     }
 
-    function assignBlock(from, to, client, project) {
+    function assignBlock(from, to, client, project, done) {
         const path = "/api/clients/blocks";
         const time = Qt.formatTime(new Date(from), "HH:mm") + " – " + Qt.formatTime(new Date(to), "HH:mm")
         Api.send("PUT", path, [
@@ -270,6 +276,7 @@ Item {
                 project: project
             }
         ], (ok, replaced) => {
+            answer(done, ok, replaced)
             if (ok)
                 session.toast(time + (client ? " counts for " + label(client) : " follows the rules again"), done => Api.send("PUT", path, [
                         {
@@ -365,14 +372,15 @@ Item {
         }, done)
     }
 
-    function describeBreak(entry, title, client) {
+    function describeBreak(entry, title, client, done) {
         const block = {
             from: entry.from,
             to: entry.to
         }
         setBreak(entry, title, client ? [Object.assign({
                 client: client
-            }, block)] : [], ok => {
+            }, block)] : [], (ok, data) => {
+            answer(done, ok, data)
             if (ok)
                 session.toast("“" + title + "” is recorded as offline work", done => setBreak(entry, null, [block], done))
         })

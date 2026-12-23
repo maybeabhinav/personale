@@ -421,6 +421,7 @@ private slots:
         QCOMPARE(evaluate("Format.readDate('3 oct 2025')").toString(), "2025-10-03");
         QCOMPARE(evaluate("Format.readDate('globex')").toString(), "");
         QCOMPARE(evaluate("Format.readDate('2026-02-31')").toString(), "");
+        QCOMPARE(evaluate("Format.readDate('15.11.2025')").toString(), "2025-11-15");
         evaluate("openClient('Globex')");
         QTRY_COMPARE(evaluate("item?.keyword").toString(), "globex");
     }
@@ -637,6 +638,28 @@ private slots:
         press(Qt::Key_Tab);
         QCOMPARE(evaluate("focused?.text").toString(), "Write with AI");
         evaluate("view.selected = ''");
+    }
+
+    void aFailedSaveKeepsTheDialogOpen() {
+        evaluate("assignDialog.show({ app: 'foot', detail: 'notes', newClient: 'Globex' })");
+        QTRY_VERIFY(evaluate("assignDialog.opened").toBool());
+        QTest::qWait(100);
+        m_server.broken = true;
+        press(Qt::Key_Return);
+        QTest::qWait(200);
+        QVERIFY(evaluate("assignDialog.opened && !assignDialog.saving && assignDialog.clientName() === 'Globex'").toBool());
+        m_server.broken = false;
+        press(Qt::Key_Return);
+        QTRY_VERIFY(!evaluate("assignDialog.visible").toBool());
+        QCOMPARE(m_server.writes.size(), 1);
+    }
+
+    void aClientKeepsItsColor() {
+        evaluate("Settings.clientOrder = ['Zeta', 'Globex']");
+        const QString color = evaluate("String(Session.clientColor('Globex'))").toString();
+        evaluate("Settings.clientOrder = ['Zeta', 'Globex', 'Beta']");
+        QCOMPARE(evaluate("String(Session.clientColor('Globex'))").toString(), color);
+        evaluate("Settings.clientOrder = []");
     }
 
     void undoReachesBackPastTheLastMessage() {
