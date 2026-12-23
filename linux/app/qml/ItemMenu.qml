@@ -27,7 +27,7 @@ T.Popup {
 
     function step(direction) {
         const rows = [...column.children].filter(row => row.visible && row.click)
-        const at = rows.indexOf(column.Window.activeFocusItem)
+        const at = rows.indexOf(column.focused)
         rows[(at + direction + rows.length + (at < 0 && direction < 0 ? 1 : 0)) % rows.length].forceActiveFocus(Qt.TabFocusReason)
     }
 
@@ -37,8 +37,9 @@ T.Popup {
         id: column
         Keys.onDownPressed: root.step(1)
         Keys.onUpPressed: root.step(-1)
-        Keys.onReturnPressed: Window.activeFocusItem?.click?.()
-        Keys.onEnterPressed: Window.activeFocusItem?.click?.()
+        readonly property T.AbstractButton focused: Window.activeFocusItem as T.AbstractButton
+        Keys.onReturnPressed: focused?.click()
+        Keys.onEnterPressed: focused?.click()
         Label { leftPadding: 10; height: 28; width: parent.width; verticalAlignment: Text.AlignVCenter; text: Session.title(root.item) || Session.appName(root.item); color: Theme.muted; font.pixelSize: Theme.small }
         Repeater {
             model: root.item.app ? Session.quickClients.slice(0, 4) : []
@@ -56,7 +57,7 @@ T.Popup {
         MenuRow { visible: !!root.item.ruleId; glyph: "trash-2"; text: "Remove rule “" + (root.item.keyword ?? "") + "”"; onClicked: root.run(() => Session.deleteRule(Session.clientRules.find(rule => rule.id === root.item.ruleId))) }
         MenuRow { visible: !!root.item.breakId; glyph: "x"; text: "Mark as away again"; onClicked: root.run(() => Session.clearBreak(root.item)) }
         MenuRow { glyph: "tag"; text: "Change category…"; onClicked: root.run(() => Session.categoryRequested(root.item)) }
-        Rectangle { width: parent.width; height: 1; color: Theme.strongBorder; opacity: 0.4 }
+        Rectangle { visible: !root.item.breakId; width: parent.width; height: 1; color: Theme.strongBorder; opacity: 0.4 }
         MenuRow { visible: !root.item.breakId; glyph: "eye-off"; text: Session.isUntitled(root.item) ? "Record titles of " + root.where + " again" : "Stop recording titles of " + root.where; onClicked: root.run(() => Session.recordTitles(root.item, Session.isUntitled(root.item))) }
         MenuRow { visible: root.canExclude; glyph: "monitor-off"; text: Session.isIgnored(root.item) ? "Record " + root.where + " again" : "Do not record " + root.where; onClicked: root.run(() => Session.ignoreApp(root.item, !Session.isIgnored(root.item))) }
     }

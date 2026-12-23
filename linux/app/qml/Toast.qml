@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Layouts
 
 Rectangle {
     id: toast
@@ -9,7 +10,8 @@ Rectangle {
     property bool undoing: false
     visible: opacity > 0
     opacity: 0
-    width: Math.min(row.implicitWidth + 28, (parent?.width ?? 0) - 40)
+    property real space: 600
+    width: Math.min(row.implicitWidth + 28, space)
     height: 44
     radius: Theme.radius
     color: Theme.secondary
@@ -42,13 +44,14 @@ Rectangle {
 
     Timer { id: timer; interval: toast.isError ? 10000 : 6000; onTriggered: toast.hide() }
     HoverHandler { onHoveredChanged: hovered ? timer.stop() : timer.restart() }
-    Row {
+    RowLayout {
         id: row
-        anchors.verticalCenter: parent.verticalCenter
-        x: 14
+        anchors.fill: parent
+        anchors.leftMargin: 14
+        anchors.rightMargin: 14
         spacing: 10
-        Icon { visible: toast.isError; name: "triangle-alert"; color: Theme.destructive; anchors.verticalCenter: parent.verticalCenter }
-        Label { text: toast.message; width: Math.min(implicitWidth, 560); anchors.verticalCenter: parent.verticalCenter }
+        Icon { visible: toast.isError; name: "triangle-alert"; color: Theme.destructive }
+        Label { Layout.fillWidth: true; Layout.maximumWidth: Math.ceil(implicitWidth); text: toast.message }
         AppButton { visible: toast.undo !== undefined; text: "Undo"; quiet: true; hint: "Ctrl+Z"; implicitHeight: 28; onClicked: toast.undoLast() }
         AppButton { glyph: "x"; quiet: true; hint: "Close"; implicitHeight: 28; implicitWidth: 28; onClicked: toast.hide() }
     }

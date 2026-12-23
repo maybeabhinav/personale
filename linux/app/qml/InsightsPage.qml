@@ -72,12 +72,19 @@ Page {
         Item {
             id: trend
             readonly property int gutter: 30
+            property int current: points.length - 1
             readonly property var points: root.overview?.dailyTrend ?? []
             readonly property real most: Math.max(3600, ...points.map(point => point.totalSeconds)) / 3600
             readonly property int hourStep: most > 8 ? 4 : most > 4 ? 2 : 1
             readonly property real longest: Math.ceil(most / hourStep) * hourStep * 3600
             Layout.fillWidth: true
             Layout.preferredHeight: 150
+
+            function move(step) {
+                current = Math.max(0, Math.min(points.length - 1, current + step))
+                bars.itemAt(current).forceActiveFocus(Qt.TabFocusReason)
+            }
+
             Repeater {
                 model: Math.floor(trend.longest / 3600 / trend.hourStep) + 1
                 Item {
@@ -90,6 +97,7 @@ Page {
                 }
             }
             Repeater {
+                id: bars
                 model: trend.points
                 T.AbstractButton {
                     id: point
@@ -99,8 +107,10 @@ Page {
                     width: (trend.width - trend.gutter) / trend.points.length
                     height: trend.height
                     readonly property string summary: Qt.formatDate(Format.parse(modelData.date), "ddd d MMM") + "   " + Format.duration(modelData.productiveSeconds) + " focus, " + Format.duration(modelData.totalSeconds) + " tracked"
-                    focusPolicy: Qt.TabFocus
+                    focusPolicy: index === trend.current ? Qt.TabFocus : Qt.NoFocus
                     Accessible.name: summary
+                    Keys.onLeftPressed: trend.move(-1)
+                    Keys.onRightPressed: trend.move(1)
                     onClicked: { Session.date = modelData.date; Session.show("today") }
                     HoverHandler { cursorShape: Qt.PointingHandCursor }
                     FocusRing { control: point; anchors.margins: 0 }

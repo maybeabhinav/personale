@@ -8,7 +8,8 @@ T.ApplicationWindow {
     property bool leaving: false
     readonly property var pages: ["today", "activity", "clients", "focus", "insights", "settings", "categories"]
     readonly property bool typing: activeFocusItem instanceof TextInput || activeFocusItem instanceof TextEdit || chooser.visible || assignDialog.visible || breakDialog.visible || shortcuts.visible || menu.visible
-    readonly property var focused: activeFocusItem?.visualFocus ? activeFocusItem : null
+    readonly property T.Control control: activeFocusItem as T.Control
+    readonly property var focused: control?.visualFocus ? control : null
     readonly property var view: loader.item
     readonly property var list: view?.list
     readonly property var item: list?.current ?? null
@@ -40,7 +41,7 @@ T.ApplicationWindow {
 
     function moveRow(step) {
         win.focusPage()
-        list.move(step)
+        list.step(step)
     }
 
     function openMenu() {
@@ -148,7 +149,7 @@ T.ApplicationWindow {
         function onEntryOpened(item) {
             Session.date = item.lastDate
             Session.show("activity")
-            win.view.search(Session.title(item))
+            win.view.search(Session.title(item) || item.app)
         }
         function onPrivacyRequested(options) { chooser.choose({ placeholder: "Which app or website is private?", options: options, handler: action => action() }) }
         function onRuleOpened(rule) { assignDialog.edit(rule) }
@@ -251,6 +252,7 @@ T.ApplicationWindow {
             id: toast
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.horizontalCenterOffset: sidebar.width / 2
+            space: parent.width - sidebar.width - 40
             anchors.bottom: parent.bottom
             anchors.bottomMargin: 66
         }

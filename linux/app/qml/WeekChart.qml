@@ -9,7 +9,7 @@ Card {
     readonly property real longest: Math.max(3600, ...days.map(day => day.totalTrackedSeconds))
     readonly property real total: days.reduce((sum, day) => sum + day.totalTrackedSeconds, 0)
 
-    Query { id: query; path: Session.range("/api/stats/range", Format.addDays(Session.date, -6), Session.date) }
+    Query { id: query; live: root.visible && Session.date === Session.today; path: !root.visible ? "" : Session.range("/api/stats/range", Format.addDays(Session.date, -6), Session.date) }
 
     RowLayout {
         Layout.fillWidth: true

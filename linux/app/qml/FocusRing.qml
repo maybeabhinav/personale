@@ -1,7 +1,8 @@
 import QtQuick
+import QtQuick.Templates as T
 
 Rectangle {
-    required property Item control
+    required property T.Control control
     anchors.fill: parent
     anchors.margins: -2
     radius: Theme.controlRadius + 2

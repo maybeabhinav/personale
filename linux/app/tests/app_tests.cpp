@@ -616,6 +616,28 @@ private slots:
         evaluate("view.step(0)");
     }
 
+    void theAiButtonsSendTheirRequests() {
+        evaluate("Session.summarize('2026-01-01', '2026-01-07')");
+        QTRY_COMPARE(m_server.writes.size(), 1);
+        QVERIFY(m_server.writes[0].path.startsWith("/api/insights/narrative?from=2026-01-01"));
+        evaluate("Session.writeSession('k', '/api/reviews/k/generate')");
+        QTRY_COMPARE(m_server.writes.size(), 2);
+        QTRY_VERIFY(evaluate("Session.summarizing === '' && Session.writingSession === ''").toBool());
+    }
+
+    void tabLeavesTheNotesForTheNextControl() {
+        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "activity"));
+        QTRY_VERIFY(evaluate("view.sessions?.length > 0").toBool());
+        evaluate("view.selected = '09:00'");
+        QTRY_VERIFY(evaluate("view.review !== undefined").toBool());
+        QTest::qWait(50);
+        evaluate("view.editTitle()");
+        press(Qt::Key_Tab);
+        press(Qt::Key_Tab);
+        QCOMPARE(evaluate("focused?.text").toString(), "Write with AI");
+        evaluate("view.selected = ''");
+    }
+
     void undoReachesBackPastTheLastMessage() {
         evaluate("Session.ignoreApp({ app: 'a', bundleId: 'a' }, true)");
         evaluate("Session.ignoreApp({ app: 'b', bundleId: 'b' }, true)");

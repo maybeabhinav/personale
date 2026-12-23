@@ -157,7 +157,7 @@ Page {
             label: "Server"
             help: editing ? "Your activity is read from this address. The server has no login, so use only a machine you trust. The tracker keeps its own address." : Api.baseUrl
             Label { visible: !server.editing; text: Api.online ? "Connected" : "Not reachable"; color: Api.online ? Theme.success : Theme.destructive }
-            AppButton { visible: !server.editing; text: "Change"; onClicked: { address.text = Api.baseUrl; server.editing = true; address.forceActiveFocus() } }
+            AppButton { visible: !server.editing; text: "Change"; onClicked: { address.text = Api.baseUrl; server.editing = true; address.forceActiveFocus(); Qt.callLater(root.reveal, address) } }
             Field { id: address; visible: server.editing; implicitWidth: Math.min(240, root.width - 200); Accessible.name: "Server address"; onAccepted: useAddress.clicked(); Keys.onEscapePressed: server.editing = false }
             AppButton { visible: server.editing; text: "Cancel"; quiet: true; onClicked: server.editing = false }
             AppButton { id: useAddress; visible: server.editing; text: "Use"; primary: true; onClicked: { Settings.serverUrl = address.text; server.editing = false } }

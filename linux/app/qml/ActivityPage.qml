@@ -52,6 +52,20 @@ Item {
     function reviewOf(session) { return reviews.find(review => review.startTime === session.startTime && review.endTime === session.endTime) }
     function select(start) { mode = "day"; selected = selected === start ? "" : start }
     function editTitle() { detail.editTitle() }
+    function holds(item) {
+        for (let at = item; at; at = at.parent) if (at === panel) return true
+        return false
+    }
+
+    function reveal(item) {
+        const top = item.mapToItem(panel, 0, 0).y
+        side.contentY = Math.max(0, Math.min(side.contentHeight - side.height, Math.max(top + item.height + 12 - side.height, Math.min(top - 12, side.contentY))))
+    }
+
+    function scroll(pages) {
+        logList.contentY = Math.max(0, Math.min(logList.contentHeight - logList.height, logList.contentY + pages * logList.height * 0.8))
+    }
+
     function enterList() { root.forceActiveFocus(); logList.select(0) }
     function search(text) { filter.text = text }
     function focusFilter() { filter.forceActiveFocus() }
@@ -130,7 +144,7 @@ Item {
                         currentIndex = Math.max(0, Math.min(count - 1, at))
                         chosen = keyOf(root.log[currentIndex])
                     }
-                    function move(step) { select(currentIndex + step) }
+                    function step(count) { select(currentIndex + count) }
                     function reload() {
                         const top = contentY
                         model = root.log
@@ -180,7 +194,7 @@ Item {
                                     color: Theme.soft
                                     Hint { visible: hover.hovered && titleLabel.truncated; delay: 600; text: titleLabel.text }
                                 }
-                                Label { Layout.fillWidth: true; visible: root.width <= 480 && !entry.isAway; text: entry.isAway ? "" : Session.appName(entry.item); color: Theme.muted; font.pixelSize: Theme.small }
+                                Label { Layout.fillWidth: true; visible: root.width <= 480 && !entry.isAway; text: entry.isAway ? "" : [Session.appName(entry.item), Session.label(entry.modelData.client)].filter(part => part).join("  ·  "); color: Theme.muted; font.pixelSize: Theme.small }
                             }
                             AppButton {
                                 visible: entry.isAway && (hover.hovered || entry.ListView.isCurrentItem)
@@ -199,6 +213,7 @@ Item {
             }
 
             Flickable {
+                id: side
                 visible: root.wide || root.session !== undefined || root.pane === "sessions"
                 Layout.fillHeight: true
                 Layout.fillWidth: !root.wide

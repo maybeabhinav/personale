@@ -75,19 +75,20 @@ Page {
                 sums[key] = before + day.seconds
                 return hours(Math.round(sums[key] / 36) * 36 - Math.round(before / 36) * 36)
             }
-            const lines = days.filter(day => client ? day.client === client && (work.project === undefined || (day.project ?? "") === work.project) : day.client && day.client !== Session.internalClient).map(day => [day.date, day.client, day.project ?? "", share(day)].join("\t"))
+            const lines = days.filter(day => client ? client !== Session.internalClient && day.client === client && (work.project === undefined || (day.project ?? "") === work.project) : day.client && day.client !== Session.internalClient).map(day => [day.date, day.client, day.project ?? "", share(day)].join("\t"))
             Desktop.copy(["Date\tClient\tProject\tHours", ...lines].join("\n"))
             Session.toast("Copied " + Format.plural(lines.length, "row", "rows") + (client ? " for " + client : "") + ", " + period, undefined)
         })
     }
 
+    Connections { target: Session; function onClientRenamed(from, to) { if (work.client === from) work.client = to } }
     Query { id: reportQuery; live: root.isNow; path: Session.range("/api/clients/report", root.from, root.to, { unmatchedLimit: 200 }) }
 
     PageHeader {
         title: "Clients"
         detail: root.period
         AppButton { visible: root.billable.length > 0; text: "Copy totals"; quiet: true; hint: "For a spreadsheet or an invoice"; onClicked: root.copyTotals() }
-        AppButton { visible: root.billable.length > 0; text: "Copy days"; quiet: true; hint: work.client ? "Hours of " + work.client + " per day" : "Hours per day and client"; onClicked: root.copyDays() }
+        AppButton { visible: root.billable.length > 0 && work.client !== Session.internalClient; text: "Copy days"; quiet: true; hint: work.client ? "Hours of " + work.client + " per day" : "Hours per day and client"; onClicked: root.copyDays() }
         Segmented {
             options: [{ label: "Day", value: "day" }, { label: "Week", value: "week" }, { label: "Month", value: "month" }, { label: "Year", value: "year" }]
             value: root.span

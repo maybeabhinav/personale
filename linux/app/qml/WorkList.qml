@@ -25,7 +25,7 @@ Card {
     hint: client ? (matched.ready ? Format.duration(known.reduce((sum, item) => sum + item.seconds, 0)) : "")
         : report?.unmatchedSeconds ? Format.duration(report.unmatchedSeconds) : ""
 
-    Query { id: matched; path: root.client ? Session.range("/api/clients/activities", root.from, root.to, project === undefined ? { client: root.client } : { client: root.client, project: root.project }) : "" }
+    Query { id: matched; live: root.to === Session.today; path: root.client ? Session.range("/api/clients/activities", root.from, root.to, project === undefined ? { client: root.client } : { client: root.client, project: root.project }) : "" }
     spacing: 2
 
     onRowsChanged: {
@@ -39,8 +39,8 @@ Card {
         index = Math.max(0, Math.min(rows.length - 1, at))
         chosen = keyOf(rows[index])
     }
-    function move(step) {
-        select(index + step)
+    function step(count) {
+        select(index + count)
         page.reveal(repeater.itemAt(index))
     }
 
@@ -93,10 +93,11 @@ Card {
         Layout.topMargin: 8
         spacing: 6
         Repeater {
-            model: root.width > 420 ? Session.quickClients.slice(0, 6) : Session.quickClients.slice(0, 3)
+            model: Session.quickClients.slice(0, root.width > 420 ? 6 : 3)
             AppButton {
                 required property string modelData
                 required property int index
+                visible: modelData !== root.client
                 implicitHeight: 26
                 font.pixelSize: Theme.small
                 text: (index + 1) + "  " + modelData

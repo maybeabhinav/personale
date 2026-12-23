@@ -19,9 +19,8 @@ T.TextArea {
     selectByMouse: true
     onTextChanged: if (activeFocus) edited()
     Keys.onEscapePressed: focus = false
-    KeyNavigation.priority: KeyNavigation.BeforeItem
-    KeyNavigation.tab: nextItemInFocusChain()
-    KeyNavigation.backtab: nextItemInFocusChain(false)
+    Keys.onTabPressed: nextItemInFocusChain().forceActiveFocus(Qt.TabFocusReason)
+    Keys.onBacktabPressed: nextItemInFocusChain(false).forceActiveFocus(Qt.BacktabFocusReason)
     background: Rectangle {
         radius: Theme.controlRadius
         color: Theme.raised

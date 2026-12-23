@@ -5,7 +5,7 @@ Rectangle {
     id: root
     readonly property var current: currentQuery.data
     readonly property bool recording: Api.online && !!current?.app && (Desktop.trackerRunning || !Desktop.installed)
-    readonly property string state: !Api.online ? "Server not reachable"
+    readonly property string status: !Api.online ? "Server not reachable"
         : currentQuery.error ? "Server error"
         : Desktop.installed && !Desktop.trackerRunning ? "Tracking paused"
         : recording ? "Recording" : "Away"
@@ -14,7 +14,7 @@ Rectangle {
     color: Theme.card
     Rectangle { width: parent.width; height: 1; color: Theme.border; opacity: 0.6 }
 
-    Query { id: currentQuery; path: "/api/activity/current" + Format.query({ dayStartHour: Settings.dayStartHour, targetHours: Settings.targetHours || 8 }) }
+    Query { id: currentQuery; path: "/api/activity/current" + Format.query({ dayStartHour: Settings.dayStartHour, targetHours: 0 }) }
 
     RowLayout {
         anchors.fill: parent
@@ -23,9 +23,9 @@ Rectangle {
         spacing: 10
         Rectangle {
             width: 8; height: 8; radius: 4
-            color: root.recording ? Theme.success : root.state === "Away" ? Theme.muted : Theme.warning
+            color: root.recording ? Theme.success : root.status === "Away" ? Theme.muted : Theme.warning
         }
-        Label { text: root.state }
+        Label { text: root.status }
         AppButton {
             visible: Desktop.installed && Api.online
             glyph: Desktop.trackerRunning ? "pause" : "play"

@@ -30,7 +30,7 @@ Page {
             suggested.map(app => Object.assign({ category: "Other" }, Session.target(app))))
     }
 
-    Query { id: query; path: Session.range("/api/clients/apps", Session.lastMonth().from, Session.today) }
+    Query { id: query; live: false; path: Session.range("/api/clients/apps", Session.lastMonth().from, Session.today) }
 
     PageHeader {
         title: "Categories"
@@ -109,8 +109,8 @@ Page {
         title: "Counts as focus work"
         GridLayout {
             Layout.fillWidth: true
-            columns: root.width > 640 ? 3 : 2
-            columnSpacing: 32
+            columns: root.width > 740 ? 3 : root.width > 480 ? 2 : 1
+            columnSpacing: 24
             rowSpacing: 10
             uniformCellWidths: true
             Repeater {

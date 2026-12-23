@@ -83,8 +83,9 @@ Dialog {
     function effect(keyword) {
         const answer = preview[keyword]
         if (!answer) return ""
-        if (editing) return Format.duration(answer.matchedSeconds) + (answer.lostSeconds > 0 ? ", " + Format.duration(answer.lostSeconds) + " loses its client" : "")
-        return Format.duration(answer.seconds) + (answer.movedSeconds > 0 ? ", " + Format.duration(answer.movedSeconds) + " from " + answer.movedFrom.join(", ") : "")
+        const moved = answer.movedSeconds > 0 ? ", " + Format.duration(answer.movedSeconds) + " from " + answer.movedFrom.map(Session.label).join(", ") : ""
+        const lost = answer.lostSeconds > 0 ? ", " + Format.duration(answer.lostSeconds) + " loses its client" : ""
+        return Format.duration(editing ? answer.matchedSeconds : answer.seconds) + moved + (editing ? lost : "")
     }
 
     function save() {

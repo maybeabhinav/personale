@@ -5,7 +5,7 @@ Item {
     id: session
 
     property string page: "today"
-    property string today: Format.iso(new Date(Date.now() - Settings.dayStartHour * 3600000))
+    readonly property string today: Format.iso(new Date(clock.getTime() - Settings.dayStartHour * 3600000))
     property string date: today
     property bool followToday: true
     property date clock: new Date()
@@ -40,6 +40,7 @@ Item {
     signal entryOpened(var item)
     signal privacyRequested(var options)
     signal renameRequested(string client)
+    signal clientRenamed(string from, string to)
     signal activityRequested(string start)
 
     Query { id: trackingQuery; live: false; path: "/api/tracking-rules" }
@@ -65,7 +66,7 @@ Item {
         if (added.length) Settings.clientOrder = [...Settings.clientOrder, ...added]
     }
 
-    function tick() { clock = new Date(); today = Format.iso(new Date(Date.now() - Settings.dayStartHour * 3600000)) }
+    function tick() { clock = new Date() }
 
     function lastYear() { return { from: Format.addDays(today, -365), to: today } }
 
@@ -165,9 +166,13 @@ Item {
         Settings.clientOrder = before.map(name => name === from ? to : name)
         Api.send("PUT", path, { from: from, to: to }, ok => {
             if (!ok) Settings.clientOrder = before
+            if (ok) clientRenamed(from, to)
             if (ok) session.toast(from + " is now " + to, done => {
                 Settings.clientOrder = before
-                Api.send("PUT", path, { from: to, to: from }, done)
+                Api.send("PUT", path, { from: to, to: from }, ok => {
+                    if (ok) clientRenamed(to, from)
+                    done(ok)
+                })
             })
         })
     }
@@ -233,6 +238,20 @@ Item {
         setBreak(item, null, [{ from: item.from, to: item.to }], (ok, replaced) => {
             if (ok) session.toast("Marked as away", done => setBreak(item, item.detail, replaced, done))
         })
+    }
+
+    function summarize(from, to) {
+        const key = from + to
+        summarizing = key
+        Api.ask("POST", range("/api/insights/narrative", from, to), undefined, (ok, answer) => {
+            summarizing = ""
+            if (ok) summaries = Object.assign({}, summaries, { [key]: answer })
+        })
+    }
+
+    function writeSession(key, path) {
+        writingSession = key
+        Api.send("POST", path, undefined, () => writingSession = "")
     }
 
     function setFocus(category, focus) {

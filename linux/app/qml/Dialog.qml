@@ -15,7 +15,8 @@ T.Dialog {
     padding: 20
     height: Math.min(column.implicitHeight + (foot.children.length ? foot.implicitHeight + 16 : 0) + topPadding + bottomPadding, parent.height - 24)
     contentItem: ColumnLayout {
-        id: body
+        id: pane
+        readonly property T.AbstractButton focused: Window.activeFocusItem as T.AbstractButton
         Keys.onReturnPressed: dialog.press()
         Keys.onEnterPressed: dialog.press()
         spacing: 16
@@ -32,8 +33,7 @@ T.Dialog {
     }
     background: Rectangle { color: Theme.card; border.color: Theme.strongBorder; radius: 12 }
     function press() {
-        const control = body.Window.activeFocusItem
-        if (control?.visualFocus && control.click) control.click()
+        if (pane.focused?.visualFocus) pane.focused.click()
     }
     T.Overlay.modal: Rectangle { color: "#99000000" }
 }
