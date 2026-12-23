@@ -1,14 +1,16 @@
 import QtQuick
 import QtQuick.Layouts
 
-RowLayout {
+GridLayout {
     id: row
     required property string label
     property string help
     default property alias content: control.data
     Layout.fillWidth: true
     Layout.minimumHeight: 40
-    spacing: 20
+    columns: control.implicitWidth + 180 > width ? 1 : 2
+    columnSpacing: 20
+    rowSpacing: 8
     ColumnLayout {
         Layout.fillWidth: true
         spacing: 3

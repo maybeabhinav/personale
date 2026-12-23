@@ -322,8 +322,9 @@ private slots:
 
     void enterPressesTheFocusedControl() {
         QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "today"));
-        for (int i = 0; i < 4 && evaluate("focused?.label").toString() != "Clients"; ++i)
-            press(Qt::Key_Tab);
+        QTest::qWait(50);
+        for (int i = 0; i < 60 && evaluate("focused?.label").toString() != "Clients"; ++i)
+            press(Qt::Key_Tab, Qt::ShiftModifier);
         QCOMPARE(evaluate("focused?.label").toString(), "Clients");
         press(Qt::Key_Return);
         QTRY_COMPARE(m_window->property("page").toString(), "clients");
@@ -432,6 +433,27 @@ private slots:
 
     void timeWithoutATitleCanBeAssigned() {
         QCOMPARE(evaluate("Session.keywords({ app: 'spotify', bundleId: 'spotify', detail: '' })[0]").toString(), "spotify");
+    }
+
+    void enterOpensAPickerAndKeepsItOpen() {
+        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "settings"));
+        QTRY_COMPARE(m_window->property("page").toString(), "settings");
+        QTest::qWait(50);
+        for (int i = 0; i < 12 && !evaluate("!!focused?.popup").toBool(); ++i)
+            press(Qt::Key_Tab);
+        press(Qt::Key_Return);
+        QTest::qWait(50);
+        QVERIFY(evaluate("focused.popup.visible").toBool());
+        press(Qt::Key_Escape);
+        QTRY_VERIFY(!evaluate("!!focused?.popup?.visible").toBool());
+    }
+
+    void timeThatHasAClientAsksBeforeItMoves() {
+        evaluate("Session.assignClient({ app: 'foot', detail: 'globex api', client: 'Globex', seconds: 60 }, 'Acme')");
+        QTRY_VERIFY(evaluate("assignDialog.opened").toBool());
+        QVERIFY(m_server.writes.isEmpty());
+        evaluate("assignDialog.close()");
+        QTRY_VERIFY(!evaluate("assignDialog.visible").toBool());
     }
 
     void undoReachesBackPastTheLastMessage() {

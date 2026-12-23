@@ -9,6 +9,9 @@ Item {
     property string date: today
     property bool followToday: true
     property date clock: new Date()
+    property var summaries: ({})
+    property string summarizing
+    property string writingSession
     readonly property string internalClient: "Internal"
 
     readonly property bool rulesReady: rulesQuery.ready
@@ -105,16 +108,21 @@ Item {
 
     function saveRule(rule, seconds) {
         const replaced = clientRules.find(saved => sameRule(saved, rule))
-        Api.send("POST", "/api/clients/rules", [rule], (ok, rules) => {
+        Api.send("POST", "/api/clients/rules", [rule], ok => {
             if (!ok) return
-            const saved = rules.find(other => sameRule(other, rule))
             session.toast("“" + rule.keyword + "” counts for " + rule.client + (seconds ? "  ·  " + Format.duration(seconds) + " in 12 months" : ""), done => {
                 if (replaced)
                     Api.send("POST", "/api/clients/rules", [{ client: replaced.client, project: replaced.project, keyword: replaced.keyword, app: replaced.app }], done)
                 else
-                    Api.send("DELETE", "/api/clients/rules/" + saved.id, undefined, done)
+                    forgetRule(rule, done)
             })
         })
+    }
+
+    function forgetRule(rule, done) {
+        const saved = clientRules.find(other => sameRule(other, rule))
+        if (saved) Api.send("DELETE", "/api/clients/rules/" + saved.id, undefined, done)
+        else done(true)
     }
 
     function replaceRule(old, rule) {
@@ -122,10 +130,9 @@ Item {
         const before = { client: old.client, project: old.project, keyword: old.keyword, app: old.app }
         Api.send("POST", "/api/clients/rules", [rule], (ok, rules) => {
             if (!ok) return
-            const saved = rules.find(other => sameRule(other, rule))
             const undo = done => Api.send("POST", "/api/clients/rules", [before], ok => {
                 if (!ok || isSame) done(ok)
-                else Api.send("DELETE", "/api/clients/rules/" + saved.id, undefined, done)
+                else forgetRule(rule, done)
             })
             if (isSame) session.toast("Rule saved", undo)
             else Api.send("DELETE", "/api/clients/rules/" + old.id, undefined, ok => { if (ok) session.toast("Rule saved", undo) })
@@ -149,6 +156,7 @@ Item {
     }
 
     function deleteRule(rule) {
+        if (!rule) return
         Api.send("DELETE", "/api/clients/rules/" + rule.id, undefined, ok => {
             if (ok) session.toast("Removed “" + rule.keyword + "” from " + rule.client, done =>
                 Api.send("POST", "/api/clients/rules", [{ client: rule.client, project: rule.project, keyword: rule.keyword, app: rule.app }], done))
@@ -166,6 +174,7 @@ Item {
     }
 
     function assignClient(item, client) {
+        if (item.client) { assignRequested(Object.assign({}, item, { newClient: client })); return }
         const words = keywords(item)
         const ask = () => assignRequested(Object.assign({}, item, { newClient: client }))
         if (words.length === 0) { ask(); return }
@@ -199,6 +208,20 @@ Item {
         Api.send("PUT", "/api/clients/breaks/" + item.breakId, { title: null }, ok => {
             if (ok) session.toast("Marked as away", done => Api.send("PUT", "/api/clients/breaks/" + item.breakId, { title: item.detail }, done))
         })
+    }
+
+    function summarize(from, to) {
+        const key = from + to
+        summarizing = key
+        Api.ask("POST", range("/api/insights/narrative", from, to), undefined, (ok, answer) => {
+            summarizing = ""
+            if (ok) summaries = Object.assign({}, summaries, { [key]: answer })
+        })
+    }
+
+    function writeSession(key, path) {
+        writingSession = key
+        Api.send("POST", path, undefined, () => writingSession = "")
     }
 
     function setFocus(category, focus) {

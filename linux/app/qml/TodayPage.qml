@@ -109,7 +109,7 @@ Page {
             Layout.fillWidth: true
             Layout.alignment: Qt.AlignTop
             spacing: Theme.gap
-            ClientBars { visible: !Session.hasNoRules; Layout.fillWidth: true; report: root.report; selected: work.client; onPicked: client => work.client = work.client === client ? "" : client }
+            ClientBars { visible: !Session.hasNoRules; Layout.fillWidth: true; report: root.report; selected: work.client; project: work.project; onPicked: (client, project) => work.show(client, project) }
             Card {
                 visible: Session.hasNoRules
                 Layout.fillWidth: true

@@ -82,11 +82,12 @@ public class ClientController {
     @GetMapping("/activities")
     public List<ClientActivity> activities(
             @RequestParam String client,
+            @RequestParam(required = false) String project,
             @RequestParam LocalDate from,
             @RequestParam LocalDate to,
             @RequestParam(defaultValue = "0") int dayStartHour,
             @RequestParam(defaultValue = "200") int limit) {
-        return reports.activitiesOf(client, from, to, ZoneId.systemDefault(), Instant.now(),
+        return reports.activitiesOf(client, project, from, to, ZoneId.systemDefault(), Instant.now(),
             Math.clamp(dayStartHour, 0, 23), Math.clamp(limit, 1, 500));
     }
 

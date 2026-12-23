@@ -6,7 +6,8 @@ T.ApplicationWindow {
     id: win
     property string page: "today"
     property bool leaving: false
-    readonly property bool typing: activeFocusItem instanceof TextInput || chooser.visible || assignDialog.visible || shortcuts.visible || menu.visible
+    readonly property var pages: ["today", "activity", "clients", "focus", "insights", "settings", "categories"]
+    readonly property bool typing: activeFocusItem instanceof TextInput || activeFocusItem instanceof TextEdit || chooser.visible || assignDialog.visible || shortcuts.visible || menu.visible
     readonly property var focused: activeFocusItem?.visualFocus ? activeFocusItem : null
     readonly property var view: loader.item
     readonly property var list: view?.list
@@ -21,14 +22,19 @@ T.ApplicationWindow {
     color: Theme.background
 
     function open(name) {
-        if (name) Session.show(name)
+        if (pages.includes(name)) Session.show(name)
         show()
         requestActivate()
     }
 
     function moveRow(step) {
-        sidebar.forceActiveFocus()
+        loader.forceActiveFocus()
         list.move(step)
+    }
+
+    function openMenu() {
+        const row = list.currentRow
+        menu.show(item, row ? row.mapToItem(contentItem, 40, row.height) : Qt.point((width - menu.width) / 2, height / 4))
     }
 
     function describeBreak(entry) {
@@ -108,7 +114,9 @@ T.ApplicationWindow {
 
     Component.onCompleted: {
         Api.baseUrl = Qt.binding(() => Settings.serverUrl)
-        Session.page = page
+        Session.page = pages.includes(page) ? page : "today"
+        page = Session.page
+        Qt.callLater(() => loader.forceActiveFocus())
     }
     onActiveChanged: if (active) refresh()
     onFocusedChanged: if (focused && view?.holds?.(focused)) view.reveal(focused)
@@ -125,7 +133,7 @@ T.ApplicationWindow {
     Connections {
         target: Session
         function onPageChanged() {
-            if (Session.page !== "shortcuts") { sidebar.forceActiveFocus(); win.page = Session.page; return }
+            if (Session.page !== "shortcuts") { sidebar.forceActiveFocus(); win.page = Session.page; Qt.callLater(() => loader.forceActiveFocus()); return }
             Session.page = win.page
             shortcuts.open()
         }
@@ -186,12 +194,12 @@ T.ApplicationWindow {
     Shortcut { sequence: "T"; enabled: !win.typing && !!win.view?.step; onActivated: win.view.step(0) }
     Shortcut { sequences: ["J", "Down"]; enabled: !win.typing && !!win.list; onActivated: win.moveRow(1) }
     Shortcut { sequences: ["K", "Up"]; enabled: !win.typing && !!win.list; onActivated: win.moveRow(-1) }
-    Shortcut { sequence: "Return"; enabled: !!win.focused; onActivated: win.focused.act ? win.focused.act() : win.focused.click ? win.focused.click() : win.focused.popup.open() }
+    Shortcut { sequence: "Return"; enabled: !!win.focused && !win.focused.popup?.visible; onActivated: win.focused.act ? win.focused.act() : win.focused.click() }
     Shortcut { sequence: "Return"; enabled: !win.typing && !win.focused && !!win.list?.currentBreak; onActivated: win.describeBreak(win.list.currentBreak) }
     Shortcut { sequence: "Return"; enabled: !win.typing && !win.focused && !!win.item; onActivated: assignDialog.show(win.item) }
     Shortcut { sequence: "C"; enabled: !win.typing && !!win.item; onActivated: win.chooseClient(win.item) }
     Shortcut { sequence: "G"; enabled: !win.typing && !!win.item; onActivated: win.chooseCategory(win.item) }
-    Shortcut { sequences: ["M", "Menu", "Shift+F10"]; enabled: !win.typing && !!win.item; onActivated: menu.show(win.item, Qt.point((win.width - menu.width) / 2, win.height / 4)) }
+    Shortcut { sequences: ["M", "Menu", "Shift+F10"]; enabled: !win.typing && !!win.item; onActivated: win.openMenu() }
     Shortcut { sequences: ["/", "Ctrl+F"]; enabled: !win.typing && !!win.view?.focusFilter; onActivated: win.view.focusFilter() }
     Shortcut { sequence: "PgDown"; enabled: !win.typing && !!win.view?.scroll; onActivated: win.view.scroll(1) }
     Shortcut { sequence: "PgUp"; enabled: !win.typing && !!win.view?.scroll; onActivated: win.view.scroll(-1) }

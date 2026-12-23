@@ -104,7 +104,7 @@ Then load in Chrome/Brave:
 
 ## Settings
 
-On Linux the app, the tracker and the bar widget share `~/.config/personale/settings.json`. Only the app uses `serverUrl`; the tracker uses `PERSONALE_BASE_URL` and the widget has its own address setting. A value in this file wins over the environment variables `PERSONALE_IDLE_SECONDS` and `PERSONALE_REMOTE_GAP_MINUTES`.
+On Linux the app, the tracker and the bar widget share `~/.config/personale/settings.json`. Only the app uses `serverUrl`, which wins over `PERSONALE_BASE_URL`; the tracker uses `PERSONALE_BASE_URL` and the widget has its own address setting. A value in this file wins over the environment variables `PERSONALE_IDLE_SECONDS` and `PERSONALE_REMOTE_GAP_MINUTES`.
 
 The macOS app has a settings page (gear icon in sidebar):
 - **Server URL** — default `http://localhost:8696`

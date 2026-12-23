@@ -8,6 +8,7 @@ Card {
     required property string from
     required property string to
     property string client
+    property var project
     property int limit: 6
     property bool showsSmall: false
     property int index: 0
@@ -17,13 +18,14 @@ Card {
     readonly property var large: known.filter(item => item.seconds >= 60)
     readonly property var rows: showsSmall ? known : large.slice(0, limit)
     readonly property var hidden: showsSmall ? [] : [...large.slice(limit), ...known.filter(item => item.seconds < 60)]
+    readonly property Item currentRow: repeater.count ? repeater.itemAt(index) : null
     readonly property var current: rows[Math.min(index, rows.length - 1)]
 
-    title: client || "Needs a client"
+    title: client ? client + (project ? " · " + project : "") : "Needs a client"
     hint: client ? (matched.ready ? Format.duration(known.reduce((sum, item) => sum + item.seconds, 0)) : "")
         : report?.unmatchedSeconds ? Format.duration(report.unmatchedSeconds) : ""
 
-    Query { id: matched; path: root.client ? Session.range("/api/clients/activities", root.from, root.to, { client: root.client }) : "" }
+    Query { id: matched; path: root.client ? Session.range("/api/clients/activities", root.from, root.to, project === undefined ? { client: root.client } : { client: root.client, project: root.project }) : "" }
     spacing: 2
 
     onRowsChanged: {
@@ -42,6 +44,13 @@ Card {
     }
 
     onClientChanged: { showsSmall = false; select(0) }
+    onProjectChanged: select(0)
+
+    function show(name, part) {
+        const isOpen = client === name && project === part
+        project = part
+        client = isOpen ? "" : name
+    }
 
     actions: [
         AppButton { visible: root.showsSmall; text: "Show less"; quiet: true; implicitHeight: 24; onClicked: root.showsSmall = false },

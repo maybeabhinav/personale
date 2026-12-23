@@ -5,6 +5,7 @@ T.ComboBox {
     id: picker
     property string prefix
     property bool swatches: false
+    property bool opening: false
     implicitHeight: Theme.controlHeight
     implicitWidth: 180
     focusPolicy: Qt.TabFocus
@@ -13,6 +14,16 @@ T.ComboBox {
     textRole: "label"
     valueRole: "value"
     HoverHandler { cursorShape: Qt.PointingHandCursor }
+
+    function act() {
+        opening = true
+        popup.open()
+    }
+    Keys.onReleased: event => {
+        if (!opening || event.isAutoRepeat || event.key !== Qt.Key_Return && event.key !== Qt.Key_Enter) return
+        opening = false
+        event.accepted = true
+    }
 
     contentItem: Row {
         spacing: 8

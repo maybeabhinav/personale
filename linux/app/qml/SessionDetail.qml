@@ -5,7 +5,7 @@ Card {
     id: root
     property var session
     property var review
-    property bool writing: false
+    readonly property bool writing: Session.writingSession !== ""
     signal closed()
 
     property string loadedKey
@@ -63,18 +63,15 @@ Card {
         Layout.fillWidth: true
         spacing: 6
         Label { text: "Title"; color: Theme.soft }
-        Field { id: titleField; leavesOnEscape: true; Layout.fillWidth: true; Accessible.name: "Title"; placeholderText: "What did you do?"; onTextEdited: root.dirty = true; onEditingFinished: root.save() }
+        Field { id: titleField; enabled: root.loadedKey !== ""; leavesOnEscape: true; Layout.fillWidth: true; Accessible.name: "Title"; placeholderText: "What did you do?"; onTextEdited: root.dirty = true; onEditingFinished: root.save() }
         Label { Layout.topMargin: 6; text: "Notes"; color: Theme.soft }
-        Field { id: notes; leavesOnEscape: true; Layout.fillWidth: true; Accessible.name: "Notes"; onTextEdited: root.dirty = true; onEditingFinished: root.save() }
+        NotesField { id: notes; enabled: root.loadedKey !== ""; Layout.fillWidth: true; Accessible.name: "Notes"; onEdited: root.dirty = true; onEditingFinished: root.save() }
         AppButton {
             Layout.topMargin: 6
             text: root.writing ? "Writing…" : "Write with AI"
             hint: "Sends app names and window titles to Anthropic"
-            enabled: !root.writing && Api.online
-            onClicked: {
-                root.writing = true
-                Api.send("POST", root.path("/generate"), undefined, () => root.writing = false)
-            }
+            enabled: !root.writing && Api.online && root.loadedKey !== ""
+            onClicked: Session.writeSession(root.loadedKey, root.path("/generate"))
         }
     }
 

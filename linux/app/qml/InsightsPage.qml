@@ -4,8 +4,8 @@ import QtQuick.Layouts
 Page {
     id: root
     property int days: 30
-    property var narrative
-    property bool writing: false
+    readonly property var narrative: Session.summaries[from + Session.today]
+    readonly property bool writing: Session.summarizing !== ""
     readonly property bool wide: width > 860
     readonly property string from: Format.addDays(Session.today, 1 - days)
     readonly property var overview: query.data
@@ -13,7 +13,6 @@ Page {
     readonly property var weekdays: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
     readonly property var best: [...(overview?.dayOfWeek ?? [])].sort((a, b) => b.avgProductiveSeconds - a.avgProductiveSeconds)[0]
     readonly property bool isEmpty: overview !== undefined && overview.daysWithData === 0
-    onDaysChanged: narrative = undefined
 
     function perDay(value) { return overview?.daysWithData ? value / overview.daysWithData : 0 }
 
@@ -288,13 +287,7 @@ Page {
         AppButton {
             text: root.writing ? "Writing…" : root.narrative ? "Write again" : "Write summary"
             enabled: !root.writing && Api.online
-            onClicked: {
-                root.writing = true
-                Api.ask("POST", Session.range("/api/insights/narrative", root.from, Session.today), undefined, (ok, answer) => {
-                    root.writing = false
-                    if (ok) root.narrative = answer
-                })
-            }
+            onClicked: Session.summarize(root.from, Session.today)
         }
     }
 }

@@ -16,13 +16,15 @@ Page {
         : span === "week" ? Format.shortDate(from) + " – " + Format.shortDate(Format.addDays(from, 6))
         : Qt.formatDate(Format.parse(from), span === "month" ? "MMMM yyyy" : "yyyy")
     readonly property var report: reportQuery.data
+    readonly property var billable: (report?.clients ?? []).filter(entry => entry.client !== Session.internalClient)
+    readonly property real clientSeconds: billable.reduce((sum, entry) => sum + entry.seconds, 0)
     readonly property alias list: work
     readonly property bool isBlank: !reportQuery.ready
     readonly property var groups: {
         const words = filter.text.trim().toLowerCase()
         const map = {}
         for (const rule of Session.clientRules)
-            if ((rule.client + " " + rule.keyword).toLowerCase().includes(words)) map[rule.client] = [...(map[rule.client] ?? []), rule]
+            if ([rule.client, rule.keyword, rule.project, rule.app].join(" ").toLowerCase().includes(words)) map[rule.client] = [...(map[rule.client] ?? []), rule]
         return Object.entries(map).map(([client, rules]) => ({ client, rules })).sort((a, b) => a.client.localeCompare(b.client))
     }
 
@@ -45,14 +47,14 @@ Page {
         anchor = next > Session.today ? Session.today : next
     }
 
-    function openClient(client) { work.client = client }
+    function openClient(client) { work.project = undefined; work.client = client }
     function back() { work.client = "" }
     function focusFilter() { filter.forceActiveFocus() }
 
     function hours(seconds) { return (seconds / 3600).toFixed(2) }
 
     function copyTotals() {
-        const lines = report.clients.map(entry => [entry.client, entry.project ?? "", hours(entry.seconds)].join("\t"))
+        const lines = billable.map(entry => [entry.client, entry.project ?? "", hours(entry.seconds)].join("\t"))
         Desktop.copy(["Client\tProject\tHours", ...lines].join("\n"))
         Session.toast("Copied " + Format.plural(lines.length, "client", "clients") + ", " + period, undefined)
     }
@@ -61,7 +63,7 @@ Page {
         const client = work.client
         Api.ask("GET", Session.range("/api/clients/days", from, to), undefined, (ok, days) => {
             if (!ok) return
-            const lines = days.filter(day => client ? day.client === client : day.client).map(day => [day.date, day.client, day.project ?? "", hours(day.seconds)].join("\t"))
+            const lines = days.filter(day => client ? day.client === client : day.client && day.client !== Session.internalClient).map(day => [day.date, day.client, day.project ?? "", hours(day.seconds)].join("\t"))
             Desktop.copy(["Date\tClient\tProject\tHours", ...lines].join("\n"))
             Session.toast("Copied " + Format.plural(lines.length, "row", "rows") + (client ? " for " + client : "") + ", " + period, undefined)
         })
@@ -72,8 +74,8 @@ Page {
     PageHeader {
         title: "Clients"
         detail: root.period
-        AppButton { visible: (root.report?.clients ?? []).length > 0; text: "Copy totals"; quiet: true; hint: "For a spreadsheet or an invoice"; onClicked: root.copyTotals() }
-        AppButton { visible: (root.report?.clients ?? []).length > 0; text: "Copy days"; quiet: true; hint: work.client ? "Hours of " + work.client + " per day" : "Hours per day and client"; onClicked: root.copyDays() }
+        AppButton { visible: root.billable.length > 0; text: "Copy totals"; quiet: true; hint: "For a spreadsheet or an invoice"; onClicked: root.copyTotals() }
+        AppButton { visible: root.billable.length > 0; text: "Copy days"; quiet: true; hint: work.client ? "Hours of " + work.client + " per day" : "Hours per day and client"; onClicked: root.copyDays() }
         Segmented {
             options: [{ label: "Day", value: "day" }, { label: "Week", value: "week" }, { label: "Month", value: "month" }, { label: "Year", value: "year" }]
             value: root.span
@@ -88,7 +90,7 @@ Page {
         columnSpacing: Theme.gap
         rowSpacing: Theme.gap
         uniformCellWidths: true
-        ClientBars { hint: root.report?.totalSeconds ? Format.percent(root.report.totalSeconds - root.report.unmatchedSeconds, root.report.totalSeconds) + " of " + Format.duration(root.report.totalSeconds) + " has a client" : ""; Layout.fillWidth: true; Layout.alignment: Qt.AlignTop; report: root.report; selected: work.client; onPicked: client => work.client = work.client === client ? "" : client }
+        ClientBars { hint: root.report?.totalSeconds ? Format.duration(root.clientSeconds) + " of " + Format.duration(root.report.totalSeconds) : ""; Layout.fillWidth: true; Layout.alignment: Qt.AlignTop; report: root.report; selected: work.client; project: work.project; onPicked: (client, project) => work.show(client, project) }
         WorkList { id: work; Layout.fillWidth: true; Layout.alignment: Qt.AlignTop; Layout.rowSpan: root.wide ? 2 : 1; report: root.report; page: root; from: root.from; to: root.to; limit: Math.max(10, Math.floor((root.height - 230) / 48)) }
         Card {
             Layout.fillWidth: true

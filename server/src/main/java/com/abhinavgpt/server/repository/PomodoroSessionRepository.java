@@ -12,7 +12,7 @@ public interface PomodoroSessionRepository extends CrudRepository<PomodoroSessio
 
     @Query("""
         SELECT * FROM pomodoro_sessions
-        WHERE started_at >= :start AND started_at < :end
+        WHERE started_at < :end AND (started_at >= :start OR status = 'running')
         ORDER BY started_at DESC
         """)
     List<PomodoroSession> findByStartedAtBetween(@Param("start") Instant start,

@@ -4,10 +4,11 @@ import QtQuick.Templates as T
 T.Popup {
     id: root
     property var item: ({})
+    readonly property string where: Session.appName(item)
     readonly property bool isBrowser: [item.category, Desktop.app(item.bundleId ?? "", item.app ?? "").category].includes("Browsing")
     readonly property bool canExclude: !!item.bundleId && !item.domain && !item.breakId && !isBrowser
     padding: 6
-    width: 260
+    width: 300
     height: column.implicitHeight + 12
     margins: 8
     focus: true
@@ -41,7 +42,7 @@ T.Popup {
         MenuRow { visible: !!root.item.breakId; glyph: "x"; text: "Mark as away again"; onClicked: root.run(() => Session.clearBreak(root.item)) }
         MenuRow { glyph: "tag"; text: "Change category…"; onClicked: root.run(() => Session.categoryRequested(root.item)) }
         Rectangle { width: parent.width; height: 1; color: Theme.strongBorder; opacity: 0.4 }
-        MenuRow { visible: !root.item.breakId; glyph: "eye-off"; text: Session.isUntitled(root.item) ? "Record titles again" : "Stop recording titles"; onClicked: root.run(() => Session.recordTitles(root.item, Session.isUntitled(root.item))) }
-        MenuRow { visible: root.canExclude; glyph: "monitor-off"; text: Session.isIgnored(root.item) ? "Record this app again" : "Do not record this app"; onClicked: root.run(() => Session.ignoreApp(root.item, !Session.isIgnored(root.item))) }
+        MenuRow { visible: !root.item.breakId; glyph: "eye-off"; text: Session.isUntitled(root.item) ? "Record titles of " + root.where + " again" : "Stop recording titles of " + root.where; onClicked: root.run(() => Session.recordTitles(root.item, Session.isUntitled(root.item))) }
+        MenuRow { visible: root.canExclude; glyph: "monitor-off"; text: Session.isIgnored(root.item) ? "Record " + root.where + " again" : "Do not record " + root.where; onClicked: root.run(() => Session.ignoreApp(root.item, !Session.isIgnored(root.item))) }
     }
 }

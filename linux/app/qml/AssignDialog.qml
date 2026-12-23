@@ -201,6 +201,6 @@ Dialog {
         AppButton { visible: !!root.editing; text: "Remove"; danger: true; quiet: true; onClicked: { root.close(); Session.deleteRule(root.editing) } },
         Label { id: problem; Layout.fillWidth: true; color: Theme.destructive },
         AppButton { text: "Cancel"; quiet: true; onClicked: root.close() },
-        AppButton { text: root.editing ? "Save" : "Assign"; primary: true; enabled: Api.online; onClicked: root.save() }
+        AppButton { text: root.editing ? "Save" : "Assign"; primary: true; enabled: Api.online && clientField.text.trim() !== ""; onClicked: root.save() }
     ]
 }

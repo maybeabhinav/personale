@@ -11,7 +11,6 @@
 namespace {
 
 constexpr int maxCacheEntries = 200;
-constexpr int retryMs = 2000;
 constexpr int longestRetryMs = 10000;
 constexpr int readTimeoutMs = 15000;
 constexpr int writeTimeoutMs = 180000;
@@ -29,7 +28,6 @@ bool isUnreachable(QNetworkReply *reply) {
 
 Api::Api(QObject *parent) : QObject(parent) {
     m_retry.setSingleShot(true);
-    m_retry.setInterval(retryMs);
     connect(&m_retry, &QTimer::timeout, this, &Api::probe);
 }
 
@@ -81,10 +79,11 @@ void Api::fetch(const QString &path) {
     connect(reply, &QNetworkReply::finished, this, [this, reply, path, base = m_baseUrl] {
         reply->deleteLater();
         m_inFlight.remove(path);
-        if (base != m_baseUrl || m_refetch.remove(path)) {
+        const bool again = m_refetch.remove(path);
+        if (again)
             fetch(path);
+        if (again || base != m_baseUrl)
             return;
-        }
         const QByteArray body = reply->readAll();
         setOnline(!isUnreachable(reply));
         if (reply->error() != QNetworkReply::NoError) {
@@ -137,10 +136,10 @@ void Api::probe() {
 void Api::setOnline(bool online) {
     if (online) {
         m_retry.stop();
-        m_retry.setInterval(retryMs);
+        m_wait = retryMs;
     } else if (!m_retry.isActive()) {
-        m_retry.start();
-        m_retry.setInterval(std::min(2 * m_retry.interval(), longestRetryMs));
+        m_retry.start(m_wait);
+        m_wait = std::min(2 * m_wait, longestRetryMs);
     }
     if (online == m_online)
         return;

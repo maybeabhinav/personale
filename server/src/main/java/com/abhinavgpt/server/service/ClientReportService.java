@@ -41,6 +41,8 @@ public class ClientReportService {
 
     private record Unmatched(String app, String bundleId, String domain, String detail, String category) {}
 
+    private record LogRow(Span span, long millis) {}
+
     private record App(String name, String bundleId, String domain, String category) {}
 
     private final ActivityTimeService activities;
@@ -76,13 +78,14 @@ public class ClientReportService {
                 .toList());
     }
 
-    public List<ClientActivity> activitiesOf(String client, LocalDate from, LocalDate to, ZoneId zone, Instant now,
+    public List<ClientActivity> activitiesOf(String client, String project, LocalDate from, LocalDate to, ZoneId zone, Instant now,
                                              int dayStartHour, int limit) {
         ClientMatcher matcher = new ClientMatcher(rules.findAllSorted());
         Map<ClientActivity, Long> millis = new HashMap<>();
         activities.millis(from, to, zone, now, dayStartHour).forEach((activity, ms) ->
             ownerOf(activity, matcher)
-                .filter(rule -> rule.client().equals(client))
+                .filter(rule -> rule.client().equals(client)
+                    && (project == null || project.equals(Objects.requireNonNullElse(rule.project(), ""))))
                 .ifPresent(rule -> millis.merge(new ClientActivity(activity.appName(), activity.bundleId(),
                     activity.domain(), activity.detail(), activities.categoryOf(activity), rule.client(), rule.project(),
                     rule.id(), rule.keyword(), 0), ms, Long::sum)));
@@ -109,18 +112,22 @@ public class ClientReportService {
     public List<ActivitySpan> log(LocalDate date, ZoneId zone, Instant now, int dayStartHour) {
         ClientMatcher matcher = new ClientMatcher(rules.findAllSorted());
         Map<Activity, String> owners = new HashMap<>();
-        List<Span> joined = new ArrayList<>();
+        List<LogRow> joined = new ArrayList<>();
         for (Span span : activities.dayWithBreaks(date, zone, now, dayStartHour)) {
-            Span last = joined.isEmpty() ? null : joined.getLast();
+            LogRow row = joined.isEmpty() ? null : joined.getLast();
+            Span last = row == null ? null : row.span();
+            long millis = Duration.between(span.from(), span.to()).toMillis();
             boolean continues = last != null && sameRow(last.activity(), span.activity())
                 && Duration.between(last.to(), span.from()).compareTo(LONGEST_JOINED_GAP) < 0;
-            if (continues) joined.set(joined.size() - 1, new Span(last.activity(), last.sessionId(), last.from(), span.to()));
-            else joined.add(span);
+            if (continues) joined.set(joined.size() - 1, new LogRow(
+                new Span(last.activity(), last.sessionId(), last.from(), span.to()), row.millis() + millis));
+            else joined.add(new LogRow(span, millis));
         }
         DateTimeFormatter time = DateTimeFormatter.ofPattern("HH:mm:ss").withZone(zone);
-        return joined.stream().map(span -> {
+        return joined.stream().map(row -> {
+            Span span = row.span();
             Activity a = span.activity();
-            long seconds = Duration.between(span.from(), span.to()).toSeconds();
+            long seconds = row.millis() / 1000;
             if (a == null) return new ActivitySpan(time.format(span.from()), span.from(), span.to(), true, null, null, null, null, null, null, false, span.sessionId(), seconds);
             String client = owners.computeIfAbsent(a, key ->
                 ownerOf(key, matcher).map(ClientRule::client).orElse(""));

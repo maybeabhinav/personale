@@ -193,6 +193,25 @@ class ClientReportIntegrationTest {
     }
 
     @Test
+    void theLogDoesNotCountAShortGapAndAProjectOpensAlone() throws Exception {
+        open("editor", "acme shop", at(10, 0));
+        close(at(10, 5));
+        open("editor", "acme shop", Instant.parse(at(10, 5)).plusSeconds(50).toString());
+        close(at(10, 10));
+        open("editor", "acme api", at(10, 20));
+        close(at(10, 30));
+        send("/api/clients/rules", """
+            [{"client":"Acme","project":"Shop","keyword":"acme shop"},{"client":"Acme","keyword":"acme"}]
+            """).andExpect(status().isOk());
+        mockMvc.perform(get("/api/clients/log?date=2026-03-07"))
+            .andExpect(jsonPath("$.length()").value(2)).andExpect(jsonPath("$[0].seconds").value(550));
+        String path = "/api/clients/activities?client=Acme&from=2026-03-07&to=2026-03-07";
+        mockMvc.perform(get(path)).andExpect(jsonPath("$.length()").value(2));
+        mockMvc.perform(get(path + "&project=Shop")).andExpect(jsonPath("$[0].detail").value("acme shop")).andExpect(jsonPath("$.length()").value(1));
+        mockMvc.perform(get(path + "&project=")).andExpect(jsonPath("$[0].detail").value("acme api")).andExpect(jsonPath("$.length()").value(1));
+    }
+
+    @Test
     void aBreakCanBecomeOfflineWorkAndABreakAgain() throws Exception {
         AppSession away = sessions.save(AppSession.idleBlock(Instant.parse(at(12, 0)), Instant.parse(at(12, 45))));
         send("/api/clients/rules", """

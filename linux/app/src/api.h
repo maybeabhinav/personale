@@ -67,6 +67,8 @@ private:
     QSet<QString> m_inFlight;
     QSet<QString> m_refetch;
     QSet<Query *> m_queries;
+    static constexpr int retryMs = 2000;
+    int m_wait = retryMs;
     QTimer m_retry;
     bool m_online = true;
     int m_writes = 0;

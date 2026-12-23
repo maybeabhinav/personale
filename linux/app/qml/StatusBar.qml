@@ -38,7 +38,7 @@ Rectangle {
             hint: Desktop.trackerRunning ? "Pause tracking" : "Resume tracking"
             onClicked: Desktop.trackerRunning ? Desktop.stopTracker() : Desktop.startTracker()
         }
-        Rectangle { width: 1; height: 20; color: Theme.border }
+        Rectangle { visible: Desktop.installed && Api.online; width: 1; height: 20; color: Theme.border }
         Ring { visible: FocusTimer.active; Layout.preferredWidth: 20; Layout.preferredHeight: 20; thickness: 2; value: FocusTimer.progress }
         Label { visible: FocusTimer.active; Layout.preferredWidth: 48; text: Format.clock(FocusTimer.remaining); color: Theme.accent; font.weight: Font.DemiBold }
         Label { visible: FocusTimer.active && root.width > 700; Layout.preferredWidth: 160; text: FocusTimer.running?.goal ?? ""; color: Theme.muted }

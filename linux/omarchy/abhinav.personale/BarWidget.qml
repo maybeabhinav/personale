@@ -12,7 +12,7 @@ BarWidget {
   implicitHeight: button.implicitHeight
 
   readonly property string baseUrl: String(setting("url", "http://localhost:8696")).replace(/\/+$/, "")
-  readonly property int dayStartHour: Number(sharedSettings.dayStartHour ?? setting("dayStartHour", 4))
+  readonly property int dayStartHour: hourOr(sharedSettings.dayStartHour, hourOr(setting("dayStartHour", 4), 4))
   property var sharedSettings: ({})
   readonly property int maxRows: 7
   property bool popupOpen: false
@@ -28,6 +28,10 @@ BarWidget {
     return list
   }
   readonly property real longest: rows.reduce((most, row) => Math.max(most, row.seconds), 1)
+
+  onDayStartHourChanged: refresh()
+
+  function hourOr(value, fallback) { return Number.isInteger(value) && value >= 0 && value <= 23 ? value : fallback }
 
   function close() { popupOpen = false }
 

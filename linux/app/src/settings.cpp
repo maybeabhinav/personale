@@ -50,8 +50,7 @@ void Settings::announce() {
 }
 
 QString Settings::serverUrl() const {
-    const QString port = qEnvironmentVariable("PERSONALE_PORT", "8696");
-    const QString fallback = qEnvironmentVariable("PERSONALE_BASE_URL", "http://localhost:" + port);
+    const QString fallback = qEnvironmentVariable("PERSONALE_BASE_URL", localUrl());
     const QString url = m_values.value("serverUrl").toString();
     return withScheme(url.isEmpty() ? fallback : url);
 }

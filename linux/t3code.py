@@ -1,5 +1,6 @@
 """Finds what the user did in T3 Code, on any device that uses this machine's T3 Code server."""
 
+import contextlib
 import datetime
 import os
 import sqlite3
@@ -35,8 +36,12 @@ class T3Code:
         self.actions = []
 
     def state(self):
-        return [(info.st_mtime_ns, info.st_size) for path in (self.path, self.path + "-wal")
-                if os.path.exists(path) and (info := os.stat(path))]
+        found = []
+        for path in (self.path, self.path + "-wal"):
+            with contextlib.suppress(FileNotFoundError):
+                info = os.stat(path)
+                found.append((info.st_mtime_ns, info.st_size))
+        return found
 
     def actions_since(self, since):
         if not os.path.exists(self.path):

@@ -17,6 +17,7 @@ class Settings : public QObject {
     Q_PROPERTY(QStringList ignoredApps READ ignoredApps WRITE setIgnoredApps NOTIFY trackerSettingsChanged)
     Q_PROPERTY(QString problem READ problem NOTIFY problemChanged)
     Q_PROPERTY(QString path READ path CONSTANT)
+    Q_PROPERTY(QString localUrl READ localUrl CONSTANT)
     Q_PROPERTY(QString serverUrl READ serverUrl WRITE setServerUrl NOTIFY serverUrlChanged)
 
 public:
@@ -32,6 +33,7 @@ public:
     QString serverUrl() const;
     QString problem() const { return m_problem; }
     QString path() const { return m_path; }
+    QString localUrl() const { return "http://localhost:" + qEnvironmentVariable("PERSONALE_PORT", "8696"); }
 
     Q_INVOKABLE void reload();
 

@@ -5,7 +5,7 @@ Rectangle {
     id: root
     readonly property bool serverDown: !Api.online
     readonly property bool paused: Desktop.installed && !Desktop.trackerRunning
-    readonly property bool isLocal: /\/\/(localhost|127\.)/.test(Api.baseUrl)
+    readonly property bool isLocal: Api.baseUrl === Settings.localUrl
     readonly property bool broken: Settings.problem !== ""
     visible: serverDown || paused || broken
     implicitHeight: visible ? 44 : 0

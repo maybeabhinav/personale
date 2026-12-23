@@ -107,13 +107,14 @@ Item {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 title: root.session ? root.session.startTime + " – " + root.session.endTime : "Everything recorded"
-                hint: logQuery.ready ? Format.plural(root.log.length, "entry", "entries") : ""
+                hint: logQuery.ready && root.width > 480 ? Format.plural(root.log.length, "entry", "entries") : ""
                 actions: Field { id: filter; glyph: "search"; placeholderText: "Filter"; implicitWidth: Math.min(200, root.width * 0.3); implicitHeight: 28; Accessible.name: "Filter" }
 
                 ListView {
                     id: logList
                     property string chosen
                     readonly property var current: currentItem?.item
+                    readonly property Item currentRow: currentItem
                     readonly property var currentBreak: currentItem?.isAway ? currentItem.modelData : null
                     function keyOf(entry) { return entry ? [entry.time, entry.app, entry.detail].join("\n") : "" }
                     function select(at) {
@@ -159,7 +160,7 @@ Item {
                             spacing: 12
                             Label { text: entry.modelData.time.slice(0, 5); color: Theme.muted }
                             Rectangle { width: 8; height: 8; radius: 4; color: entry.isAway ? "transparent" : Theme.category(entry.modelData.category); border.width: entry.isAway ? 1 : 0; border.color: Theme.strongBorder }
-                            Label { visible: root.width > 480 || entry.isAway; Layout.preferredWidth: Math.min(130, root.width * 0.24); text: entry.isAway ? "Away" : Session.appName(entry.item); color: entry.isAway ? Theme.muted : Theme.text }
+                            Label { visible: root.width > 480 || entry.isAway; Layout.preferredWidth: root.width > 1000 ? 200 : Math.min(130, root.width * 0.24); text: entry.isAway ? "Away" : Session.appName(entry.item); color: entry.isAway ? Theme.muted : Theme.text }
                             Label { Layout.fillWidth: true; text: entry.isAway ? "" : root.width > 480 ? Session.title(entry.item) : Session.title(entry.item) || Session.appName(entry.item); color: Theme.soft }
                             AppButton {
                                 visible: entry.isAway && (hover.hovered || entry.ListView.isCurrentItem)

@@ -6,15 +6,17 @@ Card {
     id: root
     required property var report
     property string selected
-    signal picked(string client)
+    property var project
+    signal picked(string client, string project)
     readonly property var rows: {
-        const list = (report?.clients ?? []).map(entry => ({
-            client: entry.client, name: entry.project ? entry.client + " · " + entry.project : entry.client,
-            seconds: entry.seconds, color: Session.clientColor(entry.client) }))
-        if (report?.unmatchedSeconds > 0) list.push({ client: "", name: "No client", seconds: report.unmatchedSeconds, color: Theme.strongBorder })
+        const isWork = entry => entry.client !== Session.internalClient
+        const known = report?.clients ?? []
+        const list = [...known.filter(isWork), ...known.filter(entry => !isWork(entry))].map(entry => ({
+            client: entry.client, project: entry.project ?? "", name: !isWork(entry) ? "Not client work" : entry.project ? entry.client + " · " + entry.project : entry.client,
+            seconds: entry.seconds, color: isWork(entry) ? Session.clientColor(entry.client) : Theme.hover }))
+        if (report?.unmatchedSeconds > 0) list.push({ client: "", project: "", name: "No client", seconds: report.unmatchedSeconds, color: Theme.strongBorder })
         return list
     }
-    readonly property real longest: Math.max(1, ...rows.map(row => row.seconds))
     title: "Clients"
     spacing: 0
 
@@ -31,9 +33,9 @@ Card {
             bottomPadding: 10
             enabled: modelData.client !== "" || root.selected !== ""
             focusPolicy: Qt.TabFocus
-            checked: root.selected === modelData.client && root.selected !== ""
+            checked: root.selected === modelData.client && root.selected !== "" && (root.project === undefined || root.project === modelData.project)
             Accessible.name: modelData.name
-            onClicked: root.picked(modelData.client)
+            onClicked: root.picked(modelData.client, modelData.project)
             HoverHandler { cursorShape: Qt.PointingHandCursor }
             background: Rectangle {
                 radius: Theme.controlRadius
@@ -47,11 +49,11 @@ Card {
                     Layout.leftMargin: 8
                     Layout.rightMargin: 8
                     spacing: 12
-                    Label { Layout.fillWidth: true; text: entry.modelData.name; color: entry.modelData.name === "No client" ? Theme.muted : Theme.text }
+                    Label { Layout.fillWidth: true; text: entry.modelData.name; color: ["No client", "Not client work"].includes(entry.modelData.name) ? Theme.muted : Theme.text }
                     Label { text: Format.percent(entry.modelData.seconds, root.report.totalSeconds); color: Theme.muted }
                     Label { Layout.preferredWidth: 70; horizontalAlignment: Text.AlignRight; text: Format.duration(entry.modelData.seconds); color: Theme.soft }
                 }
-                Bar { Layout.fillWidth: true; Layout.leftMargin: 8; Layout.rightMargin: 8; value: entry.modelData.seconds / root.longest; fill: entry.modelData.color }
+                Bar { Layout.fillWidth: true; Layout.leftMargin: 8; Layout.rightMargin: 8; value: entry.modelData.seconds / Math.max(1, root.report.totalSeconds); fill: entry.modelData.color }
             }
         }
     }

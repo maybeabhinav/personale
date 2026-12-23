@@ -7,6 +7,7 @@
 #include <QQuickStyle>
 #include <QQuickWindow>
 #include <QStandardPaths>
+#include <QTextStream>
 #include <QTimer>
 
 #include <QtQml/qqmlextensionplugin.h>
@@ -78,6 +79,11 @@ int main(int argc, char *argv[]) {
 
     const QString screenshot = qEnvironmentVariable("OMARCHY_LOOK_SCREENSHOT");
     const QString page = app.arguments().value(1);
+    if (page == "-h" || page == "--help") {
+        QTextStream(stdout) << "Usage: personale-app [today|activity|clients|focus|insights|settings|categories]\n";
+        return 0;
+    }
+
     QDBusConnection bus = QDBusConnection::sessionBus();
     if (screenshot.isEmpty() && bus.isConnected() && !bus.registerService(busName)) {
         QDBusInterface(busName, busPath, busName, bus).call("open", page);
