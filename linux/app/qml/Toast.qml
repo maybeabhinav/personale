@@ -1,0 +1,49 @@
+import QtQuick
+
+Rectangle {
+    id: toast
+    property string message
+    property bool isError: false
+    property var undo
+    property var history: []
+    visible: opacity > 0
+    opacity: 0
+    width: Math.min(row.implicitWidth + 28, (parent?.width ?? 0) - 40)
+    height: 44
+    radius: Theme.radius
+    color: Theme.secondary
+    border.color: isError ? Theme.destructive : Theme.strongBorder
+    Behavior on opacity { NumberAnimation { duration: 150 } }
+
+    function show(text, undoAction, error) {
+        message = text
+        undo = undoAction
+        if (undoAction) history = [...history, { message: text, action: undoAction }].slice(-30)
+        isError = error ?? false
+        opacity = 1
+        timer.restart()
+    }
+
+    function undoLast() {
+        if (history.length === 0) { show("Nothing to undo", undefined); return }
+        const last = history[history.length - 1]
+        history = history.slice(0, -1)
+        show("Undone: " + last.message, undefined)
+        last.action()
+    }
+
+    function hide() { opacity = 0; undo = undefined }
+
+    Timer { id: timer; interval: toast.isError ? 10000 : 6000; onTriggered: toast.hide() }
+    HoverHandler { onHoveredChanged: hovered ? timer.stop() : timer.restart() }
+    Row {
+        id: row
+        anchors.verticalCenter: parent.verticalCenter
+        x: 14
+        spacing: 10
+        Icon { visible: toast.isError; name: "triangle-alert"; color: Theme.destructive; anchors.verticalCenter: parent.verticalCenter }
+        Label { text: toast.message; width: Math.min(implicitWidth, 560); anchors.verticalCenter: parent.verticalCenter }
+        AppButton { visible: toast.undo !== undefined; text: "Undo"; quiet: true; hint: "Ctrl+Z"; implicitHeight: 28; onClicked: toast.undoLast() }
+        AppButton { glyph: "x"; quiet: true; hint: "Close"; implicitHeight: 28; implicitWidth: 28; onClicked: toast.hide() }
+    }
+}

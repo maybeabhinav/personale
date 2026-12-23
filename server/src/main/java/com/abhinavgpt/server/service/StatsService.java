@@ -27,17 +27,23 @@ public class StatsService {
     private final CategoryResolver categoryResolver;
     private final SessionMergeService mergeService;
     private final DomainTimeService domainTimeService;
+    private final ClosedDayCache closedDays;
+    private final ActivityTimeService activities;
 
     public StatsService(AppSessionRepository sessionRepo,
                         BrowserEventRepository browserEventRepo,
                         CategoryResolver categoryResolver,
                         SessionMergeService mergeService,
-                        DomainTimeService domainTimeService) {
+                        DomainTimeService domainTimeService,
+                        ClosedDayCache closedDays,
+                        ActivityTimeService activities) {
         this.sessionRepo = sessionRepo;
         this.browserEventRepo = browserEventRepo;
         this.categoryResolver = categoryResolver;
         this.mergeService = mergeService;
         this.domainTimeService = domainTimeService;
+        this.closedDays = closedDays;
+        this.activities = activities;
     }
 
     // ── Day context ──
@@ -167,11 +173,9 @@ public class StatsService {
             : categoryResolver.categoryForBundle(s.getBundleId());
 
         if (categoryResolver.isBrowserBundle(s.getBundleId()) && !browserEvents.isEmpty()) {
-            BrowserEvent latest = browserEvents.stream()
-                .filter(e -> !e.getTimestamp().isBefore(effStart) && e.getTimestamp().isBefore(effEnd))
-                .max(Comparator.comparing(BrowserEvent::getTimestamp))
-                .orElse(null);
-            if (latest != null) {
+            List<BrowserEvent> during = DomainTimeService.eventsInWindow(effStart, effEnd, browserEvents);
+            if (!during.isEmpty()) {
+                BrowserEvent latest = during.getLast();
                 detail = latest.getDomain()
                     + (latest.getTitle() != null ? " — " + latest.getTitle() : "");
             }
@@ -278,6 +282,10 @@ public class StatsService {
     // ── Category breakdown ──
 
     public List<CategoryBreakdownEntry> getCategoryBreakdown(LocalDate date, ZoneId zone, Instant now, int dayStartHour) {
+        return closedDays.get("categories", date, zone, dayStartHour, now, () -> loadCategoryBreakdown(date, zone, now, dayStartHour));
+    }
+
+    private List<CategoryBreakdownEntry> loadCategoryBreakdown(LocalDate date, ZoneId zone, Instant now, int dayStartHour) {
         DayContext ctx = loadDay(date, zone, dayStartHour);
         List<BrowserEvent> browserEvents = browserEventRepo.findByTimestampBetween(
             ctx.startOfDay(), ctx.endOfDay());
@@ -302,10 +310,10 @@ public class StatsService {
                     }
                     long remainder = seconds - accounted;
                     if (remainder > 0) {
-                        timeByCategory.merge("Browsing", remainder, Long::sum);
+                        timeByCategory.merge(categoryResolver.categoryForBundle(session.getBundleId()), remainder, Long::sum);
                     }
                 } else {
-                    timeByCategory.merge("Browsing", seconds, Long::sum);
+                    timeByCategory.merge(categoryResolver.categoryForBundle(session.getBundleId()), seconds, Long::sum);
                 }
             } else {
                 String category = categoryResolver.categoryForBundle(session.getBundleId());
@@ -326,6 +334,10 @@ public class StatsService {
     /// with different bundle ids. Useful focus-quality signal: high switches/hour
     /// = fragmented attention. No external lib.
     public List<ContextSwitchHour> getContextSwitchesPerHour(LocalDate date, ZoneId zone, Instant now, int dayStartHour) {
+        return closedDays.get("switches", date, zone, dayStartHour, now, () -> loadContextSwitchesPerHour(date, zone, now, dayStartHour));
+    }
+
+    private List<ContextSwitchHour> loadContextSwitchesPerHour(LocalDate date, ZoneId zone, Instant now, int dayStartHour) {
         DayContext ctx = loadDay(date, zone, dayStartHour);
         int shift = Math.max(0, Math.min(23, dayStartHour));
 
@@ -360,6 +372,10 @@ public class StatsService {
 
     /** Small (< 2 min) app sessions that likely interrupted longer focus work. */
     public List<InterruptorEntry> getInterruptors(LocalDate date, ZoneId zone, Instant now, int dayStartHour) {
+        return closedDays.get("interruptors", date, zone, dayStartHour, now, () -> loadInterruptors(date, zone, now, dayStartHour));
+    }
+
+    private List<InterruptorEntry> loadInterruptors(LocalDate date, ZoneId zone, Instant now, int dayStartHour) {
         DayContext ctx = loadDay(date, zone, dayStartHour);
         final long SHORT_THRESHOLD = 120; // 2 min
 
@@ -459,9 +475,10 @@ public class StatsService {
                 }
                 long remainder = seconds - accounted;
                 if (remainder > 0) {
-                    catSources.computeIfAbsent("Browsing", k -> new LinkedHashMap<>())
+                    String cat = categoryResolver.categoryForBundle(session.getBundleId());
+                    catSources.computeIfAbsent(cat, k -> new LinkedHashMap<>())
                         .computeIfAbsent("(other browsing)", k -> new long[1])[0] += remainder;
-                    catSourceTypes.computeIfAbsent("Browsing", k -> new LinkedHashMap<>())
+                    catSourceTypes.computeIfAbsent(cat, k -> new LinkedHashMap<>())
                         .putIfAbsent("(other browsing)", "domain");
                 }
             } else {
@@ -500,33 +517,25 @@ public class StatsService {
     // ── Range queries ──
 
     public RangeResponse getRange(LocalDate from, LocalDate to, ZoneId zone, Instant now, int dayStartHour) {
-        List<RangeDayBreakdown> days = new ArrayList<>();
-
-        for (LocalDate date = from; !date.isAfter(to); date = date.plusDays(1)) {
-            DayContext ctx = loadDay(date, zone, dayStartHour);
-
-            Map<String, Long> timeByCategory = new LinkedHashMap<>();
-            for (AppSession session : ctx.sessions()) {
-                if (isIdle(session)) continue;
-                Instant effStart = SessionMergeService.effectiveStart(session, ctx.startOfDay());
-                Instant effEnd = SessionMergeService.effectiveEnd(session, ctx.endOfDay(), now);
-                long seconds = Math.max(0, Duration.between(effStart, effEnd).getSeconds());
-                if (seconds == 0) continue;
-                timeByCategory.merge(
-                    categoryResolver.categoryForBundle(session.getBundleId()),
-                    seconds, Long::sum);
-            }
-
-            long dayTotal = timeByCategory.values().stream().mapToLong(Long::longValue).sum();
-            List<RangeDayBreakdown.CategorySeconds> cats = timeByCategory.entrySet().stream()
-                .sorted(Map.Entry.<String, Long>comparingByValue().reversed())
-                .map(e -> new RangeDayBreakdown.CategorySeconds(e.getKey(), e.getValue()))
-                .toList();
-
-            days.add(new RangeDayBreakdown(date.toString(), dayTotal, cats));
-        }
-
+        List<RangeDayBreakdown> days = from.datesUntil(to.plusDays(1))
+            .map(date -> closedDays.get("range", date, zone, dayStartHour, now,
+                () -> loadRangeDay(date, zone, now, dayStartHour)))
+            .toList();
         return new RangeResponse(from.toString(), to.toString(), days);
+    }
+
+    private RangeDayBreakdown loadRangeDay(LocalDate date, ZoneId zone, Instant now, int dayStartHour) {
+        Map<String, Long> timeByCategory = new LinkedHashMap<>();
+        activities.millis(date, date, zone, now, dayStartHour).forEach((activity, ms) ->
+            timeByCategory.merge(activities.categoryOf(activity), ms, Long::sum));
+
+        long dayTotal = timeByCategory.values().stream().mapToLong(Long::longValue).sum() / 1000;
+        List<RangeDayBreakdown.CategorySeconds> cats = timeByCategory.entrySet().stream()
+            .sorted(Map.Entry.<String, Long>comparingByValue().reversed())
+            .map(e -> new RangeDayBreakdown.CategorySeconds(e.getKey(), e.getValue() / 1000))
+            .toList();
+
+        return new RangeDayBreakdown(date.toString(), dayTotal, cats);
     }
 
     public RangeSummaryResponse getRangeSummary(LocalDate from, LocalDate to, ZoneId zone, Instant now, int dayStartHour) {

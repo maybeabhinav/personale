@@ -36,7 +36,9 @@ public class PomodoroService {
     public PomodoroSessionResponse end(Long id, boolean discard) {
         PomodoroSession s = repo.findById(id).orElseThrow(
             () -> new ResponseStatusException(HttpStatus.NOT_FOUND, "session not found"));
-        s.setEndedAt(Instant.now());
+        Instant now = Instant.now();
+        Instant target = s.getStartedAt().plusSeconds(s.getTargetSeconds());
+        s.setEndedAt(target.isBefore(now) ? target : now);
         s.setStatus(discard ? "discarded" : "completed");
         return toResponse(repo.save(s));
     }

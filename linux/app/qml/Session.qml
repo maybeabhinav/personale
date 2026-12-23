@@ -1,0 +1,187 @@
+pragma Singleton
+import QtQuick
+
+Item {
+    id: session
+
+    property string page: "today"
+    property string today: Format.iso(new Date(Date.now() - Settings.dayStartHour * 3600000))
+    property string date: today
+    property bool followToday: true
+    property date clock: new Date()
+    readonly property string internalClient: "Internal"
+
+    readonly property bool rulesReady: rulesQuery.ready
+    readonly property var untitled: (trackingQuery.data ?? []).filter(rule => !rule.trackTitles)
+    readonly property bool hasNoRules: rulesQuery.ready && clientRules.length === 0
+    readonly property var clientRules: rulesQuery.data ?? []
+    readonly property var categoryNames: (categoriesQuery.data ?? []).map(category => category.name)
+    readonly property var focusCategories: (categoriesQuery.data ?? []).filter(category => category.focus).map(category => category.name)
+    readonly property var clients: {
+        const names = (monthQuery.data?.clients ?? []).map(entry => entry.client)
+        for (const rule of clientRules) names.push(rule.client)
+        return [...new Set(names)]
+    }
+    readonly property var sortedClients: [...clients].sort()
+    readonly property var quickClients: clients.slice(0, 9)
+
+    signal toast(string message, var undo)
+    signal assignRequested(var item)
+    signal clientRequested(var item)
+    signal categoryRequested(var item)
+    signal menuRequested(var item)
+    signal activityRequested(string start)
+
+    Query { id: trackingQuery; live: false; path: "/api/tracking-rules" }
+    Query { id: rulesQuery; live: false; path: "/api/clients/rules" }
+    Query { id: categoriesQuery; live: false; path: "/api/categories" }
+    Query { id: monthQuery; live: false; path: session.range("/api/clients/report", session.lastMonth().from, session.today) }
+
+    onTodayChanged: if (followToday) date = today
+    onDateChanged: followToday = date === today
+
+    function tick() { clock = new Date(); today = Format.iso(new Date(Date.now() - Settings.dayStartHour * 3600000)) }
+
+    function lastMonth() { return { from: Format.addDays(today, -29), to: today } }
+
+    function day(path) { return path + Format.query({ date: date, dayStartHour: Settings.dayStartHour }) }
+
+    function range(path, from, to, extra) {
+        return path + Format.query(Object.assign({ from: from, to: to, dayStartHour: Settings.dayStartHour }, extra))
+    }
+
+    function moveDate(days) {
+        const next = Format.addDays(date, days)
+        date = next > today ? today : next
+    }
+
+    function show(name) { page = name }
+
+    function clientColor(name) { return Theme.clients[Math.max(0, sortedClients.indexOf(name)) % Theme.clients.length] }
+
+    function appName(item) {
+        return item.domain || Desktop.app(item.bundleId ?? "", item.app).name || item.app
+    }
+
+    function title(item) {
+        const detail = item.detail ?? ""
+        const start = [" - ", " — "].map(dash => item.domain + dash).find(start => item.domain && detail.startsWith(start))
+        const text = start ? detail.slice(start.length) : detail
+        const last = text.match(/^(.+)\s[-–—]\s([^-–—]+)$/)
+        return last && isAppName(item, last[2]) ? last[1] : text
+    }
+
+    function isAppName(item, text) {
+        const plain = name => (name ?? "").toLowerCase().replace(/[-_]/g, " ").trim()
+        return [item.app, item.bundleId, Desktop.app(item.bundleId ?? "", item.app).name].some(name => plain(name) === plain(text))
+    }
+
+    function keywords(item) {
+        const text = title(item)
+        const parts = text.split(/\s+[-–—|·•:/]\s+/).map(part => part.trim().replace(/[….]+$/, ""))
+            .filter(part => part.length >= 3 && part.length <= 200 && !isAppName(item, part) && !/^\(?\d+\)?( new items?)?$/.test(part))
+        const ranked = [...new Set(parts)].sort((a, b) => b.length - a.length).slice(0, 3)
+        if (item.domain && !ranked.includes(item.domain)) ranked.push(item.domain)
+        return ranked
+    }
+
+    function saveReview(path, review, before, failed) {
+        Api.send("PUT", path, review, ok => {
+            if (ok) session.toast("Session saved", () => Api.send("PUT", path, before))
+            else failed()
+        })
+    }
+
+    function sameRule(rule, other) {
+        return rule.keyword.toLowerCase() === other.keyword.toLowerCase()
+            && (rule.app ?? "").toLowerCase() === (other.app ?? "").toLowerCase()
+    }
+
+    function saveRule(rule, seconds) {
+        const replaced = clientRules.find(saved => sameRule(saved, rule))
+        Api.send("POST", "/api/clients/rules", [rule], (ok, rules) => {
+            if (!ok) return
+            const saved = rules.find(other => sameRule(other, rule))
+            session.toast("“" + rule.keyword + "” counts for " + rule.client + (seconds ? "  ·  " + Format.duration(seconds) + " in 30 days" : ""), () => {
+                if (replaced)
+                    Api.send("POST", "/api/clients/rules", [{ client: replaced.client, project: replaced.project, keyword: replaced.keyword, app: replaced.app }])
+                else
+                    Api.send("DELETE", "/api/clients/rules/" + saved.id)
+            })
+        })
+    }
+
+    function deleteRule(rule) {
+        Api.send("DELETE", "/api/clients/rules/" + rule.id, undefined, ok => {
+            if (ok) session.toast("Removed “" + rule.keyword + "” from " + rule.client, () =>
+                Api.send("POST", "/api/clients/rules", [{ client: rule.client, project: rule.project, keyword: rule.keyword, app: rule.app }]))
+        })
+    }
+
+    function preview(rules, done) {
+        const month = lastMonth()
+        Api.ask("POST", "/api/clients/rules/preview", { from: month.from, to: today, dayStartHour: Settings.dayStartHour, rules: rules },
+            (ok, answers) => { if (ok) done(answers) })
+    }
+
+    function narrowest(answers) {
+        return [...answers].filter(answer => answer.seconds > 0).sort((a, b) => a.seconds - b.seconds)[0]
+    }
+
+    function assignClient(item, client) {
+        const words = keywords(item)
+        const ask = () => assignRequested(Object.assign({}, item, { newClient: client }))
+        if (words.length === 0) { ask(); return }
+        preview(words.map(word => ({ client: client, keyword: word })), answers => {
+            const best = narrowest(answers)
+            if (best && best.movedSeconds === 0) saveRule({ client: client, keyword: best.keyword }, best.seconds)
+            else ask()
+        })
+    }
+
+    function assignCategories(assignments, message, previous) {
+        Api.send("PUT", "/api/categories/assignments", assignments, ok => {
+            if (ok) session.toast(message, () => Api.send("PUT", "/api/categories/assignments", previous))
+        })
+    }
+
+    function setFocus(category, focus) {
+        const path = "/api/categories/" + encodeURIComponent(category)
+        Api.send("PUT", path, { focus: focus }, ok => {
+            if (ok) session.toast(category + (focus ? " counts as focus work" : " no longer counts as focus work"), () => Api.send("PUT", path, { focus: !focus }))
+        })
+    }
+
+    function target(item) { return { kind: item.domain ? "website" : "app", name: item.domain || item.bundleId || item.app } }
+
+    function assignCategory(item, category) {
+        assignCategories([Object.assign({ category: category }, target(item))], "All time in " + appName(item) + " is now " + category,
+            [Object.assign({ category: item.category || "Other" }, target(item))])
+    }
+
+    function recordTitles(item, enabled) {
+        const rule = Object.assign({ enabled: !enabled }, target(item))
+        const what = item.domain ? "Titles of " + item.domain + " and of browser windows" : "Titles of " + appName(item)
+        Api.send("PUT", "/api/tracking-rules/titles", Object.assign({ enabled: enabled }, target(item)), ok => {
+            if (ok) session.toast(what + (enabled ? " are recorded again" : " are no longer recorded"),
+                () => Api.send("PUT", "/api/tracking-rules/titles", rule))
+        })
+    }
+
+    function isIgnored(item) { return Settings.ignoredApps.includes(item.bundleId || item.app) }
+
+    function isUntitled(item) {
+        const name = (target(item).name ?? "").toLowerCase()
+        return untitled.some(rule => rule.appName.toLowerCase() === name && (rule.source === "browser") === !!item.domain)
+    }
+
+    function ignoreApp(item, ignored) {
+        const id = item.bundleId || item.app
+        if (isIgnored(item) === ignored) return
+        const before = [...Settings.ignoredApps]
+        Settings.ignoredApps = ignored ? [...Settings.ignoredApps, id] : Settings.ignoredApps.filter(other => other !== id)
+        if (Settings.ignoredApps.includes(id) !== ignored) return
+        session.toast(ignored ? appName(item) + " is no longer recorded" : appName(item) + " is recorded again",
+            () => Settings.ignoredApps = before)
+    }
+}

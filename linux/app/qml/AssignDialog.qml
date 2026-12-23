@@ -1,0 +1,168 @@
+import QtQuick
+import QtQuick.Layouts
+import QtQuick.Templates as T
+
+Dialog {
+    id: root
+    property var item: ({})
+    property var keywords: []
+    property string keyword
+    property var preview: ({})
+    property bool onlyApp: false
+    property bool picked: false
+    property int asked: 0
+    readonly property bool isGeneral: appLimit === ""
+    readonly property string appLimit: item.domain || item.bundleId || item.app || ""
+    readonly property var suggestions: Session.clients.filter(name => name.toLowerCase().includes(clientField.text.trim().toLowerCase())
+        && name !== clientField.text.trim()).slice(0, 5)
+
+    function show(item) {
+        root.item = item
+        keywords = Session.keywords(item)
+        keyword = keywords[0] ?? ""
+        customField.text = ""
+        clientField.text = item.newClient ?? ""
+        projectField.text = ""
+        preview = {}
+        onlyApp = false
+        picked = false
+        problem.text = ""
+        open()
+        clientField.forceActiveFocus()
+        loadPreview()
+    }
+
+    function rule(keyword) {
+        return { client: clientField.text.trim() || "?", project: projectField.text.trim() || null, keyword: keyword, app: onlyApp ? appLimit : null }
+    }
+
+    function loadPreview() {
+        const candidates = [...new Set([...keywords, customField.text.trim()])].filter(word => word.length >= 2)
+        if (!visible || candidates.length === 0) return
+        const request = ++asked
+        Session.preview(candidates.map(rule), answers => {
+            if (request !== asked) return
+            const found = {}
+            for (const answer of answers) found[answer.keyword] = answer
+            preview = found
+            if (!picked && !customField.text) keyword = Session.narrowest(answers)?.keyword ?? keyword
+        })
+    }
+
+    function effect(keyword) {
+        const answer = preview[keyword]
+        if (!answer) return ""
+        return Format.duration(answer.seconds) + (answer.movedSeconds > 0 ? ", " + Format.duration(answer.movedSeconds) + " from " + answer.movedFrom.join(", ") : "")
+    }
+
+    function save() {
+        if (!clientField.text.trim()) { problem.text = "Enter a client"; clientField.forceActiveFocus(); return }
+        if (keyword.trim().length < 2) { problem.text = "Enter a word of at least 2 characters"; customField.forceActiveFocus(); return }
+        Session.saveRule(rule(keyword.trim()), preview[keyword.trim()]?.seconds)
+        close()
+    }
+
+    Timer { id: later; interval: 250; onTriggered: root.loadPreview() }
+
+    ColumnLayout {
+        spacing: 2
+        Layout.fillWidth: true
+        Label { Layout.fillWidth: true; text: root.isGeneral ? "New client rule" : Session.title(root.item) || Session.appName(root.item); font.pixelSize: 15; font.weight: Font.DemiBold }
+        Label { Layout.fillWidth: true; visible: !root.isGeneral; text: Session.appName(root.item) + (root.item.seconds ? "  ·  " + Format.duration(root.item.seconds) : "") + (root.item.client ? "  ·  Now " + root.item.client : ""); color: Theme.muted }
+    }
+
+    ColumnLayout {
+        Layout.fillWidth: true
+        spacing: 6
+        Label { text: "Client"; color: Theme.soft }
+        Field {
+            id: clientField
+            Layout.fillWidth: true
+            Accessible.name: "Client"
+            onTextEdited: { problem.text = ""; later.restart() }
+            onAccepted: {
+                if (root.suggestions.length === 1) text = root.suggestions[0]
+                root.save()
+            }
+        }
+        Flow {
+            Layout.fillWidth: true
+            spacing: 6
+            Repeater {
+                model: root.suggestions
+                AppButton {
+                    required property string modelData
+                    text: modelData
+                    implicitHeight: 26
+                    font.pixelSize: Theme.small
+                    onClicked: { clientField.text = modelData; later.restart() }
+                }
+            }
+            AppButton {
+                visible: clientField.text === ""
+                text: "Not client work"
+                implicitHeight: 26
+                font.pixelSize: Theme.small
+                onClicked: { clientField.text = Session.internalClient; later.restart() }
+            }
+        }
+    }
+
+    ColumnLayout {
+        Layout.fillWidth: true
+        spacing: 2
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.bottomMargin: 4
+            Label { Layout.fillWidth: true; text: "When the title or address contains"; color: Theme.soft }
+            Label { text: "Last 30 days"; color: Theme.muted; font.pixelSize: Theme.small }
+        }
+        Repeater {
+            model: root.keywords
+            KeywordOption {
+                required property string modelData
+                text: modelData
+                effect: root.effect(modelData)
+                checked: root.keyword === modelData
+                onClicked: { root.picked = true; root.keyword = modelData }
+            }
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.topMargin: 4
+            spacing: 10
+            Field {
+                id: customField
+                Layout.fillWidth: true
+                placeholderText: root.keywords.length ? "Other words" : "For example a project name"
+                Accessible.name: "Other words"
+                onTextEdited: { root.keyword = text; later.restart() }
+                onAccepted: root.save()
+            }
+            Label { visible: text !== ""; text: customField.text ? root.effect(customField.text.trim()) : ""; color: Theme.muted }
+        }
+    }
+
+    ColumnLayout {
+        Layout.fillWidth: true
+        spacing: 6
+        Label { text: "Project (optional)"; color: Theme.soft }
+        Field { id: projectField; Layout.fillWidth: true; Accessible.name: "Project"; onAccepted: root.save() }
+    }
+
+    RowLayout {
+        visible: !root.isGeneral
+        Layout.fillWidth: true
+        Label { Layout.fillWidth: true; text: "Only in " + Session.appName(root.item); color: Theme.soft }
+        Toggle { checked: root.onlyApp; Accessible.name: "Only in this app"; onToggled: { root.onlyApp = checked; root.loadPreview() } }
+    }
+
+    RowLayout {
+        Layout.fillWidth: true
+        Layout.topMargin: 4
+        spacing: 8
+        Label { id: problem; Layout.fillWidth: true; color: Theme.destructive }
+        AppButton { text: "Cancel"; quiet: true; onClicked: root.close() }
+        AppButton { text: "Assign"; primary: true; enabled: Api.online; onClicked: root.save() }
+    }
+}

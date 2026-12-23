@@ -1,0 +1,107 @@
+import QtQuick
+import QtQuick.Layouts
+import QtQuick.Templates as T
+
+T.Popup {
+    id: root
+    property var options: []
+    property string placeholder: "Search"
+    property string createLabel
+    property var handler
+    readonly property var matches: {
+        const words = field.text.trim().toLowerCase().split(/\s+/)
+        const found = options.filter(option => {
+            const text = (option.label + " " + (option.detail ?? "")).toLowerCase()
+            return words.every(word => text.includes(word))
+        })
+        const typed = field.text.trim()
+        if (createLabel && typed && !options.some(option => option.label.toLowerCase() === typed.toLowerCase()))
+            found.push({ label: createLabel.arg(typed), value: typed, glyph: "plus" })
+        return found
+    }
+
+    parent: T.Overlay.overlay
+    x: Math.round((parent.width - width) / 2)
+    y: Math.min(110, parent.height * 0.15)
+    width: Math.min(520, parent.width - 32)
+    height: Math.min(parent.height - y - 24, 52 + Math.max(1, Math.min(matches.length, 9)) * 36 + 12)
+    modal: true
+    focus: true
+    T.Overlay.modal: Rectangle { color: "#99000000" }
+    background: Rectangle { color: Theme.card; border.color: Theme.strongBorder; radius: 12 }
+
+    function choose(settings) {
+        options = settings.options
+        placeholder = settings.placeholder
+        createLabel = settings.createLabel ?? ""
+        handler = settings.handler
+        field.text = ""
+        list.currentIndex = 0
+        open()
+    }
+
+    function accept(option) {
+        if (!option) return
+        close()
+        handler(option.value)
+    }
+
+    onOpened: field.forceActiveFocus()
+
+    contentItem: ColumnLayout {
+        spacing: 0
+        T.TextField {
+            id: field
+            Layout.fillWidth: true
+            Layout.preferredHeight: 48
+            leftPadding: 44
+            rightPadding: 16
+            verticalAlignment: TextInput.AlignVCenter
+            color: Theme.text
+            font.family: Theme.family
+            font.pixelSize: 15
+            selectionColor: Theme.primary
+            Accessible.name: root.placeholder
+            onTextChanged: list.currentIndex = 0
+            onAccepted: root.accept(root.matches[list.currentIndex])
+            Keys.onDownPressed: list.incrementCurrentIndex()
+            Keys.onUpPressed: list.decrementCurrentIndex()
+            Icon { name: "search"; x: 16; anchors.verticalCenter: parent.verticalCenter }
+            Label { x: 44; anchors.verticalCenter: parent.verticalCenter; visible: field.text === ""; text: root.placeholder; color: Theme.muted; font.pixelSize: 15 }
+        }
+        Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: Theme.border }
+        ListView {
+            id: list
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            Layout.margins: 6
+            clip: true
+            model: root.matches
+            boundsBehavior: Flickable.StopAtBounds
+            highlightMoveDuration: 0
+            T.ScrollBar.vertical: ScrollThumb {}
+            delegate: Rectangle {
+                id: option
+                required property var modelData
+                required property int index
+                width: ListView.view.width
+                height: 36
+                radius: Theme.controlRadius
+                color: ListView.isCurrentItem ? Theme.secondary : "transparent"
+                HoverHandler { onHoveredChanged: if (hovered) list.currentIndex = option.index; cursorShape: Qt.PointingHandCursor }
+                TapHandler { onTapped: root.accept(option.modelData) }
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.leftMargin: 10
+                    anchors.rightMargin: 12
+                    spacing: 12
+                    Icon { visible: name !== ""; name: option.modelData.glyph ?? "" }
+                    Rectangle { visible: option.modelData.color !== undefined; width: 8; height: 8; radius: 4; color: option.modelData.color ?? "transparent" }
+                    Label { Layout.fillWidth: true; text: option.modelData.label }
+                    Label { text: option.modelData.detail ?? ""; color: Theme.muted; font.pixelSize: Theme.small }
+                }
+            }
+            Label { anchors.centerIn: parent; visible: list.count === 0; text: "No match"; color: Theme.muted }
+        }
+    }
+}

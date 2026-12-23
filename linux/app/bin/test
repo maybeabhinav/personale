@@ -1,0 +1,5 @@
+#!/bin/bash
+set -euo pipefail
+root="$(cd "$(dirname "$0")/.." && pwd)"
+"$root/bin/build"
+ctest --test-dir "$root/build" --output-on-failure --no-tests=error "$@"

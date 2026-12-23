@@ -8,6 +8,7 @@ A local-first productivity tracker for macOS and Linux. It records which applica
 - **server/** — Java Spring Boot backend with PostgreSQL
 - **extension/** — Chrome/Brave browser extension for per-site tracking
 - **linux/** — Linux tracker for Hyprland (Python standard library)
+- **linux/app/** — Linux app (C++ and Qt Quick)
 - **tools/personale-mcp/** — Claude Code plugin and MCP server
 
 ## Quick Start
@@ -25,11 +26,20 @@ Run `./personale help` for the full subcommand list.
 
 The same commands work on Linux with Hyprland. You need Docker, Java 25 and Python 3. `./personale install` creates systemd user services.
 
-The tracker checks the active window every 2 seconds and stops counting after 3 minutes without input. Set `PERSONALE_IDLE_SECONDS` to change that. Other compositors need a window reader like `Hyprland` in `linux/personale_tracker.py`.
+The tracker follows the Hyprland event socket and stops counting after 3 minutes without input. Change that in the app settings. Other compositors need a window reader like `Hyprland` in `linux/personale_tracker.py`.
+
+#### Linux app
+
+```bash
+sudo pacman -S --needed base-devel cmake qt6-base qt6-declarative qt6-svg qt6-wayland
+./personale app
+```
+
+The first start builds the app and adds it to the launcher. It shows today, all activity, time per client, a focus timer, insights and the settings. Press `Ctrl+K` to search and `?` for all shortcuts. See [linux/app/README.md](linux/app/README.md).
 
 If port 5432 is in use, set `PERSONALE_DB_PORT` before you start.
 
-On [Omarchy](https://omarchy.org), `./personale install` also adds a bar widget. It shows the tracked time today. Click it for the time per client.
+On [Omarchy](https://omarchy.org), `./personale install` also adds a bar widget. It shows the tracked time today. Click it for the time per client and a button that opens the app.
 
 #### Work from another device with T3 Code
 
@@ -37,9 +47,9 @@ If you use [T3 Code](https://github.com/pingdotgg/t3code) on this machine from a
 
 - It looks only while nobody uses this machine, so no minute counts twice.
 - It uses the times when you open a thread or send a prompt. Agent activity does not count.
-- Time between two of these actions counts when it is at most 10 minutes. Set `PERSONALE_REMOTE_GAP_MINUTES` to change that.
+- Time between two of these actions counts when it is at most 10 minutes. You can change that in the app settings.
 - It stores the project and thread names, never the prompts. It opens the T3 Code database read-only.
-- Set `PERSONALE_T3CODE_DB=/dev/null/off` to turn it off.
+- Turn it off in the app settings, or with `PERSONALE_T3CODE_DB=/dev/null/off`.
 
 ### Manual (no script)
 
@@ -94,6 +104,8 @@ Then load in Chrome/Brave:
 
 ## Settings
 
+On Linux the app, the tracker and the bar widget share `~/.config/personale/settings.json`. Only the app uses `serverUrl`; the tracker uses `PERSONALE_BASE_URL` and the widget has its own address setting. A value in this file wins over the environment variables `PERSONALE_IDLE_SECONDS` and `PERSONALE_REMOTE_GAP_MINUTES`.
+
 The macOS app has a settings page (gear icon in sidebar):
 - **Server URL** — default `http://localhost:8696`
 - **Work day** — configure start hour, end hour, and daily target
@@ -110,7 +122,10 @@ The backend listens on 127.0.0.1 only, because the API has no login. Set `PERSON
 - `POST /api/events/title` — Record a title change inside the active app
 - `GET /api/clients/rules` — List client rules
 - `POST /api/clients/rules` — Add or change client rules (a list)
+- `POST /api/clients/rules/preview` — How much time a rule would add, and from which clients. It saves nothing.
 - `DELETE /api/clients/rules/{id}` — Delete a client rule
+- `GET /api/clients/apps?from=&to=` — Time per app and website, with its category
+- `PUT /api/categories/assignments` — Set the category of apps and websites
 - `GET /api/clients/report?from=&to=` — Time per client, and the largest activities without a client
 - `GET /api/stats/today` — Today's time-per-app stats
 - `GET /api/stats/day?date=` — Stats for a specific day

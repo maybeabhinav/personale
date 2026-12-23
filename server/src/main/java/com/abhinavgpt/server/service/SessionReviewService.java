@@ -12,11 +12,14 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 /**
  * Builds editable "review blocks" over top of the auto-merged focus sessions
@@ -40,12 +43,17 @@ public class SessionReviewService {
                                                    String statusFilter) {
         List<FocusSessionEntry> blocks = statsService.getFocusSessions(date, zone, now, dayStartHour);
         Map<String, SessionReview> stored = new java.util.HashMap<>();
-        repo.findByBlockDate(date).forEach(r -> stored.put(r.getBlockKey(), r));
+        Map<String, SessionReview> grown = new java.util.HashMap<>();
+        for (SessionReview r : repo.findByBlockDate(date)) {
+            stored.put(r.getBlockKey(), r);
+            grown.merge(r.getStartTime() + r.getCategory(), r,
+                (a, b) -> a.getUpdatedAt().isAfter(b.getUpdatedAt()) ? a : b);
+        }
 
         List<SessionReviewResponse> out = new ArrayList<>();
         for (FocusSessionEntry block : blocks) {
             String key = blockKey(date, block.startTime(), block.endTime(), block.name());
-            SessionReview stored_ = stored.get(key);
+            SessionReview stored_ = stored.getOrDefault(key, grown.get(block.startTime() + block.name()));
             String status = stored_ != null ? stored_.getStatus() : "pending";
             if (statusFilter != null && !statusFilter.equalsIgnoreCase("all")
                 && !statusFilter.equalsIgnoreCase(status)) continue;
@@ -58,7 +66,7 @@ public class SessionReviewService {
                                          LocalDate date, ZoneId zone, Instant now,
                                          int dayStartHour) {
         FocusSessionEntry block = findBlock(key, date, zone, now, dayStartHour);
-        SessionReview r = repo.findById(key).orElseGet(() -> freshRow(key, date, block));
+        SessionReview r = rowFor(date, block);
         if (req.title() != null) r.setTitle(req.title());
         if (req.description() != null) r.setDescription(req.description());
         if (req.task() != null) r.setTask(req.task());
@@ -68,7 +76,7 @@ public class SessionReviewService {
         r.setUpdatedAt(Instant.now());
         SessionReview saved = repo.save(r);
         saved.markPersisted();
-        return toResponse(key, date, block, saved);
+        return toResponse(saved.getBlockKey(), date, block, saved);
     }
 
     public SessionReviewResponse setStatus(String key, String status,
@@ -79,18 +87,18 @@ public class SessionReviewService {
                 "status must be pending|approved|rejected");
         }
         FocusSessionEntry block = findBlock(key, date, zone, now, dayStartHour);
-        SessionReview r = repo.findById(key).orElseGet(() -> freshRow(key, date, block));
+        SessionReview r = rowFor(date, block);
         r.setStatus(status);
         r.setUpdatedAt(Instant.now());
         SessionReview saved = repo.save(r);
         saved.markPersisted();
-        return toResponse(key, date, block, saved);
+        return toResponse(saved.getBlockKey(), date, block, saved);
     }
 
     /** Store AI-generated title/description. Called by SessionInsightService. */
     public SessionReview upsertAiInsight(String key, LocalDate date, FocusSessionEntry block,
                                           String aiTitle, String aiDescription, String model) {
-        SessionReview r = repo.findById(key).orElseGet(() -> freshRow(key, date, block));
+        SessionReview r = rowFor(date, block);
         r.setAiTitle(aiTitle);
         r.setAiDescription(aiDescription);
         r.setAiModel(model);
@@ -106,10 +114,22 @@ public class SessionReviewService {
 
     public FocusSessionEntry findBlock(String key, LocalDate date, ZoneId zone, Instant now,
                                         int dayStartHour) {
-        for (FocusSessionEntry b : statsService.getFocusSessions(date, zone, now, dayStartHour)) {
+        List<FocusSessionEntry> blocks = statsService.getFocusSessions(date, zone, now, dayStartHour);
+        for (FocusSessionEntry b : blocks) {
             if (blockKey(date, b.startTime(), b.endTime(), b.name()).equals(key)) return b;
         }
+        for (FocusSessionEntry b : blocks) {
+            if (wasKeyOf(key, date, b)) return b;
+        }
         throw new ResponseStatusException(HttpStatus.NOT_FOUND, "block not found for key " + key);
+    }
+
+    private static boolean wasKeyOf(String key, LocalDate date, FocusSessionEntry block) {
+        LocalTime end = LocalTime.parse(block.endTime());
+        for (LocalTime t = LocalTime.parse(block.startTime()); !t.equals(end); t = t.plusMinutes(1)) {
+            if (blockKey(date, block.startTime(), t.toString(), block.name()).equals(key)) return true;
+        }
+        return false;
     }
 
     public static String blockKey(LocalDate date, String startTime, String endTime, String category) {
@@ -123,8 +143,31 @@ public class SessionReviewService {
         }
     }
 
+    private SessionReview rowFor(LocalDate date, FocusSessionEntry block) {
+        String key = blockKey(date, block.startTime(), block.endTime(), block.name());
+        return repo.findById(key).orElseGet(() -> freshRow(key, date, block));
+    }
+
+    private Optional<SessionReview> latestOf(LocalDate date, FocusSessionEntry block) {
+        return repo.findByBlockDate(date).stream()
+            .filter(r -> r.getStartTime().equals(block.startTime()) && r.getCategory().equals(block.name()))
+            .max(Comparator.comparing(SessionReview::getUpdatedAt));
+    }
+
     private SessionReview freshRow(String key, LocalDate date, FocusSessionEntry block) {
         SessionReview r = new SessionReview();
+        latestOf(date, block).ifPresent(earlier -> {
+            r.setTitle(earlier.getTitle());
+            r.setDescription(earlier.getDescription());
+            r.setTask(earlier.getTask());
+            r.setProject(earlier.getProject());
+            r.setClient(earlier.getClient());
+            r.setOverrideCategory(earlier.getOverrideCategory());
+            r.setAiTitle(earlier.getAiTitle());
+            r.setAiDescription(earlier.getAiDescription());
+            r.setAiModel(earlier.getAiModel());
+            r.setAiGeneratedAt(earlier.getAiGeneratedAt());
+        });
         r.setBlockKey(key);
         r.setBlockDate(date);
         r.setStartTime(block.startTime());

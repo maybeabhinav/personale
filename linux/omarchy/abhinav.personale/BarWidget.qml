@@ -1,4 +1,5 @@
 import QtQuick
+import Quickshell
 import Quickshell.Io
 import qs.Commons
 import qs.Commons as Commons
@@ -11,7 +12,8 @@ BarWidget {
   implicitHeight: button.implicitHeight
 
   readonly property string baseUrl: String(setting("url", "http://localhost:8696")).replace(/\/+$/, "")
-  readonly property int dayStartHour: Number(setting("dayStartHour", 4))
+  readonly property int dayStartHour: Number(sharedSettings.dayStartHour ?? setting("dayStartHour", 4))
+  property var sharedSettings: ({})
   readonly property int maxRows: 7
   property bool popupOpen: false
   property bool online: false
@@ -75,6 +77,16 @@ BarWidget {
 
   onPopupOpenChanged: if (popupOpen) refresh()
   onRangeChanged: refresh()
+
+  FileView {
+    path: (Quickshell.env("XDG_CONFIG_HOME") || Quickshell.env("HOME") + "/.config") + "/personale/settings.json"
+    watchChanges: true
+    printErrors: false
+    onFileChanged: reload()
+    onLoaded: {
+      try { root.sharedSettings = JSON.parse(text()) ?? {} } catch (error) { root.sharedSettings = {} }
+    }
+  }
 
   Commons.Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
 
@@ -154,6 +166,16 @@ BarWidget {
           anchors { left: total.right; leftMargin: Style.space(8); baseline: total.baseline }
           text: strings.t("tracked")
           opacity: 0.6
+        }
+        Button {
+          anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+          text: strings.t("open")
+          bordered: true
+          foreground: Commons.Color.popups.text
+          onClicked: {
+            root.popupOpen = false
+            Quickshell.execDetached(["personale-app"])
+          }
         }
       }
 

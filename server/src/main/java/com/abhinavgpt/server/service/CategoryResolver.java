@@ -1,5 +1,18 @@
 package com.abhinavgpt.server.service;
 
+import com.abhinavgpt.server.entity.CategoryMapping;
+import com.abhinavgpt.server.entity.DomainCategoryMapping;
+import com.abhinavgpt.server.entity.CategoryThreshold;
+import org.springframework.core.annotation.Order;
+import org.springframework.transaction.event.TransactionalEventListener;
+import org.springframework.data.relational.core.mapping.event.AfterDeleteEvent;
+import org.springframework.data.relational.core.mapping.event.AfterSaveEvent;
+import org.springframework.data.relational.core.mapping.event.RelationalEvent;
+import java.util.Locale;
+import java.util.Optional;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import com.abhinavgpt.server.entity.TrackingRule;
 import com.abhinavgpt.server.repository.CategoryMappingRepository;
 import com.abhinavgpt.server.repository.CategoryThresholdRepository;
@@ -12,6 +25,8 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 /**
@@ -27,7 +42,15 @@ public class CategoryResolver {
 
     private static final Duration CACHE_TTL = Duration.ofMinutes(5);
     private static final String DEFAULT_CATEGORY = "Other";
+    private static final Pattern WEB_APP = Pattern.compile("^(?:brave|chrome|chromium|msedge)-(.+?)__");
+    private static final Set<Class<?>> CACHED_ENTITIES = Set.of(
+        CategoryMapping.class, DomainCategoryMapping.class, CategoryThreshold.class, TrackingRule.class);
     private static final String BROWSER_CATEGORY = "Browsing";
+    private static final Set<String> BROWSERS = Set.of(
+        "firefox", "zen", "librewolf", "chromium", "google-chrome", "brave-browser", "brave-origin", "microsoft-edge",
+        "vivaldi-stable", "mullvad browser", "com.google.chrome", "com.google.chrome.canary", "com.brave.browser",
+        "com.apple.safari", "company.thebrowser.browser", "com.vivaldi.vivaldi", "com.operasoftware.opera",
+        "org.chromium.chromium");
     private static final int DEFAULT_IDLE_THRESHOLD_SECONDS = 300; // 5 min fallback
 
     private record Snapshot<V>(Map<String, V> data, Instant loadedAt) {
@@ -41,6 +64,7 @@ public class CategoryResolver {
     private final CategoryThresholdRepository thresholdRepo;
     private final TrackingRuleRepository ruleRepo;
 
+    private final AtomicLong changes = new AtomicLong();
     private volatile Snapshot<String> bundles;
     private volatile Snapshot<String> domains;
     private volatile Snapshot<Integer> thresholds;
@@ -68,25 +92,42 @@ public class CategoryResolver {
         if (bundleId == null) return DEFAULT_CATEGORY;
         String override = ruleOverride("macos", bundleId);
         if (override != null) return override;
-        return bundleMap().getOrDefault(bundleId, DEFAULT_CATEGORY);
+        String category = bundleMap().get(bundleId);
+        if (category != null) return category;
+        Matcher webApp = WEB_APP.matcher(bundleId);
+        return webApp.find() ? knownWebsiteCategory(webApp.group(1)).orElse(DEFAULT_CATEGORY) : DEFAULT_CATEGORY;
+    }
+
+    @Order(1)
+    @TransactionalEventListener(classes = {AfterSaveEvent.class, AfterDeleteEvent.class}, fallbackExecution = true)
+    public void reloadAfterChange(RelationalEvent<?> event) {
+        if (CACHED_ENTITIES.contains(event.getType())) {
+            changes.incrementAndGet();
+            bundles = null;
+            domains = null;
+            thresholds = null;
+            ruleOverrides = null;
+        }
     }
 
     public String categoryForDomain(String domain) {
-        if (domain == null) return BROWSER_CATEGORY;
+        return domain == null ? BROWSER_CATEGORY : knownWebsiteCategory(domain).orElse(BROWSER_CATEGORY);
+    }
+
+    private Optional<String> knownWebsiteCategory(String domain) {
         String override = ruleOverride("browser", domain);
-        if (override != null) return override;
+        if (override != null) return Optional.of(override);
         Map<String, String> cache = domainMap();
         String cat = cache.get(domain);
-        if (cat != null) return cat;
+        if (cat != null) return Optional.of(cat);
         // Strip one subdomain level: "www.github.com" → "github.com"
         int dot = domain.indexOf('.');
         if (dot > 0 && domain.indexOf('.', dot + 1) > 0) {
             cat = cache.get(domain.substring(dot + 1));
-            if (cat != null) return cat;
-            override = ruleOverride("browser", domain.substring(dot + 1));
-            if (override != null) return override;
+            if (cat != null) return Optional.of(cat);
+            return Optional.ofNullable(ruleOverride("browser", domain.substring(dot + 1)));
         }
-        return BROWSER_CATEGORY;
+        return Optional.empty();
     }
 
     private String ruleOverride(String source, String key) {
@@ -96,7 +137,8 @@ public class CategoryResolver {
     }
 
     public boolean isBrowserBundle(String bundleId) {
-        return BROWSER_CATEGORY.equals(categoryForBundle(bundleId));
+        if (bundleId == null) return false;
+        return BROWSERS.contains(bundleId.toLowerCase(Locale.ROOT)) || BROWSER_CATEGORY.equals(categoryForBundle(bundleId));
     }
 
     /**
@@ -117,8 +159,7 @@ public class CategoryResolver {
                 Map<String, String> fresh = new HashMap<>();
                 bundleRepo.findAll().forEach(m -> fresh.put(m.getBundleId(), m.getCategory()));
                 return fresh;
-            });
-            bundles = snap;
+            }, loaded -> bundles = loaded);
         }
         return snap.data();
     }
@@ -130,8 +171,7 @@ public class CategoryResolver {
                 Map<String, String> fresh = new HashMap<>();
                 domainRepo.findAll().forEach(m -> fresh.put(m.getDomain(), m.getCategory()));
                 return fresh;
-            });
-            domains = snap;
+            }, loaded -> domains = loaded);
         }
         return snap.data();
     }
@@ -149,8 +189,7 @@ public class CategoryResolver {
                     }
                 }
                 return fresh;
-            });
-            ruleOverrides = snap;
+            }, loaded -> ruleOverrides = loaded);
         }
         return snap.data();
     }
@@ -163,13 +202,16 @@ public class CategoryResolver {
                 thresholdRepo.findAll().forEach(t ->
                     fresh.put(t.getCategory(), t.getIdleThresholdSeconds()));
                 return fresh;
-            });
-            thresholds = snap;
+            }, loaded -> thresholds = loaded);
         }
         return snap.data();
     }
 
-    private <V> Snapshot<V> loadSnapshot(Supplier<Map<String, V>> loader) {
-        return new Snapshot<>(loader.get(), Instant.now());
+    private <V> Snapshot<V> loadSnapshot(Supplier<Map<String, V>> loader, Consumer<Snapshot<V>> keep) {
+        long before = changes.get();
+        Snapshot<V> loaded = new Snapshot<>(loader.get(), Instant.now());
+        keep.accept(loaded);
+        if (changes.get() != before) keep.accept(null);
+        return loaded;
     }
 }

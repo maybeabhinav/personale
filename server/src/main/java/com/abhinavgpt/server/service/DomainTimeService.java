@@ -6,7 +6,6 @@ import org.springframework.stereotype.Service;
 
 import java.time.Duration;
 import java.time.Instant;
-import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -91,11 +90,19 @@ public class DomainTimeService {
         return perDomain;
     }
 
-    private List<BrowserEvent> eventsInWindow(
-            Instant start, Instant end, List<BrowserEvent> allEvents) {
-        return allEvents.stream()
-            .filter(e -> !e.getTimestamp().isBefore(start) && e.getTimestamp().isBefore(end))
-            .sorted(Comparator.comparing(BrowserEvent::getTimestamp))
-            .toList();
+    static List<BrowserEvent> eventsInWindow(Instant start, Instant end, List<BrowserEvent> sortedEvents) {
+        int first = firstAtOrAfter(start, sortedEvents);
+        return sortedEvents.subList(first, Math.max(first, firstAtOrAfter(end, sortedEvents)));
+    }
+
+    private static int firstAtOrAfter(Instant instant, List<BrowserEvent> sortedEvents) {
+        int low = 0;
+        int high = sortedEvents.size();
+        while (low < high) {
+            int middle = (low + high) >>> 1;
+            if (sortedEvents.get(middle).getTimestamp().isBefore(instant)) low = middle + 1;
+            else high = middle;
+        }
+        return low;
     }
 }

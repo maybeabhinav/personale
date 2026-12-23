@@ -1,0 +1,383 @@
+#include <QGuiApplication>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QQmlApplicationEngine>
+#include <QQmlContext>
+#include <QQmlExpression>
+#include <QQuickStyle>
+#include <QQuickWindow>
+#include <QTcpServer>
+#include <QTcpSocket>
+#include <QTemporaryDir>
+#include <QtQml/qqmlextensionplugin.h>
+#include <QtTest>
+
+#include "icons.h"
+
+Q_IMPORT_QML_PLUGIN(PersonalePlugin)
+
+namespace {
+
+QStringList warnings;
+
+void collectWarnings(QtMsgType type, const QMessageLogContext &, const QString &message) {
+    if (type != QtDebugMsg && type != QtInfoMsg)
+        warnings << message;
+}
+
+class FakeServer : public QTcpServer {
+public:
+    struct Request {
+        QString method, path;
+        QByteArray body;
+    };
+    QList<Request> writes;
+    QDateTime focusStartedAt;
+    QByteArray reviewKey = "k";
+    QByteArray newItem;
+    QJsonArray rules{QJsonObject{{"id", 1}, {"client", "Globex"}, {"keyword", "globex"}}};
+
+    FakeServer() {
+        listen(QHostAddress::LocalHost);
+        connect(this, &QTcpServer::newConnection, this, [this] {
+            QTcpSocket *socket = nextPendingConnection();
+            connect(socket, &QTcpSocket::readyRead, this, [this, socket] { read(socket); });
+        });
+    }
+
+private:
+    void read(QTcpSocket *socket) {
+        QByteArray data = socket->property("data").toByteArray() + socket->readAll();
+        const int head = data.indexOf("\r\n\r\n");
+        static const QRegularExpression length("content-length: (\\d+)", QRegularExpression::CaseInsensitiveOption);
+        const int size = head < 0 ? 0 : length.match(QString::fromLatin1(data.left(head))).captured(1).toInt();
+        if (head < 0 || data.size() < head + 4 + size) {
+            socket->setProperty("data", data);
+            return;
+        }
+        socket->setProperty("data", QByteArray());
+        const QList<QByteArray> line = data.left(data.indexOf("\r\n")).split(' ');
+        const Request request{line[0], line[1], data.mid(head + 4, size)};
+        const QByteArray body = answer(request);
+        socket->write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: "
+                      + QByteArray::number(body.size()) + "\r\n\r\n" + body);
+    }
+
+    QByteArray answer(const Request &request) {
+        const QString path = request.path.section('?', 0, 0);
+        if (request.method != "GET" && path != "/api/clients/rules/preview")
+            writes << request;
+        if (path == "/api/clients/rules") {
+            if (request.method == "POST") {
+                QJsonObject rule = QJsonDocument::fromJson(request.body).array().first().toObject();
+                rule["id"] = 2;
+                rules << rule;
+            }
+            return QJsonDocument(rules).toJson();
+        }
+        if (path == "/api/clients/rules/preview") {
+            QJsonArray answers;
+            for (const QJsonValue &rule : QJsonDocument::fromJson(request.body)["rules"].toArray()) {
+                const QString keyword = rule["keyword"].toString();
+                answers << QJsonObject{{"keyword", keyword}, {"seconds", keyword == "Studio Northwind" ? 9000 : 3000},
+                    {"movedSeconds", keyword == "notes" ? 1800 : 0}, {"movedFrom", QJsonArray{"Acme"}}};
+            }
+            return QJsonDocument(answers).toJson();
+        }
+        if (path == "/api/clients/report")
+            return R"({"totalSeconds":7200,"clients":[{"client":"Globex","project":null,"seconds":3600,"percent":50}],
+                "unmatchedSeconds":3600,"unmatched":[)" + newItem + R"(
+                {"app":"firefox","bundleId":"firefox","domain":null,"detail":"Q3 plan - Studio Northwind - 3 new items — Firefox","seconds":3000},
+                {"app":"foot","bundleId":"foot","domain":null,"detail":"notes","category":"Code","seconds":600}]})";
+        if (path == "/api/clients/apps")
+            return R"([{"app":"firefox","bundleId":"firefox","domain":"github.com","category":"Code","seconds":3600},
+                {"app":"foot","bundleId":"foot","domain":null,"category":"Other","seconds":3600}])";
+        if (path == "/api/stats/sessions")
+            return R"([{"name":"Code","startTime":"09:00","endTime":"10:30","durationSeconds":5400,"apps":[
+                {"appName":"foot","bundleId":"foot","category":"Code","totalSeconds":5400,"percent":100}],
+                "categories":[],"topDomains":[{"domain":"github.com","seconds":60}]}])";
+        if (path == "/api/clients/log")
+            return R"([{"time":"09:00:00","away":false,"app":"foot","bundleId":"foot","domain":null,"detail":"notes","category":"Code","client":"Globex","seconds":600},
+                {"time":"09:10:00","away":true,"app":null,"bundleId":null,"domain":null,"detail":null,"category":null,"client":null,"seconds":600}])";
+        if (path == "/api/clients/activities")
+            return R"([{"app":"foot","bundleId":"foot","domain":null,"detail":"globex api","category":"Code","client":"Globex","project":null,"ruleId":1,"keyword":"globex","seconds":3600}])";
+        if (path == "/api/reviews")
+            return R"([{"blockKey":")" + reviewKey + R"(","startTime":"09:00","endTime":"10:30","title":"Cart fix","description":null}])";
+        if (path == "/api/categories")
+            return R"([{"name":"Code","focus":true},{"name":"Other","focus":false}])";
+        if (path == "/api/pomodoro" && focusStartedAt.isValid())
+            return QJsonDocument(QJsonArray{QJsonObject{{"id", 7}, {"goal", "Write"}, {"status", "running"},
+                {"startedAt", focusStartedAt.toString(Qt::ISODateWithMs)}, {"targetSeconds", 1500}, {"durationSeconds", 0}}}).toJson();
+        if (path == "/api/activity/current")
+            return R"({"app":"foot","category":"Code"})";
+        if (path == "/api/stats/range")
+            return R"({"days":[{"date":"2026-01-05","totalTrackedSeconds":3600,"categories":[{"category":"Code","seconds":3600}]}]})";
+        if (path == "/api/insights/overview")
+            return R"({"daysWithData":1,"totalTrackedSeconds":7200,"totalProductiveSeconds":3600,"totalContextSwitches":4,
+                "heatmap":[{"weekday":1,"hour":9,"productiveSeconds":3600,"totalSeconds":3600}],
+                "dayOfWeek":[{"weekday":1,"avgProductiveSeconds":3600,"avgTotalSeconds":7200,"days":1}],
+                "dailyTrend":[{"date":"2026-01-05","productiveSeconds":3600,"totalSeconds":7200}],
+                "topDistractions":[{"appName":"Slack","bundleId":"Slack","category":"Other","totalSeconds":60,"sessionCount":1}],
+                "longestFocusSessions":[{"date":"2026-01-05","startTime":"09:00","endTime":"10:00","durationSeconds":3600,"category":"Code","label":"foot"}],
+                "categoryBreakdown":[{"category":"Code","totalSeconds":3600,"percent":50}],
+                "categoryBreakdownPriorPeriod":[{"category":"Code","totalSeconds":3600,"percent":40}]})";
+        return "[]";
+    }
+};
+
+} // namespace
+
+class AppTests : public QObject {
+    Q_OBJECT
+
+    QTemporaryDir m_config;
+    FakeServer m_server;
+    std::unique_ptr<QQmlApplicationEngine> m_engine;
+    QQuickWindow *m_window = nullptr;
+
+    void press(Qt::Key key, Qt::KeyboardModifiers modifiers = Qt::NoModifier) { QTest::keyClick(m_window, key, modifiers); }
+
+    QVariant evaluate(const QString &expression) {
+        QQmlExpression query(QQmlEngine::contextForObject(m_window), m_window, expression);
+        return query.evaluate();
+    }
+
+private slots:
+    void initTestCase() {
+        qputenv("XDG_CONFIG_HOME", m_config.path().toUtf8());
+        qputenv("PERSONALE_BASE_URL", "http://127.0.0.1:" + QByteArray::number(m_server.serverPort()));
+        QQuickStyle::setStyle("Basic");
+        qInstallMessageHandler(collectWarnings);
+        m_engine = std::make_unique<QQmlApplicationEngine>();
+        m_engine->addImageProvider("icon", new Icons);
+        m_engine->load(QUrl("qrc:/Personale/Main.qml"));
+        QVERIFY2(!m_engine->rootObjects().isEmpty(), qPrintable(warnings.join('\n')));
+        m_window = qobject_cast<QQuickWindow *>(m_engine->rootObjects().constFirst());
+        m_window->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(m_window));
+    }
+
+    void init() {
+        warnings.clear();
+        m_server.writes.clear();
+    }
+
+    void cleanup() { QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n'))); }
+
+    void everyPageLoadsWithoutWarnings_data() {
+        QTest::addColumn<QString>("page");
+        for (const char *page : {"today", "activity", "clients", "focus", "insights", "settings", "categories"})
+            QTest::newRow(page) << page;
+    }
+
+    void everyPageLoadsWithoutWarnings() {
+        QFETCH(QString, page);
+        for (const QSize size : {QSize(1280, 860), QSize(420, 700)}) {
+            m_window->resize(size);
+            QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, page));
+            QTRY_COMPARE(m_window->property("page").toString(), page);
+            QTest::qWait(120);
+            QVERIFY2(evaluate("view.contentItem ? view.contentItem.children[0].width <= view.width : true").toBool(), "page is wider than the window");
+        }
+        m_window->resize(1280, 860);
+    }
+
+    void aNumberKeyAssignsTheSelectedRowAndCtrlZTakesItBack() {
+        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "today"));
+        QTRY_VERIFY(!evaluate("item?.detail ?? ''").toString().isEmpty());
+        press(Qt::Key_1);
+        QTRY_COMPARE(m_server.writes.size(), 1);
+        const QJsonObject rule = QJsonDocument::fromJson(m_server.writes[0].body).array().first().toObject();
+        QCOMPARE(rule["client"].toString(), "Globex");
+        QCOMPARE(rule["keyword"].toString(), "Q3 plan");
+        QTest::qWait(100);
+        press(Qt::Key_Z, Qt::ControlModifier);
+        QTRY_COMPARE(m_server.writes.size(), 2);
+        QCOMPARE(m_server.writes[1].method, "DELETE");
+        QCOMPARE(m_server.writes[1].path, "/api/clients/rules/2");
+    }
+
+    void aTitleBeingTypedSurvivesARefreshOfTheRunningSession() {
+        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "activity"));
+        QTRY_VERIFY(evaluate("view.sessions?.length > 0").toBool());
+        evaluate("view.selected = '09:00'");
+        QTRY_VERIFY(evaluate("view.review !== undefined").toBool());
+        evaluate("view.editTitle()");
+        QTRY_VERIFY(m_window->property("typing").toBool());
+        press(Qt::Key_X);
+        m_server.reviewKey = "k2";
+        evaluate("Api.refresh()");
+        QTRY_COMPARE(evaluate("view.review.blockKey").toString(), "k2");
+        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "today"));
+        QTRY_COMPARE(m_server.writes.size(), 1);
+        QVERIFY(m_server.writes[0].path.startsWith("/api/reviews/k2?"));
+        QCOMPARE(QJsonDocument::fromJson(m_server.writes[0].body)["title"].toString(), "Cart fixx");
+    }
+
+    void aRunningFocusSessionShowsItsTimeAndEnds() {
+        m_server.focusStartedAt = QDateTime::currentDateTimeUtc();
+        evaluate("Api.refresh()");
+        QTRY_VERIFY(evaluate("FocusTimer.active").toBool());
+        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "focus"));
+        QTest::qWait(1200);
+        QVERIFY(evaluate("FocusTimer.remaining").toReal() > 1490);
+        press(Qt::Key_Return, Qt::ControlModifier);
+        QTRY_COMPARE(m_server.writes.size(), 1);
+        QCOMPARE(m_server.writes[0].path, "/api/pomodoro/7/end?discard=false");
+        m_server.focusStartedAt = {};
+        evaluate("Api.refresh()");
+        QTRY_VERIFY(!evaluate("FocusTimer.active").toBool());
+    }
+
+    void aSettingIsSavedAndUsedInRequests() {
+        evaluate("Settings.dayStartHour = 6");
+        QFile file(m_config.filePath("personale/settings.json"));
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QCOMPARE(QJsonDocument::fromJson(file.readAll())["dayStartHour"].toInt(), 6);
+        QVERIFY(evaluate("Session.day('/x')").toString().contains("dayStartHour=6"));
+    }
+
+    void aBrokenSettingsFileIsNeverOverwritten() {
+        const QByteArray broken = R"({"ignoredApps":["vault"],"dayStartHour":6,})";
+        QFile file(m_config.filePath("personale/settings.json"));
+        QVERIFY(file.open(QIODevice::WriteOnly) && file.write(broken) == broken.size());
+        file.close();
+        evaluate("Settings.focusMinutes = 50");
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QCOMPARE(file.readAll(), broken);
+        file.close();
+        QVERIFY(!evaluate("Settings.problem").toString().isEmpty());
+        QCOMPARE(evaluate("Settings.focusMinutes").toInt(), 25);
+
+        QVERIFY(file.open(QIODevice::WriteOnly) && file.write(R"({"ignoredApps":["vault"],"idleMinutes":null})") > 0);
+        file.close();
+        evaluate("Settings.focusMinutes = 50");
+        QVERIFY(evaluate("Settings.problem").toString().isEmpty());
+        QCOMPARE(evaluate("Settings.ignoredApps[0]").toString(), "vault");
+        QCOMPARE(evaluate("Settings.idleMinutes").toInt(), 3);
+        evaluate("Settings.focusMinutes = 25");
+        evaluate("Settings.ignoredApps = []");
+    }
+
+    void theSelectionFollowsItsItemWhenNewTimeArrives() {
+        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "today"));
+        QTRY_COMPARE(evaluate("list?.rows?.length ?? 0").toInt(), 2);
+        press(Qt::Key_J);
+        QCOMPARE(evaluate("item.detail").toString(), "notes");
+        m_server.newItem = R"({"app":"zed","bundleId":"zed","domain":null,"detail":"cart.ts","seconds":9000},)";
+        evaluate("Api.refresh()");
+        QTRY_COMPARE(evaluate("list.rows.length").toInt(), 3);
+        QCOMPARE(evaluate("item.detail").toString(), "notes");
+        m_server.newItem.clear();
+        evaluate("Api.refresh()");
+        QTRY_COMPARE(evaluate("list.rows.length").toInt(), 2);
+    }
+
+    void anActivityRowIsSelectedOnlyAfterTheUserMovesToIt() {
+        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "activity"));
+        QTRY_VERIFY(evaluate("list?.count > 0").toBool());
+        press(Qt::Key_1);
+        QTest::qWait(100);
+        QVERIFY(m_server.writes.isEmpty());
+        press(Qt::Key_J);
+        press(Qt::Key_J);
+        QTRY_COMPARE(evaluate("item?.detail").toString(), "notes");
+    }
+
+    void aRuleThatTakesTimeFromAnotherClientAsksFirst() {
+        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "today"));
+        QTRY_VERIFY(evaluate("list?.rows?.length > 1").toBool());
+        press(Qt::Key_J);
+        QCOMPARE(evaluate("item.detail").toString(), "notes");
+        press(Qt::Key_1);
+        QTRY_VERIFY(evaluate("assignDialog.visible").toBool());
+        QVERIFY(m_server.writes.isEmpty());
+        evaluate("assignDialog.close()");
+        QTRY_VERIFY(!evaluate("assignDialog.visible").toBool());
+    }
+
+    void aCategoryChangeIsUndoneToTheEarlierCategory() {
+        QTRY_COMPARE(evaluate("item?.detail").toString(), "notes");
+        evaluate("Session.assignCategory(item, 'Other')");
+        QTRY_COMPARE(m_server.writes.size(), 1);
+        QTest::qWait(50);
+        press(Qt::Key_Z, Qt::ControlModifier);
+        QTRY_COMPARE(m_server.writes.size(), 2);
+        QCOMPARE(QJsonDocument::fromJson(m_server.writes[1].body).array().first()["category"].toString(), "Code");
+    }
+
+    void aClientOpensToItsTimeAndEscapeCloses() {
+        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "clients"));
+        QTRY_VERIFY(evaluate("list?.rows?.length > 0").toBool());
+        evaluate("list.client = 'Globex'");
+        QTRY_COMPARE(evaluate("item?.keyword").toString(), "globex");
+        press(Qt::Key_Escape);
+        QTRY_COMPARE(evaluate("item?.detail").toString().left(7), "Q3 plan");
+        const QString before = evaluate("Session.date").toString();
+        press(Qt::Key_Left);
+        QCOMPARE(evaluate("Session.date").toString(), before);
+    }
+
+    void enterPressesTheFocusedControl() {
+        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "today"));
+        for (int i = 0; i < 4 && evaluate("focused?.label").toString() != "Clients"; ++i)
+            press(Qt::Key_Tab);
+        QCOMPARE(evaluate("focused?.label").toString(), "Clients");
+        press(Qt::Key_Return);
+        QTRY_COMPARE(m_window->property("page").toString(), "clients");
+    }
+
+    void anAddedRuleHasAHeadingAndNoOldNumbers() {
+        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "clients"));
+        evaluate("assignDialog.preview = { x: { seconds: 1 } }");
+        evaluate("assignDialog.show({ app: '', detail: '' })");
+        QTRY_VERIFY(evaluate("assignDialog.visible").toBool());
+        QVERIFY(evaluate("assignDialog.isGeneral && Object.keys(assignDialog.preview).length === 0").toBool());
+        evaluate("assignDialog.close()");
+        QTRY_VERIFY(!evaluate("assignDialog.visible").toBool());
+    }
+
+    void theAppRecoversWhenTheServerReturns() {
+        const QString url = evaluate("Api.baseUrl").toString();
+        evaluate("Settings.serverUrl = 'http://127.0.0.1:1'");
+        QTRY_VERIFY(!evaluate("Api.online").toBool());
+        evaluate("Settings.serverUrl = ''");
+        QTRY_VERIFY(evaluate("Api.online").toBool());
+        QCOMPARE(evaluate("Api.baseUrl").toString(), url);
+        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "today"));
+        QTRY_VERIFY(evaluate("list?.rows?.length > 0").toBool());
+    }
+
+    void undoReachesBackPastTheLastMessage() {
+        evaluate("Session.ignoreApp({ app: 'a', bundleId: 'a' }, true)");
+        evaluate("Session.ignoreApp({ app: 'b', bundleId: 'b' }, true)");
+        evaluate("Session.toast('Copied', undefined)");
+        QCOMPARE(evaluate("Settings.ignoredApps.length").toInt(), 2);
+        press(Qt::Key_Z, Qt::ControlModifier);
+        QCOMPARE(evaluate("Settings.ignoredApps.length").toInt(), 1);
+        press(Qt::Key_Z, Qt::ControlModifier);
+        QCOMPARE(evaluate("Settings.ignoredApps.length").toInt(), 0);
+    }
+
+    void typingInTheFilterDoesNotTriggerShortcuts() {
+        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "activity"));
+        QTRY_VERIFY(evaluate("!!view?.focusFilter").toBool());
+        press(Qt::Key_Slash);
+        QTRY_VERIFY(m_window->property("typing").toBool());
+        press(Qt::Key_1);
+        press(Qt::Key_C);
+        QTest::qWait(50);
+        QVERIFY(m_server.writes.isEmpty());
+        press(Qt::Key_Escape);
+        QTRY_VERIFY(!m_window->property("typing").toBool());
+    }
+};
+
+int main(int argc, char *argv[]) {
+    QGuiApplication app(argc, argv);
+    AppTests tests;
+    return QTest::qExec(&tests, argc, argv);
+}
+
+#include "app_tests.moc"

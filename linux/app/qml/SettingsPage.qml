@@ -1,0 +1,152 @@
+import QtQuick
+import QtQuick.Layouts
+
+Page {
+    id: root
+    maximumWidth: 720
+    readonly property var hidden: Session.untitled
+
+    PageHeader { title: "Settings" }
+
+    Card {
+        Layout.fillWidth: true
+        title: "Day"
+        spacing: 16
+        SettingRow {
+            label: "Day starts at"
+            help: "Work after midnight counts for the day before, until this time."
+            Picker {
+                implicitWidth: 100
+                model: Array.from({ length: 24 }, (_, hour) => ({ label: String(hour).padStart(2, "0") + ":00", value: hour }))
+                currentIndex: Settings.dayStartHour
+                Accessible.name: "Day starts at"
+                onActivated: Settings.dayStartHour = currentValue
+            }
+        }
+        SettingRow {
+            label: "Daily target"
+            help: "Tracked time you aim for. Breaks do not count."
+            Stepper { visible: Settings.targetHours > 0; value: Settings.targetHours; from: 1; to: 16; format: value => value + "h"; onMoved: value => Settings.targetHours = value }
+            Toggle { checked: Settings.targetHours > 0; Accessible.name: "Daily target"; onToggled: Settings.targetHours = checked ? 6 : 0 }
+        }
+    }
+
+    Card {
+        Layout.fillWidth: true
+        title: "Tracking"
+        spacing: 16
+        SettingRow {
+            label: "Stop counting after"
+            help: "Time without keyboard or mouse input."
+            Picker {
+                readonly property var choices: [1, 2, 3, 5, 10, 15]
+                implicitWidth: 100
+                model: choices.map(minutes => ({ label: minutes + " min", value: minutes }))
+                currentIndex: choices.indexOf(Settings.idleMinutes)
+                displayText: Settings.idleMinutes + " min"
+                Accessible.name: "Stop counting after"
+                onActivated: Settings.idleMinutes = currentValue
+            }
+        }
+        SettingRow {
+            visible: Desktop.hasT3Code
+            label: "Count T3 Code from other devices"
+            help: "Counts the prompts you send while you are away from this computer."
+            Toggle { checked: Settings.remoteWork; Accessible.name: "Count T3 Code from other devices"; onToggled: Settings.remoteWork = checked }
+        }
+        SettingRow {
+            visible: Desktop.hasT3Code && Settings.remoteWork
+            label: "Join T3 Code activity within"
+            help: "Longer gaps do not count."
+            Picker {
+                readonly property var choices: [5, 10, 15, 30]
+                implicitWidth: 100
+                model: choices.map(minutes => ({ label: minutes + " min", value: minutes }))
+                currentIndex: choices.indexOf(Settings.remoteGapMinutes)
+                displayText: Settings.remoteGapMinutes + " min"
+                Accessible.name: "Join T3 Code activity within"
+                onActivated: Settings.remoteGapMinutes = currentValue
+            }
+        }
+    }
+
+    Card {
+        Layout.fillWidth: true
+        title: "Private apps & websites"
+        spacing: 4
+        Label {
+            Layout.fillWidth: true
+            Layout.bottomMargin: 6
+            wrapMode: Text.WordWrap
+            color: Theme.muted
+            text: "Right-click an app or website anywhere in Personale to add it here. This applies from now on. Recorded time does not change."
+        }
+        Repeater {
+            model: [
+                ...Settings.ignoredApps.map(id => ({ item: { app: id, bundleId: id }, effect: "Not recorded", ignored: true })),
+                ...root.hidden.map(rule => ({ item: rule.source === "browser" ? { app: rule.appName, domain: rule.appName } : { app: rule.appName, bundleId: rule.appName }, effect: "No titles", ignored: false }))
+            ]
+            RowLayout {
+                id: entry
+                required property var modelData
+                Layout.fillWidth: true
+                Layout.preferredHeight: 34
+                spacing: 10
+                Icon { name: entry.modelData.ignored ? "monitor-off" : "eye-off" }
+                Label { Layout.fillWidth: true; text: Session.appName(entry.modelData.item) }
+                Label { text: entry.modelData.effect; color: Theme.muted }
+                AppButton {
+                    glyph: "x"
+                    quiet: true
+                    hint: "Record again"
+                    onClicked: entry.modelData.ignored ? Session.ignoreApp(entry.modelData.item, false) : Session.recordTitles(entry.modelData.item, true)
+                }
+            }
+        }
+        Label { visible: Settings.ignoredApps.length + root.hidden.length === 0; text: "None"; color: Theme.soft }
+    }
+
+    Card {
+        Layout.fillWidth: true
+        title: "Rules"
+        spacing: 16
+        SettingRow {
+            label: "Clients"
+            help: "Decide which time belongs to which client."
+            Label { visible: Session.rulesReady; text: Format.plural(Session.clientRules.length, "rule", "rules"); color: Theme.muted }
+            AppButton { text: "Open"; onClicked: Session.show("clients") }
+        }
+        SettingRow {
+            label: "Categories"
+            help: "Decide what kind of work each app or website is."
+            AppButton { text: "Open"; onClicked: Session.show("categories") }
+        }
+    }
+
+    Card {
+        Layout.fillWidth: true
+        title: "System"
+        spacing: 16
+        SettingRow {
+            visible: Desktop.installed
+            label: "Start at login"
+            help: "Starts the tracker and the server."
+            Toggle { checked: Desktop.autostart; enabled: !Desktop.busy; Accessible.name: "Start at login"; onToggled: Desktop.autostart = checked }
+        }
+        SettingRow {
+            id: server
+            property bool editing: false
+            label: "Server"
+            help: editing ? "Your activity is read from this address. The server has no login, so use only a machine you trust. The tracker keeps its own address." : Api.baseUrl
+            Label { visible: !server.editing; text: Api.online ? "Connected" : "Not reachable"; color: Api.online ? Theme.success : Theme.destructive }
+            AppButton { visible: !server.editing; text: "Change"; onClicked: { address.text = Api.baseUrl; server.editing = true; address.forceActiveFocus() } }
+            Field { id: address; visible: server.editing; implicitWidth: 220; Accessible.name: "Server address"; onAccepted: useAddress.clicked(); Keys.onEscapePressed: server.editing = false }
+            AppButton { visible: server.editing; text: "Cancel"; quiet: true; onClicked: server.editing = false }
+            AppButton { id: useAddress; visible: server.editing; text: "Use"; primary: true; onClicked: { Settings.serverUrl = address.text; server.editing = false } }
+        }
+        SettingRow {
+            label: "Keyboard shortcuts"
+            AppButton { text: "Show"; hint: "?"; onClicked: Session.show("shortcuts") }
+        }
+    }
+}

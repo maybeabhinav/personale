@@ -1,0 +1,190 @@
+package com.abhinavgpt.server.service;
+
+import com.abhinavgpt.server.entity.AppSession;
+import com.abhinavgpt.server.entity.BrowserEvent;
+import com.abhinavgpt.server.entity.TitleEvent;
+import com.abhinavgpt.server.repository.AppSessionRepository;
+import com.abhinavgpt.server.repository.BrowserEventRepository;
+import com.abhinavgpt.server.repository.TitleEventRepository;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.function.Function;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+
+@Service
+public class ActivityTimeService {
+
+    private static final int MAX_DAYS = 366;
+    private static final Duration LONGEST_SESSION = Duration.ofHours(4);
+    private static final Pattern LEADING_NOISE = Pattern.compile("^(?:[^\\p{L}\\p{N}(]+|\\(\\d+\\+?\\)\\s*)+");
+
+    public record Activity(String appName, String bundleId, String title, String context,
+                           String domain, String pageTitle, String url) {
+
+        static Activity of(AppSession s) {
+            return new Activity(s.getAppName(), s.getBundleId(), s.getWindowTitle(), s.getEnrichedContext(),
+                null, null, null);
+        }
+
+        Activity withTitle(String newTitle) {
+            String page = pageTitle == null ? "" : LEADING_NOISE.matcher(pageTitle).replaceFirst("").strip();
+            boolean samePage = !page.isEmpty() && newTitle != null && newTitle.contains(page);
+            return samePage
+                ? new Activity(appName, bundleId, newTitle, null, domain, pageTitle, url)
+                : new Activity(appName, bundleId, newTitle, null, null, null, null);
+        }
+
+        Activity withPage(BrowserEvent e) {
+            return new Activity(appName, bundleId, null, null, e.getDomain(), e.getTitle(), e.getUrl());
+        }
+
+        String text() {
+            return Stream.of(appName, title, context, domain, pageTitle, url)
+                .filter(Objects::nonNull).collect(Collectors.joining("\n"));
+        }
+
+        List<String> apps() {
+            return Stream.of(appName, bundleId, domain).filter(Objects::nonNull).toList();
+        }
+
+        String detail() {
+            return Stream.of(domain, pageTitle != null ? pageTitle : title)
+                .filter(Objects::nonNull).collect(Collectors.joining(" - "));
+        }
+    }
+
+    public record Span(Activity activity, Instant from, Instant to) {}
+
+    private record Change(Instant at, Function<Activity, Activity> apply) {}
+
+    private final AppSessionRepository sessions;
+    private final BrowserEventRepository pages;
+    private final TitleEventRepository titles;
+    private final CategoryResolver categories;
+    private final ClosedDayCache closedDays;
+
+    public ActivityTimeService(AppSessionRepository sessions, BrowserEventRepository pages,
+                               TitleEventRepository titles, CategoryResolver categories,
+                               ClosedDayCache closedDays) {
+        this.sessions = sessions;
+        this.pages = pages;
+        this.titles = titles;
+        this.categories = categories;
+        this.closedDays = closedDays;
+    }
+
+    public Map<Activity, Long> millis(LocalDate from, LocalDate to, ZoneId zone, Instant now, int dayStartHour) {
+        long days = ChronoUnit.DAYS.between(from, to) + 1;
+        if (days < 1 || days > MAX_DAYS) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "range must be 1 to " + MAX_DAYS + " days");
+        }
+        Map<Activity, Long> millis = new HashMap<>();
+        from.datesUntil(to.plusDays(1)).forEach(date -> closedDays.get("activities", date, zone, dayStartHour, now, () ->
+            millisPerActivity(spans(date, zone, now, dayStartHour)))
+            .forEach((activity, ms) -> millis.merge(activity, ms, Long::sum)));
+        return millis;
+    }
+
+    public String categoryOf(Activity activity) {
+        return activity.domain() != null
+            ? categories.categoryForDomain(activity.domain())
+            : categories.categoryForBundle(activity.bundleId() != null ? activity.bundleId() : activity.appName());
+    }
+
+    private static Map<Activity, Long> millisPerActivity(List<Span> spans) {
+        Map<Activity, Long> millis = new HashMap<>();
+        spans.forEach(span -> millis.merge(span.activity(), Duration.between(span.from(), span.to()).toMillis(), Long::sum));
+        return millis;
+    }
+
+    public List<Span> dayWithBreaks(LocalDate date, ZoneId zone, Instant now, int dayStartHour) {
+        Instant start = date.atStartOfDay(zone).plusHours(dayStartHour).toInstant();
+        Instant end = date.plusDays(1).atStartOfDay(zone).plusHours(dayStartHour).toInstant();
+        List<Span> all = new ArrayList<>(spans(date, zone, now, dayStartHour));
+        for (AppSession session : sessions.findSessionsOverlapping(start, end)) {
+            if ("idle".equals(session.getKind())) {
+                add(all, null, SessionMergeService.effectiveStart(session, start), SessionMergeService.effectiveEnd(session, end, now));
+            }
+        }
+        all.sort(Comparator.comparing(Span::from));
+        return all;
+    }
+
+    public List<Span> spans(LocalDate date, ZoneId zone, Instant now, int dayStartHour) {
+        Instant start = date.atStartOfDay(zone).plusHours(dayStartHour).toInstant();
+        Instant end = date.plusDays(1).atStartOfDay(zone).plusHours(dayStartHour).toInstant();
+        Instant eventsFrom = start.minus(LONGEST_SESSION);
+        List<BrowserEvent> pageEvents = pages.findByStartedAtBetween(eventsFrom, end);
+        List<TitleEvent> titleEvents = titles.findInWindow(eventsFrom, end);
+        List<Span> spans = new ArrayList<>();
+        for (AppSession session : sessions.findSessionsOverlapping(start, end)) {
+            if ("idle".equals(session.getKind())) continue;
+            Instant to = SessionMergeService.effectiveEnd(session, end, now);
+            Activity activity = Activity.of(session);
+            Instant at = session.getStartedAt();
+            for (Change change : changesDuring(session, at, to, titleEvents, pageEvents)) {
+                add(spans, activity, latest(at, start), change.at());
+                activity = change.apply().apply(activity);
+                at = change.at();
+            }
+            add(spans, activity, latest(at, start), to);
+        }
+        return spans;
+    }
+
+    private List<Change> changesDuring(AppSession session, Instant from, Instant to,
+                                       List<TitleEvent> titleEvents, List<BrowserEvent> pageEvents) {
+        List<Change> changes = new ArrayList<>();
+        for (TitleEvent e : between(titleEvents, TitleEvent::timestamp, from, to)) {
+            if (Objects.equals(e.bundleId(), session.getBundleId())) {
+                changes.add(new Change(e.timestamp(), a -> a.withTitle(e.title())));
+            }
+        }
+        if (categories.isBrowserBundle(session.getBundleId())) {
+            for (BrowserEvent e : between(pageEvents, BrowserEvent::getTimestamp, from, to)) {
+                changes.add(new Change(e.getTimestamp(), a -> a.withPage(e)));
+            }
+        }
+        changes.sort(Comparator.comparing(Change::at));
+        return changes;
+    }
+
+    private static <T> List<T> between(List<T> sorted, Function<T, Instant> time, Instant from, Instant to) {
+        int first = firstAtOrAfter(sorted, time, from);
+        return sorted.subList(first, Math.max(first, firstAtOrAfter(sorted, time, to)));
+    }
+
+    private static <T> int firstAtOrAfter(List<T> sorted, Function<T, Instant> time, Instant instant) {
+        int low = 0;
+        int high = sorted.size();
+        while (low < high) {
+            int mid = (low + high) >>> 1;
+            if (time.apply(sorted.get(mid)).isBefore(instant)) low = mid + 1;
+            else high = mid;
+        }
+        return low;
+    }
+
+    private static void add(List<Span> spans, Activity activity, Instant from, Instant to) {
+        if (from.isBefore(to)) spans.add(new Span(activity, from, to));
+    }
+
+    private static Instant latest(Instant a, Instant b) {
+        return a.isAfter(b) ? a : b;
+    }
+}

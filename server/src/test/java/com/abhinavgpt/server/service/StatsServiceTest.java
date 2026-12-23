@@ -11,6 +11,7 @@ import com.abhinavgpt.server.repository.BrowserEventRepository;
 import com.abhinavgpt.server.repository.CategoryMappingRepository;
 import com.abhinavgpt.server.repository.CategoryThresholdRepository;
 import com.abhinavgpt.server.repository.DomainCategoryMappingRepository;
+import com.abhinavgpt.server.repository.TitleEventRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -45,6 +46,9 @@ class StatsServiceTest {
     @Mock
     private CategoryThresholdRepository thresholdRepo;
 
+    @Mock
+    private TitleEventRepository titleRepo;
+
     private StatsService statsService;
 
     private static final ZoneId UTC = ZoneOffset.UTC;
@@ -55,8 +59,10 @@ class StatsServiceTest {
             categoryRepo, domainCategoryRepo, thresholdRepo);
         DomainTimeService domainTimeService = new DomainTimeService(categoryResolver);
         SessionMergeService mergeService = new SessionMergeService(categoryResolver, domainTimeService);
+        ClosedDayCache closedDays = new ClosedDayCache();
         statsService = new StatsService(
-            repository, browserEventRepo, categoryResolver, mergeService, domainTimeService);
+            repository, browserEventRepo, categoryResolver, mergeService, domainTimeService, closedDays,
+            new ActivityTimeService(repository, browserEventRepo, titleRepo, categoryResolver, closedDays));
     }
 
     // ── Existing daily stats tests ──
@@ -927,9 +933,6 @@ class StatsServiceTest {
         browser.setEndedAt(Instant.parse("2026-04-09T10:30:00Z"));
 
         when(repository.findSessionsOverlapping(any(), any())).thenReturn(List.of(browser));
-        when(categoryRepo.findAll()).thenReturn(List.of(
-            new CategoryMapping("com.brave.Browser", "Browsing")
-        ));
 
         // Browser events: github.com for 20 min, youtube.com for 10 min
         BrowserEvent gh = new BrowserEvent("github.com", "PR Review", "https://github.com", "brave",
@@ -1007,9 +1010,6 @@ class StatsServiceTest {
         browser.setEndedAt(Instant.parse("2026-04-09T10:30:00Z"));
 
         when(repository.findSessionsOverlapping(any(), any())).thenReturn(List.of(browser));
-        when(categoryRepo.findAll()).thenReturn(List.of(
-            new CategoryMapping("com.google.Chrome", "Browsing")
-        ));
 
         BrowserEvent event = new BrowserEvent("www.github.com", "Repo", "https://www.github.com", "chrome",
             Instant.parse("2026-04-09T10:00:00Z"));
@@ -1034,9 +1034,6 @@ class StatsServiceTest {
         browser.setEndedAt(Instant.parse("2026-04-09T10:30:00Z"));
 
         when(repository.findSessionsOverlapping(any(), any())).thenReturn(List.of(browser));
-        when(categoryRepo.findAll()).thenReturn(List.of(
-            new CategoryMapping("com.google.Chrome", "Browsing")
-        ));
 
         // random-site.xyz is not in domain_category_mappings
         BrowserEvent event = new BrowserEvent("random-site.xyz", "Some page", "https://random-site.xyz", "chrome",

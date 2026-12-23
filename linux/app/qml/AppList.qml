@@ -1,0 +1,31 @@
+import QtQuick
+import QtQuick.Layouts
+
+Card {
+    id: root
+    required property var apps
+    required property real total
+    property bool showsAll: false
+    readonly property var rows: showsAll ? apps : apps.slice(0, 8)
+    title: "Apps & websites"
+    spacing: 0
+
+    Repeater {
+        model: root.rows
+        ItemRow {
+            required property var modelData
+            item: modelData
+            showsCategory: root.width > 420
+            share: root.apps.length ? modelData.seconds / root.apps[0].seconds : 0
+            onActivated: Session.menuRequested(modelData)
+        }
+    }
+    AppButton {
+        visible: root.apps.length > 8
+        Layout.fillWidth: true
+        quiet: true
+        text: root.showsAll ? "Show less" : (root.apps.length - 8) + " more"
+        onClicked: root.showsAll = !root.showsAll
+    }
+    Item { Layout.fillHeight: true }
+}

@@ -1,0 +1,175 @@
+#include "desktop.h"
+
+#include <QClipboard>
+#include <QDBusConnection>
+#include <QDBusMessage>
+#include <QDBusPendingCall>
+#include <QDesktopServices>
+#include <QDir>
+#include <QDirIterator>
+#include <QFileInfo>
+#include <QGuiApplication>
+#include <QIcon>
+#include <QProcess>
+#include <QRegularExpression>
+#include <QStandardPaths>
+#include <QUrl>
+
+namespace {
+
+QString categoryFor(const QStringList &desktopCategories) {
+    static const QList<std::pair<QStringList, QString>> known{
+        {{"WebBrowser"}, "Browsing"},
+        {{"Email", "Chat", "InstantMessaging", "IRCClient", "VideoConference", "Telephony"}, "Communication"},
+        {{"Game"}, "Gaming"},
+        {{"Development", "IDE", "TerminalEmulator", "TextEditor"}, "Code"},
+        {{"Graphics", "2DGraphics", "VectorGraphics", "3DGraphics"}, "Design"},
+        {{"AudioVideo", "Audio", "Video", "Player"}, "Media"},
+        {{"Viewer", "Literature"}, "Reading"},
+        {{"Finance"}, "Finance"},
+        {{"WordProcessor", "Office", "Publishing"}, "Writing"},
+        {{"Education", "Science"}, "Learning"},
+        {{"System", "Settings", "Utility", "FileManager"}, "Utilities"},
+    };
+    for (const auto &[names, category] : known)
+        for (const QString &name : names)
+            if (desktopCategories.contains(name))
+                return category;
+    return {};
+}
+
+QString knownIcon(const QString &name) {
+    const bool exists = QFileInfo(name).isAbsolute() ? QFileInfo::exists(name) : QIcon::hasThemeIcon(name);
+    return exists ? name : QString();
+}
+
+QHash<QString, QString> desktopEntry(const QString &path) {
+    QHash<QString, QString> entry;
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly))
+        return entry;
+    bool inEntry = false;
+    while (!file.atEnd()) {
+        const QString line = QString::fromUtf8(file.readLine()).trimmed();
+        if (line.startsWith('['))
+            inEntry = line == "[Desktop Entry]";
+        else if (const int at = line.indexOf('='); inEntry && at > 0)
+            entry.insert(line.left(at).trimmed(), line.mid(at + 1).trimmed());
+    }
+    return entry;
+}
+
+QString readable(const QString &name) {
+    static const QRegularExpression reverseDomain("^[a-z]+(\\.[\\w-]+){2,}$");
+    QString plain = reverseDomain.match(name).hasMatch() ? name.section('.', -1) : name;
+    if (!plain.isEmpty() && !plain.contains('.'))
+        plain[0] = plain[0].toUpper();
+    return plain;
+}
+
+} // namespace
+
+Desktop::Desktop(QObject *parent) : QObject(parent) {
+    constexpr auto systemd = "org.freedesktop.systemd1";
+    m_soon.setSingleShot(true);
+    m_soon.setInterval(200);
+    connect(&m_soon, &QTimer::timeout, this, &Desktop::refresh);
+    QDBusConnection bus = QDBusConnection::sessionBus();
+    bus.asyncCall(QDBusMessage::createMethodCall(systemd, "/org/freedesktop/systemd1", "org.freedesktop.systemd1.Manager", "Subscribe"));
+    for (const char *unit : {"personale_2dtracker_2eservice", "personale_2dbackend_2eservice"})
+        bus.connect(systemd, QString("/org/freedesktop/systemd1/unit/") + unit, "org.freedesktop.DBus.Properties",
+                    "PropertiesChanged", this, SLOT(refreshSoon()));
+    refresh();
+}
+
+void Desktop::run(const QStringList &arguments, const Done &done) {
+    auto *process = new QProcess(this);
+    connect(process, &QProcess::finished, this, [process, done](int code, QProcess::ExitStatus status) {
+        const bool ok = status == QProcess::NormalExit && code == 0;
+        done(ok, ok ? process->readAllStandardOutput() : process->readAllStandardError());
+        process->deleteLater();
+    });
+    connect(process, &QProcess::errorOccurred, this, [process, done](QProcess::ProcessError error) {
+        if (error != QProcess::FailedToStart)
+            return;
+        done(false, process->errorString().toUtf8());
+        process->deleteLater();
+    });
+    process->start("systemctl", QStringList{"--user"} + arguments);
+}
+
+void Desktop::refresh() {
+    run({"show", trackerUnit, backendUnit, "-p", "LoadState,ActiveState,UnitFileState"},
+        [this](bool ok, const QByteArray &output) {
+            const QStringList units = ok ? QString::fromUtf8(output).split("\n\n") : QStringList{};
+            State states[2];
+            for (int i = 0; i < 2 && i < units.size(); ++i)
+                for (const QString &line : units[i].split('\n', Qt::SkipEmptyParts))
+                    states[i].insert(line.section('=', 0, 0), line.section('=', 1));
+            if (states[0] == m_tracker && states[1] == m_backend)
+                return;
+            m_tracker = states[0];
+            m_backend = states[1];
+            emit servicesChanged();
+        });
+}
+
+void Desktop::systemctl(const QStringList &arguments) {
+    ++m_busy;
+    emit servicesChanged();
+    run(arguments, [this](bool ok, const QByteArray &output) {
+        --m_busy;
+        emit servicesChanged();
+        if (!ok)
+            emit failed(QString::fromUtf8(output).trimmed());
+        refresh();
+    });
+}
+
+bool Desktop::hasT3Code() const { return QFileInfo::exists(QDir::homePath() + "/.t3/userdata/statev2.sqlite"); }
+
+void Desktop::setAutostart(bool enabled) {
+    systemctl({enabled ? "enable" : "disable", trackerUnit, backendUnit});
+}
+
+void Desktop::notify(const QString &title, const QString &body) {
+    QDBusMessage message = QDBusMessage::createMethodCall("org.freedesktop.Notifications",
+        "/org/freedesktop/Notifications", "org.freedesktop.Notifications", "Notify");
+    message.setArguments({"Personale", 0u, "personale", title, body, QStringList{}, QVariantMap{}, -1});
+    QDBusConnection::sessionBus().send(message);
+}
+
+void Desktop::openUrl(const QString &url) { QDesktopServices::openUrl(QUrl(url)); }
+
+void Desktop::copy(const QString &text) { QGuiApplication::clipboard()->setText(text); }
+
+void Desktop::indexApplications() {
+    QStringList folders = QStandardPaths::standardLocations(QStandardPaths::ApplicationsLocation);
+    std::reverse(folders.begin(), folders.end());
+    QHash<QString, QVariantMap> byWindowClass;
+    for (const QString &folder : std::as_const(folders)) {
+        QDirIterator files(folder, {"*.desktop"}, QDir::Files, QDirIterator::Subdirectories);
+        while (files.hasNext()) {
+            const QString path = files.next();
+            const auto entry = desktopEntry(path);
+            const QVariantMap app{{"name", entry.value("Name")},
+                                  {"icon", knownIcon(entry.value("Icon"))},
+                                  {"category", categoryFor(entry.value("Categories").split(';', Qt::SkipEmptyParts))}};
+            m_applications.insert(QFileInfo(path).completeBaseName().toLower(), app);
+            if (const QString id = entry.value("StartupWMClass"); !id.isEmpty())
+                byWindowClass.insert(id.toLower(), app);
+        }
+    }
+    byWindowClass.insert(m_applications);
+    m_applications = byWindowClass;
+}
+
+QVariantMap Desktop::app(const QString &id, const QString &name) {
+    if (!m_indexed)
+        indexApplications();
+    m_indexed = true;
+    for (const QString &key : {id.toLower(), name.toLower()})
+        if (const auto it = m_applications.constFind(key); it != m_applications.constEnd())
+            return *it;
+    return {{"name", readable(name)}, {"icon", ""}, {"category", ""}};
+}

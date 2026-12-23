@@ -2,9 +2,11 @@ package com.abhinavgpt.server;
 
 import com.abhinavgpt.server.repository.AppSessionRepository;
 import com.abhinavgpt.server.repository.BrowserEventRepository;
+import com.abhinavgpt.server.repository.CategoryMappingRepository;
 import com.abhinavgpt.server.repository.ClientRuleRepository;
 import com.abhinavgpt.server.repository.TitleEventRepository;
 import com.abhinavgpt.server.repository.TrackingRuleRepository;
+import com.abhinavgpt.server.service.SessionReviewService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -38,6 +40,7 @@ class ClientReportIntegrationTest {
     @Autowired private TitleEventRepository titles;
     @Autowired private ClientRuleRepository clientRules;
     @Autowired private TrackingRuleRepository trackingRules;
+    @Autowired private CategoryMappingRepository appCategories;
 
     @BeforeEach
     void setUp() {
@@ -83,6 +86,125 @@ class ClientReportIntegrationTest {
 
     private ResultActions report() throws Exception {
         return mockMvc.perform(get("/api/clients/report").param("from", "2026-03-07").param("to", "2026-03-07"));
+    }
+
+    @Test
+    void previewShowsWhatARuleWouldGainAndTakeFromOthers() throws Exception {
+        open("foot", "acme website", at(10, 0));
+        title("foot", "acme website for globex", at(10, 20));
+        title("foot", "notes", at(10, 30));
+        close(at(11, 0));
+        send("/api/clients/rules", """
+            [{"client":"Acme","keyword":"acme"}]
+            """).andExpect(status().isOk());
+
+        send("/api/clients/rules/preview", """
+            {"from":"2026-03-07","to":"2026-03-07","dayStartHour":0,"rules":[
+              {"client":"Globex","keyword":"globex"},{"client":"Globex","keyword":"acme website"},
+              {"client":"Globex","keyword":"notes"},{"client":"Acme","keyword":"website"}]}
+            """)
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$[0].seconds").value(600))
+            .andExpect(jsonPath("$[0].movedFrom[0]").value("Acme"))
+            .andExpect(jsonPath("$[1].seconds").value(1800))
+            .andExpect(jsonPath("$[1].movedSeconds").value(1800))
+            .andExpect(jsonPath("$[2].seconds").value(1800))
+            .andExpect(jsonPath("$[2].movedSeconds").value(0))
+            .andExpect(jsonPath("$[3].seconds").value(0));
+        assertThat(clientRules.findAllSorted()).hasSize(1);
+    }
+
+    @Test
+    void aFinishedDayChangesWhenLateEventsOrNewCategoriesArrive() throws Exception {
+        open("unknown-app", "draft", at(10, 0));
+        close(at(10, 30));
+        apps().andExpect(jsonPath("$[0].seconds").value(1800)).andExpect(jsonPath("$[0].category").value("Other"));
+
+        open("unknown-app", "draft", at(12, 0));
+        close(at(12, 10));
+        apps().andExpect(jsonPath("$[0].seconds").value(2400));
+
+        mockMvc.perform(put("/api/categories/assignments").contentType(MediaType.APPLICATION_JSON).content("""
+            [{"kind":"app","name":"unknown-app","category":"Writing"}]
+            """)).andExpect(status().isNoContent());
+        apps().andExpect(jsonPath("$[0].category").value("Writing"));
+        mockMvc.perform(get("/api/stats/range").param("from", "2026-03-07").param("to", "2026-03-07"))
+            .andExpect(jsonPath("$.days[0].categories[0].category").value("Writing"));
+        appCategories.findByBundleId("unknown-app").ifPresent(appCategories::delete);
+    }
+
+    @Test
+    void aClientOpensToItsActivitiesAndTheLogNamesTheClient() throws Exception {
+        open("editor", "acme cart", at(10, 0));
+        title("editor", "notes", at(10, 30));
+        close(at(11, 0));
+        send("/api/clients/rules", """
+            [{"client":"Acme","keyword":"acme"}]
+            """).andExpect(status().isOk());
+        mockMvc.perform(get("/api/clients/activities?client=Acme&from=2026-03-07&to=2026-03-07"))
+            .andExpect(jsonPath("$.length()").value(1))
+            .andExpect(jsonPath("$[0].detail").value("acme cart"))
+            .andExpect(jsonPath("$[0].keyword").value("acme"))
+            .andExpect(jsonPath("$[0].seconds").value(1800));
+        mockMvc.perform(get("/api/clients/log?date=2026-03-07"))
+            .andExpect(jsonPath("$.length()").value(2))
+            .andExpect(jsonPath("$[0].client").value("Acme"))
+            .andExpect(jsonPath("$[1].client").isEmpty())
+            .andExpect(jsonPath("$[1].time").value("10:30:00"));
+    }
+
+    @Test
+    void aWebsiteCountsForItsOwnCategoryOnEveryPage() throws Exception {
+        open("firefox", "Pull request", at(10, 0));
+        page("github.com", "Pull request", at(10, 0));
+        page("unknown.example", "Something", at(10, 40));
+        close(at(11, 0));
+        String day = "?from=2026-03-07&to=2026-03-07";
+        mockMvc.perform(get("/api/clients/apps" + day))
+            .andExpect(jsonPath("$[?(@.domain == 'github.com' && @.category == 'Code')].seconds").value(2400));
+        mockMvc.perform(get("/api/stats/range" + day))
+            .andExpect(jsonPath("$.days[0].categories[?(@.category == 'Code')].seconds").value(2400))
+            .andExpect(jsonPath("$.days[0].categories[?(@.category == 'Browsing')].seconds").value(1200));
+        mockMvc.perform(get("/api/insights/overview" + day))
+            .andExpect(jsonPath("$.categoryBreakdown[?(@.category == 'Code')].totalSeconds").value(2400))
+            .andExpect(jsonPath("$.totalProductiveSeconds").value(2400))
+            .andExpect(jsonPath("$.topDistractions[0].domain").value("unknown.example"));
+    }
+
+    @Test
+    void aTitleSavedWithTheKeyOfAShorterSessionIsKept() throws Exception {
+        open("dev.zed.Zed", "cart.ts", at(10, 0));
+        close(at(11, 0));
+        String earlier = SessionReviewService.blockKey(LocalDate.of(2026, 3, 7), "10:00", "10:58", "Code");
+        mockMvc.perform(put("/api/reviews/" + earlier + "?date=2026-03-07").contentType(MediaType.APPLICATION_JSON)
+            .content("{\"title\":\"Cart fix\"}")).andExpect(status().isOk());
+        mockMvc.perform(get("/api/reviews?date=2026-03-07")).andExpect(jsonPath("$[0].title").value("Cart fix"));
+    }
+
+    @Test
+    void aBrowserKeepsItsWebsitesWhenItsCategoryChanges() throws Exception {
+        open("firefox", "start", at(10, 0));
+        page("example.org", "Docs", at(10, 10));
+        close(at(10, 30));
+        mockMvc.perform(put("/api/categories/assignments").contentType(MediaType.APPLICATION_JSON).content("""
+            [{"kind":"app","name":"firefox","category":"Code"}]
+            """)).andExpect(status().isNoContent());
+        apps().andExpect(jsonPath("$[0].domain").value("example.org")).andExpect(jsonPath("$[0].seconds").value(1200))
+            .andExpect(jsonPath("$[1].category").value("Code"));
+        mockMvc.perform(put("/api/categories/assignments").contentType(MediaType.APPLICATION_JSON).content("""
+            [{"kind":"app","name":"firefox","category":"Browsing"}]
+            """)).andExpect(status().isNoContent());
+    }
+
+    @Test
+    void anUnknownCategoryIsRejected() throws Exception {
+        mockMvc.perform(put("/api/categories/assignments").contentType(MediaType.APPLICATION_JSON).content("""
+            [{"kind":"app","name":"foot","category":"Nonsense"}]
+            """)).andExpect(status().isBadRequest());
+    }
+
+    private ResultActions apps() throws Exception {
+        return mockMvc.perform(get("/api/clients/apps").param("from", "2026-03-07").param("to", "2026-03-07"));
     }
 
     @Test

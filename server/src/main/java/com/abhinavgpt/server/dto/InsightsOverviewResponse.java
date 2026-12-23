@@ -54,6 +54,7 @@ public record InsightsOverviewResponse(
     public record DistractionEntry(
         String appName,
         String bundleId,
+        String domain,
         String category,
         long totalSeconds,
         int sessionCount

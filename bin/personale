@@ -5,7 +5,8 @@
 #   up         start postgres + backend + the macOS app or the Linux tracker
 #   down       quit the macOS app and stop the backend (postgres stays up)
 #   status     show health of each component
-#   build      rebuild the Swift app and backend jar
+#   app        open the Linux app (builds and installs it if stale)
+#   build      rebuild the app and backend jar
 #   logs       tail the backend log
 #   install    autostart at login (launchd on macOS, systemd on Linux)
 #   uninstall  remove the autostart entries
@@ -37,6 +38,8 @@ BACKEND_API="http://localhost:${BACKEND_PORT}/api"
 BACKEND_LOG="/tmp/personale-backend.log"
 TRACKER="$REPO_ROOT/linux/personale_tracker.py"
 TRACKER_LOG="${XDG_STATE_HOME:-$HOME/.local/state}/personale-tracker.log"
+LINUX_APP_DIR="$REPO_ROOT/linux/app"
+LINUX_APP="$HOME/.local/bin/personale-app"
 SYSTEMD_USER="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
 OMARCHY_WIDGET="${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/plugins/abhinav.personale"
 if [[ $IS_LINUX -eq 1 ]]; then BACKEND_LOG="${XDG_STATE_HOME:-$HOME/.local/state}/personale-backend.log"; fi
@@ -190,6 +193,30 @@ stop_linux_tracker() {
   ok "Tracker stopped"
 }
 
+linux_app_is_stale() {
+  [[ ! -x "$LINUX_APP" || -n "$(find "$LINUX_APP_DIR" -path "$LINUX_APP_DIR/build" -prune -o -type f -newer "$LINUX_APP" -print -quit)" ]]
+}
+
+build_linux_app() {
+  command -v cmake >/dev/null || { fail "cmake not found. Install cmake, qt6-base, qt6-declarative, qt6-svg and qt6-wayland"; return 1; }
+  info "Building the Linux app (about a minute the first time)..."
+  local log="$LINUX_APP_DIR/build/build.log"
+  mkdir -p "$LINUX_APP_DIR/build"
+  if ! { "$LINUX_APP_DIR/bin/build" && cmake --install "$LINUX_APP_DIR/build" --prefix "$HOME/.local"; } >"$log" 2>&1; then
+    tail -20 "$log" >&2
+    fail "The Linux app did not build, see $log"
+    return 1
+  fi
+  touch "$LINUX_APP"
+  ok "App installed: $LINUX_APP"
+}
+
+cmd_app() {
+  [[ $IS_LINUX -eq 1 ]] || { open_app; return; }
+  if linux_app_is_stale; then build_linux_app || return 1; fi
+  setsid -f "$LINUX_APP" "$@" >/dev/null 2>&1
+}
+
 systemd_environment() {
   local name value
   for name in PATH $(compgen -e | grep '^PERSONALE_'); do
@@ -234,6 +261,7 @@ install_linux() {
   systemctl --user daemon-reload || return 1
   systemctl --user enable --now personale-backend.service personale-tracker.service || return 1
   ok "Installed. The backend and the tracker start at login."
+  if linux_app_is_stale; then build_linux_app; fi
   if command -v omarchy >/dev/null; then add_omarchy_widget; fi
   info "Logs: journalctl --user -u personale-backend -u personale-tracker"
 }
@@ -243,6 +271,7 @@ uninstall_linux() {
   rm -f "$SYSTEMD_USER/personale-backend.service" "$SYSTEMD_USER/personale-tracker.service"
   systemctl --user daemon-reload
   ok "Services removed"
+  [[ -f "$LINUX_APP_DIR/build/install_manifest.txt" ]] && xargs -d '\n' rm -f <"$LINUX_APP_DIR/build/install_manifest.txt" && ok "App removed"
   if [[ -L "$OMARCHY_WIDGET" ]]; then
     info "Remove the bar widget with: omarchy plugin remove abhinav.personale"
   fi
@@ -595,8 +624,8 @@ cmd_down() {
 }
 
 cmd_build() {
-  build_backend
-  [[ $IS_LINUX -eq 1 ]] || build_app
+  build_backend || return 1
+  if [[ $IS_LINUX -eq 1 ]]; then build_linux_app; else build_app; fi
 }
 
 cmd_help() {
@@ -607,6 +636,7 @@ case "${1:-help}" in
   up)        cmd_up ;;
   down)      cmd_down ;;
   status)    cmd_status ;;
+  app)       shift; cmd_app "$@" ;;
   build)     cmd_build ;;
   logs)      cmd_logs ;;
   install)   cmd_install ;;
