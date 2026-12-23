@@ -46,6 +46,7 @@ Item {
     function headingOf(session) { const review = reviewOf(session); return review?.title || review?.aiTitle || "" }
     function select(start) { mode = "day"; selected = selected === start ? "" : start }
     function editTitle() { detail.editTitle() }
+    function enterList() { root.forceActiveFocus(); logList.select(0) }
     function search(text) { filter.text = text }
     function focusFilter() { filter.forceActiveFocus() }
 
@@ -110,7 +111,7 @@ Item {
                 Layout.fillHeight: true
                 title: root.session ? root.session.startTime + " – " + root.session.endTime : "Everything recorded"
                 hint: logQuery.ready && root.width > 480 ? Format.plural(root.log.length, "entry", "entries") : ""
-                actions: Field { id: filter; glyph: "search"; placeholderText: "Filter"; implicitWidth: Math.min(200, root.width * 0.3); implicitHeight: 28; Accessible.name: "Filter" }
+                actions: Field { id: filter; glyph: "search"; placeholderText: "Filter"; implicitWidth: Math.min(200, root.width * 0.3); implicitHeight: 28; Accessible.name: "Filter"; Keys.onDownPressed: root.enterList(); onAccepted: root.enterList() }
 
                 ListView {
                     id: logList

@@ -497,6 +497,43 @@ private slots:
         evaluate("Session.date = Session.today");
     }
 
+    void theRowMenuWorksWithArrowsAndEnter() {
+        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "activity"));
+        QTRY_VERIFY(evaluate("list?.count > 1").toBool());
+        press(Qt::Key_J);
+        press(Qt::Key_J);
+        press(Qt::Key_M);
+        QTRY_VERIFY(evaluate("menu.opened").toBool());
+        QCOMPARE(evaluate("activeFocusItem.text").toString(), "Globex");
+        for (int i = 0; i < 12 && evaluate("activeFocusItem.text").toString() != QString::fromUtf8("Assign only this time…"); ++i)
+            press(Qt::Key_Down);
+        press(Qt::Key_Return);
+        QTRY_VERIFY(evaluate("assignDialog.opened && assignDialog.once").toBool());
+        evaluate("assignDialog.close()");
+        QTRY_VERIFY(!evaluate("assignDialog.visible").toBool());
+    }
+
+    void aClientButtonFillsTheField() {
+        evaluate("assignDialog.show({ app: 'foot', detail: 'notes' })");
+        QTRY_VERIFY(evaluate("assignDialog.opened").toBool());
+        press(Qt::Key_Tab);
+        press(Qt::Key_Space);
+        QTRY_COMPARE(evaluate("assignDialog.clientName()").toString(), "Globex");
+        QTest::qWait(300);
+        evaluate("assignDialog.close()");
+        QTRY_VERIFY(!evaluate("assignDialog.visible").toBool());
+    }
+
+    void enterInTheFilterGoesToTheFirstResult() {
+        press(Qt::Key_Slash);
+        QTRY_VERIFY(m_window->property("typing").toBool());
+        for (const char letter : QByteArray("notes"))
+            QTest::keyClick(m_window, letter);
+        press(Qt::Key_Return);
+        QTRY_COMPARE(evaluate("item?.detail").toString(), "notes");
+        QVERIFY(!m_window->property("typing").toBool());
+    }
+
     void undoReachesBackPastTheLastMessage() {
         evaluate("Session.ignoreApp({ app: 'a', bundleId: 'a' }, true)");
         evaluate("Session.ignoreApp({ app: 'b', bundleId: 'b' }, true)");

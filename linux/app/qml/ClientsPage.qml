@@ -24,6 +24,8 @@ Page {
     readonly property var groups: {
         const words = filter.text.trim().toLowerCase()
         const map = {}
+        for (const client of new Set([...Session.clients, ...billable.map(entry => entry.client)]))
+            if (client.toLowerCase().includes(words)) map[client] = []
         for (const rule of Session.clientRules)
             if ([rule.client, rule.keyword, rule.project, rule.app].join(" ").toLowerCase().includes(words)) map[rule.client] = [...(map[rule.client] ?? []), rule]
         return Object.entries(map).map(([client, rules]) => ({ client, rules })).sort((a, b) => a.client.localeCompare(b.client))
@@ -57,7 +59,7 @@ Page {
     function copyTotals() {
         const lines = billable.map(entry => [entry.client, entry.project ?? "", hours(entry.seconds)].join("\t"))
         Desktop.copy(["Client\tProject\tHours", ...lines].join("\n"))
-        Session.toast("Copied " + Format.plural(lines.length, "client", "clients") + ", " + period, undefined)
+        Session.toast("Copied " + Format.plural(lines.length, "row", "rows") + ", " + period, undefined)
     }
 
     function copyDays() {
@@ -121,7 +123,9 @@ Page {
                         Hint { visible: nameHover.hovered && parent.truncated; text: group.modelData.client }
                     }
                     AppButton { Layout.alignment: Qt.AlignTop; glyph: "pencil"; quiet: true; implicitHeight: 26; implicitWidth: 26; hint: "Rename " + group.modelData.client; onClicked: Session.renameRequested(group.modelData.client) }
+                    Label { visible: group.modelData.rules.length === 0; Layout.alignment: Qt.AlignTop; Layout.topMargin: 5; Layout.fillWidth: true; text: "No rules, only time set by hand"; color: Theme.muted }
                     Flow {
+                        visible: group.modelData.rules.length > 0
                         Layout.fillWidth: true
                         spacing: 6
                         Repeater {

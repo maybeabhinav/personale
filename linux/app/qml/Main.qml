@@ -45,7 +45,7 @@ T.ApplicationWindow {
 
     function openMenu() {
         const row = list.currentRow
-        menu.show(item, row ? row.mapToItem(contentItem, 40, row.height) : Qt.point((width - menu.width) / 2, height / 4))
+        menu.show(item, row ? row.mapToItem(contentItem, 40, row.height) : Qt.point((width - menu.width) / 2, height / 4), true)
     }
 
     function describeBreak(entry) {
@@ -153,7 +153,7 @@ T.ApplicationWindow {
         function onBreakRequested(entry) { win.describeBreak(entry) }
         function onClientRequested(item) { win.chooseClient(item) }
         function onCategoryRequested(item) { win.chooseCategory(item) }
-        function onMenuRequested(item) { menu.show(item, win.focused ? win.focused.mapToItem(win.contentItem, 40, 30) : pointer.point.position) }
+        function onMenuRequested(item) { menu.show(item, win.focused ? win.focused.mapToItem(win.contentItem, 40, 30) : pointer.point.position, !!win.focused) }
         function onEntryOpened(item) {
             Session.date = item.lastDate
             Session.show("activity")

@@ -4,6 +4,7 @@ import QtQuick.Templates as T
 T.Popup {
     id: root
     property var item: ({})
+    property bool byKey: false
     readonly property string where: Session.appName(item)
     readonly property bool isBrowser: [item.category, Desktop.app(item.bundleId ?? "", item.app ?? "").category].includes("Browsing")
     readonly property bool canExclude: !!item.bundleId && !item.domain && !item.breakId && !isBrowser
@@ -14,17 +15,28 @@ T.Popup {
     focus: true
     background: Rectangle { color: Theme.secondary; border.color: Theme.strongBorder; radius: Theme.radius }
 
-    function show(item, position) {
+    onOpened: if (byKey) step(1)
+
+    function show(item, position, isByKey) {
+        byKey = !!isByKey
         root.item = item
         x = position.x
         y = position.y
         open()
     }
 
+    function step(direction) {
+        const rows = [...column.children].filter(row => row.visible && row.click)
+        const at = rows.indexOf(column.Window.activeFocusItem)
+        rows[(at + direction + rows.length + (at < 0 && direction < 0 ? 1 : 0)) % rows.length].forceActiveFocus(Qt.TabFocusReason)
+    }
+
     function run(action) { close(); action() }
 
     contentItem: Column {
         id: column
+        Keys.onDownPressed: root.step(1)
+        Keys.onUpPressed: root.step(-1)
         Keys.onReturnPressed: Window.activeFocusItem?.click?.()
         Keys.onEnterPressed: Window.activeFocusItem?.click?.()
         Label { leftPadding: 10; height: 28; width: parent.width; verticalAlignment: Text.AlignVCenter; text: Session.title(root.item) || Session.appName(root.item); color: Theme.muted; font.pixelSize: Theme.small }

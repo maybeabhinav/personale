@@ -50,6 +50,12 @@ Dialog {
         loadPreview()
     }
 
+    function pickClient(name) {
+        later.restart()
+        clientField.forceActiveFocus()
+        clientField.text = name
+    }
+
     function clientName() {
         const typed = clientField.text.trim()
         return Session.clients.find(name => name.toLowerCase() === typed.toLowerCase()) ?? typed
@@ -128,7 +134,7 @@ Dialog {
                     text: modelData
                     implicitHeight: 26
                     font.pixelSize: Theme.small
-                    onClicked: { clientField.text = modelData; later.restart() }
+                    onClicked: root.pickClient(modelData)
                 }
             }
             AppButton {
@@ -136,7 +142,7 @@ Dialog {
                 text: "Not client work"
                 implicitHeight: 26
                 font.pixelSize: Theme.small
-                onClicked: { clientField.text = Session.internalClient; later.restart() }
+                onClicked: root.pickClient(Session.internalClient)
             }
         }
     }
