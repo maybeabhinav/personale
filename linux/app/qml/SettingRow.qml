@@ -1,0 +1,19 @@
+import QtQuick
+import QtQuick.Layouts
+
+RowLayout {
+    id: row
+    required property string label
+    property string help
+    default property alias content: control.data
+    Layout.fillWidth: true
+    Layout.minimumHeight: 40
+    spacing: 20
+    ColumnLayout {
+        Layout.fillWidth: true
+        spacing: 3
+        Label { Layout.fillWidth: true; text: row.label; wrapMode: Text.WordWrap }
+        Label { Layout.fillWidth: true; visible: text !== ""; text: row.help; color: Theme.muted; font.pixelSize: 12; wrapMode: Text.WordWrap }
+    }
+    RowLayout { id: control; spacing: 8 }
+}

@@ -1,0 +1,57 @@
+#pragma once
+
+#include <QHash>
+#include <QObject>
+#include <QVariantMap>
+#include <functional>
+#include <qqmlregistration.h>
+
+class Desktop : public QObject {
+    Q_OBJECT
+    QML_ELEMENT
+    QML_SINGLETON
+    Q_PROPERTY(bool installed READ installed NOTIFY servicesChanged)
+    Q_PROPERTY(bool trackerRunning READ trackerRunning NOTIFY servicesChanged)
+    Q_PROPERTY(bool backendRunning READ backendRunning NOTIFY servicesChanged)
+    Q_PROPERTY(bool autostart READ autostart WRITE setAutostart NOTIFY servicesChanged)
+    Q_PROPERTY(bool hasT3Code READ hasT3Code CONSTANT)
+    Q_PROPERTY(bool busy READ busy NOTIFY servicesChanged)
+
+public:
+    explicit Desktop(QObject *parent = nullptr);
+
+    bool installed() const { return m_tracker.value("LoadState") == "loaded"; }
+    bool trackerRunning() const { return m_tracker.value("ActiveState") == "active"; }
+    bool backendRunning() const { return m_backend.value("ActiveState") == "active"; }
+    bool autostart() const { return m_tracker.value("UnitFileState") == "enabled"; }
+    bool busy() const { return m_busy > 0; }
+    bool hasT3Code() const;
+    void setAutostart(bool enabled);
+
+    Q_INVOKABLE void refresh();
+    Q_INVOKABLE void startTracker() { systemctl({"start", trackerUnit}); }
+    Q_INVOKABLE void stopTracker() { systemctl({"stop", trackerUnit}); }
+    Q_INVOKABLE void startBackend() { systemctl({"restart", backendUnit}); }
+    Q_INVOKABLE void notify(const QString &title, const QString &body);
+    Q_INVOKABLE void openUrl(const QString &url);
+    Q_INVOKABLE void copy(const QString &text);
+    Q_INVOKABLE QVariantMap app(const QString &id, const QString &name);
+
+signals:
+    void servicesChanged();
+    void failed(const QString &message);
+
+private:
+    static constexpr auto trackerUnit = "personale-tracker.service";
+    static constexpr auto backendUnit = "personale-backend.service";
+    using State = QHash<QString, QString>;
+    using Done = std::function<void(bool ok, const QByteArray &output)>;
+
+    void run(const QStringList &arguments, const Done &done);
+    void systemctl(const QStringList &arguments);
+    void indexApplications();
+
+    State m_tracker, m_backend;
+    int m_busy = 0;
+    QHash<QString, QVariantMap> m_applications;
+};

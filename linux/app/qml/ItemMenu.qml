@@ -1,0 +1,42 @@
+import QtQuick
+import QtQuick.Templates as T
+
+T.Popup {
+    id: root
+    property var item: ({})
+    readonly property bool canExclude: !!item.bundleId && !item.domain
+    padding: 6
+    width: 260
+    height: column.implicitHeight + 12
+    margins: 8
+    focus: true
+    background: Rectangle { color: Theme.secondary; border.color: Theme.strongBorder; radius: Theme.radius }
+
+    function show(item, position) {
+        root.item = item
+        x = position.x
+        y = position.y
+        open()
+    }
+
+    function run(action) { close(); action() }
+
+    contentItem: Column {
+        id: column
+        Label { leftPadding: 10; height: 28; width: parent.width; verticalAlignment: Text.AlignVCenter; text: Session.title(root.item) || Session.appName(root.item); color: Theme.muted; font.pixelSize: Theme.small }
+        Repeater {
+            model: root.item.detail ? Session.quickClients.slice(0, 4) : []
+            MenuRow {
+                required property string modelData
+                swatch: Session.clientColor(modelData)
+                text: modelData
+                onClicked: root.run(() => Session.assignClient(root.item, modelData))
+            }
+        }
+        MenuRow { visible: !!root.item.detail; glyph: "briefcase"; text: "Assign to client…"; onClicked: root.run(() => Session.assignRequested(root.item)) }
+        MenuRow { glyph: "tag"; text: "Change category…"; onClicked: root.run(() => Session.categoryRequested(root.item)) }
+        Rectangle { width: parent.width; height: 1; color: Theme.strongBorder; opacity: 0.4 }
+        MenuRow { glyph: "eye-off"; text: "Stop recording titles"; onClicked: root.run(() => Session.recordTitles(root.item, false)) }
+        MenuRow { visible: root.canExclude; glyph: "monitor-off"; text: "Do not record this app"; onClicked: root.run(() => Session.ignoreApp(root.item, true)) }
+    }
+}

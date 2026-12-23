@@ -1,0 +1,281 @@
+import QtQuick
+import QtQuick.Layouts
+
+Page {
+    id: root
+    property int days: 30
+    property var narrative
+    property bool writing: false
+    readonly property bool wide: width > 860
+    readonly property string from: Format.addDays(Session.today, 1 - days)
+    readonly property var overview: query.data
+    readonly property var weekdays: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+    readonly property var best: [...(overview?.dayOfWeek ?? [])].sort((a, b) => b.avgProductiveSeconds - a.avgProductiveSeconds)[0]
+    readonly property bool isEmpty: overview !== undefined && overview.daysWithData === 0
+    onDaysChanged: narrative = undefined
+
+    function perDay(value) { return overview?.daysWithData ? value / overview.daysWithData : 0 }
+
+    Query { id: query; path: Session.range("/api/insights/overview", root.from, Session.today) }
+
+    PageHeader {
+        title: "Insights"
+        detail: Format.shortDate(root.from) + " – " + Format.shortDate(Session.today)
+        Segmented {
+            options: [7, 30, 90].map(days => ({ label: days + " days", value: String(days) }))
+            value: String(root.days)
+            onPicked: value => root.days = Number(value)
+        }
+    }
+
+    Card {
+        visible: root.isEmpty || !query.ready
+        Layout.fillWidth: true
+        EmptyState { minimumHeight: 240; title: root.isEmpty ? "Nothing recorded in this period" : query.error || "Loading…"; detail: root.isEmpty ? "Insights need at least one day of tracked time." : "" }
+    }
+
+    Card {
+        visible: !root.isEmpty && query.ready
+        Layout.fillWidth: true
+        GridLayout {
+            Layout.fillWidth: true
+            columns: root.wide ? 4 : 2
+            rowSpacing: 20
+            uniformCellWidths: true
+            Repeater {
+                model: root.overview ? [
+                    { value: Format.duration(root.perDay(root.overview.totalProductiveSeconds)), label: "focus work per day" },
+                    { value: Format.duration(root.perDay(root.overview.totalTrackedSeconds)), label: "tracked per day" },
+                    { value: Math.round(root.perDay(root.overview.totalContextSwitches)), label: "app switches per day" },
+                    { value: root.best && root.best.avgProductiveSeconds ? root.weekdays[root.best.weekday - 1] : "–", label: "best day for focus work" }
+                ] : []
+                ColumnLayout {
+                    id: stat
+                    required property var modelData
+                    Layout.fillWidth: true
+                    spacing: 2
+                    Label { text: stat.modelData.value; font.pixelSize: 24; font.weight: Font.DemiBold }
+                    Label { text: stat.modelData.label; color: Theme.muted }
+                }
+            }
+        }
+    }
+
+    Card {
+        visible: !root.isEmpty && query.ready
+        Layout.fillWidth: true
+        title: "Per day"
+        hint: "Purple is focus work"
+        Row {
+            id: trend
+            readonly property var points: root.overview?.dailyTrend ?? []
+            readonly property real longest: Math.max(3600, ...points.map(point => point.totalSeconds))
+            Layout.fillWidth: true
+            Layout.preferredHeight: 150
+            Repeater {
+                model: trend.points
+                Item {
+                    id: point
+                    required property var modelData
+                    width: trend.width / trend.points.length
+                    height: trend.height
+                    HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }
+                    TapHandler { onTapped: { Session.date = point.modelData.date; Session.show("today") } }
+                    Rectangle {
+                        anchors.bottom: parent.bottom
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        width: Math.max(2, Math.min(28, parent.width - 3))
+                        height: Math.max(2, point.modelData.totalSeconds / trend.longest * parent.height)
+                        radius: 2
+                        color: hover.hovered ? Theme.strongBorder : Theme.hover
+                        Rectangle {
+                            anchors.bottom: parent.bottom
+                            width: parent.width
+                            height: point.modelData.productiveSeconds / trend.longest * trend.height
+                            radius: 2
+                            color: Theme.category("Code")
+                        }
+                    }
+                    Hint {
+                        visible: hover.hovered
+                        delay: 100
+                        text: Qt.formatDate(Format.parse(point.modelData.date), "ddd d MMM") + "   " + Format.duration(point.modelData.productiveSeconds) + " focus, " + Format.duration(point.modelData.totalSeconds) + " tracked"
+                    }
+                }
+            }
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            Label { Layout.fillWidth: true; text: Format.shortDate(root.from); color: Theme.muted; font.pixelSize: Theme.small }
+            Label { text: "Today"; color: Theme.muted; font.pixelSize: Theme.small }
+        }
+    }
+
+    GridLayout {
+        visible: !root.isEmpty && query.ready
+        Layout.fillWidth: true
+        columns: root.wide ? 2 : 1
+        columnSpacing: Theme.gap
+        rowSpacing: Theme.gap
+        uniformCellWidths: true
+
+        Card {
+            id: heat
+            readonly property var cells: root.overview?.heatmap ?? []
+            readonly property real strongest: Math.max(1, ...cells.map(cell => cell.productiveSeconds))
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            title: "When you focus"
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 3
+                Repeater {
+                    model: 7
+                    RowLayout {
+                        id: line
+                        required property int index
+                        Layout.fillWidth: true
+                        spacing: 3
+                        Label { Layout.preferredWidth: 32; text: root.weekdays[line.index]; color: Theme.muted; font.pixelSize: Theme.small }
+                        Repeater {
+                            model: heat.cells.filter(cell => cell.weekday === line.index + 1)
+                            Rectangle {
+                                id: cell
+                                required property var modelData
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: 18
+                                radius: 2
+                                color: Theme.raised
+                                Rectangle { anchors.fill: parent; radius: 2; color: Theme.category("Code"); opacity: cell.modelData.productiveSeconds / heat.strongest }
+                                HoverHandler { id: cellHover }
+                                Hint { visible: cellHover.hovered; delay: 100; text: root.weekdays[line.index] + " " + String(cell.modelData.hour).padStart(2, "0") + ":00   " + Format.duration(cell.modelData.productiveSeconds) + " focus" }
+                            }
+                        }
+                    }
+                }
+                Item {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 16
+                    Repeater {
+                        model: [0, 6, 12, 18]
+                        Label {
+                            required property int modelData
+                            x: 35 + (parent.width - 35) * modelData / 24
+                            text: String(modelData).padStart(2, "0") + ":00"
+                            color: Theme.muted
+                            font.pixelSize: Theme.small
+                        }
+                    }
+                }
+            }
+            Item { Layout.fillHeight: true }
+        }
+
+        Card {
+            id: mix
+            readonly property var rows: (root.overview?.categoryBreakdown ?? []).slice(0, 7)
+            readonly property var before: {
+                const map = {}
+                for (const entry of root.overview?.categoryBreakdownPriorPeriod ?? []) map[entry.category] = entry.percent
+                return map
+            }
+            readonly property bool comparable: Object.keys(before).length > 0
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            title: "Categories"
+            hint: comparable ? "Change against the " + root.days + " days before, in points" : ""
+            spacing: 10
+            Repeater {
+                model: mix.rows
+                RowLayout {
+                    id: part
+                    required property var modelData
+                    readonly property int change: modelData.percent - (mix.before[modelData.category] ?? 0)
+                    Layout.fillWidth: true
+                    spacing: 12
+                    Label { Layout.preferredWidth: 120; text: part.modelData.category }
+                    Bar { Layout.fillWidth: true; value: part.modelData.totalSeconds / mix.rows[0].totalSeconds; fill: Theme.category(part.modelData.category) }
+                    Label { visible: mix.comparable; Layout.preferredWidth: 32; horizontalAlignment: Text.AlignRight; text: part.change > 0 ? "+" + part.change : part.change === 0 ? "–" : "−" + -part.change; color: Theme.muted }
+                    Label { Layout.preferredWidth: 60; horizontalAlignment: Text.AlignRight; text: Format.duration(part.modelData.totalSeconds); color: Theme.soft }
+                }
+            }
+            Item { Layout.fillHeight: true }
+        }
+
+        Card {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            title: "Longest focus sessions"
+            spacing: 2
+            Repeater {
+                model: (root.overview?.longestFocusSessions ?? []).slice(0, 6)
+                Rectangle {
+                    id: longest
+                    required property var modelData
+                    Layout.fillWidth: true
+                    implicitHeight: 34
+                    radius: Theme.controlRadius
+                    color: longestHover.hovered ? Theme.raised : "transparent"
+                    HoverHandler { id: longestHover; cursorShape: Qt.PointingHandCursor }
+                    TapHandler { onTapped: { Session.date = longest.modelData.date; Session.activityRequested(longest.modelData.startTime) } }
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 8
+                        anchors.rightMargin: 8
+                        spacing: 10
+                        Rectangle { width: 8; height: 8; radius: 4; color: Theme.category(longest.modelData.category) }
+                        Label { Layout.fillWidth: true; text: longest.modelData.category }
+                        Label { text: Format.shortDate(longest.modelData.date) + ", " + longest.modelData.startTime; color: Theme.muted }
+                        Label { Layout.preferredWidth: 60; horizontalAlignment: Text.AlignRight; text: Format.duration(longest.modelData.durationSeconds); color: Theme.soft }
+                    }
+                }
+            }
+            EmptyState { visible: (root.overview?.longestFocusSessions ?? []).length === 0; title: "No focus sessions" }
+            Item { Layout.fillHeight: true }
+        }
+
+        Card {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            title: "Most time outside focus work"
+            spacing: 0
+            Repeater {
+                model: (root.overview?.topDistractions ?? []).slice(0, 6)
+                ItemRow {
+                    required property var modelData
+                    item: ({ app: modelData.appName, bundleId: modelData.bundleId, category: modelData.category, seconds: modelData.totalSeconds })
+                    showsCategory: true
+                    onActivated: Session.menuRequested(item)
+                }
+            }
+            EmptyState { visible: (root.overview?.topDistractions ?? []).length === 0; title: "Nothing here" }
+            Item { Layout.fillHeight: true }
+        }
+    }
+
+    Card {
+        visible: !root.isEmpty && query.ready
+        Layout.fillWidth: true
+        title: "Summary"
+        Label {
+            Layout.fillWidth: true
+            Layout.maximumWidth: 720
+            wrapMode: Text.WordWrap
+            lineHeight: 1.4
+            color: root.narrative ? Theme.text : Theme.muted
+            text: root.narrative ? [root.narrative.summary, ...[].concat(...["patterns", "wins", "watchouts"].map(key => root.narrative[key] ?? [])).map(line => "•  " + line)].join("\n\n")
+                : "Write a short summary of this period. It sends app names, window titles and totals to Anthropic, and needs an API key on the server."
+        }
+        AppButton {
+            text: root.writing ? "Writing…" : root.narrative ? "Write again" : "Write summary"
+            enabled: !root.writing && Api.online
+            onClicked: {
+                root.writing = true
+                Api.ask("POST", Session.range("/api/insights/narrative", root.from, Session.today), undefined, (ok, answer) => {
+                    root.writing = false
+                    if (ok) root.narrative = answer
+                })
+            }
+        }
+    }
+}

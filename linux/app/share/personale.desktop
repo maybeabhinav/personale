@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Personale
+Comment=See where your time goes
+Exec=personale-app
+Icon=personale
+Terminal=false
+Categories=Utility;Office;
+Keywords=time;tracker;focus;productivity;client;
+StartupWMClass=personale

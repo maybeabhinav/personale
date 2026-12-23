@@ -1,0 +1,93 @@
+import QtQuick
+import QtQuick.Layouts
+
+Page {
+    id: root
+    property string span: "month"
+    readonly property bool wide: width > 860
+    readonly property string from: span === "today" ? Session.today : span === "week" ? Format.addDays(Session.today, -6)
+        : span === "month" ? Session.today.slice(0, 8) + "01" : Session.lastMonth().from
+    readonly property var report: reportQuery.data
+    readonly property alias list: work
+    readonly property var groups: {
+        const words = filter.text.trim().toLowerCase()
+        const map = {}
+        for (const rule of Session.clientRules)
+            if ((rule.client + " " + rule.keyword).toLowerCase().includes(words)) map[rule.client] = [...(map[rule.client] ?? []), rule]
+        return Object.entries(map).map(([client, rules]) => ({ client, rules })).sort((a, b) => a.client.localeCompare(b.client))
+    }
+
+    function focusFilter() { filter.forceActiveFocus() }
+
+    function copy() {
+        const lines = report.clients.map(entry => [entry.client, entry.project ?? "", (entry.seconds / 3600).toFixed(2)].join("\t"))
+        Desktop.copy(["Client\tProject\tHours", ...lines].join("\n"))
+        Session.toast("Copied " + Format.plural(lines.length, "client", "clients") + " as a table", undefined)
+    }
+
+    Query { id: reportQuery; path: Session.range("/api/clients/report", root.from, Session.today, { unmatchedLimit: 200 }) }
+
+    PageHeader {
+        title: "Clients"
+        detail: root.wide && root.report?.totalSeconds ? Format.percent(root.report.totalSeconds - root.report.unmatchedSeconds, root.report.totalSeconds) + " of " + Format.duration(root.report.totalSeconds) + " has a client" : ""
+        AppButton { visible: (root.report?.clients ?? []).length > 0; text: "Copy table"; quiet: true; onClicked: root.copy() }
+        Segmented {
+            options: [{ label: "Today", value: "today" }, { label: "7 days", value: "week" }, { label: "This month", value: "month" }, { label: "30 days", value: "days" }]
+            value: root.span
+            onPicked: value => root.span = value
+        }
+    }
+
+    GridLayout {
+        Layout.fillWidth: true
+        columns: root.wide ? 2 : 1
+        columnSpacing: Theme.gap
+        rowSpacing: Theme.gap
+        uniformCellWidths: true
+        ClientBars { Layout.fillWidth: true; Layout.alignment: Qt.AlignTop; report: root.report }
+        WorkList { id: work; Layout.fillWidth: true; Layout.alignment: Qt.AlignTop; report: root.report; limit: 10 }
+    }
+
+    Card {
+        Layout.fillWidth: true
+        title: "Rules"
+        hint: Session.clientRules.length || ""
+        spacing: 14
+        actions: [
+            Field { id: filter; glyph: "search"; placeholderText: "Filter"; implicitWidth: 180; implicitHeight: 28; Accessible.name: "Filter rules" },
+            AppButton { text: "Add rule"; glyph: "plus"; implicitHeight: 28; onClicked: Session.assignRequested({ app: "", detail: "" }) }
+        ]
+        Repeater {
+            model: root.groups
+            RowLayout {
+                id: group
+                required property var modelData
+                Layout.fillWidth: true
+                spacing: 12
+                Rectangle { Layout.alignment: Qt.AlignTop; Layout.topMargin: 9; width: 8; height: 8; radius: 4; color: Session.clientColor(group.modelData.client) }
+                Label { Layout.alignment: Qt.AlignTop; Layout.topMargin: 5; Layout.preferredWidth: 150; text: group.modelData.client; font.weight: Font.Medium }
+                Flow {
+                    Layout.fillWidth: true
+                    spacing: 6
+                    Repeater {
+                        model: group.modelData.rules
+                        AppButton {
+                            required property var modelData
+                            implicitHeight: 26
+                            font.pixelSize: Theme.small
+                            glyph: hovered || visualFocus ? "trash-2" : "tag"
+                            hint: "Remove this rule"
+                            text: modelData.keyword + (modelData.project ? " → " + modelData.project : "") + (modelData.app ? " in " + modelData.app : "")
+                            onClicked: Session.deleteRule(modelData)
+                        }
+                    }
+                }
+            }
+        }
+        EmptyState {
+            visible: Session.hasNoRules || (filter.text && root.groups.length === 0)
+            title: filter.text ? "No match" : "No rules yet"
+            detail: filter.text ? "" : "A rule says: when a title or address contains these words, the time belongs to this client."
+        }
+    }
+}
