@@ -28,19 +28,22 @@ public class StatsService {
     private final SessionMergeService mergeService;
     private final DomainTimeService domainTimeService;
     private final ClosedDayCache closedDays;
+    private final ActivityTimeService activities;
 
     public StatsService(AppSessionRepository sessionRepo,
                         BrowserEventRepository browserEventRepo,
                         CategoryResolver categoryResolver,
                         SessionMergeService mergeService,
                         DomainTimeService domainTimeService,
-                        ClosedDayCache closedDays) {
+                        ClosedDayCache closedDays,
+                        ActivityTimeService activities) {
         this.sessionRepo = sessionRepo;
         this.browserEventRepo = browserEventRepo;
         this.categoryResolver = categoryResolver;
         this.mergeService = mergeService;
         this.domainTimeService = domainTimeService;
         this.closedDays = closedDays;
+        this.activities = activities;
     }
 
     // ── Day context ──
@@ -522,24 +525,14 @@ public class StatsService {
     }
 
     private RangeDayBreakdown loadRangeDay(LocalDate date, ZoneId zone, Instant now, int dayStartHour) {
-        DayContext ctx = loadDay(date, zone, dayStartHour);
-
         Map<String, Long> timeByCategory = new LinkedHashMap<>();
-        for (AppSession session : ctx.sessions()) {
-            if (isIdle(session)) continue;
-            Instant effStart = SessionMergeService.effectiveStart(session, ctx.startOfDay());
-            Instant effEnd = SessionMergeService.effectiveEnd(session, ctx.endOfDay(), now);
-            long seconds = Math.max(0, Duration.between(effStart, effEnd).getSeconds());
-            if (seconds == 0) continue;
-            timeByCategory.merge(
-                categoryResolver.categoryForBundle(session.getBundleId()),
-                seconds, Long::sum);
-        }
+        activities.millis(date, date, zone, now, dayStartHour).forEach((activity, ms) ->
+            timeByCategory.merge(activities.categoryOf(activity), ms, Long::sum));
 
-        long dayTotal = timeByCategory.values().stream().mapToLong(Long::longValue).sum();
+        long dayTotal = timeByCategory.values().stream().mapToLong(Long::longValue).sum() / 1000;
         List<RangeDayBreakdown.CategorySeconds> cats = timeByCategory.entrySet().stream()
             .sorted(Map.Entry.<String, Long>comparingByValue().reversed())
-            .map(e -> new RangeDayBreakdown.CategorySeconds(e.getKey(), e.getValue()))
+            .map(e -> new RangeDayBreakdown.CategorySeconds(e.getKey(), e.getValue() / 1000))
             .toList();
 
         return new RangeDayBreakdown(date.toString(), dayTotal, cats);

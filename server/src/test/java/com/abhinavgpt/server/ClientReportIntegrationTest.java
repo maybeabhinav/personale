@@ -6,6 +6,7 @@ import com.abhinavgpt.server.repository.CategoryMappingRepository;
 import com.abhinavgpt.server.repository.ClientRuleRepository;
 import com.abhinavgpt.server.repository.TitleEventRepository;
 import com.abhinavgpt.server.repository.TrackingRuleRepository;
+import com.abhinavgpt.server.service.SessionReviewService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -130,6 +131,34 @@ class ClientReportIntegrationTest {
         mockMvc.perform(get("/api/stats/range").param("from", "2026-03-07").param("to", "2026-03-07"))
             .andExpect(jsonPath("$.days[0].categories[0].category").value("Writing"));
         appCategories.findByBundleId("unknown-app").ifPresent(appCategories::delete);
+    }
+
+    @Test
+    void aWebsiteCountsForItsOwnCategoryOnEveryPage() throws Exception {
+        open("firefox", "Pull request", at(10, 0));
+        page("github.com", "Pull request", at(10, 0));
+        page("unknown.example", "Something", at(10, 40));
+        close(at(11, 0));
+        String day = "?from=2026-03-07&to=2026-03-07";
+        mockMvc.perform(get("/api/clients/apps" + day))
+            .andExpect(jsonPath("$[?(@.domain == 'github.com' && @.category == 'Code')].seconds").value(2400));
+        mockMvc.perform(get("/api/stats/range" + day))
+            .andExpect(jsonPath("$.days[0].categories[?(@.category == 'Code')].seconds").value(2400))
+            .andExpect(jsonPath("$.days[0].categories[?(@.category == 'Browsing')].seconds").value(1200));
+        mockMvc.perform(get("/api/insights/overview" + day))
+            .andExpect(jsonPath("$.categoryBreakdown[?(@.category == 'Code')].totalSeconds").value(2400))
+            .andExpect(jsonPath("$.totalProductiveSeconds").value(2400))
+            .andExpect(jsonPath("$.topDistractions[0].domain").value("unknown.example"));
+    }
+
+    @Test
+    void aTitleSavedWithTheKeyOfAShorterSessionIsKept() throws Exception {
+        open("dev.zed.Zed", "cart.ts", at(10, 0));
+        close(at(11, 0));
+        String earlier = SessionReviewService.blockKey(LocalDate.of(2026, 3, 7), "10:00", "10:58", "Code");
+        mockMvc.perform(put("/api/reviews/" + earlier + "?date=2026-03-07").contentType(MediaType.APPLICATION_JSON)
+            .content("{\"title\":\"Cart fix\"}")).andExpect(status().isOk());
+        mockMvc.perform(get("/api/reviews?date=2026-03-07")).andExpect(jsonPath("$[0].title").value("Cart fix"));
     }
 
     @Test

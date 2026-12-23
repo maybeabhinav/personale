@@ -1,6 +1,5 @@
 package com.abhinavgpt.server.service;
 
-import com.abhinavgpt.server.domain.MergedBlock;
 import com.abhinavgpt.server.dto.CategoryBreakdownEntry;
 import com.abhinavgpt.server.dto.InsightsOverviewResponse;
 import com.abhinavgpt.server.dto.InsightsOverviewResponse.*;
@@ -23,10 +22,8 @@ import java.util.*;
  * cuts computed in-memory — keeps a 30d range under one DB roundtrip per
  * call and lets us reuse `SessionMergeService` for the focus-block math.
  *
- * Productive vs distraction is decided by `CategoryThreshold.focus`. Browser
- * sessions are bucketed by their bundle category here (i.e., everything
- * branded "Browsing"). Per-domain re-categorization lives in
- * `SessionMergeService` and is used only for the "longest focus blocks" card.
+ * Productive vs distraction is decided by `CategoryThreshold.focus`. Categories
+ * come from `ActivityTimeService`, so a website counts for its own category.
  */
 @Service
 public class InsightsService {
@@ -41,20 +38,20 @@ public class InsightsService {
 
     private final AppSessionRepository sessionRepo;
     private final BrowserEventRepository browserEventRepo;
-    private final CategoryResolver categoryResolver;
+    private final ActivityTimeService activities;
     private final CategoryThresholdRepository thresholdRepo;
     private final SessionMergeService mergeService;
     private final ClosedDayCache closedDays;
 
     public InsightsService(AppSessionRepository sessionRepo,
                            BrowserEventRepository browserEventRepo,
-                           CategoryResolver categoryResolver,
+                           ActivityTimeService activities,
                            CategoryThresholdRepository thresholdRepo,
                            SessionMergeService mergeService,
                            ClosedDayCache closedDays) {
         this.sessionRepo = sessionRepo;
         this.browserEventRepo = browserEventRepo;
-        this.categoryResolver = categoryResolver;
+        this.activities = activities;
         this.thresholdRepo = thresholdRepo;
         this.mergeService = mergeService;
         this.closedDays = closedDays;
@@ -109,11 +106,13 @@ public class InsightsService {
             longest, categoryBreakdown(days), categoryBreakdown(before), streaks(trend));
     }
 
+    private record HourSlot(int weekday, int hour, String category) {}
+
     private record HourSlice(int weekday, int hour, String category, long seconds) {}
 
-    private record AppTotal(String appName, String bundleId, String category, long seconds, int sessionCount) {
+    private record AppTotal(String appName, String bundleId, String domain, String category, long millis, int sessionCount) {
         AppTotal plus(AppTotal other) {
-            return new AppTotal(appName, bundleId, category, seconds + other.seconds, sessionCount + other.sessionCount);
+            return new AppTotal(appName, bundleId, domain, category, millis + other.millis, sessionCount + other.sessionCount);
         }
     }
 
@@ -136,52 +135,55 @@ public class InsightsService {
             .sorted(Comparator.comparing(AppSession::getStartedAt)).toList();
         List<BrowserEvent> pages = browserEventRepo.findByTimestampBetween(start, end);
 
-        long total = 0;
         int switches = 0;
         int sessionCount = 0;
         String previous = null;
-        Map<String, Long> categories = new LinkedHashMap<>();
-        List<HourSlice> slices = new ArrayList<>();
-        Map<String, AppTotal> apps = new LinkedHashMap<>();
         for (AppSession session : sessions) {
             if ("idle".equals(session.getKind())) continue;
-            Instant from = SessionMergeService.effectiveStart(session, start);
-            Instant to = SessionMergeService.effectiveEnd(session, end, now);
-            long seconds = Duration.between(from, to).getSeconds();
-            if (seconds <= 0) continue;
-            String bundle = session.getBundleId();
-            String category = categoryResolver.categoryForBundle(bundle);
-            total += seconds;
+            if (!SessionMergeService.effectiveStart(session, start).isBefore(SessionMergeService.effectiveEnd(session, end, now))) continue;
             sessionCount++;
-            categories.merge(category, seconds, Long::sum);
-            apps.merge(bundle != null ? bundle : session.getAppName(),
-                new AppTotal(session.getAppName(), bundle, category, seconds, 1), AppTotal::plus);
-            slices.addAll(hourSlices(from, to, zone, category));
-            if (bundle != null) {
-                if (previous != null && !previous.equals(bundle)) switches++;
-                previous = bundle;
-            }
+            if (session.getBundleId() == null) continue;
+            if (previous != null && !previous.equals(session.getBundleId())) switches++;
+            previous = session.getBundleId();
         }
+
+        long total = 0;
+        Map<String, Long> categories = new LinkedHashMap<>();
+        Map<HourSlot, Long> slots = new LinkedHashMap<>();
+        Map<String, AppTotal> apps = new LinkedHashMap<>();
+        for (ActivityTimeService.Span span : activities.spans(date, zone, now, dayStartHour)) {
+            ActivityTimeService.Activity activity = span.activity();
+            String category = activities.categoryOf(activity);
+            String name = activity.domain() != null ? activity.domain() : activity.appName();
+            long millis = Duration.between(span.from(), span.to()).toMillis();
+            total += millis;
+            categories.merge(category, millis, Long::sum);
+            apps.merge(activity.domain() != null || activity.bundleId() == null ? name : activity.bundleId(),
+                new AppTotal(name, activity.bundleId(), activity.domain(), category, millis, 1), AppTotal::plus);
+            addHours(slots, span.from(), span.to(), zone, category);
+        }
+        categories.replaceAll((category, millis) -> millis / 1000);
+        List<HourSlice> slices = slots.entrySet().stream()
+            .map(e -> new HourSlice(e.getKey().weekday(), e.getKey().hour(), e.getKey().category(), e.getValue() / 1000))
+            .toList();
 
         DateTimeFormatter time = DateTimeFormatter.ofPattern("HH:mm").withZone(zone);
         List<LongestFocusEntry> blocks = mergeService.buildMergedBlocks(sessions, start, end, now, pages).stream()
             .map(block -> new LongestFocusEntry(date.toString(), time.format(block.start()), time.format(block.end()),
                 block.seconds(), block.category(), block.label()))
             .toList();
-        return new Day(date, total, switches, sessionCount, categories, slices, apps, blocks);
+        return new Day(date, total / 1000, switches, sessionCount, categories, slices, apps, blocks);
     }
 
-    private static List<HourSlice> hourSlices(Instant from, Instant to, ZoneId zone, String category) {
-        List<HourSlice> slices = new ArrayList<>();
+    private static void addHours(Map<HourSlot, Long> slots, Instant from, Instant to, ZoneId zone, String category) {
         for (Instant at = from; at.isBefore(to); ) {
             ZonedDateTime local = at.atZone(zone);
             Instant nextHour = local.truncatedTo(ChronoUnit.HOURS).plusHours(1).toInstant();
             Instant end = nextHour.isBefore(to) ? nextHour : to;
-            slices.add(new HourSlice(local.getDayOfWeek().getValue() - 1, local.getHour(), category,
-                Duration.between(at, end).getSeconds()));
+            slots.merge(new HourSlot(local.getDayOfWeek().getValue() - 1, local.getHour(), category),
+                Duration.between(at, end).toMillis(), Long::sum);
             at = end;
         }
-        return slices;
     }
 
     private static List<DayOfWeekStat> dayOfWeek(LocalDate from, List<DailyTrendPoint> trend) {
@@ -207,9 +209,9 @@ public class InsightsService {
         days.forEach(day -> day.apps().forEach((key, app) -> apps.merge(key, app, AppTotal::plus)));
         return apps.values().stream()
             .filter(app -> !productive.contains(app.category()))
-            .sorted(Comparator.comparingLong(AppTotal::seconds).reversed())
+            .sorted(Comparator.comparingLong(AppTotal::millis).reversed())
             .limit(10)
-            .map(app -> new DistractionEntry(app.appName(), app.bundleId(), app.category(), app.seconds(), app.sessionCount()))
+            .map(app -> new DistractionEntry(app.appName(), app.bundleId(), app.domain(), app.category(), app.millis() / 1000, app.sessionCount()))
             .toList();
     }
 

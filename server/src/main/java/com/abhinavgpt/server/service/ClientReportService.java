@@ -33,16 +33,14 @@ public class ClientReportService {
 
     private record Unmatched(String app, String bundleId, String domain, String detail) {}
 
-    private record App(String name, String bundleId, String domain) {}
+    private record App(String name, String bundleId, String domain, String category) {}
 
     private final ActivityTimeService activities;
     private final ClientRuleRepository rules;
-    private final CategoryResolver categories;
 
-    public ClientReportService(ActivityTimeService activities, ClientRuleRepository rules, CategoryResolver categories) {
+    public ClientReportService(ActivityTimeService activities, ClientRuleRepository rules) {
         this.activities = activities;
         this.rules = rules;
-        this.categories = categories;
     }
 
     public ClientReportResponse report(LocalDate from, LocalDate to, ZoneId zone, Instant now,
@@ -73,13 +71,11 @@ public class ClientReportService {
     public List<AppUsageEntry> apps(LocalDate from, LocalDate to, ZoneId zone, Instant now, int dayStartHour) {
         Map<App, Long> millis = new HashMap<>();
         activities.millis(from, to, zone, now, dayStartHour).forEach((activity, ms) ->
-            millis.merge(new App(activity.appName(), activity.bundleId(), activity.domain()), ms, Long::sum));
+            millis.merge(new App(activity.appName(), activity.bundleId(), activity.domain(), activities.categoryOf(activity)),
+                ms, Long::sum));
         return largestFirst(millis)
             .map(e -> new AppUsageEntry(e.getKey().name(), e.getKey().bundleId(), e.getKey().domain(),
-                e.getKey().domain() != null
-                    ? categories.categoryForDomain(e.getKey().domain())
-                    : categories.categoryForBundle(e.getKey().bundleId()),
-                e.getValue() / 1000))
+                e.getKey().category(), e.getValue() / 1000))
             .toList();
     }
 
