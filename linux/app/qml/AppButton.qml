@@ -8,10 +8,11 @@ T.Button {
     property bool quiet: false
     property bool danger: false
     property string hint
+    readonly property int iconSpace: glyph === "" ? 0 : text === "" ? 15 : 21
     readonly property color ink: primary ? Theme.primaryInk : danger ? Theme.destructive : quiet && !hovered ? Theme.soft : Theme.text
 
     implicitHeight: Theme.controlHeight
-    implicitWidth: Math.max(implicitHeight, row.implicitWidth + leftPadding + rightPadding)
+    implicitWidth: Math.max(implicitHeight, iconSpace + Math.ceil(label.implicitWidth) + leftPadding + rightPadding)
     leftPadding: text ? 12 : 0
     rightPadding: text ? 12 : 0
     opacity: enabled ? 1 : 0.5
@@ -35,9 +36,10 @@ T.Button {
                 anchors.verticalCenter: parent.verticalCenter
             }
             Label {
+                id: label
                 visible: text !== ""
                 text: button.text
-                width: Math.min(implicitWidth, button.width - button.leftPadding - button.rightPadding - (button.glyph ? 21 : 0))
+                width: Math.min(Math.ceil(implicitWidth), button.width - button.leftPadding - button.rightPadding - button.iconSpace)
                 color: button.ink
                 font.pixelSize: button.font.pixelSize
                 font.weight: Font.Medium

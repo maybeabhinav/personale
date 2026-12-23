@@ -698,6 +698,26 @@ private slots:
         QTRY_VERIFY(!evaluate("breakDialog.visible").toBool());
     }
 
+    void buttonsShowTheirWholeText() {
+        for (const char *page : {"today", "clients", "focus", "settings"}) {
+            QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, page));
+            QTRY_COMPARE(m_window->property("page").toString(), page);
+            QTest::qWait(100);
+            const QString cut = evaluate(R"((() => {
+                const cut = []
+                const walk = item => {
+                    if (!item.visible) return
+                    if (item.iconSpace !== undefined && item.width + 1 < item.implicitWidth) cut.push(item.text)
+                    if (item.truncated && item.parent?.parent?.parent?.iconSpace !== undefined) cut.push(item.text)
+                    for (const child of item.children) walk(child)
+                }
+                walk(contentItem)
+                return cut.join('|')
+            })())").toString();
+            QCOMPARE(cut, "");
+        }
+    }
+
     void undoReachesBackPastTheLastMessage() {
         evaluate("Session.ignoreApp({ app: 'a', bundleId: 'a' }, true)");
         evaluate("Session.ignoreApp({ app: 'b', bundleId: 'b' }, true)");
