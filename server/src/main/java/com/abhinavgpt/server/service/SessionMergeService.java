@@ -4,8 +4,6 @@ import com.abhinavgpt.server.domain.AppUsage;
 import com.abhinavgpt.server.domain.MergedBlock;
 import com.abhinavgpt.server.entity.AppSession;
 import com.abhinavgpt.server.entity.BrowserEvent;
-import com.abhinavgpt.server.repository.AppSessionRepository;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.time.Duration;
@@ -34,20 +32,11 @@ public class SessionMergeService {
 
     private final CategoryResolver categoryResolver;
     private final DomainTimeService domainTimeService;
-    private final AppSessionRepository sessionRepository;
-
-    @Autowired
-    public SessionMergeService(CategoryResolver categoryResolver,
-                               DomainTimeService domainTimeService,
-                               AppSessionRepository sessionRepository) {
-        this.categoryResolver = categoryResolver;
-        this.domainTimeService = domainTimeService;
-        this.sessionRepository = sessionRepository;
-    }
 
     public SessionMergeService(CategoryResolver categoryResolver,
                                DomainTimeService domainTimeService) {
-        this(categoryResolver, domainTimeService, null);
+        this.categoryResolver = categoryResolver;
+        this.domainTimeService = domainTimeService;
     }
 
     public List<MergedBlock> buildMergedBlocks(List<AppSession> sessions,
@@ -223,15 +212,8 @@ public class SessionMergeService {
                                                  Instant startOfDay,
                                                  Instant endOfDay,
                                                  Instant now) {
-        List<AppSession> idleRows = new ArrayList<>();
-        sessions.stream().filter(SessionMergeService::isIdle).forEach(idleRows::add);
-        if (sessionRepository != null) {
-            List<AppSession> repositoryRows = sessionRepository.findIdleSessionsOverlapping(startOfDay, endOfDay);
-            if (repositoryRows != null) {
-                idleRows.addAll(repositoryRows);
-            }
-        }
-        return idleRows.stream()
+        return sessions.stream()
+            .filter(SessionMergeService::isIdle)
             .map(s -> new IdleInterval(effectiveStart(s, startOfDay), effectiveEnd(s, endOfDay, now)))
             .filter(i -> Duration.between(i.start(), i.end()).getSeconds() > 0)
             .toList();

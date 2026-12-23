@@ -1,0 +1,90 @@
+package com.abhinavgpt.server.service;
+
+import com.abhinavgpt.server.entity.AppSession;
+import com.abhinavgpt.server.entity.BrowserEvent;
+import com.abhinavgpt.server.entity.CategoryMapping;
+import com.abhinavgpt.server.entity.CategoryThreshold;
+import com.abhinavgpt.server.entity.DomainCategoryMapping;
+import com.abhinavgpt.server.entity.TitleEvent;
+import com.abhinavgpt.server.entity.TrackingRule;
+import org.springframework.core.annotation.Order;
+import org.springframework.data.relational.core.mapping.event.AfterDeleteEvent;
+import org.springframework.data.relational.core.mapping.event.AfterSaveEvent;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.event.TransactionalEventListener;
+
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Supplier;
+
+@Component
+public class ClosedDayCache {
+
+    private static final int MAX_ENTRIES = 4_000;
+    private static final Set<Class<?>> TIMED = Set.of(AppSession.class, BrowserEvent.class, TitleEvent.class);
+    private static final Set<Class<?>> CATEGORY_SETTINGS = Set.of(
+        CategoryMapping.class, DomainCategoryMapping.class, CategoryThreshold.class, TrackingRule.class);
+
+    private record Key(String kind, LocalDate date, ZoneId zone, int dayStartHour) {
+        Instant end() {
+            return date.plusDays(1).atStartOfDay(zone).plusHours(dayStartHour).toInstant();
+        }
+    }
+
+    private final Map<Key, Object> results = new ConcurrentHashMap<>();
+    private final AtomicLong version = new AtomicLong();
+
+    @SuppressWarnings("unchecked")
+    public <T> T get(String kind, LocalDate date, ZoneId zone, int dayStartHour, Instant now, Supplier<T> compute) {
+        Key key = new Key(kind, date, zone, dayStartHour);
+        if (now.isBefore(key.end())) return compute.get();
+        Object known = results.get(key);
+        if (known != null) return (T) known;
+        long before = version.get();
+        T result = compute.get();
+        if (results.size() >= MAX_ENTRIES) results.clear();
+        results.put(key, result);
+        if (version.get() != before) results.remove(key, result);
+        return result;
+    }
+
+    @Order(2)
+    @TransactionalEventListener(fallbackExecution = true)
+    public void forgetAfterSave(AfterSaveEvent<?> event) {
+        if (TIMED.contains(event.getType())) {
+            forgetDaysAfter(startOf(event.getEntity()));
+        } else if (CATEGORY_SETTINGS.contains(event.getType())) {
+            forgetAll();
+        }
+    }
+
+    @Order(2)
+    @TransactionalEventListener(fallbackExecution = true)
+    public void forgetAfterDelete(AfterDeleteEvent<?> event) {
+        if (TIMED.contains(event.getType()) || CATEGORY_SETTINGS.contains(event.getType())) forgetAll();
+    }
+
+    private void forgetDaysAfter(Instant start) {
+        version.incrementAndGet();
+        results.keySet().removeIf(key -> key.end().isAfter(start));
+    }
+
+    private void forgetAll() {
+        version.incrementAndGet();
+        results.clear();
+    }
+
+    private static Instant startOf(Object entity) {
+        return switch (entity) {
+            case AppSession session -> session.getStartedAt();
+            case BrowserEvent page -> page.getTimestamp();
+            case TitleEvent title -> title.timestamp();
+            default -> Instant.MIN;
+        };
+    }
+}

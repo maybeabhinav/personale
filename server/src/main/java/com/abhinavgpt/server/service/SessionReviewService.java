@@ -40,12 +40,17 @@ public class SessionReviewService {
                                                    String statusFilter) {
         List<FocusSessionEntry> blocks = statsService.getFocusSessions(date, zone, now, dayStartHour);
         Map<String, SessionReview> stored = new java.util.HashMap<>();
-        repo.findByBlockDate(date).forEach(r -> stored.put(r.getBlockKey(), r));
+        Map<String, SessionReview> grown = new java.util.HashMap<>();
+        for (SessionReview r : repo.findByBlockDate(date)) {
+            stored.put(r.getBlockKey(), r);
+            grown.merge(r.getStartTime() + r.getCategory(), r,
+                (a, b) -> a.getUpdatedAt().isAfter(b.getUpdatedAt()) ? a : b);
+        }
 
         List<SessionReviewResponse> out = new ArrayList<>();
         for (FocusSessionEntry block : blocks) {
             String key = blockKey(date, block.startTime(), block.endTime(), block.name());
-            SessionReview stored_ = stored.get(key);
+            SessionReview stored_ = stored.getOrDefault(key, grown.get(block.startTime() + block.name()));
             String status = stored_ != null ? stored_.getStatus() : "pending";
             if (statusFilter != null && !statusFilter.equalsIgnoreCase("all")
                 && !statusFilter.equalsIgnoreCase(status)) continue;

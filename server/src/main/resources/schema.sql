@@ -18,6 +18,7 @@ ALTER TABLE app_sessions ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'ac
 CREATE UNIQUE INDEX IF NOT EXISTS idx_single_active ON app_sessions ((true)) WHERE (ended_at IS NULL);
 CREATE INDEX IF NOT EXISTS idx_sessions_active ON app_sessions (started_at) WHERE (ended_at IS NULL);
 CREATE INDEX IF NOT EXISTS idx_sessions_range ON app_sessions (started_at, ended_at);
+CREATE INDEX IF NOT EXISTS idx_sessions_ended ON app_sessions (ended_at, started_at) WHERE (ended_at IS NOT NULL);
 
 -- Category mapping: bundle_id → category for time breakdown
 CREATE TABLE IF NOT EXISTS category_mappings (
@@ -116,6 +117,26 @@ INSERT INTO category_mappings (bundle_id, category) VALUES
     ('vivaldi-stable',                    'Browsing'),
     ('librewolf',                         'Browsing'),
     ('zen',                               'Browsing'),
+    ('Mullvad Browser',                   'Browsing'),
+    ('dev.zed.Zed',                       'Code'),
+    ('cursor',                            'Code'),
+    ('codium',                            'Code'),
+    ('jetbrains-idea',                    'Code'),
+    ('org.wezfurlong.wezterm',            'Code'),
+    ('TelegramDesktop',                   'Communication'),
+    ('signal',                            'Communication'),
+    ('org.mozilla.Thunderbird',           'Email'),
+    ('thunderbird',                       'Email'),
+    ('obsidian',                          'Writing'),
+    ('libreoffice-writer',                'Writing'),
+    ('figma-linux',                       'Design'),
+    ('org.inkscape.Inkscape',             'Design'),
+    ('gimp',                              'Design'),
+    ('spotify',                           'Media'),
+    ('mpv',                               'Media'),
+    ('vlc',                               'Media'),
+    ('org.gnome.Evince',                  'Reading'),
+    ('org.gnome.Nautilus',                'Utilities'),
     ('firefox',                           'Browsing'),
     ('Slack',                             'Communication'),
     ('discord',                           'Communication'),

@@ -59,7 +59,10 @@ done
 
 echo "Starting Personale backend on port 8696..."
 if [[ "$(uname -s)" == Linux ]]; then
-    ./gradlew --no-daemon -q bootJar
-    exec java -Xmx256m -jar build/libs/server-0.0.1-SNAPSHOT.jar
+    jar=build/libs/server-0.0.1-SNAPSHOT.jar
+    if [[ ! -f "$jar" || -n "$(find src/main build.gradle settings.gradle -newer "$jar" -print -quit)" ]]; then
+        ./gradlew --no-daemon -q bootJar
+    fi
+    exec java -Xmx256m -XX:+UseSerialGC -jar "$jar"
 fi
 exec ./gradlew --no-daemon bootRun

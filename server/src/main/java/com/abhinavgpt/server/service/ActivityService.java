@@ -7,7 +7,6 @@ import com.abhinavgpt.server.entity.CategoryThreshold;
 import com.abhinavgpt.server.repository.AppSessionRepository;
 import com.abhinavgpt.server.repository.CategoryThresholdRepository;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -53,14 +52,9 @@ public class ActivityService {
         this.statsService = statsService;
     }
 
-    /**
-     * Live activity snapshot. `findActiveSession()` uses FOR UPDATE, so this
-     * must run in a transaction.
-     */
-    @Transactional
     public CurrentActivityResponse getCurrentActivity(ZoneId zone, Instant now,
                                                       int dayStartHour, int targetHours) {
-        Optional<AppSession> active = sessionRepo.findActiveSession();
+        Optional<AppSession> active = sessionRepo.readActiveSession();
         int contextSwitchesLastHour =
             (int) sessionRepo.countSessionsStartedSince(now.minus(Duration.ofHours(1)));
         double dailyTargetPct = computeDailyTargetPct(zone, now, dayStartHour, targetHours);

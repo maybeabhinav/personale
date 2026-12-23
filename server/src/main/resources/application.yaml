@@ -5,6 +5,9 @@ spring:
     url: jdbc:postgresql://localhost:${PERSONALE_DB_PORT:5432}/personale
     username: ${DB_USERNAME:personale}
     password: ${DB_PASSWORD:personale}
+    hikari:
+      maximum-pool-size: 5
+      minimum-idle: 1
   sql:
     init:
       mode: always

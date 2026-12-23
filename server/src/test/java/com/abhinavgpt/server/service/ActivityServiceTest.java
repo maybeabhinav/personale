@@ -55,7 +55,7 @@ class ActivityServiceTest {
 
     @Test
     void noActiveSession_lastEndedOver5MinAgo_isAway() {
-        when(sessionRepo.findActiveSession()).thenReturn(Optional.empty());
+        when(sessionRepo.readActiveSession()).thenReturn(Optional.empty());
         when(sessionRepo.countSessionsStartedSince(any())).thenReturn(0L);
         // last session ended 10 min before now (> 5 min) → away
         when(sessionRepo.findMostRecentEndedAt())
@@ -71,7 +71,7 @@ class ActivityServiceTest {
 
     @Test
     void noActiveSession_lastEndedRecently_isIdle() {
-        when(sessionRepo.findActiveSession()).thenReturn(Optional.empty());
+        when(sessionRepo.readActiveSession()).thenReturn(Optional.empty());
         when(sessionRepo.countSessionsStartedSince(any())).thenReturn(0L);
         // ended 2 min ago (<= 5 min) → idle
         when(sessionRepo.findMostRecentEndedAt())
@@ -84,7 +84,7 @@ class ActivityServiceTest {
 
     @Test
     void noActiveSession_noSessionsAtAll_isIdle() {
-        when(sessionRepo.findActiveSession()).thenReturn(Optional.empty());
+        when(sessionRepo.readActiveSession()).thenReturn(Optional.empty());
         when(sessionRepo.countSessionsStartedSince(any())).thenReturn(0L);
         when(sessionRepo.findMostRecentEndedAt()).thenReturn(Optional.empty());
 
@@ -98,7 +98,7 @@ class ActivityServiceTest {
     @Test
     void activeSession_under15Min_isIdle() {
         AppSession s = active("Ghostty", "com.mitchellh.ghostty", NOW.minusSeconds(10 * 60));
-        when(sessionRepo.findActiveSession()).thenReturn(Optional.of(s));
+        when(sessionRepo.readActiveSession()).thenReturn(Optional.of(s));
         when(sessionRepo.countSessionsStartedSince(any())).thenReturn(3L);
         when(categoryResolver.categoryForBundle("com.mitchellh.ghostty")).thenReturn("Code");
 
@@ -114,7 +114,7 @@ class ActivityServiceTest {
     @Test
     void activeSession_atLeast15Min_isFocused() {
         AppSession s = active("Ghostty", "com.mitchellh.ghostty", NOW.minusSeconds(47 * 60));
-        when(sessionRepo.findActiveSession()).thenReturn(Optional.of(s));
+        when(sessionRepo.readActiveSession()).thenReturn(Optional.of(s));
         when(sessionRepo.countSessionsStartedSince(any())).thenReturn(4L);
         when(categoryResolver.categoryForBundle("com.mitchellh.ghostty")).thenReturn("Code");
 
@@ -127,7 +127,7 @@ class ActivityServiceTest {
     @Test
     void activeSession_exactly15Min_isFocused() {
         AppSession s = active("Ghostty", "com.mitchellh.ghostty", NOW.minusSeconds(15 * 60));
-        when(sessionRepo.findActiveSession()).thenReturn(Optional.of(s));
+        when(sessionRepo.readActiveSession()).thenReturn(Optional.of(s));
         when(sessionRepo.countSessionsStartedSince(any())).thenReturn(2L);
         when(categoryResolver.categoryForBundle(any())).thenReturn("Code");
 
@@ -140,7 +140,7 @@ class ActivityServiceTest {
     void activeSession_highContextSwitches_isScattered() {
         // 60 min in, but 12 switches in last hour → scattered beats focused
         AppSession s = active("Slack", "com.tinyspeck.slackmacgap", NOW.minusSeconds(60 * 60));
-        when(sessionRepo.findActiveSession()).thenReturn(Optional.of(s));
+        when(sessionRepo.readActiveSession()).thenReturn(Optional.of(s));
         when(sessionRepo.countSessionsStartedSince(any())).thenReturn(12L);
         when(categoryResolver.categoryForBundle(any())).thenReturn("Communication");
 
@@ -154,7 +154,7 @@ class ActivityServiceTest {
     void activeSession_breakCategory_isBreak() {
         // Break wins even with many switches and long duration
         AppSession s = active("Music", "com.apple.Music", NOW.minusSeconds(30 * 60));
-        when(sessionRepo.findActiveSession()).thenReturn(Optional.of(s));
+        when(sessionRepo.readActiveSession()).thenReturn(Optional.of(s));
         when(sessionRepo.countSessionsStartedSince(any())).thenReturn(15L);
         when(categoryResolver.categoryForBundle(any())).thenReturn("Break");
         // Break category configured as not-work-hours
@@ -173,7 +173,7 @@ class ActivityServiceTest {
     void breakCategoryButWorkHoursTrue_notTreatedAsBreak() {
         // A category literally named "Break" but flagged workHours=true is NOT break-like.
         AppSession s = active("Whatever", "com.x.break", NOW.minusSeconds(40 * 60));
-        when(sessionRepo.findActiveSession()).thenReturn(Optional.of(s));
+        when(sessionRepo.readActiveSession()).thenReturn(Optional.of(s));
         when(sessionRepo.countSessionsStartedSince(any())).thenReturn(1L);
         when(categoryResolver.categoryForBundle(any())).thenReturn("Break");
         when(thresholdRepo.findById("Break"))
@@ -191,7 +191,7 @@ class ActivityServiceTest {
     @Test
     void dailyTargetPct_sumsWorkHoursCategoriesOverTarget() {
         AppSession s = active("Ghostty", "com.mitchellh.ghostty", NOW.minusSeconds(20 * 60));
-        when(sessionRepo.findActiveSession()).thenReturn(Optional.of(s));
+        when(sessionRepo.readActiveSession()).thenReturn(Optional.of(s));
         when(sessionRepo.countSessionsStartedSince(any())).thenReturn(2L);
         when(categoryResolver.categoryForBundle(any())).thenReturn("Code");
 
@@ -212,7 +212,7 @@ class ActivityServiceTest {
 
     @Test
     void dailyTargetPct_targetZero_returnsZero() {
-        when(sessionRepo.findActiveSession()).thenReturn(Optional.empty());
+        when(sessionRepo.readActiveSession()).thenReturn(Optional.empty());
         when(sessionRepo.countSessionsStartedSince(any())).thenReturn(0L);
         when(sessionRepo.findMostRecentEndedAt()).thenReturn(Optional.empty());
 
@@ -223,7 +223,7 @@ class ActivityServiceTest {
 
     @Test
     void dailyTargetPct_canExceedOne() {
-        when(sessionRepo.findActiveSession()).thenReturn(Optional.empty());
+        when(sessionRepo.readActiveSession()).thenReturn(Optional.empty());
         when(sessionRepo.countSessionsStartedSince(any())).thenReturn(0L);
         when(sessionRepo.findMostRecentEndedAt()).thenReturn(Optional.empty());
         // 12h work against 8h target = 1.5
@@ -239,7 +239,7 @@ class ActivityServiceTest {
 
     @Test
     void updatedAt_isParseableInstant() {
-        when(sessionRepo.findActiveSession()).thenReturn(Optional.empty());
+        when(sessionRepo.readActiveSession()).thenReturn(Optional.empty());
         when(sessionRepo.countSessionsStartedSince(any())).thenReturn(0L);
         when(sessionRepo.findMostRecentEndedAt()).thenReturn(Optional.empty());
 

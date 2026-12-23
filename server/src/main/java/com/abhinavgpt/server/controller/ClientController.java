@@ -1,6 +1,9 @@
 package com.abhinavgpt.server.controller;
 
+import com.abhinavgpt.server.dto.AppUsageEntry;
 import com.abhinavgpt.server.dto.ClientReportResponse;
+import com.abhinavgpt.server.dto.ClientRulePreview;
+import com.abhinavgpt.server.dto.ClientRulePreviewRequest;
 import com.abhinavgpt.server.dto.ClientRuleRequest;
 import com.abhinavgpt.server.entity.ClientRule;
 import com.abhinavgpt.server.service.ClientReportService;
@@ -47,6 +50,19 @@ public class ClientController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void deleteRule(@PathVariable Long id) {
         rules.delete(id);
+    }
+
+    @PostMapping("/rules/preview")
+    public List<ClientRulePreview> previewRules(@RequestBody ClientRulePreviewRequest request) {
+        return reports.preview(request, ZoneId.systemDefault(), Instant.now());
+    }
+
+    @GetMapping("/apps")
+    public List<AppUsageEntry> apps(
+            @RequestParam LocalDate from,
+            @RequestParam LocalDate to,
+            @RequestParam(defaultValue = "0") int dayStartHour) {
+        return reports.apps(from, to, ZoneId.systemDefault(), Instant.now(), Math.clamp(dayStartHour, 0, 23));
     }
 
     @GetMapping("/report")

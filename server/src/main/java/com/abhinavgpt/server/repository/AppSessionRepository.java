@@ -14,19 +14,12 @@ public interface AppSessionRepository extends CrudRepository<AppSession, Long> {
     @Query("SELECT * FROM app_sessions WHERE ended_at IS NULL ORDER BY started_at DESC LIMIT 1 FOR UPDATE")
     Optional<AppSession> findActiveSession();
 
+    @Query("SELECT * FROM app_sessions WHERE ended_at IS NULL ORDER BY started_at DESC LIMIT 1")
+    Optional<AppSession> readActiveSession();
+
     @Query("SELECT * FROM app_sessions WHERE started_at < :endExclusive AND (ended_at >= :start OR ended_at IS NULL)")
     List<AppSession> findSessionsOverlapping(@Param("start") Instant start,
                                              @Param("endExclusive") Instant endExclusive);
-
-    @Query("""
-        SELECT * FROM app_sessions
-        WHERE kind = 'idle'
-          AND started_at < :endExclusive
-          AND (ended_at >= :start OR ended_at IS NULL)
-        ORDER BY started_at
-        """)
-    List<AppSession> findIdleSessionsOverlapping(@Param("start") Instant start,
-                                                 @Param("endExclusive") Instant endExclusive);
 
     @Query("""
         SELECT * FROM app_sessions
