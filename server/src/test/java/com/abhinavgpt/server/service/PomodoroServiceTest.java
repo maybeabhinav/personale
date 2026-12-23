@@ -41,7 +41,7 @@ class PomodoroServiceTest {
             return s;
         });
 
-        PomodoroSessionResponse r = service.start(new PomodoroStartRequest(null, null));
+        PomodoroSessionResponse r = service.start(new PomodoroStartRequest(null, null, null));
 
         assertThat(r.goal()).isEqualTo("Untitled session");
         assertThat(r.targetSeconds()).isEqualTo(25 * 60);
@@ -57,7 +57,7 @@ class PomodoroServiceTest {
             return s;
         });
 
-        PomodoroSessionResponse r = service.start(new PomodoroStartRequest("deep work", 45 * 60));
+        PomodoroSessionResponse r = service.start(new PomodoroStartRequest("deep work", 45 * 60, null));
 
         assertThat(r.goal()).isEqualTo("deep work");
         assertThat(r.targetSeconds()).isEqualTo(45 * 60);

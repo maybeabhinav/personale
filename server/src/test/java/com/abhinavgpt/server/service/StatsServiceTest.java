@@ -10,6 +10,7 @@ import com.abhinavgpt.server.repository.AppSessionRepository;
 import com.abhinavgpt.server.repository.BrowserEventRepository;
 import com.abhinavgpt.server.repository.CategoryMappingRepository;
 import com.abhinavgpt.server.repository.CategoryThresholdRepository;
+import com.abhinavgpt.server.repository.BilledPeriodRepository;
 import com.abhinavgpt.server.repository.ClientBlockRepository;
 import com.abhinavgpt.server.repository.DomainCategoryMappingRepository;
 import com.abhinavgpt.server.repository.TitleEventRepository;
@@ -53,6 +54,9 @@ class StatsServiceTest {
     @Mock
     private ClientBlockRepository blockRepo;
 
+    @Mock
+    private BilledPeriodRepository billedRepo;
+
     private StatsService statsService;
 
     private static final ZoneId UTC = ZoneOffset.UTC;
@@ -66,7 +70,7 @@ class StatsServiceTest {
         ClosedDayCache closedDays = new ClosedDayCache();
         statsService = new StatsService(
             repository, browserEventRepo, categoryResolver, mergeService, domainTimeService, closedDays,
-            new ActivityTimeService(repository, browserEventRepo, titleRepo, blockRepo, categoryResolver, closedDays));
+            new ActivityTimeService(repository, browserEventRepo, titleRepo, blockRepo, billedRepo, categoryResolver, closedDays));
     }
 
     // ── Existing daily stats tests ──

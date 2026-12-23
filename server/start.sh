@@ -63,6 +63,7 @@ if [[ "$(uname -s)" == Linux ]]; then
     if [[ ! -f "$jar" || -n "$(find src/main build.gradle settings.gradle -newer "$jar" -print -quit)" ]]; then
         ./gradlew --no-daemon -q bootJar
     fi
+    export PERSONALE_DAILY_BACKUP="${PERSONALE_DAILY_BACKUP:-true}"
     exec java -Xmx256m -XX:+UseSerialGC -jar "$jar"
 fi
 exec ./gradlew --no-daemon bootRun

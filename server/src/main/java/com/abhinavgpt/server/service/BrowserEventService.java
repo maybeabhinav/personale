@@ -1,6 +1,7 @@
 package com.abhinavgpt.server.service;
 
 import com.abhinavgpt.server.dto.BrowserEventRequest;
+import com.abhinavgpt.server.dto.BrowserStatus;
 import com.abhinavgpt.server.entity.BrowserEvent;
 import com.abhinavgpt.server.repository.BrowserEventRepository;
 import org.slf4j.Logger;
@@ -9,6 +10,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.util.List;
 
 @Service
 public class BrowserEventService {
@@ -46,5 +48,9 @@ public class BrowserEventService {
         BrowserEvent saved = repository.save(event);
         log.info("[{}] Browser event: {}", request.timestamp(), request.domain());
         return saved;
+    }
+
+    public List<BrowserStatus> lastPerBrowser() {
+        return repository.findLastPerBrowser();
     }
 }

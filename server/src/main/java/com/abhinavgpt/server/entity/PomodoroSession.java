@@ -15,6 +15,7 @@ public class PomodoroSession {
     private Instant endedAt;
     private int targetSeconds;
     private String status;   // running | completed | discarded
+    private String client;
 
     public PomodoroSession() {}
 
@@ -39,6 +40,9 @@ public class PomodoroSession {
 
     public int getTargetSeconds() { return targetSeconds; }
     public void setTargetSeconds(int targetSeconds) { this.targetSeconds = targetSeconds; }
+
+    public String getClient() { return client; }
+    public void setClient(String client) { this.client = client; }
 
     public String getStatus() { return status; }
     public void setStatus(String status) { this.status = status; }

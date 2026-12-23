@@ -18,3 +18,8 @@ spring:
 server:
   address: ${PERSONALE_BIND_ADDRESS:127.0.0.1}
   port: ${PERSONALE_PORT:8696}
+
+personale:
+  backup:
+    folder: ${PERSONALE_BACKUP_DIR:${user.home}/personale-backups}
+    daily: ${PERSONALE_DAILY_BACKUP:false}

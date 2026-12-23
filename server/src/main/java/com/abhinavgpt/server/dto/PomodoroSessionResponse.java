@@ -7,5 +7,6 @@ public record PomodoroSessionResponse(
     String endedAt,         // ISO-8601, nullable
     int targetSeconds,
     int durationSeconds,
-    String status
+    String status,
+    String client
 ) {}

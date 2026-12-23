@@ -1,10 +1,13 @@
 package com.abhinavgpt.server.service;
 
 import com.abhinavgpt.server.entity.AppSession;
+import com.abhinavgpt.server.entity.BilledPeriod;
 import com.abhinavgpt.server.entity.BrowserEvent;
 import com.abhinavgpt.server.entity.ClientBlock;
+import com.abhinavgpt.server.entity.ClientRule;
 import com.abhinavgpt.server.entity.TitleEvent;
 import com.abhinavgpt.server.repository.AppSessionRepository;
+import com.abhinavgpt.server.repository.BilledPeriodRepository;
 import com.abhinavgpt.server.repository.BrowserEventRepository;
 import com.abhinavgpt.server.repository.ClientBlockRepository;
 import com.abhinavgpt.server.repository.TitleEventRepository;
@@ -23,6 +26,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -37,28 +42,36 @@ public class ActivityTimeService {
 
     public record Activity(String appName, String bundleId, String title, String context,
                            String domain, String pageTitle, String url,
-                           String client, String project) {
+                           String client, String project, Set<String> billed) {
 
         static Activity of(AppSession s) {
             return new Activity(s.getAppName(), s.getBundleId(), s.getWindowTitle(), s.getEnrichedContext(),
-                null, null, null, null, null);
+                null, null, null, null, null, Set.of());
         }
 
         Activity withTitle(String newTitle) {
             String page = pageTitle == null ? "" : LEADING_NOISE.matcher(pageTitle).replaceFirst("").strip();
             boolean samePage = !page.isEmpty() && newTitle != null && newTitle.contains(page);
             return samePage
-                ? new Activity(appName, bundleId, newTitle, null, domain, pageTitle, url, client, project)
-                : new Activity(appName, bundleId, newTitle, null, null, null, null, client, project);
+                ? new Activity(appName, bundleId, newTitle, null, domain, pageTitle, url, client, project, billed)
+                : new Activity(appName, bundleId, newTitle, null, null, null, null, client, project, billed);
         }
 
         Activity withPage(BrowserEvent e) {
-            return new Activity(appName, bundleId, null, null, e.getDomain(), e.getTitle(), e.getUrl(), client, project);
+            return new Activity(appName, bundleId, null, null, e.getDomain(), e.getTitle(), e.getUrl(), client, project, billed);
         }
 
         Activity ownedBy(ClientBlock block) {
             return new Activity(appName, bundleId, title, context, domain, pageTitle, url,
-                block == null ? null : block.client(), block == null ? null : block.project());
+                block == null ? null : block.client(), block == null ? null : block.project(), billed);
+        }
+
+        Activity billedFor(Set<String> clients) {
+            return new Activity(appName, bundleId, title, context, domain, pageTitle, url, client, project, clients);
+        }
+
+        boolean isOpenFor(ClientRule rule) {
+            return !billed.contains(rule.client());
         }
 
         String text() {
@@ -84,16 +97,19 @@ public class ActivityTimeService {
     private final BrowserEventRepository pages;
     private final TitleEventRepository titles;
     private final ClientBlockRepository blocks;
+    private final BilledPeriodRepository billed;
     private final CategoryResolver categories;
     private final ClosedDayCache closedDays;
 
     public ActivityTimeService(AppSessionRepository sessions, BrowserEventRepository pages,
-                               TitleEventRepository titles, ClientBlockRepository blocks, CategoryResolver categories,
+                               TitleEventRepository titles, ClientBlockRepository blocks, BilledPeriodRepository billed,
+                               CategoryResolver categories,
                                ClosedDayCache closedDays) {
         this.sessions = sessions;
         this.pages = pages;
         this.titles = titles;
         this.blocks = blocks;
+        this.billed = billed;
         this.categories = categories;
         this.closedDays = closedDays;
     }
@@ -163,7 +179,23 @@ public class ActivityTimeService {
             }
             add(spans, activity, session.getId(), latest(at, start), to);
         }
-        return spans;
+        return markBilled(spans, start, end);
+    }
+
+    private List<Span> markBilled(List<Span> spans, Instant start, Instant end) {
+        List<BilledPeriod> periods = billed.findOverlapping(start, end);
+        if (periods.isEmpty()) return spans;
+        return spans.stream().map(span -> {
+            Set<String> clients = periods.stream().filter(period -> period.covers(span.from(), span.to()))
+                .map(BilledPeriod::client).collect(Collectors.toUnmodifiableSet());
+            return new Span(span.activity().billedFor(clients), span.sessionId(), span.from(), span.to());
+        }).toList();
+    }
+
+    public Optional<Activity> current(Instant now) {
+        return sessions.readActiveSession().filter(session -> !"idle".equals(session.getKind()))
+            .map(session -> spans(List.of(session), session.getStartedAt(), now.plusSeconds(1), now.plusSeconds(1)))
+            .filter(spans -> !spans.isEmpty()).map(spans -> spans.getLast().activity());
     }
 
     private List<Change> changesDuring(AppSession session, Instant from, Instant to,

@@ -1,6 +1,7 @@
 package com.abhinavgpt.server.service;
 
 import com.abhinavgpt.server.entity.AppSession;
+import com.abhinavgpt.server.entity.BilledPeriod;
 import com.abhinavgpt.server.entity.BrowserEvent;
 import com.abhinavgpt.server.entity.CategoryMapping;
 import com.abhinavgpt.server.entity.CategoryThreshold;
@@ -28,7 +29,8 @@ public class ClosedDayCache {
 
     private static final int MAX_ENTRIES = 4_000;
     private static final Set<Class<?>> TIMED = Set.of(
-        AppSession.class, BrowserEvent.class, TitleEvent.class, ClientBlock.class);
+        AppSession.class, BrowserEvent.class, TitleEvent.class, ClientBlock.class,
+        BilledPeriod.class);
     private static final Set<Class<?>> CATEGORY_SETTINGS = Set.of(
         CategoryMapping.class, DomainCategoryMapping.class, CategoryThreshold.class, TrackingRule.class);
 
@@ -91,6 +93,7 @@ public class ClosedDayCache {
             case BrowserEvent page -> page.getTimestamp();
             case TitleEvent title -> title.timestamp();
             case ClientBlock block -> block.startedAt();
+            case BilledPeriod period -> period.startedAt();
             default -> Instant.MIN;
         };
     }

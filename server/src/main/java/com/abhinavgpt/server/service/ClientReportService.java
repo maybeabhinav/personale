@@ -116,6 +116,16 @@ public class ClientReportService {
         }).toList();
     }
 
+    public Optional<ClientActivity> current(Instant now) {
+        return activities.current(now).map(activity -> {
+            Optional<ClientRule> owner = ownerOf(activity, new ClientMatcher(rules.findAllSorted()));
+            return new ClientActivity(activity.appName(), activity.bundleId(), activity.domain(), activity.detail(),
+                activities.categoryOf(activity), owner.map(ClientRule::client).orElse(null),
+                owner.map(ClientRule::project).orElse(null), owner.map(ClientRule::id).orElse(null),
+                owner.map(ClientRule::keyword).orElse(null), null, 0);
+        });
+    }
+
     public List<ActivitySpan> log(LocalDate date, ZoneId zone, Instant now, int dayStartHour) {
         ClientMatcher matcher = new ClientMatcher(rules.findAllSorted());
         Map<Activity, String> owners = new HashMap<>();
@@ -193,14 +203,14 @@ public class ClientReportService {
             Activity activity = entry.getKey();
             if (activity.client() != null) continue;
             Optional<ClientRule> owner = owners.get(activity);
-            Optional<ClientRule> next = after.match(activity.text(), activity.apps());
+            Optional<ClientRule> next = after.match(activity.text(), activity.apps()).filter(activity::isOpenFor);
             if (owner.isPresent() && next.isEmpty()) lost += entry.getValue();
             if (next.filter(candidate::equals).isEmpty()) continue;
             matched += entry.getValue();
-            boolean isAlreadyTheirs = owner.isPresent() && owner.get().client().equalsIgnoreCase(candidate.client());
-            if (isAlreadyTheirs) continue;
+            boolean isSameClient = owner.isPresent() && owner.get().client().equalsIgnoreCase(candidate.client());
+            if (isSameClient && Objects.equals(owner.get().project(), candidate.project())) continue;
             gained += entry.getValue();
-            owner.ifPresent(rule -> moved.merge(rule.client(), entry.getValue(), Long::sum));
+            if (!isSameClient) owner.ifPresent(rule -> moved.merge(rule.client(), entry.getValue(), Long::sum));
         }
         return new ClientRulePreview(request.keyword(), gained / 1000, sum(moved) / 1000,
             largestFirst(moved).map(Map.Entry::getKey).toList(), matched / 1000, lost / 1000);
@@ -211,10 +221,10 @@ public class ClientReportService {
             && Objects.requireNonNullElse(rule.app(), "").equalsIgnoreCase(Objects.requireNonNullElse(candidate.app(), ""));
     }
 
-    private static Optional<ClientRule> ownerOf(Activity activity, ClientMatcher matcher) {
+    static Optional<ClientRule> ownerOf(Activity activity, ClientMatcher matcher) {
         return activity.client() != null
             ? Optional.of(new ClientRule(null, activity.client(), activity.project(), null, null, null))
-            : matcher.match(activity.text(), activity.apps());
+            : matcher.match(activity.text(), activity.apps()).filter(activity::isOpenFor);
     }
 
     private static long sum(Map<?, Long> millis) {

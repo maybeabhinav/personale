@@ -31,6 +31,7 @@ public class PomodoroService {
         int target = req.targetSeconds() != null && req.targetSeconds() > 0
             ? req.targetSeconds() : 25 * 60;
         PomodoroSession s = new PomodoroSession(goal, Instant.now(), target);
+        s.setClient(req.client() == null || req.client().isBlank() ? null : req.client().trim());
         try {
             return toResponse(repo.save(s));
         } catch (DataIntegrityViolationException alreadyRunning) {
@@ -69,7 +70,8 @@ public class PomodoroService {
             s.getEndedAt() != null ? s.getEndedAt().toString() : null,
             s.getTargetSeconds(),
             Math.max(0, duration),
-            s.getStatus()
+            s.getStatus(),
+            s.getClient()
         );
     }
 }

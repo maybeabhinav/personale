@@ -235,6 +235,7 @@ CREATE TABLE IF NOT EXISTS pomodoro_sessions (
     status          TEXT    NOT NULL   -- 'running' | 'completed' | 'discarded'
 );
 CREATE INDEX IF NOT EXISTS idx_pomodoro_started_at ON pomodoro_sessions (started_at);
+ALTER TABLE pomodoro_sessions ADD COLUMN IF NOT EXISTS client TEXT;
 UPDATE pomodoro_sessions SET status = 'discarded', ended_at = started_at
     WHERE status = 'running' AND id < (SELECT MAX(id) FROM pomodoro_sessions WHERE status = 'running');
 CREATE UNIQUE INDEX IF NOT EXISTS idx_pomodoro_one_running ON pomodoro_sessions (status) WHERE status = 'running';
@@ -277,6 +278,25 @@ CREATE TABLE IF NOT EXISTS client_blocks (
     project     TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_client_blocks_time ON client_blocks (started_at, ended_at);
+ALTER TABLE client_blocks ADD COLUMN IF NOT EXISTS billed_id BIGINT;
+
+CREATE TABLE IF NOT EXISTS billed_periods (
+    id          BIGSERIAL PRIMARY KEY,
+    client      TEXT NOT NULL,
+    from_date   DATE NOT NULL,
+    to_date     DATE NOT NULL,
+    started_at  TIMESTAMPTZ NOT NULL,
+    ended_at    TIMESTAMPTZ NOT NULL,
+    seconds     BIGINT NOT NULL,
+    billed_at   TIMESTAMPTZ NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS client_profiles (
+    client         TEXT PRIMARY KEY,
+    rate           NUMERIC(10, 2),
+    monthly_hours  NUMERIC(6, 1),
+    archived       BOOLEAN NOT NULL DEFAULT FALSE
+);
 
 CREATE TABLE IF NOT EXISTS title_events (
     id          BIGSERIAL PRIMARY KEY,
