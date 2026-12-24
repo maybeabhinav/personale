@@ -91,7 +91,7 @@ Item {
                 height: bar.heightOf(bar.modelData.total)
                 visible: height >= 1
                 radius: Math.min(3, width / 2)
-                color: Theme.hover
+                color: Theme.strongBorder
             }
             Column {
                 x: whole.x

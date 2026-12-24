@@ -300,7 +300,7 @@ private slots:
         selectInLog("row.detail === 'notes' && !row.client");
         for (int i = 0; i < 3; ++i)
             press(Qt::Key_Plus);
-        QVERIFY(evaluate(bar + ".isZoomed").toBool());
+        QTRY_COMPARE(evaluate(bar + ".hours").toReal(), 1);
         const auto pointAt = [&](const char *instant) {
             return evaluate(QString("(() => { const bar = %1; const at = bar.mapToItem(contentItem, bar.at(bar.hourOf('%2')), 18); return Qt.point(at.x, at.y) })()").arg(bar, instant)).toPointF().toPoint();
         };
@@ -320,7 +320,7 @@ private slots:
         QTest::qWait(100);
         QCOMPARE(evaluate("(bar => bar.from + ' ' + bar.hours)(" + bar + ")").toString(), place);
         press(Qt::Key_W);
-        QVERIFY(!evaluate(bar + ".isZoomed").toBool());
+        QTRY_VERIFY(!evaluate(bar + ".isZoomed").toBool());
     }
 
     void aSelectedRowShowsAllItsTimeOnTheTimeline() {
@@ -380,14 +380,14 @@ private slots:
     void aBilledRowOffersNoCorrection() {
         m_server.billedPeriod = {{"id", 1}, {"client", "Globex"}, {"project", QJsonValue()}, {"fromDate", "2026-01-01"}, {"toDate", "2026-01-31"}, {"seconds", 7200}};
         openLog();
-        evaluate("Api.changed()");
+        evaluate("Settings.billing = true; Api.changed()");
         QTRY_COMPARE(evaluate("Session.billed.length").toInt(), 1);
         QTRY_VERIFY(evaluate("view.log.some(row => row.entryId && row.billed)").toBool());
         for (const char *row : {"row.entryId && row.client", "row.client && !row.entryId"}) {
             selectInLog(row);
             const QStringList labels = rowMenu();
             QVERIFY2(!labels.contains(QString::fromUtf8("Edit…")) && !labels.contains("Delete") && !labels.contains(QString::fromUtf8("Exclude this time…")), qPrintable(labels.join(", ")));
-            QVERIFY(labels.contains("Billed. Turn on Billing in Settings to reopen it"));
+            QVERIFY(labels.contains("Billed. Reopen it in Billing to change it"));
             QCOMPARE(labels.filter(QRegularExpression("^Assign|^Not client work|^Follow")), QStringList());
             press(Qt::Key_Escape);
             QTRY_VERIFY(!evaluate("menu.visible").toBool());
@@ -395,7 +395,7 @@ private slots:
         for (const Qt::Key key : {Qt::Key_0, Qt::Key_A, Qt::Key_C, Qt::Key_Return}) {
             evaluate("toast.hide(); toast.message = ''");
             press(key);
-            QCOMPARE(evaluate("toast.message").toString(), "This time is billed. Turn on Billing in Settings to reopen it.");
+            QCOMPARE(evaluate("toast.message").toString(), "This time is billed. Reopen its period in Clients, Billing to change it.");
         }
         QVERIFY(m_server.writes.isEmpty() && !evaluate("hasPopup").toBool());
         press(Qt::Key_X);
@@ -405,6 +405,14 @@ private slots:
         QTRY_COMPARE(m_server.writes.size(), 1);
         QCOMPARE(QJsonDocument::fromJson(m_server.writes[0].body).array().size(), 1);
         QTRY_VERIFY(evaluate("toast.message").toString().endsWith("1 billed row was left out"));
+        evaluate("Settings.billing = false");
+        selectInLog("row.client && !row.entryId");
+        const QStringList labels = rowMenu();
+        QVERIFY2(labels.contains("Not client work") && labels.filter("Billed").isEmpty(), qPrintable(labels.join(", ")));
+        press(Qt::Key_Escape);
+        QTRY_VERIFY(!evaluate("menu.visible").toBool());
+        press(Qt::Key_0);
+        QTRY_COMPARE(m_server.writes.size(), 2);
         m_server.billedPeriod = {};
         m_server.addedTime = {};
         evaluate("Api.changed()");

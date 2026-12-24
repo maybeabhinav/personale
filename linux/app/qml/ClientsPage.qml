@@ -263,6 +263,7 @@ Page {
                 to: root.to
                 live: root.isNow
                 client: work.client
+                project: work.project
                 onPicked: date => {
                     Session.date = date
                     Session.show("today")

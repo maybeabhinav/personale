@@ -22,13 +22,13 @@ qmlformat -i qml/*.qml    # format, settings are in .qmlformat.ini
 | T | Today |
 | J K | Move in the list |
 | Enter | Take the suggested client of the selected row for the shown time. Without a suggestion, assign the row to a client, say what you did while away, or restore excluded time |
-| 1 to 9 | Assign it to client 1 to 9. On a day this gives only the time of that day. In Activity it gives only the time of that row, also if the row has another client |
+| 1 to 9 | Assign it to client 1 to 9. On a day this gives only the time of that day. On Clients it opens the dialog of a rule. In Activity it gives only the time of that row, also if the row has another client |
 | 0 | It is not client work |
 | A | Always: make a rule for the row. Shows the time and the days it covers first |
 | X, Shift+J, Shift+K, Ctrl+click | Select several rows, then use 1 to 9, 0 or C for all of them |
 | C, G | Choose a client, choose a category |
 | N | Add time that no device recorded |
-| R, S | Review the day, skip an item. At the end, Enter opens the next open day and ↓ writes what you delivered |
+| R, S | Review the day, skip an item. At the end, Enter opens the next day to review and ↓ writes what you delivered |
 | Shift+Enter | In the review: accept all suggestions of the day |
 | M | Menu of the selected row, also to exclude time and to edit or delete added time |
 | Esc | Close an open session or client, or deselect the row in Activity |
@@ -37,7 +37,7 @@ qmlformat -i qml/*.qml    # format, settings are in .qmlformat.ini
 | W | Show the whole day again. A double click does the same |
 | Wheel | Move the zoomed timeline. You can also drag the bar below it |
 | / | Filter |
-| ↓, Enter, Ctrl+D | In the hours of a client: write the first line without a text, save and go to the next one, repeat the line above. Shift+Enter, ↓ and ↑ move one line |
+| ↓, Enter, Ctrl+D | In the hours of a client: write the first line with no text, save and go to the next one, repeat the line above. Shift+Enter, ↓ and ↑ move one line |
 | Ctrl+Z | Undo the last change |
 | Ctrl+Enter | Start or end a focus session |
 | Ctrl+Shift+Enter | Work for a client from now on, or stop |
@@ -49,21 +49,23 @@ The colors, spacing and icons follow `design-system/`. These points differ from 
 
 - **Billing is a switch, off by default.** The app is a time tracker. `billing` in the settings file (Settings, last row) brings back rates, invoices, billed periods and the Billing view, without a restart. Everything below about money counts only when it is on.
 - **Without Billing no money is created, shown or asked for.** One property, `Settings.billing`, is checked where a money part is made. The Billing page, the invoice form and draft, the rates of a client and the money settings are in a `Loader`. No request goes to `/api/invoices` or `/api/clients/billing`, and a statement is asked for without rate, tax, rounding or currency. Two answers can still hold money fields that the app does not show: the statement and the client profile. Saving a profile keeps its rates.
-- **A billed period stays protected without Billing.** Its rows say "billed", and each refused edit says how to open it: "Turn on Billing in Settings to reopen it." `Session.reasonOf` puts this sentence in place of the reason of the server. `/api/clients/billed` is read in both cases, because it says which hours are fixed.
-- **Each page has one job and one main action.** Today: review what is open. Activity: correct one day. Clients: export hours. Insights: look back. All pages have the same header: title, period, then the controls, then the way through time. A window of 470 px has the controls in a second row.
+- **Without Billing a billed period stops nothing.** The app sends the switch to the server at start and at each change (`PUT /api/settings/billing`). While it is off the server refuses nothing because of billed periods, and the app shows no billed marks. If a 409 for a known billed period still arrives, `Session.reasonOf` says "This time is billed. Turn on Billing in Settings to reopen it." The words of a client never decide it. The switch also clears the undo history, because it can hold steps of invoices.
+- **Each page has one job and one main action.** Today: review what has no client. Activity: correct one day. Clients: export hours. Insights: look back. All pages have the same header: title, period, then the controls, then the way through time. A window of 470 px has the controls in a second row.
 - **One chart of days.** `DayChart` shows time per day by focus, client or category. Clients and Insights use it, so Activity has no view of 7 days and Insights has no second chart.
-- **The key is on the button.** A button that has a key shows it, also in the bar under the log in Activity.
+- **"No client" is the one term.** Time that belongs to nobody has this name on each page, in the bar widget and here.
+- **The key is on the button.** A button that has a key shows it, also in the bar under the log in Activity. The palette and the list of shortcuts use the same key caps. The client buttons in a dialog have none, because a number is text there.
+- **Rows are 28, 34 or 46 px high.** Their content starts at the edge of the card, and the highlight goes 8 px beyond it.
 - **Three looks.** "Colors" in Settings is Dark, Light or Follow desktop. `design-system/` has no light theme, so the light values in `Theme.qml` are our own, with the same roles. Follow desktop takes background, text and accent from the Omarchy theme, dark or light. Client and category colors are made darker or lighter until they stand out from the card.
-- **Motion is short.** `Theme.quick` and `Theme.calm` are the only durations. They are 0 when the desktop asks for less motion.
-- **Today leads with what is open.** One card holds the recorded time, the client time, the time that is not client work, the open time and the review button. The timeline is below it. Then come the clients and the work without a client.
+- **Motion is short.** `Theme.quick` and `Theme.calm` are the only durations. A zoom by key or button moves for `Theme.calm`, a zoom by wheel or drag follows the hand. They are 0 when the desktop asks for less motion.
+- **Today leads with what has no client.** One card holds the recorded time, the client time, the time that is not client work, the time with no client and the review button. The timeline is below it. Then come the clients and the work with no client.
 - **Today does not repeat other pages.** The sessions are in Activity. The apps and websites of the day take the place of the clients when you switch that card to Categories.
-- **Today shows the week when there is room.** The card below the clients has the client time and the open time of each day. A click or Enter opens the day. A narrow window does not show it and does not ask for it.
-- **The review goes on to the next open day.** It looks at the last 14 days, first at earlier days and then at later ones. It offers a day once, also if you skipped items there. Less than a minute is not an open day. "Review open days" in Ctrl+K starts with the newest one before today.
-- **Today and the review count the same.** `DayWork.qml` is the one model of open work. Open time is all time without a client: items of 2 minutes or more plus the short visits. Breaks of 10 minutes or more are counted as items, but their time is not recorded time.
+- **Today shows the week when there is room.** The card below the clients has the client time and the time with no client of each day. A click or Enter opens the day. A narrow window does not show it and does not ask for it.
+- **The review goes on to the next day with something to do.** It looks at the last 14 days, first at earlier days and then at later ones. It offers a day once, also if you skipped items there. A day with less than a minute is left out. "Review earlier days" in Ctrl+K starts with the newest one before today.
+- **Today and the review count the same.** `DayWork.qml` is the one model of it. Time with no client is items of 2 minutes or more plus the short visits. Breaks of 10 minutes or more are counted as items, but their time is not recorded time.
 - **Corrections happen where the wrong time shows.** Rows have one menu for client, category and privacy. Each change has an undo.
 - **One key gives one day.** In Today, in the review and in Activity, a number key gives exact time on that day and makes no rule. The button and the message say how much. In Activity the same key corrects a wrong client. `Enter` opens the dialog at "Only this time", and `A` opens it at the rule.
 - **A rule shows its effect first.** `A` chooses the rule. The review shows its words, its time and its days before you can save it. It takes the folder of a terminal or editor window, or else the words that match the least time, so it never claims a whole app. If the rule would take time from another client, the dialog opens and shows how much. On Clients a number key opens this dialog, because that list holds more than one day.
-- **The review ends with the truth.** It says "Finished" only when nothing is open. Skipped items stay open and can be shown again. The skipped items are kept until you change the date or close the app. A review that opens with the last known data goes to the first item of the server when it answers, unless you have skipped one already.
+- **The review ends with the truth.** It says "Finished" only when nothing is left. Skipped items keep no client and can be shown again. The skipped items are kept until you change the date or close the app. A review that opens with the last known data goes to the first item of the server when it answers, unless you have skipped one already.
 - **"What did you deliver?" is optional.** The text goes to the timesheet line of that day and project. Window titles are never suggested as this text. "Show activity" shows them for you only.
 - **A client opens to its time.** Select a client to see each activity and the rule that matched it.
 - **With Billing, Clients has two views.** Time shows who got the time. Billing closes a month: one table with the hours, the amount and the state of each client and project. It opens on the last completed month.
@@ -97,19 +99,19 @@ The colors, spacing and icons follow `design-system/`. These points differ from 
 - **A click first finishes the text you type.** Buttons take the focus, and saving waits for that text.
 - **A client row holds all its projects.** The rows below it open one project or the time without a project.
 - **The timesheet prints your business, the billing address, tax and the amount to pay.** Lines are rounded first and then added, so the sum of the lines is the total. A changed description stays on its day and project.
-- **A focus session with a client gives it the open time.** When it ends, only time without a client goes to that client.
+- **A focus session with a client gives it the time with no client.** When it ends, only that time goes to the client.
 - **The server ends a focus session, not the app.** The app reads the result and offers one undo for the time it gave. If no window was open, you see it at the next start, also after some days. `focusSeen` in the settings file holds the last session that was shown, and `focusCheckedOn` the day of the last look.
-- **"Work for…" has no fixed end.** Until you stop, nothing changes in the reports, and Today says so. When you stop, the open time since the start goes to the client, and one undo takes it back. Rules of other clients win. A focus session with a client keeps its own time. The status bar shows the start and no running clock, because time away does not count. The server ends the work at the start of the next day, and the app then shows once what was given. `workSeen` in the settings file holds the last work that was shown.
+- **"Work for…" has no fixed end.** Until you stop, nothing changes in the reports, and Today says so. When you stop, the time with no client since the start goes to the client, and one undo takes it back. Rules of other clients win. A focus session with a client keeps its own time. The status bar shows the start and no running clock, because time away does not count. The server ends the work at the start of the next day, and the app then shows once what was given. `workSeen` in the settings file holds the last work that was shown.
 - **Undo of work leaves later corrections alone.** It takes back only the time that still belongs to that client. Undo of a new start brings the work back that ran before. The bar widget offers the same undo.
 - **A project is chosen together with its client.** The chooser and the client fields offer "Acme · Shop" after "Acme". A number key gives time to the client without a project. If you then type another client, the project goes too.
 - **Drag on the timeline in Activity to choose a range.** Recorded time opens "Only this time" with "Exclude this time…" beside it, free time opens "Add time". The whole day snaps to 5 minutes, a zoomed timeline to 1 minute.
-- **Zoom stays until you change the day.** The closest view is one hour. An edit or a refresh keeps the position. A selected row shows all its time of that day on the timeline.
+- **Zoom stays until you change the day.** The closest view is one hour. An edit or a refresh keeps the position. A selected row has the outline on the timeline. The other times of the same work keep their full color, and the rest is dimmed.
 - **Excluded time counts nowhere.** It stays stored and visible in Activity, and you can restore it at any time. "Not client work" is different: it stays in the recorded time. "Do not record" is different too: it is about new time.
 - **An excluded row takes no client.** Number keys, marks and sums leave it out.
 - **Added time can be edited and deleted later.** The server knows each entry, so this works after a restart. The dialog always shows the whole entry, also if the log shows it in parts. "Mark as away" is there only for time that was a break before.
-- **Billed time offers no correction.** The menu says so and opens Billing. When you select several rows, billed rows are left out and the message says how many.
+- **With Billing, billed time offers no correction.** The menu says so and opens Billing. When you select several rows, billed rows are left out and the message says how many.
 - **A focus session is time that you started.** "Focus categories" are the categories you switch on in Categories. Insights reports the time in them, and its averages use only days with recorded time.
-- **One timer resumes the tracker.** Each pause and each resume stops the unit `personale-resume`, so an old timed pause never ends a new one.
+- **One timer resumes the tracker.** Each pause and each resume stops the unit `personale-resume`, so an old timed pause never ends a new one. The timer has a time of the clock (`--on-calendar`), so a pause until 13:00 ends at 13:00 also after a sleep. If the tracker does not run 30 seconds after that time, the state is "Tracker stopped".
 - **Enter first completes a client name.** "glo" becomes Globex. A new client that starts like a known one needs the button.
 - **Added time never counts twice.** It fills only time without recorded work. "Add time" proposes the latest break or free time of 5 minutes or more on that day. An end before the start is on the next day. The end can also be a length, such as `45m` or `1h30`.
 - **Several rows are safe too.** In Activity and Today they get exact time. On Clients they get one rule each, but only rules that take no time from another client. A list shows the time and days of each rule before you save. The others stay for a closer look.
@@ -121,14 +123,16 @@ The colors, spacing and icons follow `design-system/`. These points differ from 
 - **A settings file with an error is never overwritten.**
 - **Review is part of Activity.** Select a session to name it or to give all of it to one client.
 - **Exact time wins over the rules.** "Only this time" gives an exact time range to a client, and "Follow the rules again" removes it.
-- **Settings has one page.** It has no fields that no code reads. What nobody changes often (start of the day, server) is under "Advanced". `remoteGapMinutes` of the tracker is only in the settings file.
+- **Settings has one page.** It has no fields that no code reads. What nobody changes often (start of the day, server) is under "Advanced". The decimal mark of hours follows the system until you choose a format of amounts in Billing. `remoteGapMinutes` of the tracker is only in the settings file.
 - **Lists update in place.** `Rows` in `src/rows.h` matches rows by key, so a refresh never closes an open menu or moves the focus.
 - **Media is green here.** In `design-system/` it is a second purple, which looks like Code in the timeline.
 - **"Not client work" is not a client.** It has its own row and stays out of the client total and the copied tables.
-- **One state of the recording.** `Tracking.qml` decides it and has its words. The status bar always shows it: Recording, Away, Paused, Paused until 14:30, Tracker stopped, Tracker silent, Server not reachable, Server error. The bar widget uses the same words.
+- **One state of the recording.** `Tracking.qml` decides it and has its words. The status bar shows it: Tracker stopped, Server not reachable, Paused, Paused until 14:30, Tracker silent, Server error, Nothing received yet, Recording, Away. The first one that is true wins, in this order. The bar widget has the same order and words. Until the first answer both say nothing.
 - **The banner is for lost time first.** It shows when nothing is recorded or time can be missing, with the one action that fixes it. A timed pause ends by itself, so it has no banner. An error never looks like an empty day.
-- **A tracker that runs can still be silent.** It reports at least every 10 minutes, also while you are away. After 12 minutes without a report the app says so. Work in T3 Code on another device gets `remoteGapMinutes` more. After a pause or a sleep the last report is old, so the app waits 15 seconds and the next refresh before it warns.
-- **The status bar says why.** After the window and the client comes the reason: the rule, "given by hand", "working for Acme" or "focus session". A click, or "Change what is recorded now" in Ctrl+K, opens the choices for that window, and "Edit rule" opens the rule.
+- **A tracker that runs can still be silent.** It reports at least every 10 minutes, also while you are away. After 12 minutes without a report the app says so. Work in T3 Code on another device gets `remoteGapMinutes` more. After a pause or a sleep the last report is old, so the app waits 15 seconds and the next refresh before it warns. A gap of 90 seconds between two looks was a sleep, and the wait starts again.
+- **The status bar says why.** After the window, its folder and the client comes the reason: the rule, "given by hand", "working for Acme" or "focus session". A click, or "Change what is recorded now" in Ctrl+K, opens the choices for that window, and "Edit rule" opens the rule.
+- **Personale is not the subject.** While you look at it, the status bar shows the window before it ("Before: Zed · acme-shop"), and "Change what is recorded now" acts on that window.
+- **The bar shows no words of a rule.** A rule word often comes from a window title, so the bar and its tooltip say "by a rule". The word is in the popup.
 - **A suggestion is never taken by itself.** The server finds it in your own earlier assignments. A row shows the client, the days and the evidence. Enter gives only the shown time, `A` opens the rule with its figures. In the review one button accepts all suggestions that are not skipped, with their number and time on it, and one undo takes all back. If the button is outside the window, the first press shows it.
 - **Two folders are two items.** A row names its folder when the title does not say it. The folder is a word for a rule, as "Everything in “acme-shop”".
 - **No header arrows, avatar or sound controls.** They have no function in the macOS app.
@@ -139,7 +143,7 @@ The singletons in `qml/` have one job each: `Session` holds the page, the date, 
 
 - **An answer from before a write never replaces the state after it.** When a write finishes, every read that is on its way is dropped and asked again. Cached answers are marked as old, not deleted. A plain refresh joins a read that is on its way.
 - **Pages stay alive.** Main.qml creates a page on its first visit and keeps it, with its filter, selection and scroll position. A query on a hidden page asks nothing. It asks once when the page is shown again, if a refresh or a write happened in between. A query follows its page and not its card, because some cards hide themselves until their query has data.
-- **The first frame shows the last known data.** `src/snapshot.cpp` keeps the answers of the open queries in `~/.cache/personale-app/snapshot`, readable only by you. The file belongs to one server address and one app version, and a write removes it. If the server does not confirm it, the page is dim and the banner says the time of the data.
+- **The first frame shows the last known data.** `src/snapshot.cpp` keeps the answers of the open queries in `~/.cache/personale-app/snapshot`, readable only by you. The file belongs to one server address and one app version, and a write removes it. If the server does not confirm it, the banner says the time of the data. A page without any data keeps its header.
 - **`snapshot: false` is for data that must be current**, such as the running focus session, the current window and a timesheet. Such a query never shows an old answer for a new path.
 - **Dialogs are created on first use** with `Lazy.qml`, and all controls share the one tooltip in `Tip.qml`.
 

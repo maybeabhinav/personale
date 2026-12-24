@@ -117,7 +117,6 @@ Page {
             AppButton {
                 text: "Add"
                 glyph: "plus"
-                implicitHeight: 28
                 enabled: recent.ready
                 onClicked: Session.privacyRequested([...root.apps.filter(app => Apps.canExclude(app) && !Apps.isIgnored(app)).map(app => ({
                                 label: "Do not record " + Session.appName(app),
@@ -157,7 +156,7 @@ Page {
                     id: entry
                     required property var modelData
                     Layout.fillWidth: true
-                    Layout.preferredHeight: 34
+                    Layout.preferredHeight: Theme.rowHeight
                     spacing: 10
                     Icon {
                         name: entry.modelData.ignored ? "monitor-off" : "eye-off"

@@ -5,8 +5,8 @@ import "../omarchy/abhinav.personale/Logic.js" as Logic
 TestCase {
   name: "Widget"
 
-  readonly property var words: ({ hours: "%1h %2m", minutes: "%1m", paused: "Paused", pausedUntil: "Paused until %1", stopped: "Tracker stopped", silent: "Tracker silent",
-    byRule: "rule “%1”", byHand: "given by hand", byWork: "working for %1", byFocus: "focus session", focusEnded: "Focus ended", focusLeft: "%1 left" })
+  readonly property var words: ({ hours: "%1h %2m", minutes: "%1m", paused: "Paused", pausedUntil: "Paused until %1", stopped: "Tracker stopped", silent: "Tracker silent", error: "Server error",
+    byAnyRule: "by a rule", byRule: "rule “%1”", byHand: "given by hand", byWork: "working for %1", byFocus: "focus session", focusEnded: "Focus ended", focusLeft: "%1 left" })
   readonly property string runningSession: '{"id":7,"status":"running","startedAt":"2026-12-24T03:50:00.123Z","targetSeconds":1500}'
 
   function t(key) { return words[key] }
@@ -46,6 +46,8 @@ TestCase {
     compare(bar({ kind: "paused", until: "14:30" }), "Paused until 14:30")
     compare(bar({ kind: "stopped", focus: focus, now: 0 }), "Tracker stopped")
     compare(bar({ kind: "silent", work: { client: "Acme" } }), "Tracker silent")
+    compare(bar({ kind: "error" }), "Server error")
+    compare(bar({ kind: "starting" }) + Logic.stateName("starting", "", t), "")
   }
 
   function test_the_state_of_the_recording() {
@@ -53,11 +55,15 @@ TestCase {
     const window = { app: "Firefox" }
     compare(Logic.stateOf(running, true, false, window), "recording")
     compare(Logic.stateOf(running, true, false, { app: null }), "away")
+    compare(Logic.stateOf(running, true, false, { app: null }, { trackerSilentSeconds: null }), "waiting")
+    compare(Logic.stateOf(running, true, false, null), "error")
+    compare([Logic.stateOf(null, true, false, window), Logic.stateOf(running, undefined, false, window), Logic.stateOf(running, true, false, undefined)], ["starting", "starting", "starting"])
     compare(Logic.stateOf(running, true, true, window), "silent")
     compare(Logic.stateOf(running, false, true, window), "unreachable")
     compare(Logic.stateOf({ installed: false }, true, true, window), "recording")
-    compare(Logic.stateOf({ installed: true, paused: true }, false, true, window), "paused")
-    compare(Logic.stateOf({ installed: true, stopped: true }, true, true, window), "stopped")
+    compare(Logic.stateOf({ installed: true, paused: true }, false, true, window), "unreachable")
+    compare(Logic.stateOf({ installed: true, paused: true }, true, true, null), "paused")
+    compare(Logic.stateOf({ installed: true, stopped: true }, false, true, window), "stopped")
   }
 
   function test_a_silent_tracker() {
@@ -65,9 +71,13 @@ TestCase {
     compare(Logic.isQuiet({ trackerSilentSeconds: 700 }, null, 10), false)
     compare(Logic.isQuiet({ trackerSilentSeconds: 1300 }, { bundleId: "t3code-remote" }, 10), false)
     compare(Logic.isQuiet({ trackerSilentSeconds: 1400 }, { bundleId: "t3code-remote" }, 10), true)
-    compare(Logic.isQuiet({ trackerSilentSeconds: null }, null, 10), false)
+    compare(Logic.isQuiet({ trackerSilentSeconds: null }, null, 10), true)
     compare(Logic.isQuiet(null, null, 10), false)
-    compare([Logic.isSilent(0, 99999), Logic.isSilent(1000, 2000), Logic.isSilent(1000, 16000)], [false, false, true])
+    const first = Logic.listen({ quietSince: 0, heardAt: 0 }, true, 1000)
+    compare([Logic.isSilent(first, 2000), Logic.isSilent(first, 16000)], [false, true])
+    compare(Logic.listen(first, true, 61000).quietSince, 1000)
+    compare(Logic.isSilent(Logic.listen(first, true, 7201000), 7201000), false)
+    compare(Logic.listen(first, false, 61000).quietSince, 0)
   }
 
   function test_who_gets_the_time_and_why_data() {
@@ -83,6 +93,7 @@ TestCase {
   function test_who_gets_the_time_and_why(data) {
     compare(Logic.clientNow(data.current, { client: "Umbrella" }), data.client)
     compare(Logic.reasonText(data.current, t), data.why)
+    compare(Logic.reasonKind(data.current, t), data.tag === "rule" ? "by a rule" : data.why)
   }
 
   function test_work_for_a_client() {
@@ -110,20 +121,19 @@ TestCase {
   }
 
   function test_the_tracker_answer() {
-    const read = (tracker, timer) => Logic.readTracker("Id=t.service\nLoadState=loaded\nActiveState=" + tracker + "\n\nId=r.timer\nActiveState="
-      + timer + "\nActiveEnterTimestamp=@1000\nTimersMonotonic={ OnActiveUSec=1h 30min ; next_elapse=3h 2min 1.5s }\n", "t.service", "r.timer")
-    compare(read("inactive", "active"), { installed: true, paused: true, stopped: false, resumesAt: 6400000 })
+    const end = Date.parse("2026-12-24T12:00:00Z")
+    const read = (tracker, timer, now) => Logic.readTracker("Id=t.service\nLoadState=loaded\nActiveState=" + tracker + "\n\nId=r.timer\nActiveState="
+      + timer + "\nTimersCalendar={ OnCalendar=2026-12-24 12:00:00 UTC ; next_elapse=Thu 2026-12-24 17:30:00 IST }\n", "t.service", "r.timer", now ?? end - 1000)
+    compare(read("inactive", "active"), { installed: true, paused: true, stopped: false, resumesAt: end })
+    compare(read("inactive", "active", end + 60000), { installed: true, paused: false, stopped: true, resumesAt: 0 })
     compare(read("inactive", "inactive").resumesAt, 0)
     compare(read("active", "active"), { installed: true, paused: false, stopped: false, resumesAt: 0 })
     for (const state of ["failed", "activating"]) compare(read(state, "inactive"), { installed: true, paused: false, stopped: true, resumesAt: 0 })
-    compare(Logic.readTracker("", "t.service", "r.timer"), null)
+    compare(Logic.readTracker("", "t.service", "r.timer", end), null)
   }
 
-  function test_resume_time_data() {
-    return [{ tag: "3h", seconds: 10800 }, { tag: "15min", seconds: 900 }, { tag: "1h 5min", seconds: 3900 }]
-  }
-
-  function test_resume_time(data) {
-    compare(Logic.resumeTime({ ActiveEnterTimestamp: "@1000", TimersMonotonic: "{ OnActiveUSec=" + data.tag + " ; next_elapse=1s }" }), (1000 + data.seconds) * 1000)
+  function test_a_timed_pause_ends_at_a_time_of_the_clock() {
+    const command = Logic.resumeCommand("r", "t.service", Date.parse("2026-12-24T12:00:00.750Z"))
+    compare(command, ["systemd-run", "--user", "--collect", "--unit=r", "--on-calendar=2026-12-24 12:00:00 UTC", "--timer-property=AccuracySec=1s", "systemctl", "--user", "start", "t.service"])
   }
 }

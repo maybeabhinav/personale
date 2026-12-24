@@ -25,6 +25,14 @@ T.ApplicationWindow {
     title: "Personale"
     color: Theme.background
 
+    /** The history can hold steps of invoices, and the page of Billing goes with the switch. */
+    readonly property bool hasBilling: Settings.billing
+    onHasBillingChanged: {
+        toast.forget()
+        if (page === "billing" && !hasBilling)
+            Session.show("clients")
+    }
+
     function open(name) {
         const start = Date.parse(name.startsWith("break:") ? name.slice(6) : "")
         if (name === "review") {
@@ -164,7 +172,7 @@ T.ApplicationWindow {
             const open = Session.openDays(days)
             const next = open.find(day => day.date < Session.today) ?? open[0]
             if (!next) {
-                toast.show("No open time in the last 14 days")
+                toast.show("All time of the last 14 days has a client")
                 return
             }
             Session.date = next.date
@@ -224,29 +232,29 @@ T.ApplicationWindow {
     }
 
     function openPalette() {
-        const go = (label, page, detail, glyph) => ({
+        const go = (label, page, keys, glyph) => ({
                     label: label,
-                    detail: detail,
+                    keys: keys,
                     glyph: glyph,
                     value: () => Session.show(page)
                 })
         const onRow = item ? [
             {
                 label: "Assign “" + Session.nameOf(item) + "” to a client",
-                detail: "C",
+                keys: "C",
                 glyph: "briefcase",
                 value: () => chooseClient(item)
             },
             {
                 label: "Change category of " + Session.appName(item),
-                detail: "G",
+                keys: "G",
                 glyph: "tag",
                 value: () => chooseCategory(item)
             }
         ] : []
-        const recorded = Tracking.isRecording ? [
+        const recorded = Tracking.isRecording && Tracking.shown ? [
             {
-                label: "Change what is recorded now: " + Session.appName(Tracking.current),
+                label: "Change what is recorded now: " + Session.appName(Tracking.shown),
                 detail: [Tracking.clientName, Tracking.why].filter(part => part).join(", "),
                 glyph: "pencil",
                 value: () => Tracking.change()
@@ -273,7 +281,7 @@ T.ApplicationWindow {
         const work = [...(Work.running ? [
                     {
                         label: "Stop working for " + Work.name,
-                        detail: "Ctrl Shift Enter",
+                        keys: "Ctrl Shift Enter",
                         glyph: "square",
                         value: () => Work.stop()
                     }
@@ -289,20 +297,20 @@ T.ApplicationWindow {
             options: [...onRow, go("Today", "today", "Ctrl 1", "house"), go("Activity", "activity", "Ctrl 2", "activity"), go("Clients", "clients", "Ctrl 3", "briefcase"), go("Focus", "focus", "Ctrl 4", "timer"), go("Insights", "insights", "Ctrl 5", "sparkles"), go("Settings", "settings", "Ctrl ,", "settings"), go("Categories", "categories", "", "tag"), go("Keyboard shortcuts", "shortcuts", "?", "keyboard"),
                 {
                     label: FocusTimer.active ? "End the focus session" : "Start a focus session, " + Settings.focusMinutes + " min",
-                    detail: "Ctrl Enter",
+                    keys: "Ctrl Enter",
                     glyph: FocusTimer.active ? "square" : "play",
                     value: () => FocusTimer.toggle()
                 },
                 ...recorded, ...tracking,
                 {
                     label: "Add time",
-                    detail: "N",
+                    keys: "N",
                     glyph: "plus",
                     value: () => breakDialog.get().add()
                 },
                 go("Review day", "review", "R", "check"),
                 {
-                    label: "Review open days",
+                    label: "Review earlier days",
                     glyph: "check",
                     value: () => win.reviewOpenDays()
                 },
@@ -315,7 +323,7 @@ T.ApplicationWindow {
                     ]),
                 {
                     label: "Undo the last change",
-                    detail: "Ctrl Z",
+                    keys: "Ctrl Z",
                     glyph: "undo",
                     value: () => toast.undoLast()
                 },
@@ -466,10 +474,6 @@ T.ApplicationWindow {
                 handler: action => action()
             })
         }
-        function onServerEditRequested() {
-            Session.show("settings")
-            win.view.editServer()
-        }
         function onPrivacyRequested(options, named) {
             chooser.get().choose({
                 placeholder: "Which app or website is private?",
@@ -529,8 +533,8 @@ T.ApplicationWindow {
     }
     Connections {
         target: Api
-        function onFailed(message) {
-            toast.show(Session.reasonOf(message), undefined, true)
+        function onFailed(message, answer) {
+            toast.show(Session.reasonOf(message, answer), undefined, true)
         }
         function onBaseUrlChanged() {
             toast.forget()
@@ -605,7 +609,7 @@ T.ApplicationWindow {
     Shortcut {
         sequence: "0"
         enabled: !win.typing && (!!win.item || !!win.list?.marks?.items.length || !!win.view?.finish)
-        onActivated: win.item || win.list?.marks?.items.length ? win.assign(Session.internalClient) : win.view.finish()
+        onActivated: win.item || win.list?.marks?.items.length ? win.assign(Session.internalClient) : win.onRow(() => win.view.finish())
     }
     Shortcut {
         sequence: "X"
@@ -818,14 +822,7 @@ T.ApplicationWindow {
                         active: isVisited && (modelData !== "billing" || Settings.billing)
                         focus: isCurrent
                         anchors.fill: isCurrent ? parent : undefined
-                        opacity: Api.online && !Api.snapshotTime || modelData === "settings" ? 1 : 0.6
-                        Behavior on opacity {
-                            NumberAnimation {
-                                duration: Theme.calm
-                            }
-                        }
                         source: modelData.charAt(0).toUpperCase() + modelData.slice(1) + "Page.qml"
-                        onLoaded: item.visible = Qt.binding(() => !unreachable.visible)
                         onIsCurrentChanged: if (isCurrent)
                             isVisited = true
                         Component.onCompleted: isVisited = isCurrent
@@ -855,6 +852,7 @@ T.ApplicationWindow {
                     id: unreachable
                     glyph: "triangle-alert"
                     anchors.fill: parent
+                    anchors.topMargin: 96
                     visible: !!win.view?.isBlank && (!Api.online || !!win.view.problem)
                     title: Api.online ? "The server could not load this page" : "Your time cannot be shown yet"
                     detail: Api.online ? win.view?.problem ?? "" : "This page loads by itself when the server answers."

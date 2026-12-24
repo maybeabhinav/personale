@@ -79,7 +79,7 @@ Page {
 
     Card {
         Layout.fillWidth: true
-        title: "Apps & websites"
+        title: "Apps and websites"
         spacing: 2
         actions: Field {
             id: filter
@@ -108,10 +108,17 @@ Page {
                 Layout.fillWidth: true
                 Layout.bottomMargin: 10
                 spacing: 2
-                Label {
-                    text: group.modelData.title + "  ·  " + group.apps.length
-                    color: Theme.soft
-                    font.weight: Font.Medium
+                RowLayout {
+                    Layout.minimumHeight: Theme.compactHeight
+                    spacing: 8
+                    SectionTitle {
+                        text: group.modelData.title
+                    }
+                    Label {
+                        text: group.apps.length
+                        color: Theme.muted
+                        font.pixelSize: Theme.small
+                    }
                 }
                 Repeater {
                     model: Rows {
@@ -122,7 +129,7 @@ Page {
                         id: row
                         required property var modelData
                         Layout.fillWidth: true
-                        Layout.preferredHeight: 40
+                        Layout.preferredHeight: Theme.tallRowHeight
                         spacing: 12
                         AppIcon {
                             icon: row.modelData.domain ? "" : Desktop.app(row.modelData.bundleId ?? "", row.modelData.app).icon

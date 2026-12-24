@@ -17,7 +17,7 @@ T.Popup {
     readonly property var matches: {
         const words = field.text.trim().toLowerCase().split(/\s+/)
         const found = options.filter(option => {
-            const text = (option.label + " " + (option.detail ?? "")).toLowerCase()
+            const text = (option.label + " " + (option.detail ?? "") + " " + (option.keys ?? "")).toLowerCase()
             return words.every(word => text.includes(word))
         })
         const typed = field.text.trim()
@@ -43,7 +43,7 @@ T.Popup {
     x: Math.round((parent.width - width) / 2)
     y: Math.min(110, parent.height * 0.15)
     width: Math.min(520, parent.width - 32)
-    height: Math.min(parent.height - y - 24, 52 + Math.max(1, Math.min(matches.length, 9)) * 36 + 12)
+    height: Math.min(parent.height - y - 24, 52 + Math.max(1, Math.min(matches.length, 9)) * Theme.rowHeight + 13)
     modal: true
     focus: true
     T.Overlay.modal: Rectangle {
@@ -132,6 +132,7 @@ T.Popup {
             font.family: Theme.family
             font.pixelSize: Theme.heading
             selectionColor: Theme.primary
+            selectedTextColor: Theme.primaryInk
             Accessible.name: root.placeholder
             onTextChanged: {
                 list.currentIndex = 0
@@ -184,7 +185,7 @@ T.Popup {
                 required property var modelData
                 required property int index
                 width: ListView.view.width
-                height: 36
+                height: Theme.rowHeight
                 radius: Theme.controlRadius
                 color: ListView.isCurrentItem ? Theme.secondary : "transparent"
                 HoverHandler {
@@ -200,13 +201,17 @@ T.Popup {
                     anchors.leftMargin: 10
                     anchors.rightMargin: 12
                     spacing: 12
-                    Icon {
-                        visible: name !== ""
-                        name: option.modelData.glyph ?? ""
-                    }
-                    Swatch {
-                        visible: option.modelData.color !== undefined
-                        color: option.modelData.color ?? "transparent"
+                    Item {
+                        implicitWidth: 16
+                        implicitHeight: 16
+                        Icon {
+                            name: option.modelData.glyph ?? ""
+                        }
+                        Swatch {
+                            anchors.centerIn: parent
+                            visible: option.modelData.color !== undefined
+                            color: option.modelData.color ?? "transparent"
+                        }
                     }
                     Label {
                         Layout.fillWidth: true
@@ -216,6 +221,9 @@ T.Popup {
                         text: option.modelData.detail ?? ""
                         color: Theme.muted
                         font.pixelSize: Theme.small
+                    }
+                    KeyCap {
+                        text: option.modelData.keys ?? ""
                     }
                 }
             }

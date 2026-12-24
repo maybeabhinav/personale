@@ -98,7 +98,7 @@ Page {
                     seconds: day.clientSeconds
                 }
                 Figure {
-                    name: "Open"
+                    name: "No client"
                     seconds: day.openSeconds
                 }
                 Figure {
@@ -116,7 +116,7 @@ Page {
                 Layout.fillWidth: root.width <= 760
                 Layout.alignment: Qt.AlignBottom
                 keys: isOpen ? "R" : ""
-                text: !isOpen ? "Nothing is open" : "Review " + (day.openSeconds ? Format.duration(day.openSeconds) + "  ·  " + Format.plural(day.open.length, "item", "items") : day.openText)
+                text: !isOpen ? "Nothing to review" : "Review " + (day.openSeconds ? Format.duration(day.openSeconds) + "  ·  " + Format.plural(day.open.length, "item", "items") : day.openText)
                 glyph: isOpen ? "" : "circle-check"
                 primary: isOpen
                 quiet: !isOpen
@@ -135,7 +135,7 @@ Page {
             Layout.fillWidth: true
             Layout.topMargin: -4
             wrapMode: Text.WordWrap
-            text: Work.running ? "Working for " + Work.name + " since " + Format.timeOf(Work.running.startedAt) + ": open time goes to it when you stop" : ""
+            text: Work.running ? "Working for " + Work.name + " since " + Format.timeOf(Work.running.startedAt) + ": time with no client goes to it when you stop" : ""
             color: Theme.muted
         }
     }
@@ -213,6 +213,7 @@ Page {
             items: day.known
             shortest: day.shortestItem
             limit: 8
+            isOneDay: true
             page: root
             from: Session.date
             to: Session.date

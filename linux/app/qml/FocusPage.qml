@@ -6,7 +6,9 @@ Page {
     maximumWidth: Theme.narrowPage
     isBlank: !sessionsQuery.ready
     readonly property string problem: sessionsQuery.error
-    readonly property int ringSize: Math.max(120, Math.min(232, height - 420))
+    /** A short window has no room for the ring, so it has only the clock of a running session. */
+    readonly property bool isShort: height < 560
+    readonly property int ringSize: isShort ? 150 : Math.min(232, height - 420)
     readonly property var past: (sessionsQuery.data ?? []).filter(session => session.status !== "running")
     readonly property var done: past.filter(session => session.status === "completed")
 
@@ -33,10 +35,13 @@ Page {
         Layout.fillWidth: true
         spacing: 20
         Item {
+            readonly property bool isGone: root.isShort && !FocusTimer.active
             Layout.fillWidth: true
-            Layout.preferredHeight: root.ringSize + 8
-            Layout.topMargin: 12
+            Layout.preferredHeight: isGone ? 0 : root.isShort ? 64 : root.ringSize + 8
+            Layout.topMargin: root.isShort ? 0 : 12
+            Layout.bottomMargin: isGone ? -20 : 0
             Ring {
+                visible: !root.isShort
                 anchors.centerIn: parent
                 width: root.ringSize
                 height: root.ringSize
@@ -44,6 +49,7 @@ Page {
                 value: FocusTimer.progress
             }
             Column {
+                visible: !parent.isGone
                 anchors.centerIn: parent
                 spacing: 4
                 Label {
@@ -93,6 +99,14 @@ Page {
                     onClicked: Settings.focusMinutes = Math.min(180, Settings.focusMinutes + 5)
                 }
             }
+            AppButton {
+                Layout.fillWidth: true
+                text: "Start focus"
+                glyph: "play"
+                primary: true
+                enabled: Api.online
+                onClicked: root.start()
+            }
             ColumnLayout {
                 Layout.fillWidth: true
                 spacing: 6
@@ -117,17 +131,9 @@ Page {
                 visible: clientField.client !== ""
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap
-                text: "Time without a client in this session goes to " + Session.label(clientField.client) + " when it ends."
+                text: "Time with no client in this session goes to " + Session.label(clientField.client) + " when it ends."
                 color: Theme.muted
                 font.pixelSize: Theme.small
-            }
-            AppButton {
-                Layout.fillWidth: true
-                text: "Start focus"
-                glyph: "play"
-                primary: true
-                enabled: Api.online
-                onClicked: root.start()
             }
         }
         RowLayout {

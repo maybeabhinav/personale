@@ -7,7 +7,7 @@ Item {
     property string pane: "log"
     property string selected
     readonly property bool wide: width > 900
-    readonly property bool isCompact: width <= 480
+    readonly property bool isTight: width <= 620
     readonly property var sessions: sessionsQuery.data ?? []
     readonly property var session: sessions.find(session => session.startTime === selected)
     readonly property var reviews: reviewsQuery.data ?? []
@@ -78,7 +78,7 @@ Item {
         const rows = []
         for (const entry of entries) {
             const last = rows[rows.length - 1]
-            const isSame = last && !last.away && !entry.away && !last.excluded && !entry.excluded && last.client === entry.client && last.project === entry.project && last.app === entry.app && last.breakId === entry.breakId && last.bundleId === entry.bundleId && last.domain === entry.domain && last.assigned === entry.assigned && last.billed === entry.billed && last.folder === entry.folder && Session.title(last) === Session.title(entry) && Date.parse(entry.from) - Date.parse(last.to) < 60000
+            const isSame = last && !last.away && !entry.away && !last.excluded && !entry.excluded && last.client === entry.client && last.project === entry.project && last.app === entry.app && last.breakId === entry.breakId && last.bundleId === entry.bundleId && last.domain === entry.domain && last.assigned === entry.assigned && Session.isBilled(last) === Session.isBilled(entry) && last.folder === entry.folder && Session.title(last) === Session.title(entry) && Date.parse(entry.from) - Date.parse(last.to) < 60000
             if (isSame)
                 rows[rows.length - 1] = Object.assign({}, last, {
                     to: entry.to,
@@ -260,7 +260,7 @@ Item {
             root.selected = ""
             logList.leave()
             logList.marks.clear()
-            timeline.reset()
+            timeline.clear()
         }
     }
 
@@ -307,48 +307,48 @@ Item {
         Card {
             Layout.fillWidth: true
             opacity: root.isBlank ? 0 : 1
-            GridLayout {
+            enabled: !root.isBlank
+            RowLayout {
                 Layout.fillWidth: true
-                columns: root.width > 620 ? 2 : 1
-                rowSpacing: 10
+                spacing: 6
                 Legend {
-                    visible: root.width > 620
+                    visible: !root.isTight
                     entries: timeline.legend
                 }
-                RowLayout {
-                    spacing: 6
-                    Item {
-                        Layout.fillWidth: true
-                    }
-                    Label {
-                        visible: timeline.isZoomed
-                        text: timeline.timeAt(timeline.from) + " – " + timeline.timeAt(timeline.to)
-                        color: Theme.soft
-                    }
-                    AppButton {
-                        visible: timeline.isZoomed
-                        text: "Whole day"
-                        keys: "W"
-                        compact: true
-                        onClicked: timeline.reset()
-                    }
-                    AppButton {
-                        glyph: "minus"
-                        hint: "Show more of the day  –"
-                        quiet: true
-                        compact: true
-                        enabled: timeline.isZoomed
-                        onClicked: root.zoom(0.5)
-                    }
-                    AppButton {
-                        glyph: "plus"
-                        hint: "Zoom in  +"
-                        quiet: true
-                        compact: true
-                        enabled: timeline.hours > 1
-                        onClicked: root.zoom(2)
-                    }
-                    ByClientSwitch {}
+                Item {
+                    visible: root.isTight
+                    Layout.fillWidth: true
+                }
+                Label {
+                    visible: timeline.isZoomed && !root.isTight
+                    text: timeline.timeAt(timeline.from) + " – " + timeline.timeAt(timeline.to)
+                    color: Theme.soft
+                }
+                AppButton {
+                    visible: timeline.isZoomed
+                    text: "Whole day"
+                    keys: "W"
+                    compact: true
+                    onClicked: timeline.reset()
+                }
+                AppButton {
+                    glyph: "minus"
+                    hint: "Show more of the day  –"
+                    quiet: true
+                    compact: true
+                    enabled: timeline.isZoomed
+                    onClicked: root.zoom(0.5)
+                }
+                AppButton {
+                    glyph: "plus"
+                    hint: "Zoom in  +"
+                    quiet: true
+                    compact: true
+                    enabled: timeline.hours > 1
+                    onClicked: root.zoom(2)
+                }
+                ByClientSwitch {
+                    visible: !root.isTight || !timeline.isZoomed
                 }
             }
             DayTimeline {
@@ -361,6 +361,7 @@ Item {
                 marked: logList.marks.items.length ? logList.marks.items : root.occurrencesOf(root.row)
                 chosenStart: root.row ? hourOf(root.row.from) : -1
                 chosenEnd: root.row ? spanOf(root.row.from, root.row.to).end : -1
+                isChosen: logList.marks.items.length === 0
                 draggable: true
                 onDragged: (from, to) => root.assignRange(from, to)
                 onPicked: (block, time) => block.from ? root.goTo(time) : root.select(block.startTime)
@@ -369,6 +370,7 @@ Item {
 
         RowLayout {
             opacity: root.isBlank ? 0 : 1
+            enabled: !root.isBlank
             Layout.fillWidth: true
             Layout.fillHeight: true
             spacing: Theme.gap
@@ -383,8 +385,8 @@ Item {
                 actions: [
                     AppButton {
                         visible: !root.session
-                        text: "Without client"
-                        hint: "Show only time without a client"
+                        text: "No client"
+                        hint: "Show only time with no client"
                         compact: true
                         quiet: !root.onlyOpen
                         checkable: true
@@ -454,6 +456,8 @@ Item {
                         }
                     }
                     Layout.fillWidth: true
+                    Layout.leftMargin: -8
+                    Layout.rightMargin: -8
                     Layout.fillHeight: true
                     Layout.minimumHeight: 120
                     clip: true
@@ -621,9 +625,12 @@ Item {
                 }
                 GiveBar {
                     item: logList.current ?? null
-                    visible: logList.marks.items.length === 0 && root.width > 640 && logList.count > 0
-                    isOpen: !!item && !item.billed
-                    text: item ? (item.billed ? Session.billedText : "Give " + Format.duration(item.seconds) + " to") : root.row?.away ? "Enter: say what you did in this time" : root.row?.excluded ? "Enter: this time counts again" : root.row?.group ? "Enter: show these visits" : "Select a row to correct it"
+                    visible: logList.marks.items.length === 0 && !!root.row
+                    isNarrow: root.isTight
+                    onHeightChanged: if (visible)
+                        Qt.callLater(root.showRow)
+                    isOpen: !!item && !Session.isBilled(item)
+                    text: item ? (Session.isBilled(item) ? Session.billedText : "Give " + Format.duration(item.seconds) + " to") : root.row?.away ? "Enter: say what you did in this time" : root.row?.excluded ? "Enter: this time counts again" : "Enter: show these visits"
                     except: item?.client ?? ""
                     onGiven: client => Rules.assignClient(item, client)
                     onChosen: Session.clientRequested(item)
@@ -640,6 +647,8 @@ Item {
                 ListView {
                     id: sessionList
                     Layout.fillWidth: true
+                    Layout.leftMargin: -8
+                    Layout.rightMargin: -8
                     Layout.fillHeight: true
                     clip: true
                     spacing: 2
@@ -652,7 +661,8 @@ Item {
                     delegate: SessionRow {
                         required property var modelData
                         required property int index
-                        width: ListView.view.width - 8
+                        width: ListView.view.width
+                        rightPadding: 14
                         session: modelData
                         heading: Session.headingOf(modelData, root.reviews)
                         onVisualFocusChanged: if (visualFocus)

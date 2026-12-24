@@ -50,7 +50,7 @@ Page {
             return ""
         const isNear = nextDay.date > Format.addDays(Session.today, -7)
         const name = nextDay.date === Session.today ? "today" : Qt.formatDate(Format.parse(nextDay.date), isNear ? "dddd" : "ddd d MMM")
-        return "Next open day: " + name + ", " + Format.duration(nextDay.seconds)
+        return "Next day to review: " + name + ", " + Format.duration(nextDay.seconds)
     }
 
     onQueueChanged: Qt.callLater(keepShown)
@@ -188,7 +188,7 @@ Page {
         const openItems = [[day.items.length, "item", "items"], [day.visits.count, "short visit", "short visits"]].filter(part => part[0] > 0).map(part => Format.plural(...part)).join(", ")
         return [Object.assign(line("Recorded", day.totalSeconds), {
                 strong: true
-            }), ...clients.map(name => line(name, sums[name], Session.clientColor(name))), ...(day.internalSeconds ? [line("Not client work", day.internalSeconds, Theme.muted)] : []), ...(day.openSeconds ? [line("Still open", day.openSeconds, Theme.strongBorder, openItems)] : []), ...(day.breaks.length ? [line("Open breaks", day.sum(day.breaks), undefined, "not in recorded time")] : [])]
+            }), ...clients.map(name => line(name, sums[name], Session.clientColor(name))), ...(day.internalSeconds ? [line("Not client work", day.internalSeconds, Theme.muted)] : []), ...(day.openSeconds ? [line("No client", day.openSeconds, Theme.strongBorder, openItems)] : []), ...(day.breaks.length ? [line("Breaks", day.sum(day.breaks), undefined, "not in recorded time")] : [])]
     }
 
     readonly property var place: {
@@ -267,13 +267,13 @@ Page {
             spacing: 12
             Label {
                 Layout.fillWidth: true
-                text: root.queue.length + " to go" + (day.openSeconds ? "  ·  " + Format.duration(day.openSeconds) + " without a client" : "")
+                text: root.queue.length + " to go" + (day.openSeconds ? "  ·  " + Format.duration(day.openSeconds) + " with no client" : "")
                 color: Theme.muted
             }
             AppButton {
                 keys: "S"
-                text: root.entry?.visits ? "Leave open" : "Skip"
-                hint: "It stays open. K shows the last one again"
+                text: "Skip"
+                hint: "It keeps no client. K shows the last one again"
                 quiet: true
                 compact: true
                 onClicked: root.skip()
@@ -463,7 +463,7 @@ Page {
             }
             Label {
                 Layout.fillWidth: true
-                text: root.unsettled === 0 ? "Finished" : day.openSeconds ? Format.duration(day.openSeconds) + " still open" : Format.plural(day.breaks.length, "break", "breaks") + " still open"
+                text: root.unsettled === 0 ? "Finished" : day.openSeconds ? Format.duration(day.openSeconds) + " with no client" : Format.plural(day.breaks.length, "break", "breaks") + " left"
                 font.pixelSize: Theme.title
                 font.weight: Font.DemiBold
             }

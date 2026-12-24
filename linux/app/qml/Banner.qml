@@ -17,7 +17,7 @@ Rectangle {
         if (Tracking.problem)
             return {
                 text: (Api.online ? "" : age) + Tracking.problem,
-                action: Session.page === "settings" && Tracking.remedy === "Change address" ? "" : Tracking.remedy,
+                action: Tracking.remedy,
                 run: () => Tracking.repair()
             }
         if (Settings.problem)

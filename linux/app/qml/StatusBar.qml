@@ -22,10 +22,10 @@ Rectangle {
         anchors.rightMargin: 12
         spacing: 10
         Swatch {
-            color: Tracking.isRecording ? Theme.success : Tracking.kind === "away" ? Theme.muted : Theme.warning
+            color: Tracking.isRecording ? Theme.success : ["away", "starting", "waiting"].includes(Tracking.kind) ? Theme.muted : Theme.warning
         }
         Label {
-            visible: root.wide || !Tracking.isRecording
+            visible: text !== "" && (root.wide || !now.visible)
             text: Tracking.name
             font.weight: Tracking.problem ? Font.DemiBold : Font.Normal
         }
@@ -39,7 +39,7 @@ Rectangle {
         }
         T.AbstractButton {
             id: now
-            visible: Tracking.isRecording
+            visible: Tracking.isRecording && !!Tracking.shown
             Layout.fillWidth: true
             Layout.maximumWidth: implicitWidth
             implicitWidth: implicitContentWidth + leftPadding + rightPadding
@@ -63,8 +63,8 @@ Rectangle {
                 spacing: 8
                 Label {
                     id: app
-                    Layout.maximumWidth: root.wide ? 200 : 84
-                    text: Tracking.isRecording ? Session.appName(Tracking.current) : ""
+                    Layout.maximumWidth: root.wide ? 260 : 120
+                    text: Tracking.shownName
                     color: Theme.soft
                 }
                 Swatch {
@@ -78,7 +78,7 @@ Rectangle {
                     color: Tracking.client ? Theme.text : Theme.muted
                 }
                 Label {
-                    visible: text !== ""
+                    visible: root.wide && text !== ""
                     Layout.fillWidth: true
                     text: Tracking.why
                     color: Theme.muted
@@ -86,7 +86,7 @@ Rectangle {
             }
             Hint {
                 visible: now.hovered
-                text: [Session.nameOf(Tracking.current ?? {}) || "No title", [Tracking.clientName, Tracking.why].filter(part => part).join(", "), "Click to change it"].join("\n")
+                text: [Session.nameOf(Tracking.shown ?? {}) || "No title", [Tracking.clientName, Tracking.why].filter(part => part).join(", "), "Click to change it"].join("\n")
             }
         }
         Item {
@@ -106,7 +106,7 @@ Rectangle {
             glyph: Work.running ? "square" : "briefcase"
             text: !root.wide ? "" : Work.running ? "Stop" : "Work for…"
             quiet: true
-            hint: (Work.running ? "Stop working for " + Work.name + ", since " + Format.timeOf(Work.running.startedAt) : "Open time goes to a client until you stop") + "  Ctrl+Shift+Enter"
+            hint: (Work.running ? "Stop working for " + Work.name + ", since " + Format.timeOf(Work.running.startedAt) : "Time with no client goes to one client until you stop") + "  Ctrl+Shift+Enter"
             enabled: Api.online && !Work.busy
             onClicked: Session.workRequested()
         }

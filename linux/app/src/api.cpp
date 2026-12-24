@@ -231,6 +231,9 @@ void Api::setOnline(bool online) {
     if (online == m_online)
         return;
     m_online = online;
+    if (online)
+        for (Query *query : std::as_const(m_queries))
+            query->forgetError();
     emit onlineChanged();
     emit snapshotTimeChanged();
     if (online)
@@ -279,7 +282,7 @@ void Api::exchange(const QString &method, const QString &path, const QVariant &b
         if (ok && isWrite) {
             changed();
         } else if (!ok && !quiet) {
-            emit failed(errorText(reply, answer));
+            emit failed(errorText(reply, answer), QJsonDocument::fromJson(answer).toVariant());
         }
         if (callback.isCallable()) {
             QJSEngine *engine = qjsEngine(this);

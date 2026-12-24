@@ -74,7 +74,7 @@ T.Popup {
             if (!ok && !isFinal)
                 return
             history = history.filter(entry => entry !== last)
-            show(ok ? "Undone: " + last.message : "Not undone. " + Session.reasonOf(data.message || last.message), undefined, !ok)
+            show(ok ? "Undone: " + last.message : "Not undone. " + Session.reasonOf(data.message || last.message, data), undefined, !ok)
         })
     }
 

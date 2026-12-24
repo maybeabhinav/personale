@@ -8,7 +8,7 @@ T.Popup {
     readonly property string where: Session.appName(item)
     readonly property bool canExclude: Apps.canExclude(item)
     readonly property bool isExcluded: !!item.excluded
-    readonly property bool isBilled: !!item.billed
+    readonly property bool isBilled: Session.isBilled(item)
     padding: 6
     width: 300
     height: column.implicitHeight + 12
@@ -51,7 +51,7 @@ T.Popup {
         Keys.onEnterPressed: focused?.click()
         Label {
             leftPadding: 10
-            height: 28
+            height: Theme.compactHeight
             width: parent.width
             verticalAlignment: Text.AlignVCenter
             text: root.isExcluded ? Entries.excludedText(root.item) : Session.nameOf(root.item)
@@ -112,8 +112,8 @@ T.Popup {
         MenuRow {
             visible: root.isBilled
             glyph: "circle-check"
-            text: Settings.billing ? "Billed. Reopen it in Billing to change it" : "Billed. Turn on Billing in Settings to reopen it"
-            onClicked: root.run(() => Settings.billing ? Session.billingRequested(Format.month(root.item.lastDate ?? Session.date, 0)) : Session.show("settings"))
+            text: "Billed. Reopen it in Billing to change it"
+            onClicked: root.run(() => Session.billingRequested(Format.month(root.item.lastDate ?? Session.date, 0)))
         }
         MenuRow {
             visible: !!root.item.entryId && !root.isBilled

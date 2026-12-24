@@ -63,7 +63,8 @@ signals:
     void writesChanged();
     void baseUrlChanged();
     void snapshotTimeChanged();
-    void failed(const QString &message);
+    /** The answer is empty when the server did not answer. */
+    void failed(const QString &message, const QVariant &answer);
 
 private:
     explicit Api(QObject *parent);
@@ -125,6 +126,7 @@ public:
     bool isShown() const;
     void sync();
     void update(const QString &error);
+    void forgetError() { setError({}); }
 
 signals:
     void pathChanged();

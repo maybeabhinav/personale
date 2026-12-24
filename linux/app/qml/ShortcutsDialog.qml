@@ -12,11 +12,11 @@ Dialog {
         },
         {
             title: "Assign",
-            keys: [["J K", "Move in the list"], ["Enter", "Assign the row, or take its suggestion"], ["1 – 9", "To client 1 to 9"], ["0", "Not client work"], ["A", "Always, with a rule"], ["C", "Choose a client"], ["G", "Change the category"], ["M", Settings.billing ? "Menu of the row, also in Billing" : "Menu of the row"], ["X", "Select several rows"], ["Shift J K", "Select the next rows"]]
+            keys: [["J K", "Move in the list"], ["Enter", "Take the suggestion, or assign"], ["1 – 9", "To client 1 to 9"], ["0", "Not client work"], ["A", "Always, with a rule"], ["C", "Choose a client"], ["G", "Change the category"], ["M", Settings.billing ? "Menu of the row, also in Billing" : "Menu of the row"], ["X", "Select several rows"], ["Shift J K", "Select the next rows"]]
         },
         {
             title: "Time",
-            keys: [["N", "Add time"], ["R", "Review the day"], ["S", "Skip in the review"], ["Shift Enter", "Accept all suggestions of the review"], ["Ctrl Enter", "Start or end a focus session"], ["Ctrl Shift Enter", "Work for a client, or stop"]]
+            keys: [["N", "Add time"], ["R", "Review the day"], ["S", "Skip in the review"], ["Shift Enter", "Accept all suggestions"], ["Ctrl Enter", "Start or end a focus session"], ["Ctrl Shift Enter", "Work for a client, or stop"]]
         },
         {
             title: "Timeline in Activity",
@@ -24,7 +24,7 @@ Dialog {
         },
         {
             title: Settings.billing ? "Timesheet" : "Hours of a client",
-            keys: [["↓", "Write the first line without a text"], ["Enter", "Save, next line without a text"], ["Shift Enter", "Next line, also ↓ and ↑"], ["Ctrl D", "Repeat the line above"]]
+            keys: [["↓", "First line with no text"], ["Enter", "Save, next line with no text"], ["Shift Enter", "Next line, also ↓ and ↑"], ["Ctrl D", "Repeat the line above"]]
         },
         {
             title: "Undo",
@@ -54,11 +54,13 @@ Dialog {
                         id: line
                         required property var modelData
                         Layout.fillWidth: true
-                        Label {
+                        Item {
                             Layout.preferredWidth: 104
-                            text: line.modelData[0]
-                            color: Theme.soft
-                            font.weight: Font.Medium
+                            implicitHeight: cap.implicitHeight
+                            KeyCap {
+                                id: cap
+                                text: line.modelData[0]
+                            }
                         }
                         Label {
                             Layout.fillWidth: true

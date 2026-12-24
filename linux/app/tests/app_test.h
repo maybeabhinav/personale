@@ -35,6 +35,8 @@ public:
         QByteArray body;
     };
     QList<Request> writes;
+    /** What the app said about the switch. It is not in the writes. */
+    QStringList billingSwitch;
     QList<QJsonObject> pricings;
     QStringList reads;
     QString heldPath;
@@ -48,7 +50,8 @@ public:
     QJsonArray given;
     /** Fields that replace those of the current window. */
     QJsonObject current;
-    int silentSeconds = 4;
+    /** Null as long as the tracker has never reported. */
+    QJsonValue silentSeconds = 4;
     QJsonArray openDays;
     QByteArray reviewKey = "k";
     QByteArray newItem;
@@ -122,6 +125,10 @@ private:
 
     QByteArray answer(const Request &request) {
         const QString path = request.path.section('?', 0, 0);
+        if (path == "/api/settings/billing") {
+            billingSwitch << request.method + ' ' + request.body;
+            return request.body;
+        }
         if (request.method != "GET" && path != "/api/clients/rules/preview" && path != "/api/clients/statement")
             writes << request;
         if (request.method != "GET" && !refusedPath.isEmpty() && request.path.startsWith(refusedPath))
@@ -229,7 +236,7 @@ private:
             return R"({"id":31,"from":"2026-01-05T09:00:00Z","to":"2026-01-05T09:10:00Z","reason":null,"seconds":1260})";
         if (path == "/api/clients/timesheet/day")
             return R"([{"client":"Globex","project":"Shop","seconds":3000,"note":)" + (dayNote.isEmpty() ? QByteArray("null") : '"' + dayNote.toUtf8() + '"') + R"(,"descriptions":["secret title"],"raw":true,"billed":false},
-                {"client":"Globex","project":null,"seconds":600,"note":null,"descriptions":["old"],"raw":false,"billed":true}])";
+                {"client":"Globex","project":null,"seconds":600,"note":null,"descriptions":["old"],"raw":false,"billed":)" + (billingSwitch.value(billingSwitch.size() - 1).contains("true") ? "true" : "false") + "}]";
         if (path == "/api/clients/log") {
             const auto entry = [](const char *from, const char *to, const char *app, const char *detail, int seconds) {
                 return QJsonObject{{"time", QString(from) + ":00"}, {"from", QString("2026-01-05T%1:00Z").arg(from)}, {"to", QString("2026-01-05T%1:00Z").arg(to)},
@@ -436,7 +443,7 @@ protected:
     /** What systemd says about the tracker, and about the timer of a pause if there is one. */
     void setTracker(const char *state, const char *timer = "LoadState=not-found\nActiveState=inactive") {
         QFile units(m_config.filePath("units"));
-        QVERIFY(units.open(QIODevice::WriteOnly) && units.write(QByteArray("LoadState=loaded\nActiveState=") + state + "\n\nLoadState=loaded\nActiveState=active\n\n" + timer + "\n") > 0);
+        QVERIFY(units.open(QIODevice::WriteOnly) && units.write(QByteArray("LoadState=loaded\nActiveState=") + state + "\n\n" + timer + "\n") > 0);
         units.close();
         evaluate("Desktop.refresh()");
     }

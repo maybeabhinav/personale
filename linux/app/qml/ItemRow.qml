@@ -20,6 +20,8 @@ T.AbstractButton {
     signal markToggled
 
     Layout.fillWidth: true
+    Layout.leftMargin: -8
+    Layout.rightMargin: -8
     implicitHeight: subheading ? Theme.tallRowHeight : Theme.rowHeight
     leftPadding: 8
     rightPadding: 8

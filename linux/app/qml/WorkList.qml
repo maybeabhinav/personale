@@ -17,9 +17,22 @@ Card {
     property string chosen
 
     readonly property var known: client ? matched.data ?? [] : items
-    readonly property var large: known.filter(item => item.seconds >= shortest)
-    readonly property var rows: showsSmall ? known : large.slice(0, limit)
-    readonly property var hidden: showsSmall ? [] : [...large.slice(limit), ...known.filter(item => item.seconds < shortest)]
+    /** The list of one day keeps its short visits behind a row, as the review does. */
+    property bool isOneDay: false
+    /** One or two items are shown. Only more of them go behind a row. */
+    readonly property var parts: {
+        const all = [...known]
+        const large = all.filter(item => item.seconds >= shortest)
+        const isShort = large.length <= limit + 2
+        const isWhole = showsSmall || isShort && !isOneDay && all.length - large.length < 3
+        const rows = isWhole ? all : isShort ? large : large.slice(0, limit)
+        return {
+            rows: rows,
+            hidden: all.filter(item => !rows.includes(item))
+        }
+    }
+    readonly property var rows: parts.rows
+    readonly property var hidden: parts.hidden
     readonly property real total: !client ? report?.unmatchedSeconds ?? 0 : (report?.clients ?? []).filter(entry => entry.client === client && (project === undefined || (entry.project ?? "") === project)).reduce((sum, entry) => sum + entry.seconds, 0)
     readonly property real rest: Math.max(0, total - rows.reduce((sum, item) => sum + item.seconds, 0))
     readonly property Marks marks: Marks {
@@ -28,12 +41,12 @@ Card {
         enabled: root.client === ""
     }
     readonly property Item currentRow: repeater.count ? repeater.itemAt(index) : null
-    readonly property bool canAssign: rows.length > 0 && marks.items.length === 0 && !current?.billed
+    readonly property bool canAssign: rows.length > 0 && marks.items.length === 0 && !Session.isBilled(current)
     readonly property bool isDay: !client && !!current?.times?.length
     readonly property string scopeHint: isDay ? "Only this day, no rule" : "Shows what the rule covers first"
     readonly property var current: rows[Math.min(index, rows.length - 1)]
 
-    title: client ? Session.label(client) + (project === undefined ? "" : " · " + (project || "No project")) : "Needs a client"
+    title: client ? Session.label(client) + (project === undefined ? "" : " · " + (project || "No project")) : "No client"
     hint: total ? Format.duration(total) + (showsSmall && rest >= 60 ? "  ·  " + Format.duration(rest) + " not shown" : "") : ""
 
     Query {
@@ -136,7 +149,7 @@ Card {
             required property int index
             item: modelData
             heading: Session.nameOf(modelData)
-            subheading: Session.appName(modelData) + (modelData.keyword ? "  ·  “" + modelData.keyword + "”" + (modelData.project ? " → " + modelData.project : "") : modelData.billed ? "  ·  billed" : root.client ? "  ·  set by hand" : suggestion ? "  ·  " + suggestion : "")
+            subheading: Session.appName(modelData) + (modelData.keyword ? "  ·  “" + modelData.keyword + "”" + (modelData.project ? " → " + modelData.project : "") : Session.isBilled(modelData) ? "  ·  billed" : root.client ? "  ·  set by hand" : suggestion ? "  ·  " + suggestion : "")
             readonly property string suggestion: Rules.evidence(modelData)
             verb: root.isByHand(modelData) ? "Show" : root.client ? "Change" : suggestion && modelData.times?.length ? "Give to " + modelData.suggestion.client : "Assign"
             tint: Theme.muted

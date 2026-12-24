@@ -194,7 +194,7 @@ Page {
             }
             AppButton {
                 text: "Show it"
-                hint: "Opens “Needs a client” of " + root.period
+                hint: "Opens “No client” of " + root.period
                 compact: true
                 onClicked: Session.monthRequested(root.from)
             }

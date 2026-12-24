@@ -37,14 +37,12 @@ T.AbstractButton {
             color: item.checked || item.hovered ? Theme.text : Theme.soft
             font.weight: item.checked ? Font.Medium : Font.Normal
         }
-        Label {
+        KeyCap {
             anchors.right: parent.right
             anchors.rightMargin: 10
             visible: !item.compact && item.hovered
             anchors.verticalCenter: parent.verticalCenter
             text: item.keys
-            color: Theme.muted
-            font.pixelSize: Theme.small
         }
     }
     Hint {

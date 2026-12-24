@@ -3,7 +3,7 @@ import QtQuick.Layouts
 
 Dialog {
     id: root
-    heading: editing ? "Edit added time" : isFree ? "Add time" : "What did you do?"
+    heading: editing ? "Edit added time" : isFree ? "Add time" : "Add work"
     property var entry: ({})
     property bool saving: false
     property bool isPartlyTaken: false
@@ -160,13 +160,21 @@ Dialog {
         }
     }
 
-    Field {
-        id: what
+    ColumnLayout {
         Layout.fillWidth: true
-        Accessible.name: "What did you do?"
-        placeholderText: "Call about the launch"
-        onTextEdited: problem.text = ""
-        onAccepted: root.save()
+        spacing: 6
+        Label {
+            text: "What did you do?"
+            color: Theme.soft
+        }
+        Field {
+            id: what
+            Layout.fillWidth: true
+            Accessible.name: "What did you do?"
+            placeholderText: "Call about the launch"
+            onTextEdited: problem.text = ""
+            onAccepted: root.save()
+        }
     }
     ClientField {
         id: clientField

@@ -7,7 +7,7 @@ GridLayout {
     property string help
     default property alias content: control.data
     Layout.fillWidth: true
-    Layout.minimumHeight: 40
+    Layout.minimumHeight: Theme.rowHeight
     columns: control.implicitWidth + 180 > width ? 1 : 2
     columnSpacing: 20
     rowSpacing: 8

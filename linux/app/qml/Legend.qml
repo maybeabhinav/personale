@@ -1,30 +1,60 @@
 import QtQuick
 import QtQuick.Layouts
 
-Flow {
+/** One line. What does not fit is a number, and its hint names all. */
+Item {
     id: root
     property var entries: []
+    readonly property int shown: {
+        for (let at = 0; at < items.count; ++at) {
+            const item = items.itemAt(at)
+            if (!item || item.x + item.width > width - (at < items.count - 1 ? 40 : 0))
+                return at
+        }
+        return items.count
+    }
     visible: entries.length > 0
     Layout.fillWidth: true
-    spacing: 16
-    Repeater {
-        model: root.entries
-        Row {
-            id: entry
-            required property var modelData
-            spacing: 7
-            Swatch {
-                color: entry.modelData.color
-                anchors.verticalCenter: parent.verticalCenter
-            }
-            Label {
-                text: entry.modelData.name
-                color: Theme.soft
-            }
-            Label {
-                text: Format.duration(entry.modelData.seconds)
-                color: Theme.muted
+    implicitHeight: row.implicitHeight
+    clip: true
+    Row {
+        id: row
+        spacing: 16
+        Repeater {
+            id: items
+            model: root.entries
+            Row {
+                id: entry
+                required property var modelData
+                required property int index
+                opacity: index < root.shown ? 1 : 0
+                spacing: 7
+                Swatch {
+                    color: entry.modelData.color
+                    anchors.verticalCenter: parent.verticalCenter
+                }
+                Label {
+                    text: entry.modelData.name
+                    color: Theme.soft
+                }
+                Label {
+                    text: Format.duration(entry.modelData.seconds)
+                    color: Theme.muted
+                }
             }
         }
+    }
+    Label {
+        x: items.itemAt(root.shown)?.x ?? 0
+        visible: root.shown < items.count
+        text: "+" + (items.count - root.shown)
+        color: Theme.muted
+    }
+    HoverHandler {
+        id: hover
+    }
+    Hint {
+        visible: hover.hovered && root.shown < items.count
+        text: root.entries.map(entry => entry.name + "  " + Format.duration(entry.seconds)).join("\n")
     }
 }

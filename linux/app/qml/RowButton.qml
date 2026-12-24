@@ -7,6 +7,8 @@ T.AbstractButton {
     id: row
     property bool current: false
     Layout.fillWidth: true
+    Layout.leftMargin: -8
+    Layout.rightMargin: -8
     implicitHeight: Theme.rowHeight
     leftPadding: 8
     rightPadding: 8

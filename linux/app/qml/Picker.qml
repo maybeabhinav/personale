@@ -61,7 +61,7 @@ T.ComboBox {
         required property var modelData
         required property int index
         width: ListView.view.width
-        implicitHeight: 30
+        implicitHeight: Theme.compactHeight
         highlighted: picker.highlightedIndex === index
         contentItem: Row {
             leftPadding: 8

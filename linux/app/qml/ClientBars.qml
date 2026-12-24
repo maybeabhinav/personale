@@ -74,9 +74,8 @@ Card {
             Layout.fillWidth: true
             Layout.leftMargin: -8
             Layout.rightMargin: -8
-            implicitHeight: modelData.isPart ? 34 : wanted > 0 ? 57 : 48
-            topPadding: 8
-            bottomPadding: modelData.isPart ? 6 : 10
+            implicitHeight: modelData.isPart ? Theme.rowHeight : Theme.tallRowHeight
+            verticalPadding: 6
             enabled: modelData.client !== "" || root.selected !== ""
             focusPolicy: Qt.TabFocus
             checked: root.selected === modelData.client && root.selected !== "" && (modelData.isPart ? root.project === modelData.project : root.project === undefined)
@@ -93,7 +92,7 @@ Card {
                 }
             }
             contentItem: ColumnLayout {
-                spacing: 6
+                spacing: 4
                 RowLayout {
                     Layout.fillWidth: true
                     Layout.leftMargin: entry.modelData.isPart ? 24 : 8

@@ -5,6 +5,10 @@ const MAX_CLIENTS = 12
 const LONGEST_SILENCE = 720
 /** After a pause or a sleep the last report is old. The tracker gets this time to send the next one. */
 const PATIENCE_MS = 15000
+/** Two looks that are this far apart had a sleep between them. */
+const LONGEST_GAP_MS = 90000
+/** A timer that is this late did not start the tracker. */
+const GRACE_MS = 30000
 
 function readJson(text) {
   try { return JSON.parse(text) } catch (error) { return null }
@@ -74,33 +78,51 @@ function focusText(focus, now, t) {
   return !focus ? "" : left > 0 ? t("focusLeft").arg(clock(left)) : t("focusEnded")
 }
 
+/** Null seconds mean that the tracker has never sent anything. */
+function hasReported(state) {
+  return state?.trackerSilentSeconds !== null
+}
+
 /** For work on another device the tracker also waits for the next action. */
 function isQuiet(state, current, remoteGapMinutes) {
   const longest = LONGEST_SILENCE + (current?.bundleId === "t3code-remote" ? 60 * remoteGapMinutes : 0)
-  return state?.trackerSilentSeconds > longest
+  return !hasReported(state) || state?.trackerSilentSeconds > longest
 }
 
-function isSilent(quietSince, now) {
-  return quietSince > 0 && now - quietSince >= PATIENCE_MS
+/** Since when the tracker is quiet while this computer is awake. */
+function listen(before, isQuiet, now) {
+  const isNew = !before.quietSince || now - before.heardAt > LONGEST_GAP_MS
+  return { quietSince: !isQuiet ? 0 : isNew ? now : before.quietSince, heardAt: now }
 }
 
-/** Whether time is recorded now, in the same kinds as the app. */
-function stateOf(tracker, online, isSilent, current) {
-  if (tracker.stopped) return "stopped"
-  if (tracker.paused) return "paused"
-  if (!online) return "unreachable"
-  if (tracker.installed && isSilent) return "silent"
-  return current?.app ? "recording" : "away"
+function isSilent(listened, now) {
+  return listened.quietSince > 0 && now - listened.quietSince >= PATIENCE_MS
+}
+
+/** Whether time is recorded now, in the order of Tracking.qml of the app. Undefined is a request without an answer yet, null a failed one. */
+function stateOf(tracker, online, isSilent, current, state) {
+  if (tracker?.stopped) return "stopped"
+  if (online === false) return "unreachable"
+  if (tracker?.paused) return "paused"
+  if (tracker?.installed && isSilent) return "silent"
+  if (current === null) return "error"
+  if (!tracker || online === undefined || current === undefined) return "starting"
+  return current.app ? "recording" : hasReported(state) ? "away" : "waiting"
 }
 
 function stateName(kind, until, t) {
-  return kind === "paused" && until ? t("pausedUntil").arg(until) : t(kind)
+  return kind === "starting" ? "" : kind === "paused" && until ? t("pausedUntil").arg(until) : t(kind)
 }
 
 /** Who gets the time that is recorded now, or "" for nobody. */
 function clientNow(current, focus) {
   const kind = current?.reason?.kind
   return (kind === "work" ? current.work?.client : kind === "focus" ? focus?.client : current?.client) ?? ""
+}
+
+/** The kind of reason without the words of a rule, for the bar that others can see. */
+function reasonKind(current, t) {
+  return current?.reason?.kind === "rule" ? t("byAnyRule") : reasonText(current, t)
 }
 
 function reasonText(current, t) {
@@ -111,8 +133,8 @@ function reasonText(current, t) {
 }
 
 function barText(view, t) {
-  if (["paused", "stopped", "silent"].includes(view.kind)) return stateName(view.kind, view.until, t)
-  if (view.kind === "unreachable") return ""
+  if (["paused", "stopped", "silent", "error"].includes(view.kind)) return stateName(view.kind, view.until, t)
+  if (["unreachable", "starting"].includes(view.kind)) return ""
   if (view.focus) return secondsLeft(view.focus, view.now) > 0 ? clock(secondsLeft(view.focus, view.now)) : t("focusEnded")
   return view.work ? oneLine(view.work.client, 24) : duration(view.todaySeconds, t)
 }
@@ -126,18 +148,26 @@ function readUnits(text) {
 }
 
 function resumeTime(timer) {
-  const started = /^@(\d+)/.exec(timer.ActiveEnterTimestamp)
-  const delay = /OnActiveUSec=(?:(\d+)h ?)?(?:(\d+)min)? ;/.exec(timer.TimersMonotonic)
-  return started && delay ? (Number(started[1]) + Number(delay[1] ?? 0) * 3600 + Number(delay[2] ?? 0) * 60) * 1000 : 0
+  const end = /OnCalendar=(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2}) UTC/.exec(timer.TimersCalendar)
+  return end ? Date.parse(end[1] + "T" + end[2] + "Z") : 0
 }
 
-function readTracker(text, trackerUnit, resumeTimer) {
+/** Starts the tracker at a time of the clock, so a sleep does not move it. */
+function resumeCommand(unit, trackerUnit, endsAt) {
+  const time = new Date(endsAt).toISOString().slice(0, 19).replace("T", " ") + " UTC"
+  return ["systemd-run", "--user", "--collect", "--unit=" + unit, "--on-calendar=" + time, "--timer-property=AccuracySec=1s",
+    "systemctl", "--user", "start", trackerUnit]
+}
+
+function readTracker(text, trackerUnit, resumeTimer, now) {
   const units = readUnits(text)
   const tracker = units.find(unit => unit.Id === trackerUnit)
   if (!tracker) return null
   const timer = units.find(unit => unit.Id === resumeTimer && unit.ActiveState === "active")
   const installed = tracker.LoadState === "loaded"
-  const stopped = installed && ["failed", "activating"].includes(tracker.ActiveState)
+  const resumesAt = timer && tracker.ActiveState === "inactive" ? resumeTime(timer) : 0
+  const isOverdue = resumesAt > 0 && now - resumesAt > GRACE_MS
+  const stopped = installed && (isOverdue || ["failed", "activating"].includes(tracker.ActiveState))
   const paused = installed && !stopped && tracker.ActiveState !== "active"
-  return { installed: installed, paused: paused, stopped: stopped, resumesAt: paused && timer ? resumeTime(timer) : 0 }
+  return { installed: installed, paused: paused, stopped: stopped, resumesAt: paused ? resumesAt : 0 }
 }

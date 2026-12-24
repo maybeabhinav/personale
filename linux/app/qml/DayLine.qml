@@ -9,7 +9,7 @@ RowLayout {
     property color swatch: "transparent"
     property bool strong: false
     Layout.fillWidth: true
-    Layout.preferredHeight: 32
+    Layout.preferredHeight: Theme.rowHeight
     spacing: 10
 
     Swatch {

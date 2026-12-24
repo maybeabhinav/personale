@@ -7,7 +7,7 @@ Card {
     required property real total
     property bool showsAll: false
     readonly property var rows: showsAll ? apps : apps.slice(0, 8)
-    title: "Apps & websites"
+    title: "Apps and websites"
     spacing: 0
 
     Repeater {

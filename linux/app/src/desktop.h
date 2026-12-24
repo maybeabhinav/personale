@@ -16,7 +16,7 @@ class Desktop : public QObject {
     Q_PROPERTY(bool trackerRunning READ trackerRunning NOTIFY servicesChanged)
     Q_PROPERTY(bool trackerFailed READ trackerFailed NOTIFY servicesChanged)
     Q_PROPERTY(double resumesAt READ resumesAt NOTIFY servicesChanged)
-    Q_PROPERTY(bool backendRunning READ backendRunning NOTIFY servicesChanged)
+    Q_PROPERTY(bool known READ known NOTIFY servicesChanged)
     Q_PROPERTY(bool autostart READ autostart WRITE setAutostart NOTIFY servicesChanged)
     Q_PROPERTY(bool hasT3Code READ hasT3Code CONSTANT)
     Q_PROPERTY(QVariantMap colors READ colors NOTIFY colorsChanged)
@@ -25,13 +25,14 @@ class Desktop : public QObject {
 public:
     explicit Desktop(QObject *parent = nullptr);
 
+    /** False until systemd answered once. */
+    bool known() const { return m_known; }
     bool installed() const { return m_tracker.value("LoadState") == "loaded"; }
     bool trackerRunning() const { return m_tracker.value("ActiveState") == "active"; }
     /** It ended by itself. systemd can be waiting to start it again. */
     bool trackerFailed() const { return QStringList{"failed", "activating"}.contains(m_tracker.value("ActiveState")); }
     /** When a timed pause ends, in milliseconds, or 0. */
     double resumesAt() const;
-    bool backendRunning() const { return m_backend.value("ActiveState") == "active"; }
     bool autostart() const { return m_tracker.value("UnitFileState") == "enabled"; }
     bool busy() const { return m_busy > 0; }
     bool hasT3Code() const;
@@ -75,7 +76,8 @@ private:
     void readColors();
     QString documentPath(const QString &name) const;
 
-    State m_tracker, m_backend, m_resume;
+    State m_tracker, m_resume;
+    bool m_known = false;
     int m_busy = 0;
     bool m_indexed = false;
     QVariantMap m_colors;

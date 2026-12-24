@@ -308,12 +308,17 @@ private slots:
 
     void aPauseReplacesTheTimerOfTheLastPause() {
         const QString stop = "systemctl --user stop personale-resume*.timer personale-tracker.service";
-        const QString resume = "systemd-run --user --collect --unit=personale-resume --on-active=15min systemctl --user start personale-tracker.service";
+        const QString resume = "systemd-run --user --collect --unit=personale-resume --on-calendar=(end) UTC --timer-property=AccuracySec=1s systemctl --user start personale-tracker.service";
+        const auto commands = [this] { return takeCommands().replaceInStrings(QRegularExpression("\\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d:\\d\\d"), "(end)"); };
+        const QDateTime end = QDateTime::currentDateTimeUtc().addSecs(900);
         QFile::remove(m_config.filePath("commands"));
         evaluate("Desktop.stopTracker(15)");
-        QTRY_COMPARE(takeCommands(), (QStringList{stop, resume}));
+        QTRY_COMPARE(commands(), (QStringList{stop, resume}));
+        const auto said = QRegularExpression("=(\\S+ \\S+) UTC").match(takeCommands().last()).captured(1);
+        const qint64 late = end.secsTo(QDateTime::fromString(said + "Z", "yyyy-MM-dd HH:mm:sst"));
+        QVERIFY2(late >= 0 && late < 5, qPrintable(said));
         evaluate("Desktop.stopTracker(0)");
-        QTRY_COMPARE(takeCommands(), (QStringList{stop, resume, stop}));
+        QTRY_COMPARE(commands(), (QStringList{stop, resume, stop}));
         QFile broken(m_config.filePath("systemd-run.broken"));
         QVERIFY(broken.open(QIODevice::WriteOnly));
         evaluate("Desktop.stopTracker(15)");

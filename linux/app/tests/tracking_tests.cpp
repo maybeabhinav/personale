@@ -94,7 +94,7 @@ private slots:
         choose("change what is recorded");
         QTRY_VERIFY(evaluate("assignDialog.get().opened && assignDialog.get().once").toBool());
         QCOMPARE(evaluate("assignDialog.get().item.from").toString(), "2026-01-05T07:50:00Z");
-        QVERIFY(m_server.reads.last().contains("/api/clients/log?date=" + evaluate("Session.today").toString()) || m_server.reads.filter("/api/clients/log").size() > 0);
+        QVERIFY(!m_server.reads.filter("/api/clients/log?date=" + evaluate("Session.today").toString()).isEmpty());
         QCOMPARE(evaluate("assignDialog.get().ruleNow.keyword").toString(), "globex");
         evaluate("assignDialog.get().edit(assignDialog.get().ruleNow)");
         QTRY_VERIFY(evaluate("assignDialog.get().editing?.id === 1 && !!assignDialog.get().preview.globex").toBool());
@@ -143,9 +143,14 @@ private slots:
         const auto state = [this] { return evaluate("[Tracking.name, banner.notice?.text ?? '', banner.notice?.action ?? ''].join(' | ')").toString(); };
         setTracker("inactive");
         QTRY_COMPARE(state(), "Paused | Tracking is paused. New time is not recorded. | Resume tracking");
-        const QDateTime started = QDateTime::currentDateTime();
-        setTracker("inactive", "LoadState=loaded\nActiveState=active\nActiveEnterTimestamp=@" + QByteArray::number(started.toSecsSinceEpoch()) + "\nTimersMonotonic={ OnActiveUSec=1h 15min ; next_elapse=3h 2min }");
-        QTRY_COMPARE(state(), "Paused until " + started.addSecs(4500).toString("HH:mm") + " |  | ");
+        const auto pauseUntil = [this](const QDateTime &end) {
+            setTracker("inactive", "LoadState=loaded\nActiveState=active\nTimersCalendar={ OnCalendar=" + end.toUTC().toString("yyyy-MM-dd HH:mm:ss").toUtf8() + " UTC ; next_elapse=n/a }");
+        };
+        const QDateTime now = QDateTime::currentDateTime();
+        pauseUntil(now.addSecs(4500));
+        QTRY_COMPARE(state(), "Paused until " + now.addSecs(4500).toString("HH:mm") + " |  | ");
+        pauseUntil(now.addSecs(-600));
+        QTRY_COMPARE(state(), "Tracker stopped | The tracker stopped. New time is not recorded. | Start tracker");
         setTracker("failed");
         QTRY_COMPARE(state(), "Tracker stopped | The tracker stopped. New time is not recorded. | Start tracker");
         setTracker("active");
@@ -155,10 +160,57 @@ private slots:
         QTRY_COMPARE(state(), "Away |  | ");
         m_server.current = {};
         evaluate("Settings.serverUrl = 'http://127.0.0.1:1'");
-        QTRY_COMPARE(state().replace(QRegularExpression("Showing[^.]+\\. "), ""), "Server not reachable | Cannot reach http://127.0.0.1:1. New time is kept until it returns. | Change address");
+        QTRY_COMPARE(state().replace(QRegularExpression("Showing[^.]+\\. "), ""), "Server not reachable | Cannot reach http://127.0.0.1:1. New time is kept until it returns. | Try again");
         evaluate("Settings.serverUrl = ''");
         QTRY_COMPARE(state(), "Recording |  | ");
         forgetTracker();
+    }
+
+    void aTrackerThatNeverReportedIsNotAway() {
+        setTracker("active");
+        m_server.current = {{"app", QJsonValue()}, {"client", QJsonValue()}, {"reason", QJsonValue()}};
+        m_server.silentSeconds = QJsonValue();
+        serverChanged();
+        QTRY_COMPARE(evaluate("Tracking.name").toString(), "Nothing received yet");
+        evaluate("Tracking.patience = 0; Session.tick()");
+        QTRY_COMPARE(evaluate("banner.notice?.text").toString(), "The tracker has sent nothing yet. New time may be missing.");
+        evaluate("Tracking.patience = 15000");
+        m_server.silentSeconds = 3;
+        m_server.current = {};
+        serverChanged();
+        QTRY_COMPARE(evaluate("Tracking.kind").toString(), "recording");
+        forgetTracker();
+    }
+
+    void aSleepStartsTheWaitForAReportAgain() {
+        setTracker("active");
+        m_server.silentSeconds = 840;
+        serverChanged();
+        QTRY_VERIFY(evaluate("Tracking.isQuiet").toBool());
+        evaluate("Tracking.quietSince = Date.now() - 7200000; Tracking.heardAt = Date.now() - 7200000; Session.tick()");
+        QCOMPARE(evaluate("Tracking.kind").toString(), "recording");
+        evaluate("Tracking.quietSince = Date.now() - 60000; Tracking.listen()");
+        QCOMPARE(evaluate("Tracking.kind").toString(), "silent");
+        m_server.silentSeconds = 3;
+        serverChanged();
+        QTRY_COMPARE(evaluate("Tracking.kind").toString(), "recording");
+        forgetTracker();
+    }
+
+    void theWindowBeforePersonaleStaysTheSubject() {
+        m_server.addedTime = {row("10:00", "10:20", "acme-shop", m_acme, 1200)};
+        m_server.current = {{"app", "Personale"}, {"bundleId", "personale"}, {"client", QJsonValue()}, {"reason", QJsonValue()}};
+        serverChanged();
+        QTRY_COMPARE(evaluate("Tracking.shownName").toString(), QString::fromUtf8("Before: Kitty · acme-shop"));
+        evaluate("Tracking.change()");
+        QTRY_VERIFY(evaluate("assignDialog.get().opened").toBool());
+        QCOMPARE(evaluate("assignDialog.get().item.from").toString(), "2026-01-05T10:00:00Z");
+        evaluate("assignDialog.get().close()");
+        QTRY_VERIFY(!evaluate("assignDialog.visible").toBool());
+        m_server.addedTime = {};
+        m_server.current = {};
+        serverChanged();
+        QTRY_COMPARE(evaluate("Tracking.shownName").toString(), "Foot");
     }
 
     void aSuggestionIsTakenForTheDayOnly() {

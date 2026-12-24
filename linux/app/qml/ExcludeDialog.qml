@@ -23,9 +23,9 @@ Dialog {
         }), undefined, (ok, answer) => {
             if (request !== asked)
                 return
-            if (ok && !answer.billed)
+            if (ok && !Session.isBilled(answer))
                 seconds = answer.seconds
-            problem.text = !ok ? Session.reasonOf(answer?.message ?? "The server did not answer") : answer.billed ? Session.billedText : answer.seconds > 0 ? "" : "No time is recorded here"
+            problem.text = !ok ? Session.reasonOf(answer?.message ?? "The server did not answer", answer) : Session.isBilled(answer) ? Session.billedText : answer.seconds > 0 ? "" : "No time is recorded here"
         }, true)
     }
 

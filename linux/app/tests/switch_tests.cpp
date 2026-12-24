@@ -91,20 +91,63 @@ private slots:
         QTRY_VERIFY(!evaluate("profile.visible").toBool());
     }
 
+    void theServerHearsTheSwitchAtStartAndAtEachChange() {
+        const QString on = "PUT {\"enabled\":true}", off = "PUT {\"enabled\":false}";
+        QTRY_VERIFY(!m_server.billingSwitch.isEmpty());
+        QCOMPARE(m_server.billingSwitch.first(), off);
+        m_server.billingSwitch.clear();
+        const int history = evaluate("toast.history.length").toInt();
+        evaluate("Settings.billing = true");
+        QTRY_COMPARE(m_server.billingSwitch, QStringList(on));
+        evaluate("Settings.billing = false");
+        QTRY_COMPARE(m_server.billingSwitch, (QStringList{on, off}));
+        QVERIFY(evaluate("toast.history.length").toInt() <= history);
+    }
+
+    void switchingBillingOffForgetsMoneyStepsAndLeavesThePage() {
+        evaluate("Settings.billing = true");
+        open("billing");
+        evaluate("Session.toast('Invoice 7 is saved', done => Api.send('DELETE', '/api/invoices/7', undefined, done))");
+        evaluate("Settings.billing = false");
+        QTRY_COMPARE(m_window->property("page").toString(), "clients");
+        press(Qt::Key_Z, Qt::ControlModifier);
+        QTRY_COMPARE(evaluate("toast.message").toString(), "Nothing to undo");
+        QVERIFY(m_server.writes.isEmpty());
+    }
+
+    void theClientChartShowsOnlyTheChosenProject() {
+        m_server.openDays = {QJsonObject{{"date", evaluate("Session.today").toString()}, {"client", "Globex"}, {"project", "Shop"}, {"seconds", 600}}};
+        evaluate("Api.changed()");
+        open("clients");
+        const auto totals = [this] {
+            return evaluate("(() => { const find = item => { if (item.bars !== undefined && item.sums !== undefined) return item; for (const child of item.children) { const found = find(child); if (found) return found } return null }; return find(view).bars.reduce((sum, bar) => sum + bar.total, 0) })()").toInt();
+        };
+        evaluate("list.show('Globex', undefined)");
+        QTRY_COMPARE(totals(), 4200);
+        evaluate("list.show('Globex', 'Shop')");
+        QTRY_COMPARE(totals(), 600);
+        evaluate("list.show('Globex', '')");
+        QTRY_COMPARE(totals(), 3600);
+        evaluate("list.project = undefined; list.client = ''");
+        m_server.openDays = {};
+        evaluate("Api.changed()");
+    }
+
     void aRefusalNamesTheSwitch() {
         const QString text = "This time is billed. Turn on Billing in Settings to reopen it.";
-        QCOMPARE(evaluate("Session.reasonOf('Globex is billed from 2026-01-01 to 2026-01-31. Reopen the period first.')").toString(), text);
-        QCOMPARE(evaluate("Session.reasonOf('“x” already counts for Globex')").toString(), QString::fromUtf8("“x” already counts for Globex"));
+        const char *other = "“x” already counts for Invoice Ninja";
+        QCOMPARE(evaluate(QString("Session.reasonOf('%1', { status: 409, message: '%1' })").arg(QString::fromUtf8(other))).toString(), QString::fromUtf8(other));
+        QCOMPARE(evaluate("Session.reasonOf('This day is billed.', { status: 409, message: 'This day is billed.', path: '/api/clients/timesheet/note' })").toString(), text);
+        m_server.billedPeriod = {{"id", 1}, {"client", "Globex"}, {"project", QJsonValue()}, {"fromDate", "2026-01-01"}, {"toDate", "2026-01-31"}, {"seconds", 7200}};
+        evaluate("Api.changed()");
+        QTRY_COMPARE(evaluate("Session.knownPeriods.length").toInt(), 1);
         m_server.refusedPath = "/api/clients/blocks";
         m_server.refusal = "Globex is billed from 2026-01-01 to 2026-01-31";
         evaluate("Rules.assignBlock('2026-01-05T09:00:00Z', '2026-01-05T09:10:00Z', 'Globex', null)");
         QTRY_COMPARE(evaluate("toast.message").toString(), text);
         m_server.refusedPath.clear();
-        m_server.billedPeriod = {{"id", 1}, {"client", "Globex"}, {"project", QJsonValue()}, {"fromDate", "2026-01-01"}, {"toDate", "2026-01-31"}, {"seconds", 7200}};
-        evaluate("Api.changed()");
-        QTRY_COMPARE(evaluate("Session.billed.length").toInt(), 1);
         openTimesheet();
-        QVERIFY(textsIn("timesheet.get().contentItem").contains(text));
+        QVERIFY(!textsIn("timesheet.get().contentItem").contains(text) && !evaluate("timesheet.get().rows.some(row => row.isFixed)").toBool());
         closeTimesheet();
         m_server.billedPeriod = {};
         evaluate("Api.changed()");

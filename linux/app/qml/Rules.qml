@@ -255,9 +255,9 @@ QtObject {
     }
 
     function refuseBilled(item) {
-        if (item?.billed)
+        if (Session.isBilled(item))
             Session.toast(Session.billedText, undefined)
-        return !!item?.billed
+        return Session.isBilled(item)
     }
 
     /** A row that knows its time gets exact time. Other rows need a rule. */
@@ -296,7 +296,7 @@ QtObject {
 
     function assignMany(marks, client, project) {
         const wanted = marks.items.filter(item => !isGiven(item, client, project))
-        const items = wanted.filter(item => !item.billed)
+        const items = wanted.filter(item => !Session.isBilled(item))
         const left = wanted.length - items.length
         const done = ok => {
             if (ok)

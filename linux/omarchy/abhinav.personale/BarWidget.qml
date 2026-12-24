@@ -17,24 +17,25 @@ BarWidget {
   property var sharedSettings: ({})
   readonly property int maxRows: 7
   property bool popupOpen: false
-  property bool online: false
+  /** Undefined until the first answer. */
+  property var online: undefined
   property string range: "today"
   property real todaySeconds: 0
-  property var current: null
+  property var current: undefined
   property real todayOpen: 0
   readonly property string trackerUnit: "personale-tracker.service"
   readonly property string resumeUnit: "personale-resume"
   /** A pattern, because systemctl fails for the name of a timer that is not there. */
   readonly property string resumeTimers: resumeUnit + "*.timer"
-  property var tracker: ({ installed: false, paused: false, stopped: false, resumesAt: 0 })
+  property var tracker: null
   property var trackingState: null
-  property real quietSince: 0
+  property var listened: ({ quietSince: 0, heardAt: 0 })
   property bool isSilent: false
   readonly property int remoteGapMinutes: Number.isInteger(sharedSettings.remoteGapMinutes) ? sharedSettings.remoteGapMinutes : 10
-  readonly property string kind: Logic.stateOf(tracker, online, isSilent, current)
-  readonly property string until: tracker.resumesAt > 0 ? timeOf(tracker.resumesAt) : ""
+  readonly property string kind: Logic.stateOf(tracker, online, isSilent, current, trackingState)
+  readonly property string until: tracker?.resumesAt > 0 ? timeOf(tracker.resumesAt) : ""
   readonly property string stateText: Logic.stateName(kind, until, translate)
-  readonly property bool isBroken: kind === "stopped" || kind === "silent"
+  readonly property bool isBroken: ["stopped", "silent", "error"].includes(kind)
   readonly property bool isHalted: kind === "stopped" || kind === "paused"
   property string choosing: ""
   property var steps: []
@@ -57,6 +58,7 @@ BarWidget {
   readonly property string clientNow: Logic.clientNow(current, focusSession)
   readonly property string clientText: clientNow === "Internal" ? strings.t("notClient") : clientNow ? oneLine(clientNow) : strings.t("noClient")
   readonly property string stateDetail: isHalted ? strings.t("notRecorded")
+    : kind === "silent" && !Logic.hasReported(trackingState) ? strings.t("silentEver")
     : kind === "silent" ? strings.t("silentFor").arg(duration(trackingState?.trackerSilentSeconds ?? 0))
     : kind === "recording" ? [strings.t("recordingApp").arg(oneLine(current.domain || current.app)), Logic.reasonText(current, translate)].filter(part => part).join("  ·  ") : ""
   property var report: ({ totalSeconds: 0, clients: [], unmatchedSeconds: 0, unmatched: [] })
@@ -108,8 +110,8 @@ BarWidget {
     ask(currentRequest, "/api/clients/current")
     ask(stateRequest, "/api/tracking/state")
     ask(focusRequest, "/api/pomodoro/active")
-    run(trackerRequest, ["systemctl", "--user", "show", trackerUnit, resumeUnit + ".timer", "--timestamp=unix",
-      "-p", "Id,LoadState,ActiveState,ActiveEnterTimestamp,TimersMonotonic"])
+    run(trackerRequest, ["systemctl", "--user", "show", trackerUnit, resumeUnit + ".timer",
+      "-p", "Id,LoadState,ActiveState,TimersCalendar"])
   }
 
   function load(request, name) { ask(request, reportUrl(name)) }
@@ -161,8 +163,7 @@ BarWidget {
 
   function pause(minutes) {
     const stop = ["systemctl", "--user", "stop", resumeTimers, trackerUnit]
-    const resume = ["systemd-run", "--user", "--collect", "--unit=" + resumeUnit, "--on-active=" + minutes + "min", "systemctl", "--user", "start", trackerUnit]
-    act(minutes > 0 ? [stop, resume] : [stop])
+    act(minutes > 0 ? [stop, Logic.resumeCommand(resumeUnit, trackerUnit, Date.now() + minutes * 60000)] : [stop])
   }
 
   function resume() {
@@ -222,6 +223,7 @@ BarWidget {
       onStreamFinished: {
         const data = Logic.readReport(text)
         root.online = data !== null
+        if (!data) root.current = undefined
         if (data) root.todaySeconds = data.totalSeconds
         if (data) root.todayOpen = data.unmatchedSeconds
         if (data && root.range === "today") root.report = data
@@ -241,7 +243,7 @@ BarWidget {
 
   Process {
     id: currentRequest
-    stdout: StdioCollector { onStreamFinished: root.current = Logic.readJson(text) }
+    stdout: StdioCollector { onStreamFinished: root.current = Logic.readJson(text) ?? (root.online === false ? undefined : null) }
   }
 
   Process {
@@ -250,8 +252,8 @@ BarWidget {
       onStreamFinished: {
         root.trackingState = Logic.readJson(text)
         const isQuiet = !root.isHalted && Logic.isQuiet(root.trackingState, root.current, root.remoteGapMinutes)
-        root.quietSince = isQuiet ? root.quietSince || Date.now() : 0
-        root.isSilent = Logic.isSilent(root.quietSince, Date.now())
+        root.listened = Logic.listen(root.listened, isQuiet, Date.now())
+        root.isSilent = Logic.isSilent(root.listened, Date.now())
       }
     }
   }
@@ -274,7 +276,7 @@ BarWidget {
   Process {
     id: trackerRequest
     stdout: StdioCollector {
-      onStreamFinished: root.tracker = Logic.readTracker(text, root.trackerUnit, root.resumeUnit + ".timer") ?? root.tracker
+      onStreamFinished: root.tracker = Logic.readTracker(text, root.trackerUnit, root.resumeUnit + ".timer", Date.now()) ?? root.tracker
     }
   }
 
@@ -325,7 +327,7 @@ BarWidget {
     text: root.barText && !root.vertical ? root.glyph + " " + root.barText : root.glyph
     dimmed: root.kind === "unreachable"
     active: root.isBroken
-    tooltipText: [root.stateText, root.kind === "recording" ? root.clientText : "", root.kind === "recording" ? Logic.reasonText(root.current, root.translate) : root.stateDetail].filter(line => line).join("\n")
+    tooltipText: [root.stateText, root.kind === "recording" ? root.clientText : "", root.kind === "recording" ? [root.oneLine(root.current.domain || root.current.app), Logic.reasonKind(root.current, root.translate)].filter(part => part).join("  ·  ") : root.stateDetail].filter(line => line).join("\n")
     onPressed: root.popupOpen = !root.popupOpen
   }
 
@@ -426,16 +428,16 @@ BarWidget {
       }
 
       ActionRow {
-        visible: root.kind !== "unreachable"
+        visible: !["unreachable", "starting"].includes(root.kind)
         title: root.kind === "recording" ? root.clientText : root.stateText
         detail: root.stateDetail
-        action: !root.tracker.installed ? "" : root.kind === "paused" ? strings.t("resume") : root.kind === "stopped" ? strings.t("startTracker") : root.kind === "silent" ? strings.t("restartTracker") : root.choosing === "pause" ? strings.t("cancel") : strings.t("pause")
+        action: !root.tracker?.installed ? "" : root.kind === "paused" ? strings.t("resume") : root.kind === "stopped" ? strings.t("startTracker") : root.kind === "silent" ? strings.t("restartTracker") : root.choosing === "pause" ? strings.t("cancel") : strings.t("pause")
         busy: root.busy
         onActed: root.isHalted ? root.resume() : root.kind === "silent" ? root.restart() : root.choose("pause")
       }
 
       Flow {
-        visible: root.choosing === "pause" && root.online && !root.isHalted && !root.isBroken
+        visible: root.choosing === "pause" && !!root.online && !root.isHalted && !root.isBroken
         width: parent.width
         spacing: Style.space(6)
 
@@ -454,7 +456,7 @@ BarWidget {
       }
 
       ActionRow {
-        visible: root.online && (root.work !== null || root.clientChoices.length > 0)
+        visible: !!root.online && (root.work !== null || root.clientChoices.length > 0)
         title: root.work ? strings.t("workingFor").arg(root.oneLine(root.work.client)) : strings.t("workFor")
         detail: root.work ? strings.t("since").arg(root.timeOf(root.work.startedAt)) : root.choosing === "work" ? strings.t("workHint") : ""
         action: root.work ? strings.t("stop") : root.choosing === "work" ? strings.t("cancel") : strings.t("choose")
@@ -463,7 +465,7 @@ BarWidget {
       }
 
       Flow {
-        visible: root.choosing === "work" && root.online && !root.work
+        visible: root.choosing === "work" && !!root.online && !root.work
         width: parent.width
         spacing: Style.space(6)
 
@@ -483,7 +485,7 @@ BarWidget {
       }
 
       ActionRow {
-        visible: root.online && (root.emptyStop !== "" || root.lastWork !== null)
+        visible: !!root.online && (root.emptyStop !== "" || root.lastWork !== null)
         title: root.emptyStop ? strings.t("nothingCounts").arg(root.oneLine(root.emptyStop))
           : root.lastWork ? strings.t("counts").arg(root.duration(root.lastWork.seconds)).arg(root.oneLine(root.lastWork.client)) : ""
         detail: !root.emptyStop && root.lastWork ? strings.t("since").arg(root.dayTimeOf(root.lastWork.startedAt)) : ""
@@ -493,7 +495,7 @@ BarWidget {
       }
 
       ActionRow {
-        visible: root.online
+        visible: !!root.online
         title: strings.t("focus")
         detail: Logic.focusText(root.focusSession, root.now, root.translate)
         action: root.focusing ? strings.t("endFocus") : strings.t("startFocus").arg(root.focusMinutes)
@@ -502,7 +504,7 @@ BarWidget {
       }
 
       ActionRow {
-        visible: root.online && root.todayOpen > 0
+        visible: !!root.online && root.todayOpen > 0
         title: strings.t("openToday")
         detail: root.duration(root.todayOpen)
         action: strings.t("review")
@@ -517,7 +519,7 @@ BarWidget {
       }
 
       Label {
-        visible: !root.online || root.rows.length === 0
+        visible: root.online === false || !!root.online && root.rows.length === 0
         width: parent.width
         wrapMode: Text.WordWrap
         opacity: 0.7

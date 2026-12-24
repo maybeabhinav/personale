@@ -11,7 +11,7 @@ Card {
     readonly property var rows: (sheet.data ?? []).map(row => Object.assign({
             date: Session.date
         }, row))
-    readonly property bool canWrite: visible && rows.some(row => !row.billed)
+    readonly property bool canWrite: visible && rows.some(row => !Session.isBilled(row))
     visible: isShown && rows.length > 0
     title: "What did you deliver?"
     hint: width > 480 ? "Optional, kept with the hours of the day. " + startKey + " to write." : "Optional"
@@ -40,7 +40,7 @@ Card {
 
     /** Puts the cursor in the first open field from this line on. */
     function write(from) {
-        const at = rows.findIndex((row, index) => index >= from && !row.billed)
+        const at = rows.findIndex((row, index) => index >= from && !Session.isBilled(row))
         if (at >= 0)
             wanted(at)
         else
@@ -113,7 +113,7 @@ Card {
             Field {
                 id: noteField
                 readonly property string known: line.modelData.note ?? ""
-                visible: !line.modelData.billed
+                visible: !Session.isBilled(line.modelData)
                 Layout.fillWidth: true
                 Layout.columnSpan: line.isWide ? 1 : 2
                 Accessible.name: "What did you deliver for " + line.name + "?"
@@ -143,10 +143,10 @@ Card {
                 }
             }
             Label {
-                visible: line.modelData.billed
+                visible: Session.isBilled(line.modelData)
                 Layout.fillWidth: true
                 Layout.columnSpan: line.isWide ? 1 : 2
-                text: (Settings.billing ? "Billed, so it is fixed" : Session.billedText) + (line.modelData.note || !line.modelData.raw ? ":  " + (line.modelData.note || line.modelData.descriptions.join(", ")) : "")
+                text: "Billed, so it is fixed" + (line.modelData.note || !line.modelData.raw ? ":  " + (line.modelData.note || line.modelData.descriptions.join(", ")) : "")
                 color: Theme.muted
             }
             Label {

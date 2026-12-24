@@ -55,7 +55,7 @@ Dialog {
             note: line.note ?? "",
             raw: line.raw,
             isMissing: line.raw && !typed,
-            isFixed: !!statement.billedId || periods.some(period => (period.project ?? line.project ?? "") === (line.project ?? "") && period.fromDate <= line.date && period.toDate >= line.date),
+            isFixed: !!billed || periods.some(period => (period.project ?? line.project ?? "") === (line.project ?? "") && period.fromDate <= line.date && period.toDate >= line.date),
             hours: line.hours,
             rate: line.rate,
             amount: line.amount,
@@ -67,7 +67,7 @@ Dialog {
     readonly property int missing: rows.filter(row => row.isMissing && !row.isFixed).length
     readonly property int printedTitles: Settings.windowTitles && !made && (!invoicing || statement?.layout === "day") ? rows.filter(row => row.isMissing && row.titles).length : 0
     readonly property var warnings: [...(invoicing && !made ? form?.problems ?? [] : []), ...(invoicing && !made && statement && !hasMoney ? [statement.net < 0 ? "The discount is larger than the rest of the invoice." : "An invoice needs a rate or an extra line."] : []), ...(printedTitles ? [Format.plural(printedTitles, "line shows", "lines show") + " window titles. They can show private names."] : [])]
-    readonly property string note: saved ? "Saved in Documents as " + saved.split("/").pop() : invoicing || !statement || rows.length === 0 ? "" : !Settings.billing ? (rows.some(row => row.isFixed) ? Session.billedText : "") : invoice ? "Invoice " + invoice.number + ", " + Format.money(invoice.gross, invoice.currency) + ", holds this time. Its text is fixed." : billed ? "This time is billed" + (isExact ? "" : " with " + Format.shortDate(billed.fromDate) + " – " + Format.shortDate(billed.toDate)) + ". Its text is fixed." : !isOver ? "You can make an invoice when this period is over." : !canBill ? "A part of this time is billed already, so it cannot enter an invoice." : ""
+    readonly property string note: saved ? "Saved in Documents as " + saved.split("/").pop() : invoicing || !statement || rows.length === 0 ? "" : !Settings.billing ? "" : invoice ? "Invoice " + invoice.number + ", " + Format.money(invoice.gross, invoice.currency) + ", holds this time. Its text is fixed." : billed ? "This time is billed" + (isExact ? "" : " with " + Format.shortDate(billed.fromDate) + " – " + Format.shortDate(billed.toDate)) + ". Its text is fixed." : !isOver ? "You can make an invoice when this period is over." : !canBill ? "A part of this time is billed already, so it cannot enter an invoice." : ""
 
     width: Math.min(840, parent.width - 32)
     primary: invoicing ? null : canInvoice ? next : Settings.billing ? savePdf : saveCsv
@@ -76,7 +76,7 @@ Dialog {
     onItemsChanged: {
         cancel()
         if (!made)
-            price()
+            Qt.callLater(price)
     }
     onClosed: leave()
 
@@ -263,7 +263,7 @@ Dialog {
                 problem = ok ? "" : message
                 made = ok ? invoice : null
             } else if (!ok)
-                Api.failed("Invoice " + number + " is not saved. " + message)
+                Api.failed("Invoice " + number + " is not saved. " + message, undefined)
             if (ok)
                 Billing.saveInvoicePage(invoice, path => {
                     if (current === visit)

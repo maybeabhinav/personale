@@ -11,6 +11,13 @@ Flow {
     /** Its suggested client is the first button. */
     property var item: null
     readonly property string suggested: isOpen ? Rules.suggested(item) : ""
+    /** Two clients and "Other…". The other keys work as before. */
+    property bool isNarrow: false
+    /** The number of a client is its key. */
+    readonly property var clients: !isOpen ? [] : Session.quickClients.map((name, at) => ({
+                name: name,
+                key: String(at + 1)
+            })).filter(client => client.name !== except && client.name !== suggested).slice(0, isNarrow ? 2 : width > 420 ? 6 : 3)
     signal given(string client)
     signal chosen
     Layout.fillWidth: true
@@ -36,20 +43,18 @@ Flow {
         onClicked: Rules.settle(root.item)
     }
     Repeater {
-        model: root.isOpen ? Session.quickClients.slice(0, root.width > 420 ? 6 : 3) : []
+        model: root.clients
         AppButton {
-            required property string modelData
-            required property int index
-            visible: modelData !== root.except && modelData !== root.suggested
+            required property var modelData
             compact: true
-            keys: String(index + 1)
-            text: modelData
+            keys: modelData.key
+            text: modelData.name
             hint: root.hint
-            onClicked: root.given(modelData)
+            onClicked: root.given(modelData.name)
         }
     }
     AppButton {
-        visible: root.isOpen && root.except !== Session.internalClient
+        visible: root.isOpen && !root.isNarrow && root.except !== Session.internalClient
         compact: true
         keys: "0"
         text: Session.label(Session.internalClient)

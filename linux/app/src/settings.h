@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QLocale>
 #include <QObject>
 #include <QVariantMap>
 #include <qqmlregistration.h>
@@ -54,7 +55,7 @@ public:
     QString currency() const { return m_values.value("currency", "€").toString(); }
     double taxPercent() const { return m_values.value("taxPercent").toDouble(); }
     int dueDays() const { return number("dueDays", 14, 0, 120); }
-    bool decimalComma() const { return m_values.value("decimalComma").toBool(); }
+    bool decimalComma() const { return m_values.value("decimalComma", QLocale::system().decimalPoint() == ",").toBool(); }
     bool windowTitles() const { return m_values.value("windowTitles").toBool(); }
     int remindAtHour() const { return number("remindAtHour", 0, 0, 23); }
     QString business() const { return m_values.value("business").toString(); }

@@ -6,6 +6,8 @@ Item {
     property var blocks: []
     property string selected
     property var marked: []
+    /** One chosen range has the outline, and the other marked ranges only keep their color. */
+    property bool isChosen: false
     property int barHeight: 44
     /** The color of a marked range. */
     property var tintOf: () => Theme.strongBorder
@@ -84,6 +86,7 @@ Item {
         return Math.max(first, Math.min(last - hours, hour))
     }
     function pan(distance) {
+        glide.stop()
         origin = within(from + distance)
     }
     function reveal(span) {
@@ -97,18 +100,36 @@ Item {
                 end: chosenEnd
             })
     }
-    function reset() {
+    function clear() {
+        glide.stop()
         shownHours = 0
+    }
+    function reset() {
+        if (isZoomed || glide.running)
+            glideTo(last - first, first)
+    }
+
+    function glideTo(hours, start) {
+        glide.stop()
+        if (!isZoomed) {
+            shownHours = last - first
+            origin = first
+        }
+        wantedHours = hours
+        wantedOrigin = start
+        glide.start()
     }
 
     /** Keeps the hour at its share of the width. The closest view is one hour. */
     function zoom(factor, hour, share) {
-        const wanted = Math.max(1, hours / factor)
-        shownHours = wanted < last - first ? wanted : 0
-        origin = within(hour - share * hours)
+        const wanted = Math.max(1, Math.min(last - first, (glide.running ? wantedHours : hours) / factor))
+        glideTo(wanted, Math.max(first, Math.min(last - wanted, hour - share * wanted)))
     }
     function zoomAt(x, factor) {
-        zoom(factor, hourAt(x), x / width)
+        const [hour, wanted] = [hourAt(x), Math.max(1, hours / factor)]
+        glide.stop()
+        shownHours = wanted < last - first ? wanted : 0
+        origin = within(hour - x / width * hours)
     }
     /** Zooms around the focused block, the selected row, the pointer or the middle. */
     function zoomStep(factor) {
@@ -119,8 +140,32 @@ Item {
             } : null)
         if (span)
             zoom(factor, (span.start + span.end) / 2, 0.5)
-        else
-            zoomAt(pointer.hovered ? pointer.point.position.x : width / 2, factor)
+        else {
+            const x = pointer.hovered ? pointer.point.position.x : width / 2
+            zoom(factor, hourAt(x), x / width)
+        }
+    }
+
+    property real wantedHours: 0
+    property real wantedOrigin: 0
+    ParallelAnimation {
+        id: glide
+        NumberAnimation {
+            target: root
+            property: "shownHours"
+            to: root.wantedHours
+            duration: Theme.calm
+            easing.type: Theme.easing
+        }
+        NumberAnimation {
+            target: root
+            property: "origin"
+            to: root.wantedOrigin
+            duration: Theme.calm
+            easing.type: Theme.easing
+        }
+        onFinished: if (!root.isZoomed)
+            root.shownHours = 0
     }
 
     function move(step) {
@@ -179,7 +224,8 @@ Item {
             readonly property color tint: excluded || away ? "transparent" : modelData.block.color ?? Theme.category(modelData.block.name)
             readonly property color ink: excluded || away ? Theme.muted : Theme.inkOn(tint)
             focusPolicy: activeFocus || index === root.tabStop ? Qt.TabFocus : Qt.NoFocus
-            opacity: root.marked.length || root.selected && !isSelected ? 0.3 : 1
+            readonly property bool isDimmed: root.marked.length > 0 || root.selected !== "" && !isSelected
+            readonly property bool isPlain: !excluded && !away
             Accessible.name: summary
             onClicked: away ? Session.breakRequested(away) : root.picked(modelData.block, visualFocus && modelData.block.lastTime ? modelData.block.lastTime : root.clock(Math.max(modelData.start, Math.min(modelData.end - 1 / 3600, root.hourAt(x + pressX)))))
             onDoubleClicked: root.reset()
@@ -191,9 +237,17 @@ Item {
             }
             background: Rectangle {
                 radius: Math.min(3, width / 2)
-                color: !span.excluded && !span.away ? (span.hovered ? Qt.tint(span.tint, Theme.fade(span.ink, 0.12)) : span.tint) : span.hovered ? Theme.secondary : Theme.raised
+                color: span.isPlain ? Theme.card : span.hovered ? Theme.secondary : Theme.raised
                 border.width: span.isSelected ? 2 : span.away ? 1 : 0
                 border.color: span.isSelected ? Theme.text : Theme.border
+                Rectangle {
+                    visible: span.isPlain
+                    anchors.fill: parent
+                    anchors.margins: parent.border.width
+                    radius: parent.radius
+                    color: span.hovered ? Qt.tint(span.tint, Theme.fade(span.ink, 0.12)) : span.tint
+                    opacity: span.isDimmed ? 0.5 : 1
+                }
                 Rectangle {
                     visible: !!span.excluded
                     y: Math.round(parent.height / 2) - 1
@@ -202,7 +256,7 @@ Item {
                     color: Theme.strongBorder
                 }
                 Loader {
-                    active: span.width >= 44 && !span.excluded && span.opacity === 1
+                    active: span.width >= 44 && !span.excluded && !span.isDimmed
                     x: 8
                     width: parent.width - 14
                     anchors.verticalCenter: parent.verticalCenter
@@ -221,7 +275,7 @@ Item {
                             visible: root.barHeight >= 52
                             width: parent.width
                             text: Format.duration(span.modelData.block.durationSeconds)
-                            color: Theme.fade(span.ink, 0.75)
+                            color: span.ink
                             font.pixelSize: Theme.label
                         }
                     }
@@ -247,10 +301,24 @@ Item {
             width: Math.max(3, root.edge(span.end) - x)
             height: root.barHeight
             radius: Math.min(3, width / 2)
-            color: width < 7 ? Theme.text : modelData.away || modelData.excluded ? "transparent" : root.tintOf(modelData)
-            border.width: 2
+            color: width < 7 && !root.isChosen ? Theme.text : modelData.away || modelData.excluded ? "transparent" : root.tintOf(modelData)
+            border.width: root.isChosen ? 0 : 2
             border.color: Theme.text
         }
+    }
+    Rectangle {
+        readonly property bool isInView: root.isInView({
+            start: root.chosenStart,
+            end: root.chosenEnd
+        })
+        visible: root.isChosen && root.chosenStart >= 0 && isInView
+        x: Math.min(root.width - 3, root.edge(root.chosenStart))
+        width: Math.max(3, root.edge(root.chosenEnd) - x)
+        height: root.barHeight
+        radius: Math.min(3, width / 2)
+        color: width < 7 ? Theme.text : "transparent"
+        border.width: 2
+        border.color: Theme.text
     }
     DragHandler {
         id: drag

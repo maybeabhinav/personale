@@ -17,7 +17,6 @@ Item {
 
     readonly property string billedText: "This time is billed. " + (Settings.billing ? "Reopen its period in Clients, Billing to change it." : "Turn on Billing in Settings to reopen it.")
 
-    readonly property bool rulesReady: rulesQuery.ready
     readonly property var untitled: (trackingQuery.data ?? []).filter(rule => !rule.trackTitles)
     readonly property bool hasNoRules: rulesQuery.ready && clientRules.length === 0
     readonly property var clientRules: rulesQuery.data ?? []
@@ -33,7 +32,9 @@ Item {
     readonly property bool hasTime: (monthQuery.data?.totalSeconds ?? 0) > 0
     readonly property var sortedClients: [...clients].sort()
     readonly property var profiles: profilesQuery.data ?? []
-    readonly property var billed: billedQuery.data ?? []
+    readonly property var knownPeriods: billedQuery.data ?? []
+    /** Without Billing a billed period is not shown and stops nothing. */
+    readonly property var billed: Settings.billing ? knownPeriods : []
     readonly property var activeClients: clients.filter(name => !profiles.some(profile => profile.client === name && profile.archived))
     readonly property var projects: projectsQuery.data ?? []
     readonly property var choices: [].concat(...activeClients.map(name => ["", ...projectsOf(name)].map(project => ({
@@ -53,7 +54,6 @@ Item {
     signal ruleOpened(var rule)
     signal entryOpened(var item)
     signal privacyRequested(var options, var named)
-    signal serverEditRequested
     signal pauseRequested
     signal choiceRequested(string heading, var options)
     signal dateRequested(string question, string label, var options, var handler)
@@ -131,6 +131,34 @@ Item {
         }
     }
 
+    /** The server protects billed periods only while Billing is on, so it must know the switch. */
+    readonly property bool isAnswered: Api.online && rulesQuery.confirmed
+    readonly property bool usesBilling: Settings.billing
+    onIsAnsweredChanged: if (isAnswered)
+        tellBilling()
+    onUsesBillingChanged: if (isAnswered)
+        Api.send("PUT", "/api/settings/billing", {
+            enabled: usesBilling
+        })
+    Connections {
+        target: Api
+        function onBaseUrlChanged() {
+            session.tellBilling()
+        }
+    }
+
+    /** Off is the default of the server and changes no data, so only on asks for the data again. */
+    function tellBilling() {
+        if (usesBilling)
+            Api.send("PUT", "/api/settings/billing", {
+                enabled: true
+            }, undefined, true)
+        else
+            Api.ask("PUT", "/api/settings/billing", {
+                enabled: false
+            }, undefined, true)
+    }
+
     function numberClients() {
         if (!clientsReady || Settings.problem)
             return
@@ -203,9 +231,18 @@ Item {
         page = name === "billing" && !Settings.billing ? "clients" : name
     }
 
-    /** Without Billing the reason of the server names pages and invoices that are not there. */
-    function reasonOf(message) {
-        return !Settings.billing && /\bbilled\b|invoice/i.test(message) ? billedText : message
+    /** The server refuses a change of billed time with the period, and any change of a billed description. */
+    function isBilledRefusal(answer) {
+        return answer?.status === 409 && (answer.path === "/api/clients/timesheet/note" || knownPeriods.some(period => answer.message.startsWith(period.client + " is billed from " + period.fromDate)))
+    }
+
+    function isBilled(item) {
+        return Settings.billing && !!item?.billed
+    }
+
+    /** Without Billing the reason of the server names a page that is not there. */
+    function reasonOf(message, answer) {
+        return !Settings.billing && isBilledRefusal(answer) ? billedText : message
     }
 
     function label(client) {
@@ -274,7 +311,7 @@ Item {
     }
 
     function reply(done, ok, data) {
-        done?.(ok, reasonOf(data?.message ?? "The server did not answer. Nothing was saved."), data)
+        done?.(ok, reasonOf(data?.message ?? "The server did not answer. Nothing was saved.", data), data)
     }
 
     function renameClient(from, to, done) {

@@ -108,7 +108,7 @@ private slots:
         QTRY_COMPARE(m_server.writes.size(), 1);
         QCOMPARE(m_server.writes[0].method + m_server.writes[0].path, "POST/api/clients/work");
         QCOMPARE(bodyOf(m_server.writes[0]), (QJsonObject{{"client", "Globex"}, {"project", "Shop"}, {"dayStartHour", 4}}));
-        QTRY_VERIFY(!shownTexts().filter(QRegularExpression(QString::fromUtf8("^Working for Globex · Shop since \\d\\d:\\d\\d: open time goes to it when you stop$"))).isEmpty());
+        QTRY_VERIFY(!shownTexts().filter(QRegularExpression(QString::fromUtf8("^Working for Globex · Shop since \\d\\d:\\d\\d: time with no client goes to it when you stop$"))).isEmpty());
         press(Qt::Key_Return, Qt::ControlModifier | Qt::ShiftModifier);
         QTRY_COMPARE(evaluate("toast.message").toString(), QString::fromUtf8("3m counts for Globex · Shop"));
         QCOMPARE(m_server.writes.last().method, "DELETE");
@@ -193,7 +193,7 @@ private slots:
         m_server.reads.clear();
         evaluate("Session.date = '2026-01-07'");
         const QString strip = "(() => { const find = item => { if (item.days !== undefined && item.most !== undefined) return item; for (const child of item.children) { const found = find(child); if (found) return found } return null }; return find(view) })()";
-        QTRY_VERIFY(shownTexts().contains("2h 31m open"));
+        QTRY_VERIFY(shownTexts().contains("2h 31m no client"));
         QVERIFY(shownTexts().contains("2h 10m"));
         QCOMPARE(m_server.reads.filter("/api/clients/days?from=2026-01"), QStringList("/api/clients/days?from=2026-01-05&to=2026-01-11&dayStartHour=4"));
         evaluate("(() => { const find = item => { if (item.Accessible?.name?.startsWith('Tuesday')) return item; for (const child of item.children) { const found = find(child); if (found) return found } return null }; find(" + strip + ").forceActiveFocus(Qt.TabFocusReason) })()");
@@ -222,10 +222,11 @@ private slots:
         };
         skipAll();
         QTRY_VERIFY(shownTexts().contains(evaluate("view.nextText").toString()));
-        QCOMPARE(evaluate("view.nextText").toString(), "Next open day: " + QLocale().toString(today.addDays(-9), "ddd d MMM") + ", 1h 00m");
+        QCOMPARE(evaluate("view.nextText").toString(), "Next day to review: " + QLocale().toString(today.addDays(-9), "ddd d MMM") + ", 1h 00m");
         QTRY_VERIFY(shownTexts().contains(QString::fromUtf8("Globex · Shop")));
         press(Qt::Key_J);
         QTRY_VERIFY(m_window->property("typing").toBool());
+        press(Qt::Key_Return);
         press(Qt::Key_Return);
         QTRY_VERIFY(!m_window->property("typing").toBool());
         press(Qt::Key_Return);
@@ -285,7 +286,7 @@ private slots:
         QVERIFY(evaluate("view.isDone && view.unsettled === 3").toBool());
         QTest::qWait(60);
         QCOMPARE(shownTexts().filter("Finished").size(), 0);
-        QVERIFY(shownTexts().contains("1h 00m still open"));
+        QVERIFY(shownTexts().contains("1h 00m with no client"));
         QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "today"));
         QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "review"));
         QVERIFY(evaluate("view.isDone").toBool());
@@ -314,9 +315,17 @@ private slots:
         serverChanged();
         openReview();
         QTRY_COMPARE(evaluate("view.queue.length").toInt(), 4);
-        QVERIFY(shownTexts().contains(QString::fromUtf8("4 to go  ·  1h 01m without a client")));
+        QVERIFY(shownTexts().contains(QString::fromUtf8("4 to go  ·  1h 01m with no client")));
         for (int i = 0; i < 3; ++i)
             press(Qt::Key_S);
+        m_window->resize(1280, 430);
+        QTest::qWait(80);
+        evaluate("view.contentY = 600");
+        press(Qt::Key_0);
+        QTest::qWait(60);
+        QVERIFY(m_server.writes.isEmpty());
+        m_window->resize(1280, 860);
+        QTest::qWait(80);
         QCOMPARE(evaluate("[view.entry.visits, view.entry.count, view.entry.seconds].join()").toString(), "true,2,90");
         press(Qt::Key_0);
         QTRY_COMPARE(m_server.writes.size(), 1);
@@ -384,6 +393,7 @@ private slots:
         QCOMPARE(note["project"].toString(), "Shop");
         QCOMPARE(note["note"].toString(), "cart");
         QCOMPARE(note["date"].toString(), evaluate("Session.date").toString());
+        press(Qt::Key_Return);
         QTRY_VERIFY(!m_window->property("typing").toBool());
         QTRY_COMPARE(evaluate("toast.message").toString(), "Description saved");
         press(Qt::Key_Z, Qt::ControlModifier);
@@ -404,6 +414,7 @@ private slots:
         QTRY_VERIFY(shownTexts().contains("Shipped checkout"));
         press(Qt::Key_Return);
         QTRY_COMPARE(evaluate("activeFocusItem.text").toString(), "Shipped checkout");
+        press(Qt::Key_Return);
         press(Qt::Key_Return);
         QTRY_VERIFY(!m_window->property("typing").toBool());
         QTest::qWait(60);

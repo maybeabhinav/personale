@@ -81,7 +81,7 @@ Item {
     }
 
     function canExcludeTime(item) {
-        return !!item?.from && !item.away && !item.excluded && !item.entryId && !item.billed
+        return !!item?.from && !item.away && !item.excluded && !item.entryId && !Session.isBilled(item)
     }
 
     function exclude(range, done) {

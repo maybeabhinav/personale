@@ -7,7 +7,7 @@ T.AbstractButton {
     property string effect
     property string keys
     Layout.fillWidth: true
-    implicitHeight: Math.max(32, implicitContentHeight)
+    implicitHeight: Math.max(Theme.rowHeight, implicitContentHeight)
     focusPolicy: Qt.TabFocus
     HoverHandler {
         cursorShape: Qt.PointingHandCursor

@@ -52,6 +52,7 @@ Flickable {
             id: body
             Layout.fillWidth: true
             spacing: Theme.gap
+            enabled: !page.isBlank
             opacity: page.isBlank ? 0 : 1
             Behavior on opacity {
                 enabled: !page.isBlank

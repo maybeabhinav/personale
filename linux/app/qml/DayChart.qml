@@ -8,6 +8,8 @@ ColumnLayout {
     property string from
     property string to
     property string client
+    /** Undefined is all projects, an empty text is the time without a project. */
+    property var project
     property bool live: false
     property bool hasLegend: false
     property var trend: []
@@ -34,14 +36,14 @@ ColumnLayout {
                                 }))
                     }))
         const map = {}
-        for (const row of (clientDays.data ?? []).filter(row => !client || row.client === client)) {
+        for (const row of (clientDays.data ?? []).filter(row => !client || row.client === client && (project === undefined || (row.project ?? "") === project))) {
             const day = map[row.date] ?? (map[row.date] = {
                     date: row.date,
                     total: 0,
                     parts: []
                 })
             day.total += row.seconds
-            if (row.client && row.client !== Session.internalClient)
+            if (row.client)
                 day.parts.push({
                     name: row.client,
                     seconds: row.seconds
@@ -55,7 +57,8 @@ ColumnLayout {
             for (const part of day.parts)
                 sums[part.name] = (sums[part.name] ?? 0) + part.seconds
         return Object.entries(sums).sort((a, b) => b[1] - a[1]).map(([name, seconds]) => ({
-                    name: name,
+                    name: Session.label(name),
+                    key: name,
                     color: colorOf(name),
                     seconds: seconds
                 }))
@@ -83,9 +86,9 @@ ColumnLayout {
                     date: bar.date,
                     total: bar.total,
                     summary: summaryOf(bar),
-                    parts: [...sums].reverse().filter(sum => bar.parts[sum.name] > 0).map(sum => ({
+                    parts: [...sums].reverse().filter(sum => bar.parts[sum.key] > 0).map(sum => ({
                                 color: sum.color,
-                                seconds: bar.parts[sum.name]
+                                seconds: bar.parts[sum.key]
                             }))
                 }))
     }
@@ -99,7 +102,7 @@ ColumnLayout {
     }
     function summaryOf(bar) {
         const head = (byMonth ? Qt.formatDate(Format.parse(bar.date), "MMMM yyyy") : Format.longDate(bar.date)) + "   " + (bar.total ? Format.duration(bar.total) : "nothing recorded")
-        return [head, ...Object.entries(bar.parts).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([name, seconds]) => name + "  " + Format.duration(seconds))].join("\n")
+        return [head, ...Object.entries(bar.parts).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([name, seconds]) => Session.label(name) + "  " + Format.duration(seconds))].join("\n")
     }
 
     spacing: Theme.gap
@@ -129,9 +132,9 @@ ColumnLayout {
         visible: root.hasLegend && entries.length > 0
         entries: [...root.sums, ...(total > named ? [
                     {
-                        name: "All recorded time",
-                        color: Theme.hover,
-                        seconds: total
+                        name: root.by === "clients" ? "No client" : "Other time",
+                        color: Theme.strongBorder,
+                        seconds: total - named
                     }
                 ] : [])]
     }

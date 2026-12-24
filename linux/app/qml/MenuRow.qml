@@ -6,7 +6,7 @@ T.AbstractButton {
     property string glyph
     property color swatch: "transparent"
     width: parent?.width ?? 0
-    height: visible ? 32 : 0
+    height: visible ? Theme.rowHeight : 0
     focusPolicy: Qt.TabFocus
     HoverHandler {
         cursorShape: Qt.PointingHandCursor
