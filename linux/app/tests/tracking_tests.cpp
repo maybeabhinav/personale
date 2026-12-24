@@ -57,6 +57,11 @@ private slots:
         QTest::newRow("rule") << QJsonObject() << QJsonObject() << "Globex" << QString::fromUtf8("rule “globex”");
         QTest::newRow("rule while work runs for another") << QJsonObject() << acme << "Globex" << QString::fromUtf8("rule “globex”");
         QTest::newRow("by hand") << QJsonObject{{"reason", kind("block")}} << QJsonObject() << "Globex" << "given by hand";
+        QTest::newRow("thread") << QJsonObject{{"reason", QJsonObject{{"kind", "thread"}, {"keyword", "globex"}, {"ruleId", 1}}}} << QJsonObject() << "Globex" << "same thread";
+        QTest::newRow("project") << QJsonObject{{"reason", QJsonObject{{"kind", "project"}, {"keyword", "website"}, {"ruleId", 5}}}} << QJsonObject() << "Globex" << QString::fromUtf8("project “website”");
+        QJsonObject conflict = with(QJsonValue());
+        conflict["choices"] = QJsonArray{QJsonObject{{"client", "Acme"}, {"keyword", "acme"}}, QJsonObject{{"client", "Globex"}, {"keyword", "globex"}}};
+        QTest::newRow("two rules") << conflict << QJsonObject() << "No client" << "Two rules match";
         QTest::newRow("work") << with(kind("work")) << acme << "Acme" << "working for Acme";
         QTest::newRow("focus") << with(kind("focus")) << QJsonObject() << "Globex" << "focus session";
         QTest::newRow("nobody") << with(QJsonValue()) << QJsonObject() << "No client" << "";
@@ -97,7 +102,7 @@ private slots:
         QVERIFY(!m_server.reads.filter("/api/clients/log?date=" + evaluate("Session.today").toString()).isEmpty());
         QCOMPARE(evaluate("assignDialog.get().ruleNow.keyword").toString(), "globex");
         evaluate("assignDialog.get().edit(assignDialog.get().ruleNow)");
-        QTRY_VERIFY(evaluate("assignDialog.get().editing?.id === 1 && !!assignDialog.get().preview.globex").toBool());
+        QTRY_VERIFY(evaluate("assignDialog.get().editing?.id === 1 && Object.keys(assignDialog.get().preview).length === 1").toBool());
         evaluate("assignDialog.get().close()");
         QTRY_VERIFY(!evaluate("assignDialog.visible").toBool());
         QVERIFY(m_server.writes.isEmpty());
@@ -236,7 +241,7 @@ private slots:
         press(Qt::Key_A);
         QTRY_VERIFY(evaluate("assignDialog.get().opened && !assignDialog.get().once").toBool());
         QCOMPARE(evaluate("assignDialog.get().clientName()").toString(), "Acme");
-        QTRY_COMPARE(evaluate("assignDialog.get().keyword + ' ' + assignDialog.get().effect('acme-shop')").toString(), "acme-shop 50m on 31 days");
+        QTRY_COMPARE(evaluate("assignDialog.get().keyword + ' ' + assignDialog.get().effect(assignDialog.get().choice)").toString(), "acme-shop 50m on 31 days");
         QCOMPARE(m_server.writes.size(), 2);
         evaluate("assignDialog.get().close()");
         QTRY_VERIFY(!evaluate("assignDialog.visible").toBool());

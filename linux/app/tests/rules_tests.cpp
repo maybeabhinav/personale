@@ -290,7 +290,7 @@ private slots:
         evaluate("assignDialog.get().show({ app: 'foot', bundleId: 'foot', detail: 'globex api / routes.go', keyword: 'globex', client: 'Globex', ruleId: 1 })");
         QTRY_VERIFY(evaluate("assignDialog.get().opened && Object.keys(assignDialog.get().preview).length > 0").toBool());
         QCOMPARE(evaluate("assignDialog.get().keyword").toString(), "globex");
-        QVERIFY(evaluate("assignDialog.get().keywords.includes('foot')").toBool());
+        QVERIFY(evaluate("assignDialog.get().choices.some(choice => choice.keyword === 'foot')").toBool());
         evaluate("assignDialog.get().close()");
         QTRY_VERIFY(!evaluate("assignDialog.visible").toBool());
     }
@@ -327,7 +327,7 @@ private slots:
 
     void aChangedRuleWaitsForItsOwnFigures() {
         evaluate("assignDialog.get().edit({ id: 1, client: 'Globex', keyword: 'globex', app: 'slack' })");
-        QTRY_VERIFY(evaluate("assignDialog.get().opened && !!assignDialog.get().preview.globex").toBool());
+        QTRY_VERIFY(evaluate("assignDialog.get().opened && Object.keys(assignDialog.get().preview).length === 1").toBool());
         evaluate("(() => { const find = item => { if (item.placeholderText === 'firefox or github.com') return item; for (const child of item.children) { const found = find(child); if (found) return found } return null }; find(assignDialog.get().contentItem).forceActiveFocus() })()");
         press(Qt::Key_A, Qt::ControlModifier);
         press(Qt::Key_Backspace);

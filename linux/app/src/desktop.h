@@ -48,6 +48,8 @@ public:
     /** Closes the card if it is still open. */
     Q_INVOKABLE void withdraw();
     Q_INVOKABLE void openUrl(const QString &url);
+    /** The folder that the browser loads, empty if the source of this build is gone, and if it can be loaded now. */
+    Q_INVOKABLE QVariantMap extension() const;
     Q_INVOKABLE void copy(const QString &text);
     Q_INVOKABLE QString saveText(const QString &name, const QString &text);
     Q_INVOKABLE QString savePdf(const QString &name, const QString &html);

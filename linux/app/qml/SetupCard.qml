@@ -36,6 +36,10 @@ Card {
         onTriggered: root.loadFigures()
     }
 
+    readonly property var extension: visible && Session.clock ? Apps.extensionStep() : {
+        help: "",
+        action: ""
+    }
     readonly property var steps: [
         {
             done: Api.online && Tracking.hasAnswer && Tracking.hasReported && (Desktop.trackerRunning || !Desktop.installed),
@@ -52,10 +56,10 @@ Card {
         },
         {
             done: (browsers.data ?? []).length > 0,
-            title: "Browser extension, optional",
-            help: "Tells websites apart by address. Without it, Personale uses the window title.",
-            action: "How to",
-            run: () => Desktop.openUrl("https://github.com/maybeabhinav/personale#browser-extension")
+            title: browsers.ready && browsers.data.length === 0 ? "Browser extension not connected" : "Browser extension",
+            help: "Optional, it tells websites apart by address. " + extension.help,
+            action: extension.action,
+            run: extension.run
         },
         {
             done: Settings.askAfterMinutes > 0,

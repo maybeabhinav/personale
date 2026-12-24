@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QDateTime>
 #include <QHash>
 #include <QJSValue>
 #include <QNetworkAccessManager>
@@ -27,6 +28,8 @@ class Api : public QObject {
     Q_PROPERTY(bool answered READ answered NOTIFY onlineChanged)
     Q_PROPERTY(int writes READ writes NOTIFY writesChanged)
     Q_PROPERTY(QString baseUrl READ baseUrl WRITE setBaseUrl NOTIFY baseUrlChanged)
+    Q_PROPERTY(bool isWatched MEMBER m_isWatched WRITE setWatched NOTIFY watchedChanged)
+    Q_PROPERTY(bool isLive READ isLive NOTIFY liveChanged)
     Q_PROPERTY(double snapshotTime READ snapshotTime NOTIFY snapshotTimeChanged)
 
 public:
@@ -41,6 +44,9 @@ public:
     QString baseUrl() const { return m_baseUrl; }
     void setBaseUrl(const QString &url);
     double snapshotTime() const;
+    /** The server pushes changes only while somebody can see them. */
+    void setWatched(bool watched);
+    bool isLive() const { return m_isLive; }
 
     /** Writes leave one at a time, in this order. A write that is sent from a callback goes before the ones that wait. */
     Q_INVOKABLE void send(const QString &method, const QString &path, const QVariant &body = {},
@@ -52,6 +58,8 @@ public:
     Q_INVOKABLE int revision() const { return m_revision; }
     Q_INVOKABLE void refresh();
     Q_INVOKABLE void refreshLive();
+    /** Asks for the live data, less often while the server pushes changes. */
+    Q_INVOKABLE void poll();
 
     struct Entry {
         QByteArray raw;
@@ -68,6 +76,8 @@ public:
 
 signals:
     void onlineChanged();
+    void watchedChanged();
+    void liveChanged();
     void writesChanged();
     void baseUrlChanged();
     void snapshotTimeChanged();
@@ -96,6 +106,12 @@ private:
     QNetworkRequest request(const QString &path) const;
     void setOnline(bool online);
     void probe();
+    void listen();
+    void hangUp();
+    void setLive(bool live);
+    void readPush();
+    void hearChange();
+    void catchUp();
     void refetch(bool onlyLive);
     void receive(const QString &path, QNetworkReply *reply);
     void dropReads();
@@ -111,6 +127,18 @@ private:
     static constexpr int retryMs = 2000;
     int m_wait = retryMs;
     QTimer m_retry;
+    bool m_isWatched = false;
+    bool m_isLive = false;
+    bool m_hasMissed = false;
+    bool m_isBehind = false;
+    QPointer<QNetworkReply> m_push;
+    QByteArray m_line;
+    QDateTime m_heardAt;
+    QDateTime m_polledAt;
+    int m_redialWait = firstRedialMs;
+    static constexpr int firstRedialMs = 1000;
+    QTimer m_redial;
+    QTimer m_pace;
     Snapshot m_snapshot;
     QTimer m_save;
     bool m_unsaved = false;

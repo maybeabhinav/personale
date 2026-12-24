@@ -104,6 +104,18 @@ Page {
             }
         }
         SettingRow {
+            id: extension
+            readonly property bool isMissing: browsers.ready && browsers.data.length === 0
+            readonly property var step: isMissing && Session.clock ? Apps.extensionStep() : null
+            label: isMissing ? "Browser extension not connected" : "Browser extension"
+            help: step ? step.help : browsers.ready ? browsers.data.map(browser => browser.browser + ", last page " + Qt.formatDateTime(new Date(browser.lastAt), "d MMM, HH:mm")).join("  ·  ") : browsers.error ? "This could not be checked. " + browsers.error : ""
+            AppButton {
+                visible: !!extension.step
+                text: extension.step?.action ?? ""
+                onClicked: extension.step.run()
+            }
+        }
+        SettingRow {
             label: "Categories"
             help: "What kind of work each app or website is, and which kinds count as focus."
             AppButton {
@@ -276,14 +288,6 @@ Page {
                         Session.toast("Backed up to " + status.folder, undefined)
                     })
                 }
-            }
-        }
-        SettingRow {
-            label: "Browser extension"
-            help: !browsers.ready ? (browsers.error ? "This could not be checked. " + browsers.error : "") : browsers.data.length ? browsers.data.map(browser => browser.browser + ", last page " + Qt.formatDateTime(new Date(browser.lastAt), "d MMM, HH:mm")).join("  ·  ") : "Not connected. It tells websites apart by address."
-            AppButton {
-                text: "How to"
-                onClicked: Desktop.openUrl("https://github.com/maybeabhinav/personale#browser-extension")
             }
         }
     }

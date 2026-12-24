@@ -31,7 +31,7 @@ Page {
             if (client.toLowerCase().includes(words))
                 map[client] = []
         for (const rule of Session.clientRules)
-            if ([Session.label(rule.client), rule.keyword, rule.project, rule.app].join(" ").toLowerCase().includes(words))
+            if ([Session.label(rule.client), rule.keyword, rule.label, rule.project, rule.app].join(" ").toLowerCase().includes(words))
                 map[rule.client] = [...(map[rule.client] ?? []), rule]
         return Object.entries(map).map(([client, rules]) => ({
                     client,
@@ -409,7 +409,7 @@ Page {
                                 compact: true
                                 hint: "Edit this rule"
                                 width: Math.min(implicitWidth, parent.width)
-                                text: modelData.keyword + (modelData.project ? " → " + modelData.project : "") + (modelData.app ? " in " + Session.appName({
+                                text: (modelData.scope ? Format.sentence(Rules.textOf(modelData)) : modelData.keyword) + (modelData.project ? " → " + modelData.project : "") + (modelData.app ? " in " + Session.appName({
                                         app: modelData.app,
                                         bundleId: modelData.app
                                     }) : "")
@@ -418,6 +418,11 @@ Page {
                         }
                     }
                 }
+            }
+            Places {
+                visible: !filter.text && names.length > 0
+                Layout.fillWidth: true
+                Layout.topMargin: 10
             }
             EmptyState {
                 visible: Session.hasNoRules || (filter.text && root.groups.length === 0)

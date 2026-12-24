@@ -6,7 +6,7 @@ TestCase {
   name: "Widget"
 
   readonly property var words: ({ hours: "%1h %2m", minutes: "%1m", paused: "Paused", pausedUntil: "Paused until %1", stopped: "Tracker stopped", silent: "Tracker silent", error: "Server error",
-    byAnyRule: "by a rule", byRule: "rule “%1”", byHand: "given by hand", byWork: "working for %1", byFocus: "focus session", focusEnded: "Focus ended", focusLeft: "%1 left" })
+    byAnyRule: "by a rule", byRule: "rule “%1”", byProject: "project “%1”", byThread: "same thread", byHand: "given by hand", byWork: "working for %1", byFocus: "focus session", focusEnded: "Focus ended", focusLeft: "%1 left" })
   readonly property string runningSession: '{"id":7,"status":"running","startedAt":"2026-12-24T03:50:00.123Z","targetSeconds":1500}'
 
   function t(key) { return words[key] }
@@ -40,12 +40,10 @@ TestCase {
     compare(bar({ kind: "unreachable" }), "")
   }
 
-  function test_a_stopped_request_says_nothing_about_the_server() {
-    compare(Logic.readAnswer(""), null)
-    compare(Logic.readAnswer("{}\n[1"), null)
-    compare(Logic.readAnswer("\n000"), { status: 0, body: "" })
-    compare(Logic.readAnswer('{"message":"Internal error"}\n500'), { status: 500, body: "" })
-    compare(Logic.readAnswer("{}\n200"), { status: 200, body: "{}" })
+  function test_only_a_full_answer_has_a_body() {
+    compare(Logic.bodyOf(200, "{}"), "{}")
+    compare([Logic.bodyOf(0, ""), Logic.bodyOf(500, '{"message":"Internal error"}'), Logic.bodyOf(200, "x".repeat(1000001))], ["", "", ""])
+    compare([Logic.isTooLong("1000001"), Logic.isTooLong("20"), Logic.isTooLong(null)], [true, false, false])
   }
 
   function test_paused_wins_over_focus_and_work() {
@@ -92,6 +90,8 @@ TestCase {
   function test_who_gets_the_time_and_why_data() {
     return [
       { tag: "rule", current: { client: "Globex", reason: { kind: "rule", keyword: "globex", ruleId: 1 } }, client: "Globex", why: "rule “globex”" },
+      { tag: "project", current: { client: "Acme", reason: { kind: "project", keyword: "website", ruleId: 2 } }, client: "Acme", why: "project “website”" },
+      { tag: "thread", current: { client: "Acme", reason: { kind: "thread" } }, client: "Acme", why: "same thread" },
       { tag: "block", current: { client: "Globex", reason: { kind: "block" } }, client: "Globex", why: "given by hand" },
       { tag: "work", current: { client: null, reason: { kind: "work" }, work: { client: "Acme" } }, client: "Acme", why: "working for Acme" },
       { tag: "focus", current: { client: null, reason: { kind: "focus" } }, client: "Umbrella", why: "focus session" },
@@ -102,7 +102,7 @@ TestCase {
   function test_who_gets_the_time_and_why(data) {
     compare(Logic.clientNow(data.current, { client: "Umbrella" }), data.client)
     compare(Logic.reasonText(data.current, t), data.why)
-    compare(Logic.reasonKind(data.current, t), data.tag === "rule" ? "by a rule" : data.why)
+    compare(Logic.reasonKind(data.current, t), ["rule", "project"].includes(data.tag) ? "by a rule" : data.why)
   }
 
   function test_work_for_a_client() {

@@ -343,6 +343,12 @@ QString Desktop::savePdf(const QString &name, const QString &html) {
     return {};
 }
 
+QVariantMap Desktop::extension() const {
+    const QString folder = QDir::cleanPath(EXTENSION_FOLDER);
+    const bool exists = QFileInfo::exists(folder + "/manifest.json");
+    return {{"folder", exists ? folder : QString()}, {"isBuilt", exists && QFileInfo::exists(folder + "/dist/background.js")}};
+}
+
 void Desktop::copy(const QString &text) { QGuiApplication::clipboard()->setText(text); }
 
 void Desktop::indexApplications() {

@@ -1,6 +1,7 @@
 .pragma library
 
 const MAX_CLIENTS = 12
+const LONGEST_ANSWER = 1000000
 /** The tracker reports every 10 minutes. */
 const LONGEST_SILENCE = 720
 /** After a pause or a sleep the last report is old. The tracker gets this time to send the next one. */
@@ -14,11 +15,13 @@ function readJson(text) {
   try { return JSON.parse(text) } catch (error) { return null }
 }
 
-/** Null for a request that was stopped before its end. The body is empty if it did not succeed, and the status is 0 without a server. */
-function readAnswer(text) {
-  const at = text.lastIndexOf("\n")
-  const status = Number(text.slice(at + 1))
-  return at < 0 || !/^\d{3}$/.test(text.slice(at + 1)) ? null : { status: status, body: status === 200 ? text.slice(0, at) : "" }
+function isTooLong(length) {
+  return Number(length) > LONGEST_ANSWER
+}
+
+/** Empty if the request did not succeed. */
+function bodyOf(status, text) {
+  return status === 200 && !isTooLong(text.length) ? text : ""
 }
 
 function readReport(text) {
@@ -127,14 +130,16 @@ function clientNow(current, focus) {
   return (kind === "work" ? current.work?.client : kind === "focus" ? focus?.client : current?.client) ?? ""
 }
 
-/** The kind of reason without the words of a rule, for the bar that others can see. */
+/** The kind of reason without the words of a rule or the name of a project, for the bar that others can see. */
 function reasonKind(current, t) {
-  return current?.reason?.kind === "rule" ? t("byAnyRule") : reasonText(current, t)
+  return ["rule", "project"].includes(current?.reason?.kind) ? t("byAnyRule") : reasonText(current, t)
 }
 
 function reasonText(current, t) {
   const reason = current?.reason
   if (reason?.kind === "rule") return t("byRule").arg(oneLine(reason.keyword, 40))
+  if (reason?.kind === "project") return t("byProject").arg(oneLine(reason.keyword, 40))
+  if (reason?.kind === "thread") return t("byThread")
   if (reason?.kind === "work") return t("byWork").arg(oneLine(current.work?.client ?? "", 40))
   return reason?.kind === "block" ? t("byHand") : reason?.kind === "focus" ? t("byFocus") : ""
 }

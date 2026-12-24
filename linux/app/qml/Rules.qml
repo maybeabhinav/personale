@@ -7,9 +7,8 @@ QtObject {
     function keywords(item) {
         const text = Session.title(item)
         const parts = text.split(/\s+[-–—|·•:/]\s+/).map(part => part.trim().replace(/[….]+$/, "")).filter(part => part.length >= 3 && part.length <= 200 && !Session.isAppName(item, part) && !/^\(?\d+\)?( new items?)?$/.test(part))
-        const ranked = [...new Set(parts)].sort((a, b) => b.length - a.length).slice(0, 3)
-        if (!/^[~\/._-]*$/.test(item.folder ?? "") && !ranked.includes(item.folder))
-            ranked.push(item.folder)
+        const place = placeOf(item)?.name.toLowerCase()
+        const ranked = [...new Set(parts)].filter(part => part.toLowerCase() !== place).sort((a, b) => b.length - a.length).slice(0, 3)
         if (item.domain && !ranked.includes(item.domain))
             ranked.push(item.domain)
         if (ranked.length === 0 && (item.app ?? "").length >= 2)
@@ -17,13 +16,63 @@ QtObject {
         return ranked
     }
 
+    /** The project of a T3 Code thread, or the folder of a window. */
+    function placeOf(item) {
+        const place = item.place ?? {
+            name: item.folder ?? "",
+            shared: false
+        }
+        return /^[~\/._-]*$/.test(place.name) ? null : place
+    }
+
+    /** What can name the client besides the words: the whole project or folder first, then the thread. */
+    function evidenceOf(item) {
+        const place = placeOf(item)
+        return [...(place ? [
+                    {
+                        keyword: place.name,
+                        scope: "project"
+                    }
+                ] : []), ...(item.threadId ? [
+                    {
+                        keyword: item.threadId,
+                        scope: "thread"
+                    }
+                ] : [])]
+    }
+
     /** The server groups open time by these values, so one item and its parts have one key. */
     function itemKey(item) {
-        return [item.app, item.bundleId, item.domain, item.detail, item.category, item.folder].join("\n")
+        return [item.app, item.bundleId, item.domain, item.detail, item.category, item.folder, item.threadId].join("\n")
     }
 
     function sameRule(rule, other) {
-        return rule.keyword.toLowerCase() === other.keyword.toLowerCase() && (rule.app ?? "").toLowerCase() === (other.app ?? "").toLowerCase()
+        return rule.keyword.toLowerCase() === other.keyword.toLowerCase() && (rule.app ?? "").toLowerCase() === (other.app ?? "").toLowerCase() && (rule.scope ?? "") === (other.scope ?? "")
+    }
+
+    function bodyOf(rule) {
+        return {
+            client: rule.client,
+            project: rule.project || null,
+            keyword: rule.keyword,
+            app: rule.app ?? null,
+            scope: rule.scope ?? null
+        }
+    }
+
+    function textOf(rule, item) {
+        if (rule.scope === "thread")
+            return rule.label ? "the thread “" + rule.label + "”" : "this thread"
+        return (rule.scope === "project" ? "everything in " + (item?.threadId ? "project " : "") : "") + "“" + rule.keyword + "”"
+    }
+
+    function reasonText(reason) {
+        return ({
+                rule: "rule “" + reason?.keyword + "”",
+                project: "project “" + reason?.keyword + "”",
+                thread: "same thread",
+                block: "given by hand"
+            })[reason?.kind] ?? ""
     }
 
     /** The item shows its new client at once, before the server has read the rule. */
@@ -34,14 +83,7 @@ QtObject {
             if (change.revision < 0)
                 done(true)
             else if (replaced)
-                Api.send("POST", "/api/clients/rules", [
-                    {
-                        client: replaced.client,
-                        project: replaced.project,
-                        keyword: replaced.keyword,
-                        app: replaced.app
-                    }
-                ], done)
+                Api.send("POST", "/api/clients/rules", [bodyOf(replaced)], done)
             else
                 forgetRule(rule, done)
         }
@@ -54,7 +96,7 @@ QtObject {
                 Session.takenOff(undo)
             Session.reply(done, ok, answer)
         }, "rule")
-        Session.toast("“" + rule.keyword + "” counts for " + Session.fullName(rule.client, rule.project) + (seconds ? "  ·  " + Format.duration(seconds) + " in 12 months" : ""), undo)
+        Session.toast(Format.sentence(textOf(rule, item)) + " counts for " + Session.fullName(rule.client, rule.project) + (seconds ? "  ·  " + Format.duration(seconds) + " in 12 months" : ""), undo)
     }
 
     function forgetRule(rule, done) {
@@ -76,16 +118,22 @@ QtObject {
 
     function replaceRule(old, rule, done) {
         const path = "/api/clients/rules/" + old.id
-        const before = {
-            client: old.client,
-            project: old.project,
-            keyword: old.keyword,
-            app: old.app
-        }
         Api.send("PUT", path, rule, (ok, data) => {
             Session.reply(done, ok, data)
             if (ok)
-                Session.toast("Rule saved", done => Api.send("PUT", path, before, done))
+                Session.toast("Rule saved", done => Api.send("PUT", path, bodyOf(old), done))
+        })
+    }
+
+    /** Null lets the recorded time decide again. */
+    function markPlace(name, shared) {
+        const put = (value, done) => Api.send("PUT", "/api/clients/places", {
+                name: name,
+                shared: value
+            }, done)
+        put(shared, (ok, before) => {
+            if (ok)
+                Session.toast("“" + name + "” is " + (shared ? "shared. It never names a client by itself" : "not shared"), done => put(before.shared, done))
         })
     }
 
@@ -95,14 +143,7 @@ QtObject {
         Api.send("DELETE", "/api/clients/rules/" + rule.id, undefined, (ok, data) => {
             Session.reply(done, ok, data)
             if (ok)
-                Session.toast("Removed “" + rule.keyword + "” from " + Session.label(rule.client), done => Api.send("POST", "/api/clients/rules", [
-                        {
-                            client: rule.client,
-                            project: rule.project,
-                            keyword: rule.keyword,
-                            app: rule.app
-                        }
-                    ], done))
+                Session.toast("Removed " + textOf(rule) + " from " + Session.label(rule.client), done => Api.send("POST", "/api/clients/rules", [bodyOf(rule)], done))
         })
     }
 
@@ -129,7 +170,9 @@ QtObject {
             replaces: replaces
         }, (ok, answers) => {
             if (ok)
-                done(answers)
+                done(answers.map((answer, at) => Object.assign({}, answer, {
+                        scope: rules[at].scope ?? null
+                    })))
             else
                 failed?.()
         })
@@ -139,17 +182,27 @@ QtObject {
         return Format.duration(answer.seconds) + (answer.days ? " on " + Format.plural(answer.days, "day", "days") : "")
     }
 
+    /** What a rule takes from others, and the time that nobody gets because rules of two clients match. */
+    function takes(answer) {
+        const moved = answer.movedSeconds > 0 ? Format.duration(answer.movedSeconds) + " from " + answer.movedFrom.map(Session.label).join(", ") : ""
+        const tied = answer.tie ? Format.duration(answer.tie.seconds) + " also matches a rule of " + Format.list([...new Set(answer.tie.rules.map(rule => Session.label(rule.client)))]) + " and gets no client" : ""
+        return [moved, tied].filter(part => part).join(", ")
+    }
+
+    function sharedText(shared, item) {
+        const clients = (shared.clients ?? []).filter(client => client !== Session.internalClient)
+        const why = shared.why === "owner" ? "you said so" : shared.why === "name" ? "many projects have this name" : clients.length > 1 ? Format.list(clients) + " worked here" : clients.length ? "not only " + clients[0] + " worked here" : "several clients use it"
+        return "Shared: " + why + ". " + (item?.threadId ? "The thread decides." : "The title or the time decides.")
+    }
+
     function narrowest(answers) {
         return [...answers].filter(answer => answer.seconds > 0).sort((a, b) => a.seconds - b.seconds)[0]
     }
 
-    /** A folder is one project, so it says more than a title. The words of a rule never take time from another client unasked. */
-    function best(item, answers) {
-        return answers.find(answer => answer.keyword === item.folder && answer.seconds > 0 && answer.movedSeconds === 0) ?? narrowest(answers)
-    }
-
-    function wordsOf(item, keyword) {
-        return keyword === item.folder ? "everything in “" + keyword + "”" : "“" + keyword + "”"
+    /** A project, a folder or a thread says more than words, but it never takes time from another client unasked. */
+    function best(answers) {
+        const free = answers.filter(answer => !answer.shared)
+        return free.find(answer => answer.scope && answer.seconds > 0 && !takes(answer)) ?? narrowest(free)
     }
 
     /** The client that Enter gives: the choice that was not saved, or else the suggestion of the server. */
@@ -162,13 +215,34 @@ QtObject {
         return found ? Session.fullName(found.client, found.project) : ""
     }
 
+    /** The rules of several clients that match equally well. Nobody gets the time until the owner chooses. */
+    function conflictOf(item) {
+        return item?.client ? [] : item?.choices ?? []
+    }
+
+    function conflictText(item) {
+        const rules = conflictOf(item)
+        return rules.length ? (rules.length === 2 ? "Two" : rules.length) + " rules match" : ""
+    }
+
     function evidence(item) {
         const offer = offerOf(item)
-        return !offer ? "" : offer.problem ? "Not saved for " + suggested(item) + ". " + offer.problem : suggested(item) + ", as on " + Format.plural(offer.days, "day", "days") + ": " + offer.why
+        if (offer?.problem)
+            return "Not saved for " + suggested(item) + ". " + offer.problem
+        if (conflictOf(item).length)
+            return conflictText(item) + ": " + Format.list(conflictOf(item).map(rule => "“" + rule.keyword + "” for " + Session.fullName(rule.client, rule.project)))
+        return !offer ? "" : suggested(item) + (offer.days ? ", as on " + Format.plural(offer.days, "day", "days") + ": " : ", ") + offer.why
     }
 
     function narrowWords(item) {
         return keywords(item).filter(word => word !== item.domain && word !== item.app)
+    }
+
+    function narrowChoices(item) {
+        return [...evidenceOf(item), ...narrowWords(item).map(word => ({
+                        keyword: word,
+                        scope: null
+                    }))]
     }
 
     function wholeApp(item) {
@@ -193,26 +267,26 @@ QtObject {
         }, true)
     }
 
-    function assignBlock(from, to, client, project, done) {
+    /** The parts are the range without the time that other clients keep. */
+    function assignBlock(from, to, client, project, done, parts) {
         const path = "/api/clients/blocks";
         const time = Qt.formatTime(new Date(from), "HH:mm") + " – " + Qt.formatTime(new Date(to), "HH:mm")
-        Api.send("PUT", path, [
+        const blocks = parts ?? [
             {
                 from: from,
                 to: to,
                 client: client,
                 project: project
             }
-        ], (ok, replaced) => {
+        ]
+        Api.send("PUT", path, blocks, (ok, replaced) => {
             Session.reply(done, ok, replaced)
             if (ok)
-                Session.toast(time + (client ? " counts for " + Session.label(client) : " follows the rules again"), done => Api.send("PUT", path, [
-                        {
-                            from: from,
-                            to: to,
-                            client: null
-                        },
-                        ...replaced], done))
+                Session.toast(time + (client ? " counts for " + Session.label(client) : " follows the rules again") + (parts ? ". The others keep their time" : ""), done => Api.send("PUT", path, [...blocks.map(block => ({
+                                    from: block.from,
+                                    to: block.to,
+                                    client: null
+                                })), ...replaced], done))
         })
     }
 
@@ -233,7 +307,11 @@ QtObject {
             assigned: true,
             ruleId: null,
             keyword: null,
-            suggestion: null
+            suggestion: null,
+            choices: null,
+            reason: {
+                kind: "block"
+            }
         }
         return (item.entries ?? [item]).map(entry => ({
                     item: entry,
@@ -257,7 +335,9 @@ QtObject {
                 assigned: !!before.assigned,
                 ruleId: before.ruleId ?? null,
                 keyword: before.keyword ?? null,
-                suggestion: before.suggestion ?? null
+                suggestion: before.suggestion ?? null,
+                choices: before.choices ?? null,
+                reason: before.reason ?? null
             }
         })
     }
@@ -284,23 +364,23 @@ QtObject {
 
     function give(moves, message, what, done) {
         const blocks = [].concat(...moves.map(move => move.times.map(time => ({
-                            client: move.client,
-                            project: move.project,
-                            from: time.from,
-                            to: time.to
-                        }))))
+                        client: move.client,
+                        project: move.project,
+                        from: time.from,
+                        to: time.to
+                    }))))
         const ranges = blocks.map(block => ({
                     from: block.from,
                     to: block.to
                 }))
         let replaced = []
         const send = finish => putBlocks(blocks, (ok, answer, known) => {
-            replaced = known
-            if (!ok && blocks.length > mostBlocks)
-                putBlocks([...ranges, ...replaced], () => finish(ok, answer))
-            else
-                finish(ok, answer)
-        })
+                replaced = known
+                if (!ok && blocks.length > mostBlocks)
+                    putBlocks([...ranges, ...replaced], () => finish(ok, answer))
+                else
+                    finish(ok, answer)
+            })
         const undo = done => {
             change.isTakenBack = true
             Given.put(moves.map(reversed), finish => Given.afterwards(change, () => change.revision < 0 ? finish(true) : putBlocks([...ranges, ...replaced], finish)), (ok, answer) => {
@@ -391,16 +471,18 @@ QtObject {
 
     /** Saves the rule whose figures are on screen. Asks if it takes time from another client. */
     function assignAlways(item, client, shown, project) {
-        if (shown?.movedFrom.every(name => name === client))
+        if (shown?.movedFrom.every(name => name === client) && !shown.tie)
             saveRule({
                 client: client,
                 project: project || null,
-                keyword: shown.keyword
+                keyword: shown.keyword,
+                scope: shown.scope
             }, shown.seconds, undefined, item)
         else
             Session.assignRequested(Object.assign({}, item, {
                 newClient: client,
                 newProject: project,
+                choice: shown,
                 once: false
             }))
     }
@@ -410,11 +492,10 @@ QtObject {
         const found = []
         let waiting = items.length
         let left = 0
-        const save = rules => Api.send("POST", "/api/clients/rules", rules.map(rule => ({
-                        client: client,
-                        project: project || null,
-                        keyword: rule.keyword
-                    })), ok => {
+        const save = rules => Api.send("POST", "/api/clients/rules", rules.map(rule => bodyOf(Object.assign({}, rule, {
+                    client: client,
+                    project: project
+                }))), ok => {
                 done(ok)
                 if (ok)
                     Session.toast(Format.plural(rules.length, "rule", "rules") + " added for " + Session.fullName(client, project), done => forgetRules(rules, done))
@@ -431,19 +512,21 @@ QtObject {
                             value: () => save(found)
                         }
                     ] : []), ...found.map(rule => ({
-                            label: "“" + rule.keyword + "”",
+                            label: Format.sentence(textOf(rule)),
                             detail: figures(rule),
                             glyph: "plus",
                             value: () => save([rule])
                         }))])
         }
         items.forEach(item => {
-            const choices = narrowWords(item)
+            const choices = narrowChoices(item)
             const next = answers => {
-                const rule = best(item, answers)
-                if (rule && rule.movedSeconds === 0 && !found.some(other => other.keyword.toLowerCase() === rule.keyword.toLowerCase()))
-                    found.push(rule)
-                else if (!rule || rule.movedSeconds > 0)
+                const rule = best(answers)
+                if (rule && !takes(rule) && !found.some(other => sameRule(other, rule)))
+                    found.push(Object.assign({
+                        label: Session.title(item)
+                    }, rule))
+                else if (!rule || takes(rule))
                     left += 1
                 if (--waiting === 0)
                     finish()
@@ -451,11 +534,10 @@ QtObject {
             if (choices.length === 0)
                 next([])
             else
-                preview(choices.map(word => ({
-                            client: client,
-                            project: project || null,
-                            keyword: word
-                        })), null, next, () => next([]))
+                preview(choices.map(choice => bodyOf(Object.assign({}, choice, {
+                        client: client,
+                        project: project
+                    }))), null, next, () => next([]))
         })
     }
 }

@@ -26,7 +26,7 @@ Item {
         const start = session ? Date.parse(session.startedAt) : -Infinity
         const end = session ? Date.parse(session.endedAt) : Infinity
         const named = searchable ? searchable.filter(row => words.every(word => row.text.includes(word))).map(row => row.entry) : entries
-        const found = named.filter(entry => !(onlyOpen && (entry.away || entry.excluded || entry.client)) && (!session || Date.parse(entry.to) > start && Date.parse(entry.from) < end))
+        const found = named.filter(entry => !(onlyOpen && (entry.away || entry.excluded || entry.point || entry.client)) && (!session || Date.parse(entry.to) > start && Date.parse(entry.from) < end))
         const shown = session ? found.map(entry => Given.part(entry, start, end)) : found
         return shown.reverse()
     }
@@ -59,17 +59,17 @@ Item {
     }
 
     function occurrencesOf(row) {
-        if (!row || row.away || row.excluded || row.group)
+        if (!row || row.away || row.excluded || row.point || row.group)
             return row?.entries ?? (row ? [row] : [])
         const title = Session.title(row)
-        return recorded.filter(entry => !entry.away && !entry.excluded && entry.app === row.app && entry.domain === row.domain && entry.folder === row.folder && Session.title(entry) === title)
+        return recorded.filter(entry => !entry.away && !entry.excluded && !entry.point && entry.app === row.app && entry.domain === row.domain && entry.folder === row.folder && Session.title(entry) === title)
     }
 
     function joined(entries) {
         const rows = []
         for (const entry of entries) {
             const last = rows[rows.length - 1]
-            const isSame = last && !last.away && !entry.away && !last.excluded && !entry.excluded && last.client === entry.client && last.project === entry.project && last.app === entry.app && last.breakId === entry.breakId && last.bundleId === entry.bundleId && last.domain === entry.domain && last.assigned === entry.assigned && Session.isBilled(last) === Session.isBilled(entry) && last.folder === entry.folder && Session.title(last) === Session.title(entry) && Date.parse(entry.from) - Date.parse(last.to) < 60000
+            const isSame = last && !last.away && !entry.away && !last.point && !entry.point && !last.excluded && !entry.excluded && last.client === entry.client && last.project === entry.project && last.app === entry.app && last.breakId === entry.breakId && last.bundleId === entry.bundleId && last.domain === entry.domain && last.assigned === entry.assigned && Session.isBilled(last) === Session.isBilled(entry) && last.folder === entry.folder && last.threadId === entry.threadId && Session.title(last) === Session.title(entry) && Date.parse(entry.from) - Date.parse(last.to) < 60000
             if (isSame)
                 rows[rows.length - 1] = Object.assign({}, last, {
                     to: entry.to,
@@ -108,7 +108,7 @@ Item {
             run = []
         }
         for (const entry of entries) {
-            if (!entry.away && !entry.excluded && !entry.breakId && entry.seconds < 60)
+            if (!entry.away && !entry.excluded && !entry.point && !entry.breakId && entry.seconds < 60)
                 run.push(entry)
             else {
                 flush()
@@ -123,7 +123,7 @@ Item {
         const day = Format.parse(Session.date)
         const moment = hour => new Date(day.getFullYear(), day.getMonth(), day.getDate(), Settings.dayStartHour, Math.round(hour * 60)).toISOString()
         const [start, end] = [moment(from), moment(to)]
-        const inside = recorded.filter(entry => !entry.away && !entry.excluded && Date.parse(entry.to) > Date.parse(start) && Date.parse(entry.from) < Date.parse(end))
+        const inside = recorded.filter(entry => !entry.away && !entry.excluded && !entry.point && Date.parse(entry.to) > Date.parse(start) && Date.parse(entry.from) < Date.parse(end))
         if (inside.length === 0)
             Session.rangeAdded(start, end)
         else
@@ -442,10 +442,11 @@ Item {
                         keyOf: logList.keyOf
                     }
                     readonly property var current: currentItem?.item
-                    readonly property var markable: currentItem?.isAway || currentItem?.isExcluded ? null : currentItem?.modelData ?? null
+                    readonly property var markable: currentItem?.isAway || currentItem?.isExcluded || currentItem?.isPoint ? null : currentItem?.modelData ?? null
                     readonly property Item currentRow: currentItem
                     readonly property string currentGroup: currentItem?.isGroup ? currentItem.modelData.group : ""
                     readonly property var currentBreak: currentItem?.isAway ? currentItem.modelData : null
+                    readonly property var currentPoint: currentItem?.isPoint ? currentItem.modelData : null
                     readonly property var currentExcluded: currentItem?.isExcluded ? currentItem.modelData : null
                     property string place
                     function keyOf(entry) {
@@ -500,18 +501,22 @@ Item {
                         required property int index
                         readonly property bool isAway: modelData.away
                         readonly property bool isExcluded: !!modelData.excluded
+                        readonly property bool isPoint: !!modelData.point
                         readonly property bool isGroup: !!modelData.group
                         readonly property bool isQuiet: isAway || isExcluded
                         readonly property string kind: isAway ? "Away" : isExcluded ? "Excluded" : isGroup ? modelData.count + " short visits" : Session.appName(modelData)
                         readonly property string suggestion: isQuiet || isGroup || modelData.client ? "" : Rules.suggested(modelData)
-                        readonly property string owner: suggestion ? suggestion + "?" : Session.fullName(modelData.client, modelData.project)
-                        readonly property var item: isQuiet || isGroup ? null : modelData
+                        readonly property string conflict: isQuiet || isGroup ? "" : Rules.conflictText(modelData)
+                        readonly property string owner: suggestion ? suggestion + "?" : conflict || Session.fullName(modelData.client, modelData.project)
+                        readonly property var item: isQuiet || isGroup || isPoint ? null : modelData
+                        readonly property string why: isQuiet || isGroup ? "" : Rules.evidence(modelData) || [Session.fullName(modelData.client, modelData.project), Rules.reasonText(modelData.reason)].filter(part => part).join(", ")
+                        readonly property string note: isPoint ? "activity, time not measured" : ""
                         width: ListView.view.width
                         height: root.width > 480 || isQuiet ? Theme.rowHeight : Theme.tallRowHeight
                         radius: Theme.controlRadius
                         color: logList.marks.has(modelData) ? Theme.fade(Theme.primary, ListView.isCurrentItem ? 0.42 : 0.28) : ListView.isCurrentItem ? Theme.secondary : hover.hovered ? Theme.fade(Theme.raised, 0.6) : "transparent"
                         Accessible.role: Accessible.ListItem
-                        Accessible.name: [modelData.time.slice(0, 5), kind, modelData.detail, (modelData.clients ?? [modelData.client]).map(client => Session.label(client) || (isGroup ? "no client" : "")).filter(name => name).join(" and "), Format.duration(modelData.seconds)].filter(text => text).join(", ")
+                        Accessible.name: [modelData.time.slice(0, 5), kind, modelData.detail, (modelData.clients ?? [modelData.client]).map(client => Session.label(client) || (isGroup ? "no client" : "")).filter(name => name).join(" and "), isPoint ? note : Format.duration(modelData.seconds)].filter(text => text).join(", ")
                         HoverHandler {
                             id: hover
                         }
@@ -536,7 +541,7 @@ Item {
                                 logList.select(entry.index)
                                 logList.forceActiveFocus()
                             }
-                            onDoubleTapped: entry.isExcluded ? Entries.restoreTime(entry.modelData) : entry.isGroup ? root.openGroup(entry.modelData.group) : entry.isAway ? Session.breakRequested(entry.modelData) : Rules.settle(entry.item)
+                            onDoubleTapped: entry.isExcluded ? Entries.restoreTime(entry.modelData) : entry.isGroup ? root.openGroup(entry.modelData.group) : entry.isAway ? Session.breakRequested(entry.modelData) : entry.isPoint ? Session.pointRequested(entry.modelData) : Rules.settle(entry.item)
                         }
                         RowLayout {
                             anchors.fill: parent
@@ -575,13 +580,13 @@ Item {
                                     Hint {
                                         visible: hover.hovered && titleLabel.truncated
                                         delay: 600
-                                        text: titleLabel.text
+                                        text: [titleLabel.text, entry.why].filter(part => part).join("\n")
                                     }
                                 }
                                 Label {
                                     Layout.fillWidth: true
                                     visible: root.width <= 480 && !entry.isQuiet
-                                    text: entry.isQuiet ? "" : entry.modelData.group ? entry.modelData.names : [Session.appName(entry.modelData), entry.owner].filter(part => part).join("  ·  ")
+                                    text: entry.isQuiet ? "" : entry.modelData.group ? entry.modelData.names : [entry.note || Session.appName(entry.modelData), entry.owner].filter(part => part).join("  ·  ")
                                     color: Theme.muted
                                     font.pixelSize: Theme.small
                                 }
@@ -592,6 +597,14 @@ Item {
                                 hint: "Say what you did, for example a call"
                                 compact: true
                                 onClicked: Session.breakRequested(entry.modelData)
+                            }
+                            AppButton {
+                                visible: entry.isPoint && root.width > 480 && (hover.hovered || entry.ListView.isCurrentItem)
+                                text: "Add time"
+                                hint: "Say how long it took"
+                                compact: true
+                                enabled: Api.online
+                                onClicked: Session.pointRequested(entry.modelData)
                             }
                             AppButton {
                                 visible: entry.isExcluded && (hover.hovered || entry.ListView.isCurrentItem)
@@ -614,7 +627,7 @@ Item {
                                 }
                             }
                             Swatch {
-                                visible: root.width > 480 && entry.owner !== ""
+                                visible: root.width > 480 && entry.owner !== "" && entry.conflict === ""
                                 readonly property color tint: Session.clientColor(entry.modelData.client ?? Rules.offerOf(entry.modelData)?.client)
                                 color: entry.suggestion ? "transparent" : tint
                                 border.width: entry.suggestion ? 1 : 0
@@ -623,19 +636,19 @@ Item {
                             Label {
                                 id: ownerLabel
                                 visible: root.width > 480 && entry.owner !== ""
-                                Layout.preferredWidth: root.width > 640 ? 100 : 70
+                                Layout.preferredWidth: (root.width > 640 ? 100 : 70) + (entry.conflict ? 20 : 0)
                                 text: entry.owner
                                 color: Theme.muted
                                 Hint {
-                                    visible: hover.hovered && !titleLabel.truncated && (entry.suggestion !== "" || ownerLabel.truncated)
+                                    visible: hover.hovered && !titleLabel.truncated && entry.why !== ""
                                     delay: 600
-                                    text: Rules.evidence(entry.modelData) || ownerLabel.text
+                                    text: entry.why
                                 }
                             }
                             Label {
-                                Layout.preferredWidth: 56
+                                Layout.preferredWidth: entry.isPoint && root.width > 480 ? -1 : 56
                                 horizontalAlignment: Text.AlignRight
-                                text: Format.duration(entry.modelData.seconds)
+                                text: entry.isPoint ? (root.width > 480 ? entry.note : "–") : Format.duration(entry.modelData.seconds)
                                 color: Theme.muted
                             }
                         }
@@ -659,7 +672,7 @@ Item {
                     onHeightChanged: if (visible)
                         Qt.callLater(root.showRow)
                     isOpen: !!item && !Session.isBilled(item)
-                    text: item ? (Session.isBilled(item) ? Session.billedText : "Give " + Format.duration(item.seconds) + " to") : root.row?.away ? "Enter: say what you did in this time" : root.row?.excluded ? "Enter: this time counts again" : "Enter: show these visits"
+                    text: item ? (Session.isBilled(item) ? Session.billedText : [Rules.conflictText(item), "Give " + Format.duration(item.seconds) + " to"].filter(part => part).join(". ")) : root.row?.away ? "Enter: say what you did in this time" : root.row?.point ? "Enter: say how long it took" : root.row?.excluded ? "Enter: this time counts again" : "Enter: show these visits"
                     except: item?.client ?? ""
                     onGiven: client => Rules.assignClient(item, client)
                     onChosen: Session.clientRequested(item)

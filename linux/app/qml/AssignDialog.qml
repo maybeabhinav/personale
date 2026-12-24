@@ -5,8 +5,13 @@ import QtQuick.Templates as T
 Dialog {
     id: root
     property var item: ({})
-    property var keywords: []
-    property string keyword
+    /** Each has a keyword and a scope: a project or folder, a thread, or words. */
+    property var choices: []
+    property var choice: ({
+            keyword: "",
+            scope: null
+        })
+    readonly property string keyword: choice.keyword
     property var preview: ({})
     property bool onlyApp: false
     property bool picked: false
@@ -18,16 +23,30 @@ Dialog {
     readonly property bool isDay: (item.times ?? []).length > 0
     property bool saving: false
     readonly property bool isNewClient: clientField.isNew
+    /** The parts of the range that belong to others, until the owner decides about them. */
+    property var split: null
+    readonly property bool hasWords: !editing?.scope && !item.isPlace
+    readonly property bool hasEvidence: choices.some(choice => choice.scope)
     heading: editing ? "Edit rule" : item.heading || (isGeneral ? "New client rule" : Session.nameOf(item))
     detail: isGeneral ? "" : Session.appName(item) + (item.seconds ? "  ·  " + Format.duration(item.seconds) : "") + (item.client ? "  ·  Now " + Session.label(item.client) : "")
-    readonly property var ruleNow: editing ? undefined : Session.clientRules.find(rule => rule.id === item.ruleId)
+    readonly property var ruleNow: editing ? undefined : Session.clientRules.find(rule => rule.id === (item.ruleId ?? item.reason?.ruleId))
+    readonly property bool followsThread: ruleNow?.scope !== "thread" && (item.scope ?? item.reason?.kind) === "thread"
     readonly property string appLimit: item.domain || item.bundleId || item.app || ""
 
     function show(item) {
         root.item = item
         editing = undefined
-        keywords = [...new Set([...(item.keyword ? [item.keyword] : []), ...Rules.keywords(item), wholeApp])].filter(word => word.length >= 2)
-        keyword = keywords[0] ?? ""
+        const own = item.keyword && item.scope !== "thread" ? [
+            {
+                keyword: item.keyword,
+                scope: item.scope ?? null
+            }
+        ] : []
+        const known = item.isPlace ? Rules.evidenceOf(item) : [...own, ...Rules.evidenceOf(item), ...[...Rules.keywords(item), wholeApp].filter(word => word.length >= 2).map(wordsOf)]
+        choices = known.filter((choice, at) => known.findIndex(other => idOf(other) === idOf(choice)) === at)
+        choice = choices.find(known => item.choice && idOf(known) === idOf(item.choice)) ?? choices.find(choice => !isShared(choice)) ?? wordsOf("")
+        split = null
+        saving = false
         customField.text = ""
         const given = item.newClient || item.client ? null : item.suggestion
         clientField.fill(given?.client ?? item.newClient, given ? given.project : item.newProject)
@@ -37,11 +56,11 @@ Dialog {
         once = item.once ?? Rules.isTimed(item)
         preview = {}
         onlyApp = false
-        picked = false
+        picked = !!item.choice
         problem.text = ""
         open()
         clientField.start()
-        if (item.app || item.detail)
+        if (item.app || item.detail || item.isPlace)
             loadPreview()
     }
 
@@ -55,10 +74,14 @@ Dialog {
             detail: ""
         }
         editing = saved
-        keywords = []
+        choice = {
+            keyword: saved.keyword,
+            scope: saved.scope ?? null,
+            label: saved.label
+        }
+        choices = saved.scope ? [choice] : []
         clientField.fill(saved.client, saved.project)
-        customField.text = saved.keyword
-        keyword = saved.keyword
+        customField.text = saved.scope ? "" : saved.keyword
         appField.text = saved.app ?? ""
         loadPreview()
     }
@@ -67,17 +90,34 @@ Dialog {
         return clientField.client
     }
 
-    function rule(keyword) {
+    function wordsOf(text) {
         return {
-            client: clientName() || "?",
-            project: projectField.text.trim() || null,
-            keyword: keyword,
-            app: isGeneral ? appField.text.trim() || null : onlyApp || keyword === wholeApp ? appLimit : null
+            keyword: text,
+            scope: null
         }
     }
 
+    function idOf(choice) {
+        return (choice.scope ?? "") + "\n" + choice.keyword
+    }
+
+    function rule(choice) {
+        const isApp = onlyApp || choice.keyword === wholeApp
+        return {
+            client: clientName() || "?",
+            project: projectField.text.trim() || null,
+            keyword: choice.keyword,
+            app: choice.scope ? null : isGeneral ? appField.text.trim() || null : isApp ? appLimit : null,
+            scope: choice.scope
+        }
+    }
+
+    function isShared(choice) {
+        return !editing && choice.scope === "project" && !!(preview[idOf(choice)]?.shared ?? item.place?.shared)
+    }
+
     function loadPreview() {
-        const candidates = [...new Set([...keywords, customField.text.trim()])].filter(word => word.length >= 2)
+        const candidates = [...choices, wordsOf(customField.text.trim())].filter((choice, at, all) => choice.keyword.length >= 2 && all.findIndex(other => idOf(other) === idOf(choice)) === at)
         if (!visible || candidates.length === 0)
             return
         const request = ++asked
@@ -86,28 +126,31 @@ Dialog {
             if (request !== asked)
                 return
             const found = {}
-            answers.forEach((answer, at) => found[answer.keyword] = Object.assign({
+            answers.forEach((answer, at) => found[idOf(answer)] = Object.assign({
                     rule: rules[at]
                 }, answer))
             preview = found
             problem.text = ""
-            if (!picked && !customField.text)
-                keyword = item.keyword && found[item.keyword] ? item.keyword : Rules.best(item, answers.filter(answer => answer.keyword !== wholeApp))?.keyword ?? keyword
+            if (picked && !isShared(choice) || customField.text || editing)
+                return
+            const own = item.keyword ? choices.find(choice => choice.keyword === item.keyword) : undefined
+            choice = own ?? Rules.best(answers.filter(answer => answer.scope || answer.keyword !== wholeApp)) ?? choices.find(choice => !isShared(choice)) ?? choice
         })
     }
 
-    function effect(keyword) {
-        const answer = preview[keyword]
+    function effect(choice) {
+        const answer = preview[idOf(choice)]
+        if (isShared(choice))
+            return Rules.sharedText(answer?.shared ?? {}, item)
         if (!answer)
             return ""
-        if (item.keyword && keyword !== item.keyword && answer.seconds === 0 && answer.matchedSeconds === 0)
-            return "“" + item.keyword + "” is longer and wins"
-        const moved = answer.movedSeconds > 0 ? ", " + Format.duration(answer.movedSeconds) + " from " + answer.movedFrom.map(Session.label).join(", ") : ""
-        const lost = answer.lostSeconds > 0 ? ", " + Format.duration(answer.lostSeconds) + " loses its client" : ""
-        return Rules.figures({
-            seconds: editing ? answer.matchedSeconds : answer.seconds,
-            days: answer.days
-        }) + moved + (editing ? lost : "")
+        if (item.keyword && choice.keyword !== item.keyword && answer.seconds === 0 && answer.matchedSeconds === 0)
+            return item.scope ? "The rule it has now wins" : "“" + item.keyword + "” is longer and wins"
+        const lost = editing && answer.lostSeconds > 0 ? Format.duration(answer.lostSeconds) + " loses its client" : ""
+        return [Rules.figures({
+                seconds: editing ? answer.matchedSeconds : answer.seconds,
+                days: answer.days
+            }), Rules.takes(answer), lost].filter(part => part).join(", ")
     }
 
     function chosenRange() {
@@ -145,10 +188,14 @@ Dialog {
         }
         if (once) {
             const range = chosenRange()
-            if (!range)
-                return
-            saving = true
-            Rules.assignBlock(range.from, range.to, clientName(), projectField.text.trim() || null, finish)
+            if (split?.apart.length)
+                giveRange(split.apart)
+            else if (range && !split)
+                askRange(range)
+            return
+        }
+        if (isShared(choice)) {
+            problem.text = effect(choice)
             return
         }
         if (keyword.trim().length < 2) {
@@ -156,8 +203,10 @@ Dialog {
             customField.forceActiveFocus()
             return
         }
-        const wanted = rule(keyword.trim())
-        const shown = preview[wanted.keyword]
+        const wanted = rule(Object.assign({}, choice, {
+            keyword: keyword.trim()
+        }))
+        const shown = preview[idOf(wanted)]
         if (JSON.stringify(shown?.rule) !== JSON.stringify(wanted)) {
             problem.text = "Wait until the time it covers is shown"
             loadPreview()
@@ -173,6 +222,38 @@ Dialog {
             Rules.replaceRule(editing, wanted, finish)
         else
             Rules.saveRule(wanted, shown.seconds, finish)
+    }
+
+    /** A range can hold time of other clients. The client of the row itself is what the owner corrects. */
+    function askRange(range) {
+        saving = true
+        const asked = item
+        Api.ask("POST", "/api/clients/blocks/preview", Object.assign({
+            client: clientName(),
+            project: projectField.text.trim() || null
+        }, range), (ok, answer) => {
+            if (item !== asked)
+                return
+            saving = false
+            if (!visible)
+                return
+            const others = ok ? answer.conflicts.filter(part => part.client !== item.client) : []
+            if (!ok)
+                problem.text = Session.outcomeOf(answer)
+            else if (others.length)
+                split = Object.assign({
+                    conflicts: others,
+                    apart: answer.apart
+                }, range)
+            else
+                giveRange()
+        }, true)
+    }
+
+    function giveRange(parts) {
+        const range = split ?? chosenRange()
+        saving = true
+        Rules.assignBlock(range.from, range.to, clientName(), projectField.text.trim() || null, finish, parts)
     }
 
     function finish(ok, message) {
@@ -195,7 +276,8 @@ Dialog {
         spacing: 8
         Label {
             Layout.fillWidth: true
-            text: root.ruleNow ? "The rule “" + root.ruleNow.keyword + "” gives it to " + Session.fullName(root.ruleNow.client, root.ruleNow.project) : ""
+            wrapMode: Text.WordWrap
+            text: !root.ruleNow ? "" : root.followsThread ? "This thread follows the rule " + Rules.textOf(root.ruleNow) + " for " + Session.fullName(root.ruleNow.client, root.ruleNow.project) : "The rule " + (root.ruleNow.scope ? "for " : "") + Rules.textOf(root.ruleNow) + " gives it to " + Session.fullName(root.ruleNow.client, root.ruleNow.project)
             color: Theme.soft
         }
         AppButton {
@@ -220,6 +302,7 @@ Dialog {
         project: projectField
         onEdited: {
             problem.text = ""
+            root.split = null
             later.restart()
         }
         onAccepted: root.save()
@@ -238,7 +321,10 @@ Dialog {
             }
         ]
         value: root.once ? "once" : "rule"
-        onPicked: value => root.once = value === "once"
+        onPicked: value => {
+            root.once = value === "once"
+            root.split = null
+        }
     }
     Label {
         visible: root.once && root.isDay
@@ -258,6 +344,7 @@ Dialog {
             id: fromField
             implicitWidth: 70
             Accessible.name: "From"
+            onTextEdited: root.split = null
             onAccepted: root.save()
         }
         Label {
@@ -268,12 +355,55 @@ Dialog {
             id: toField
             implicitWidth: 70
             Accessible.name: "To"
+            onTextEdited: root.split = null
             onAccepted: root.save()
         }
         Label {
             Layout.fillWidth: true
             wrapMode: Text.WordWrap
             text: "goes to this client, whatever the rules say."
+            color: Theme.muted
+        }
+    }
+
+    ColumnLayout {
+        visible: !!root.split
+        Layout.fillWidth: true
+        spacing: 0
+        Label {
+            Layout.fillWidth: true
+            Layout.bottomMargin: 4
+            wrapMode: Text.WordWrap
+            text: root.split?.apart.length ? "Others have a part of this time:" : "All of this time has another client:"
+        }
+        Repeater {
+            model: (root.split?.conflicts ?? []).slice(0, 6)
+            RowLayout {
+                id: conflict
+                required property var modelData
+                Layout.fillWidth: true
+                Layout.preferredHeight: Theme.rowHeight
+                spacing: 10
+                Label {
+                    text: Entries.timesOf(conflict.modelData)
+                    color: Theme.soft
+                }
+                Swatch {
+                    color: Session.clientColor(conflict.modelData.client)
+                }
+                Label {
+                    Layout.fillWidth: true
+                    text: [Session.fullName(conflict.modelData.client, conflict.modelData.project), Session.title(conflict.modelData)].filter(part => part).join("  ·  ")
+                }
+                Label {
+                    text: Format.duration(conflict.modelData.seconds)
+                    color: Theme.muted
+                }
+            }
+        }
+        Label {
+            visible: root.split?.conflicts.length > 6
+            text: root.split ? Format.plural(root.split.conflicts.length - 6, "more part", "more parts") : ""
             color: Theme.muted
         }
     }
@@ -287,7 +417,7 @@ Dialog {
             Layout.bottomMargin: 4
             Label {
                 Layout.fillWidth: true
-                text: root.item.folder ? "When the title, address or folder contains" : "When the title or address contains"
+                text: root.hasEvidence ? "What always counts for this client" : "When the title or address contains"
                 color: Theme.soft
             }
             Label {
@@ -297,36 +427,38 @@ Dialog {
             }
         }
         Repeater {
-            model: root.keywords
+            model: root.choices
             KeywordOption {
-                required property string modelData
-                text: modelData === root.wholeApp ? "Time in " + Session.appName(root.item) + " without a more exact rule" : modelData === root.item.folder ? "Everything in “" + modelData + "”" : "“" + modelData + "”"
+                required property var modelData
+                text: modelData.keyword === root.wholeApp && !modelData.scope ? "Time in " + Session.appName(root.item) + " without a more exact rule" : modelData.scope || !root.hasEvidence ? Format.sentence(Rules.textOf(modelData, root.item)) : "The words " + Rules.textOf(modelData)
                 effect: root.effect(modelData)
-                checked: root.keyword === modelData
+                enabled: !root.isShared(modelData)
+                checked: root.idOf(root.choice) === root.idOf(modelData)
                 onClicked: {
                     root.picked = true
-                    root.keyword = modelData
+                    root.choice = modelData
                 }
             }
         }
         RowLayout {
+            visible: root.hasWords
             Layout.fillWidth: true
             Layout.topMargin: 4
             spacing: 10
             Field {
                 id: customField
                 Layout.fillWidth: true
-                placeholderText: root.keywords.length ? "Other words" : "For example a project name"
+                placeholderText: root.choices.length ? "Other words" : "For example a project name"
                 Accessible.name: "Other words"
                 onTextEdited: {
-                    root.keyword = text
+                    root.choice = root.wordsOf(text)
                     later.restart()
                 }
                 onAccepted: root.save()
             }
             Label {
                 visible: text !== ""
-                text: customField.text ? root.effect(customField.text.trim()) : ""
+                text: customField.text ? root.effect(root.wordsOf(customField.text.trim())) : ""
                 color: Theme.muted
             }
         }
@@ -343,13 +475,16 @@ Dialog {
             id: projectField
             Layout.fillWidth: true
             Accessible.name: "Project"
-            onTextEdited: later.restart()
+            onTextEdited: {
+                root.split = null
+                later.restart()
+            }
             onAccepted: root.save()
         }
     }
 
     ColumnLayout {
-        visible: root.isGeneral && !root.once
+        visible: root.isGeneral && !root.once && root.hasWords
         Layout.fillWidth: true
         spacing: 6
         Label {
@@ -367,7 +502,7 @@ Dialog {
     }
 
     RowLayout {
-        visible: !root.isGeneral && !root.once && root.keyword !== root.wholeApp
+        visible: !root.isGeneral && !root.once && !root.choice.scope && root.keyword !== root.wholeApp
         Layout.fillWidth: true
         Label {
             Layout.fillWidth: true
@@ -397,7 +532,7 @@ Dialog {
             }
         },
         AppButton {
-            visible: root.once && !root.isDay && !root.editing && Entries.canExcludeTime(root.item)
+            visible: root.once && !root.isDay && !root.editing && !root.split && Entries.canExcludeTime(root.item)
             text: "Exclude this time…"
             quiet: true
             enabled: Api.online && !root.saving
@@ -415,6 +550,21 @@ Dialog {
             onClicked: root.close()
         },
         AppButton {
+            visible: !!root.split
+            text: "Give all of it"
+            quiet: true
+            enabled: Api.online && !root.saving
+            onClicked: root.giveRange()
+        },
+        AppButton {
+            visible: !!root.split && root.split.apart.length > 0
+            text: "Keep them apart"
+            primary: true
+            enabled: Api.online && !root.saving
+            onClicked: root.save()
+        },
+        AppButton {
+            visible: !root.split
             text: root.editing ? "Save" : root.isNewClient ? "Create and assign" : "Assign"
             primary: true
             enabled: Api.online && !root.saving && clientField.text.trim() !== ""

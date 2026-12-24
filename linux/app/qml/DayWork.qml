@@ -12,7 +12,7 @@ Item {
     readonly property bool isSettled: ready && confirmed && !error && !Given.isWaiting(Session.date, Math.min(reportQuery.revision, logQuery.revision))
     readonly property string error: reportQuery.error || logQuery.error
     readonly property var log: Given.onLog(logQuery.data ?? [], logQuery.revision).filter(entry => !entry.excluded)
-    readonly property var openLog: log.filter(entry => !entry.away && !entry.client)
+    readonly property var openLog: log.filter(entry => !entry.away && !entry.client && !entry.point)
     readonly property var times: {
         const times = {}
         for (const entry of openLog)
@@ -29,6 +29,8 @@ Item {
         }))
     readonly property var items: known.filter(item => item.seconds >= shortestItem)
     readonly property var breaks: log.filter(entry => entry.away && entry.seconds >= shortestBreak && !answered.includes(keyOf(entry)))
+    /** What was done on another device once. Its time is not known, so it is in no sum. */
+    readonly property var points: log.filter(entry => entry.point && !answered.includes(keyOf(entry)))
     readonly property var answered: Settings.answered[Session.date] ?? []
     readonly property var visits: {
         const isCut = known.length >= limit
@@ -46,13 +48,13 @@ Item {
             rows: known.filter(item => item.seconds < shortestItem)
         }
     }
-    readonly property var open: [...items, ...breaks, ...(visits.count > 0 && visits.seconds > 0 ? [visits] : [])]
+    readonly property var open: [...items, ...breaks, ...points, ...(visits.count > 0 && visits.seconds > 0 ? [visits] : [])]
 
     readonly property real totalSeconds: report?.totalSeconds ?? 0
     readonly property real openSeconds: report?.unmatchedSeconds ?? 0
     readonly property real internalSeconds: sum((report?.clients ?? []).filter(entry => entry.client === Session.internalClient))
     readonly property real clientSeconds: sum(report?.clients ?? []) - internalSeconds
-    readonly property string openText: [[items.length, "item", "items"], [visits.count, "short visit", "short visits"], [breaks.length, "break", "breaks"]].filter(part => part[0] > 0).map(part => Format.plural(...part)).join(", ")
+    readonly property string openText: [[items.length, "item", "items"], [visits.count, "short visit", "short visits"], [breaks.length, "break", "breaks"], [points.length, "action without a time", "actions without a time"]].filter(part => part[0] > 0).map(part => Format.plural(...part)).join(", ")
 
     visible: false
 
@@ -61,7 +63,7 @@ Item {
     }
 
     function keyOf(entry) {
-        return entry.visits ? "visits" : entry.away ? "away" + entry.from : Rules.itemKey(entry)
+        return entry.visits ? "visits" : entry.away ? "away" + entry.from : entry.point ? "point" + entry.from : Rules.itemKey(entry)
     }
 
     Query {

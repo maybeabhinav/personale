@@ -92,10 +92,11 @@ T.Popup {
             onClicked: root.run(() => Session.entryOpened(root.item))
         }
         MenuRow {
-            visible: !!root.item.ruleId
+            visible: !!rule
             glyph: "trash-2"
-            text: "Remove rule “" + (root.item.keyword ?? "") + "”"
-            onClicked: root.run(() => Rules.deleteRule(Session.clientRules.find(rule => rule.id === root.item.ruleId)))
+            readonly property var rule: Session.clientRules.find(rule => rule.id === root.item.ruleId)
+            text: "Remove rule " + (rule ? (rule.scope ? "for " : "") + Rules.textOf(rule) : "")
+            onClicked: root.run(() => Rules.deleteRule(rule))
         }
         MenuRow {
             visible: root.isExcluded

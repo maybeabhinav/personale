@@ -121,7 +121,7 @@ Item {
                 const [start, end] = [Date.parse(time.from), Date.parse(time.to)]
                 for (let at = firstAfter(rows, start); at < rows.length && Date.parse(rows[at].from) < end; ++at) {
                     const row = rows[at]
-                    if (row.away || row.excluded)
+                    if (row.away || row.excluded || row.point)
                         continue
                     const parts = [part(row, -Infinity, start), Object.assign({}, part(row, start, end), move.owner), part(row, end, Infinity)].filter(part => Date.parse(part.from) < Date.parse(part.to))
                     rows.splice(at, 1, ...parts)

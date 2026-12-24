@@ -7,6 +7,7 @@ RowLayout {
     property string detail
     required property real seconds
     property color swatch: "transparent"
+    property string trailing: Format.duration(seconds)
     property bool strong: false
     Layout.fillWidth: true
     Layout.preferredHeight: Theme.rowHeight
@@ -32,7 +33,7 @@ RowLayout {
     Label {
         Layout.preferredWidth: 70
         horizontalAlignment: Text.AlignRight
-        text: Format.duration(root.seconds)
+        text: root.trailing
         color: root.strong ? Theme.text : Theme.soft
         font.weight: root.strong ? Font.DemiBold : Font.Normal
     }

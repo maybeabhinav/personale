@@ -24,7 +24,7 @@ Item {
                 })
         }
         let at = log[0]?.from
-        for (const entry of log) {
+        for (const entry of log.filter(entry => !entry.point)) {
             take(at, entry.from)
             if (entry.away)
                 take(entry.from, entry.to)

@@ -5,6 +5,8 @@ Item {
     id: root
     /** Each has { from, to, startTime, endTime, durationSeconds, owner, name, color }, in the order of time. */
     property var blocks: []
+    /** Moments without a length. */
+    property var points: []
     property var marked: []
     /** One chosen range has the outline, and the other marked ranges only keep their color. */
     property bool isChosen: false
@@ -34,8 +36,9 @@ Item {
     readonly property real pixel: (glide.running ? wantedHours : hours) / Math.max(1, width)
     readonly property var pieces: cut(spans, mixedStretches(spans, pixel), pixel)
     readonly property real now: isToday ? offset(Qt.formatTime(Session.clock, "HH:mm")) : 0
-    readonly property real first: Math.floor(Math.min(spans.length ? spans[0].start : offset("09:00"), isToday ? now : 24))
-    readonly property real last: Math.min(24, Math.max(first + 8, Math.ceil(Math.max(now, ...spans.map(span => span.end)))))
+    readonly property var pointHours: points.map(point => hourOf(point.from))
+    readonly property real first: Math.floor(Math.min(...(spans.length + points.length ? [...spans.slice(0, 1).map(span => span.start), ...pointHours] : [offset("09:00")]), isToday ? now : 24))
+    readonly property real last: Math.min(24, Math.max(first + 8, Math.ceil(Math.max(now, ...spans.map(span => span.end), ...pointHours))))
     readonly property bool isZoomed: shownHours > 0 && shownHours < last - first
     readonly property real hours: isZoomed ? shownHours : last - first
     readonly property real from: isZoomed ? within(origin) : first
@@ -386,6 +389,38 @@ Item {
                 visible: span.hovered || span.visualFocus
                 delay: 100
                 text: span.summary
+            }
+        }
+    }
+    Repeater {
+        model: root.points
+        T.AbstractButton {
+            id: point
+            required property var modelData
+            readonly property real hour: root.hourOf(modelData.from)
+            visible: hour >= root.from && hour <= root.to
+            x: root.edge(hour) - width / 2
+            width: 14
+            height: root.barHeight
+            focusPolicy: Qt.NoFocus
+            Accessible.name: tip.text
+            onClicked: root.picked(root.clock(hour))
+            HoverHandler {
+                cursorShape: Qt.PointingHandCursor
+            }
+            Rectangle {
+                anchors.centerIn: parent
+                width: 7
+                height: 7
+                radius: 4
+                color: point.hovered ? Theme.text : Theme.muted
+                border.color: Theme.raised
+            }
+            Hint {
+                id: tip
+                visible: point.hovered
+                delay: 100
+                text: Format.timeOf(point.modelData.from) + "   " + Session.nameOf(point.modelData) + "\nOne action, time not measured"
             }
         }
     }

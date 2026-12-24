@@ -56,6 +56,34 @@ QtObject {
         return Session.untitled.some(rule => rule.appName.toLowerCase() === name && (rule.source === "browser") === !!item.domain)
     }
 
+    /** The one step that connects the browser, with the text that a button copies. */
+    function extensionStep() {
+        const {
+            folder,
+            isBuilt
+        } = Desktop.extension()
+        if (!folder)
+            return {
+                help: "It is in the folder “extension” of the source of Personale.",
+                action: "How to",
+                run: () => Desktop.openUrl("https://github.com/maybeabhinav/personale#browser-extension")
+            }
+        const command = "cd '" + folder + "' && npm install && npx tsc"
+        const copy = (text, message) => {
+            Desktop.copy(text)
+            Session.toast(message, undefined)
+        }
+        return isBuilt ? {
+            help: "Open brave://extensions or chrome://extensions, turn on Developer mode, press “Load unpacked” and choose " + folder,
+            action: "Copy path",
+            run: () => copy(folder, "Path copied")
+        } : {
+            help: "It must be built once before the browser can load it. Run in a terminal: " + command,
+            action: "Copy command",
+            run: () => copy(command, "Command copied")
+        }
+    }
+
     function canExclude(item) {
         return !!item.bundleId && !item.domain && !item.breakId && item.bundleId !== "offline"
     }

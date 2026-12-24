@@ -14,6 +14,8 @@ std::unique_ptr<QObject> activityTests();
 std::unique_ptr<QObject> shellTests();
 std::unique_ptr<QObject> trackingTests();
 std::unique_ptr<QObject> trustTests();
+std::unique_ptr<QObject> evidenceTests();
+std::unique_ptr<QObject> liveTests();
 std::unique_ptr<QObject> notificationTests();
 
 int main(int argc, char *argv[]) {
@@ -24,7 +26,7 @@ int main(int argc, char *argv[]) {
     app.setApplicationVersion("test");
     const QByteArray only = argc > 1 && argv[1][0] != '-' ? QByteArray(argv[1]).split(':').first() + "()" : QByteArray();
     int failed = 0;
-    for (const auto &create : {startTests, todayTests, rulesTests, billingTests, switchTests, activityTests, shellTests, trackingTests, trustTests, notificationTests}) {
+    for (const auto &create : {startTests, todayTests, rulesTests, billingTests, switchTests, activityTests, shellTests, trackingTests, trustTests, evidenceTests, liveTests, notificationTests}) {
         const std::unique_ptr<QObject> tests = create();
         if (only.isEmpty() || tests->metaObject()->indexOfSlot(only) >= 0)
             failed += QTest::qExec(tests.get(), argc, argv);

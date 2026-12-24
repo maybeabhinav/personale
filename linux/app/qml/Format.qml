@@ -142,6 +142,14 @@ QtObject {
         return count + " " + (count === 1 ? one : many)
     }
 
+    function sentence(text) {
+        return text.charAt(0).toUpperCase() + text.slice(1)
+    }
+
+    function list(names) {
+        return names.length < 2 ? names.join("") : names.slice(0, -1).join(", ") + " and " + names[names.length - 1]
+    }
+
     function query(values) {
         return "?" + Object.keys(values).map(key => key + "=" + encodeURIComponent(values[key])).join("&")
     }

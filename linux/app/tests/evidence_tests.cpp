@@ -1,0 +1,280 @@
+#include "app_test.h"
+
+/** What can name a client: a project, a thread, two rules, one action, and a range that others share. */
+class EvidenceTests : public AppTest {
+    Q_OBJECT
+
+    static QJsonObject row(const char *from, const char *to, const char *detail, int seconds, const QJsonObject &evidence) {
+        QJsonObject row{{"time", QString(from) + ":00"}, {"from", QString("2026-01-05T%1:00Z").arg(from)}, {"to", QString("2026-01-05T%1:00Z").arg(to)}, {"assigned", false}, {"away", false},
+            {"app", "T3 Code"}, {"bundleId", "t3code"}, {"domain", QJsonValue()}, {"detail", detail}, {"category", "Code"}, {"client", QJsonValue()}, {"seconds", seconds}};
+        for (auto field = evidence.constBegin(); field != evidence.constEnd(); ++field)
+            row[field.key()] = field.value();
+        return row;
+    }
+
+    static QJsonObject thread(bool isShared) {
+        return {{"place", QJsonObject{{"name", "website"}, {"shared", isShared}}}, {"threadId", "thread-7"}};
+    }
+
+    /** One item of 20 minutes that is in the report and in the log. */
+    void addItem(const QJsonObject &evidence) {
+        const QJsonObject item = row("10:00", "10:20", "website / Fix cart", 1200, evidence);
+        m_server.addedTime << item;
+        m_server.newItem = QJsonDocument(item).toJson(QJsonDocument::Compact) + ",";
+        evaluate("Api.changed()");
+        QTest::qWait(60);
+    }
+
+    void openItem() {
+        openReview();
+        QTRY_VERIFY(evaluate("view.queue.some(entry => entry.app === 'T3 Code')").toBool());
+        evaluate("view.shown = Rules.itemKey(view.queue.find(entry => entry.app === 'T3 Code'))");
+        QTest::qWait(80);
+    }
+
+    void show(const QJsonObject &item) {
+        evaluate(QString("assignDialog.get().show(%1)").arg(QString::fromUtf8(QJsonDocument(item).toJson(QJsonDocument::Compact))));
+        QTRY_VERIFY(evaluate("assignDialog.get().opened").toBool());
+    }
+
+    void closeDialog() {
+        evaluate("assignDialog.get().close()");
+        QTRY_VERIFY(!evaluate("assignDialog.visible").toBool());
+    }
+
+    QStringList dialogTexts() {
+        return evaluate("(() => { const found = []; const walk = item => { if (!item.visible) return; if (typeof item.text === 'string') found.push(item.text); if (typeof item.effect === 'string') found.push(item.effect); for (const child of item.children) walk(child) }; walk(assignDialog.get().contentItem); return found })()").toStringList();
+    }
+
+    QJsonValue lastBody() const { return QJsonDocument::fromJson(m_server.writes.last().body)[0]; }
+
+private slots:
+    void cleanup() {
+        AppTest::cleanup();
+        m_server.addedTime = {};
+        m_server.newItem.clear();
+        m_server.projectFigures = {};
+        evaluate("toast.history = []; Given.changes = []; Session.date = Session.today; Api.changed()");
+        QTest::qWait(60);
+        warnings.clear();
+    }
+
+    void aProjectShowsItsFiguresBeforeItIsGivenToAClient() {
+        m_server.projectFigures = {{"seconds", 5400}, {"days", 4}};
+        addItem(thread(false));
+        openItem();
+        QTRY_COMPARE(evaluate("view.rule?.keyword ?? ''").toString(), "website");
+        press(Qt::Key_A);
+        QTest::qWait(60);
+        QVERIFY(shownTexts().contains(QString::fromUtf8("Always, everything in project “website”")) && shownTexts().contains("1h 30m on 4 days"));
+        press(Qt::Key_A);
+        QCOMPARE(evaluate("view.rule.keyword").toString(), "thread-7");
+        QTest::qWait(60);
+        QVERIFY(shownTexts().contains("Always, this thread"));
+        press(Qt::Key_A);
+        QVERIFY(!evaluate("view.always").toBool());
+        press(Qt::Key_A);
+        QVERIFY(m_server.writes.isEmpty());
+        press(Qt::Key_0);
+        QTRY_COMPARE(m_server.writes.size(), 1);
+        QCOMPARE(m_server.writes[0].path, "/api/clients/rules");
+        QCOMPARE(lastBody()["client"].toString() + "/" + lastBody()["scope"].toString() + "/" + lastBody()["keyword"].toString(), "Internal/project/website");
+        press(Qt::Key_Z, Qt::ControlModifier);
+        QTRY_COMPARE(m_server.writes.size(), 2);
+        QCOMPARE(m_server.writes[1].method + m_server.writes[1].path, "DELETE/api/clients/rules/2");
+        m_server.rules.removeLast();
+    }
+
+    void aProjectThatTakesTimeSaysFromWhomAndAsks() {
+        m_server.projectFigures = {{"movedSeconds", 1200}, {"movedFrom", QJsonArray{"Acme"}}};
+        addItem(thread(false));
+        openItem();
+        QTRY_COMPARE(evaluate("view.rules.length").toInt(), 2);
+        QCOMPARE(evaluate("view.rule.keyword").toString(), "thread-7");
+        evaluate("view.chooseRule(view.rules[0])");
+        press(Qt::Key_1);
+        QTRY_VERIFY(evaluate("assignDialog.get().opened").toBool());
+        QTRY_VERIFY(!dialogTexts().filter("20m from Acme").isEmpty());
+        QCOMPARE(evaluate("assignDialog.get().choice.scope").toString(), "project");
+        QVERIFY(m_server.writes.isEmpty());
+        closeDialog();
+    }
+
+    void aSharedProjectCannotBeGivenAndSaysWhy() {
+        m_server.projectFigures = {{"shared", QJsonObject{{"why", "clients"}, {"clients", QJsonArray{"Acme", "Globex"}}}}};
+        const QString why = "Shared: Acme and Globex worked here. The thread decides.";
+        addItem(thread(true));
+        openItem();
+        QTRY_COMPARE(evaluate("view.rule?.keyword ?? ''").toString(), "thread-7");
+        QCOMPARE(evaluate("view.rules.length").toInt(), 1);
+        QTest::qWait(60);
+        QVERIFY(!shownTexts().filter(why).isEmpty());
+
+        QJsonObject item = row("10:00", "10:20", "website / Fix cart", 1200, thread(true));
+        item["once"] = false;
+        item["newClient"] = "Globex";
+        show(item);
+        QTRY_VERIFY(dialogTexts().contains(why));
+        QCOMPARE(evaluate("assignDialog.get().choice.scope").toString(), "thread");
+        evaluate("assignDialog.get().choice = assignDialog.get().choices[0]; assignDialog.get().save()");
+        QVERIFY(dialogTexts().contains(why) && m_server.writes.isEmpty());
+        evaluate("assignDialog.get().choice = assignDialog.get().choices[1]; assignDialog.get().save()");
+        QTRY_COMPARE(m_server.writes.size(), 1);
+        QCOMPARE(lastBody()["scope"].toString() + "/" + lastBody()["keyword"].toString(), "thread/thread-7");
+        QTRY_VERIFY(!evaluate("assignDialog.visible").toBool());
+        QCOMPARE(evaluate("toast.message").toString().section(" counts", 0, 0), "This thread");
+        m_server.rules.removeLast();
+    }
+
+    void aPlaceIsMarkedAsSharedWithUndo() {
+        m_server.places = {QJsonObject{{"name", "website"}, {"state", "open"}, {"why", QJsonValue()}, {"client", QJsonValue()}, {"project", QJsonValue()}, {"ruleId", QJsonValue()}, {"seconds", 5400}, {"openSeconds", 5400}, {"clients", QJsonArray()}}};
+        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "clients"));
+        evaluate("Api.changed()");
+        QTRY_VERIFY(shownTexts().contains("1h 30m with no client"));
+        evaluate("Rules.markPlace('website', true)");
+        QTRY_VERIFY(evaluate("toast.message").toString().endsWith("never names a client by itself"));
+        QCOMPARE(m_server.writes.last().body, QByteArray(R"({"name":"website","shared":true})"));
+        press(Qt::Key_Z, Qt::ControlModifier);
+        QTRY_COMPARE(m_server.writes.size(), 2);
+        QCOMPARE(m_server.writes.last().body, QByteArray(R"({"name":"website","shared":null})"));
+        m_server.places = {};
+    }
+
+    void aNearMissIsASuggestionWithoutDays() {
+        addItem({{"suggestion", QJsonObject{{"client", "Globex"}, {"project", QJsonValue()}, {"why", QString::fromUtf8("almost “globex”")}, {"days", 0}, {"seconds", 0}}}});
+        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "today"));
+        QTRY_VERIFY(!shownTexts().filter(QString::fromUtf8("Globex, almost “globex”")).isEmpty());
+        QVERIFY(m_server.writes.isEmpty());
+        evaluate("list.select(list.rows.findIndex(row => row.app === 'T3 Code'))");
+        press(Qt::Key_Return);
+        QTRY_COMPARE(m_server.writes.size(), 1);
+        QCOMPARE(m_server.writes[0].path, "/api/clients/blocks");
+    }
+
+    void twoRulesGiveNothingUntilTheOwnerChooses() {
+        addItem({{"choices", QJsonArray{QJsonObject{{"client", "Acme"}, {"project", QJsonValue()}, {"keyword", "cart"}, {"ruleId", 4}}, QJsonObject{{"client", "Globex"}, {"project", "Shop"}, {"keyword", "shop"}, {"ruleId", 5}}}}});
+        openLog();
+        selectInLog("row.app === 'T3 Code'");
+        QTest::qWait(60);
+        QVERIFY(shownTexts().contains("Two rules match. Give 20m to"));
+        QVERIFY(shownTexts().contains(QString::fromUtf8("Acme  “cart”")) && shownTexts().contains(QString::fromUtf8("Globex · Shop  “shop”")));
+        QCOMPARE(evaluate("Rules.suggested(item)").toString(), "");
+        press(Qt::Key_Return);
+        QTRY_VERIFY(evaluate("assignDialog.get().opened").toBool());
+        QVERIFY(m_server.writes.isEmpty());
+        closeDialog();
+        press(Qt::Key_2);
+        QVERIFY(evaluate("item.client === 'Globex' && Rules.conflictOf(item).length === 0").toBool());
+        QTRY_COMPARE(m_server.writes.size(), 1);
+        QCOMPARE(lastBody()["client"].toString() + "/" + lastBody()["project"].toString(), "Globex/Shop");
+        press(Qt::Key_Z, Qt::ControlModifier);
+        QTRY_VERIFY(evaluate("Rules.conflictOf(item).length === 2").toBool());
+        evaluate("list.leave()");
+    }
+
+    void aPointIsInNoSumAndBecomesARangeOnlyByAKey() {
+        const QString legend = "(() => { const find = item => { if (item.draggable) return item; for (const child of item.children) { const found = find(child); if (found) return found } return null }; return find(view) })()";
+        openLog();
+        const QString before = evaluate("JSON.stringify(" + legend + ".legend)").toString();
+        const int blocks = evaluate(legend + ".blocks.length").toInt();
+        m_server.addedTime = {row("12:00", "12:00", "website / Reply", 0, {{"point", true}, {"threadId", "thread-9"}}), row("12:04", "12:30", "website / Fix cart", 1560, thread(false))};
+        evaluate("Api.changed()");
+        QTRY_COMPARE(evaluate(legend + ".points.length").toInt(), 1);
+        QCOMPARE(evaluate(legend + ".blocks.length").toInt(), blocks + 1);
+        QVERIFY(before != evaluate("JSON.stringify(" + legend + ".legend)").toString());
+        QCOMPARE(evaluate(legend + ".legend.reduce((sum, entry) => sum + entry.seconds, 0)").toInt(), 4200 + 1560);
+
+        selectInLog("row.point");
+        QTest::qWait(60);
+        QVERIFY(!shownTexts().filter("activity, time not measured").isEmpty());
+        press(Qt::Key_1);
+        press(Qt::Key_X);
+        QTest::qWait(60);
+        QVERIFY(m_server.writes.isEmpty() && evaluate("list.marks.items.length === 0").toBool());
+        press(Qt::Key_Return);
+        QTRY_VERIFY(evaluate("breakDialog.get().opened").toBool());
+        QCOMPARE(evaluate("breakDialog.get().entry.from + breakDialog.get().entry.to").toString(), "2026-01-05T12:00:00Z2026-01-05T12:04:00.000Z");
+        QCOMPARE(evaluate("breakDialog.get().heading").toString(), "Add time");
+        QVERIFY(m_server.writes.isEmpty());
+        type("3m");
+        press(Qt::Key_Return);
+        QTRY_COMPARE(m_server.writes.size(), 1);
+        const QJsonObject added = bodyOf(m_server.writes[0]);
+        QCOMPARE(m_server.writes[0].path, "/api/clients/entries");
+        QCOMPARE(added["from"].toString() + added["to"].toString() + added["title"].toString(), "2026-01-05T12:00:00Z2026-01-05T12:03:00.000Zwebsite / Reply");
+        QTRY_VERIFY(!evaluate("breakDialog.visible").toBool());
+        press(Qt::Key_Z, Qt::ControlModifier);
+        QTRY_COMPARE(m_server.writes.size(), 2);
+        QCOMPARE(m_server.writes[1].path, "/api/clients/entries/undo");
+        evaluate("list.leave()");
+    }
+
+    void aPointInTheReviewHasNoTimeAndCanStaySo() {
+        openReview();
+        m_server.addedTime = {row("12:00", "12:00", "website / Reply", 0, {{"point", true}})};
+        evaluate("Api.changed()");
+        QTRY_VERIFY(evaluate("view.queue.some(entry => entry.point)").toBool());
+        evaluate("view.shown = 'point2026-01-05T12:00:00Z'");
+        QTest::qWait(60);
+        QVERIFY(!shownTexts().filter("time not measured").isEmpty());
+        QCOMPARE(evaluate("view.totals.find(row => row.name === 'Recorded').seconds + view.totals.find(row => row.name === 'No client').seconds").toInt(), 7200 + 3600);
+        press(Qt::Key_1);
+        QVERIFY(m_server.writes.isEmpty());
+        press(Qt::Key_0);
+        QTRY_VERIFY(!evaluate("view.queue.some(entry => entry.point)").toBool());
+        QVERIFY(m_server.writes.isEmpty());
+        press(Qt::Key_Z, Qt::ControlModifier);
+        QTRY_VERIFY(evaluate("view.queue.some(entry => entry.point)").toBool());
+        evaluate("Settings.answered = {}");
+    }
+
+    void aRangeKeepsTheTimeOfOthersApart() {
+        const QJsonObject range{{"heading", "07:00 – 08:00"}, {"app", ""}, {"detail", ""}, {"from", "2026-01-05T07:00:00Z"}, {"to", "2026-01-05T08:00:00Z"}, {"once", true}, {"newClient", "Globex"}};
+        const QJsonArray apart{QJsonObject{{"client", "Globex"}, {"from", "2026-01-05T07:00:00Z"}, {"project", QJsonValue()}, {"to", "2026-01-05T07:40:00Z"}}};
+        const QJsonObject conflict{{"from", "2026-01-05T07:40:00Z"}, {"to", "2026-01-05T08:00:00Z"}, {"client", "Acme"}, {"project", QJsonValue()}, {"app", "foot"}, {"detail", "acme cart"}, {"seconds", 1200}, {"reason", QJsonObject{{"kind", "rule"}}}};
+        const QJsonObject free = m_server.rangePreview;
+        show(range);
+        press(Qt::Key_Return);
+        QTRY_COMPARE(m_server.writes.size(), 1);
+        QTRY_VERIFY(!evaluate("assignDialog.visible").toBool());
+
+        m_server.rangePreview = {{"seconds", 3600}, {"conflicts", QJsonArray{conflict}}, {"apart", apart}};
+        show(range);
+        press(Qt::Key_Return);
+        QTRY_VERIFY(evaluate("!!assignDialog.get().split").toBool());
+        QTest::qWait(60);
+        QVERIFY(dialogTexts().contains(QString::fromUtf8("Acme  ·  acme cart")) && dialogTexts().contains("20m") && dialogTexts().contains("Keep them apart") && dialogTexts().contains("Give all of it"));
+        QCOMPARE(m_server.writes.size(), 1);
+        press(Qt::Key_Return);
+        QTRY_COMPARE(m_server.writes.size(), 2);
+        QCOMPARE(QJsonDocument::fromJson(m_server.writes[1].body).array(), apart);
+        QTRY_VERIFY(!evaluate("assignDialog.visible").toBool());
+
+        show(range);
+        press(Qt::Key_Return);
+        QTRY_VERIFY(evaluate("!!assignDialog.get().split").toBool());
+        evaluate("assignDialog.get().giveRange()");
+        QTRY_COMPARE(m_server.writes.size(), 3);
+        QCOMPARE(lastBody()["to"].toString(), "2026-01-05T08:00:00Z");
+        QTRY_VERIFY(!evaluate("assignDialog.visible").toBool());
+
+        QJsonObject own = range;
+        own["client"] = "Acme";
+        show(own);
+        press(Qt::Key_Return);
+        QTRY_COMPARE(m_server.writes.size(), 4);
+        QTRY_VERIFY(!evaluate("assignDialog.visible").toBool());
+        m_server.rangePreview = free;
+    }
+
+    void theMissingExtensionHasOneStep() {
+        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "settings"));
+        QTRY_VERIFY(shownTexts().contains("Browser extension not connected"));
+        const QString help = evaluate("Apps.extensionStep().help").toString();
+        QVERIFY(shownTexts().contains(help) && help.contains("/extension"));
+    }
+};
+
+std::unique_ptr<QObject> evidenceTests() { return std::make_unique<EvidenceTests>(); }
+
+#include "evidence_tests.moc"

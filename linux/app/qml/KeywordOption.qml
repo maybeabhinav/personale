@@ -50,6 +50,7 @@ T.AbstractButton {
                 Layout.fillWidth: true
                 wrapMode: Text.Wrap
                 text: option.text
+                color: option.enabled ? Theme.text : Theme.muted
             }
             Label {
                 id: effectLabel

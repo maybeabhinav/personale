@@ -8,7 +8,7 @@ Item {
     readonly property var current: Work.current
     /** The window before Personale stays the subject while you look at Personale. */
     readonly property bool isSelf: isPersonale(current)
-    readonly property var before: (beforeQuery.data ?? []).filter(row => !row.away && !row.excluded && row.app && !isPersonale(row)).pop() ?? null
+    readonly property var before: (beforeQuery.data ?? []).filter(row => !row.away && !row.excluded && !row.point && row.app && !isPersonale(row)).pop() ?? null
     readonly property var shown: isSelf ? before : current?.app ? current : null
     readonly property string shownName: !shown ? "" : (isSelf ? "Before: " : "") + Session.appName(shown) + (shown.folder ? " · " + shown.folder : "")
 
@@ -85,12 +85,10 @@ Item {
     readonly property var owner: isSelf ? before : reason?.kind === "work" ? Work.running : reason?.kind === "focus" ? FocusTimer.running : current
     readonly property string client: isRecording ? owner?.client ?? "" : ""
     readonly property string clientName: Session.fullName(client, owner?.project) || "No client"
-    readonly property string why: !isRecording || isSelf || !reason ? "" : ({
-            rule: "rule “" + reason.keyword + "”",
-            block: "given by hand",
+    readonly property string why: !isRecording || isSelf ? "" : !reason ? Rules.conflictText(current) : ({
             work: "working for " + (Work.running?.client ?? ""),
             focus: "focus session"
-        })[reason.kind] ?? ""
+        })[reason.kind] ?? Rules.reasonText(reason)
 
     onIsQuietChanged: listen()
 
@@ -132,7 +130,7 @@ Item {
         if (!now)
             return
         Api.ask("GET", logPath(), undefined, (ok, log) => {
-            const row = ok ? log.filter(entry => !entry.away && !entry.excluded && entry.app === now.app && entry.domain === now.domain && entry.detail === now.detail).pop() : null
+            const row = ok ? log.filter(entry => !entry.away && !entry.excluded && !entry.point && entry.app === now.app && entry.domain === now.domain && entry.detail === now.detail).pop() : null
             Session.assignRequested(Object.assign({}, now, row))
         })
     }

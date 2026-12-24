@@ -220,6 +220,29 @@ class RealServerTest(unittest.TestCase):
         self.undo("review", "A 1")
         self.check("review", "A 1", lambda before, after: after[0]["Acme"] == before[0]["Acme"] + 480 and len(after[2]) == len(before[2]) + 1)
 
+    def in_t3_code(self, minute, title, thread, app="t3code", length=0):
+        stamp = lambda at: (datetime.datetime.combine(TODAY, datetime.time(0, at)).astimezone(datetime.timezone.utc)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        self.request("POST", "/api/events", {"appName": "T3 Code", "bundleId": app, "windowTitle": title, "threadId": thread, "timestamp": stamp(minute)})
+        self.request("POST", "/api/events/close", {"timestamp": stamp(minute + length)})
+
+    def test_a_project_of_t3_code_counts_for_a_client(self):
+        self.in_t3_code(30, "website / Fix cart", "thread-1", length=9)
+        self.in_t3_code(41, "website / Reply", "thread-2", length=3)
+        project = lambda: [(rule["client"], rule["keyword"], rule["scope"]) for rule in self.get("/api/clients/rules") if rule.get("scope")]
+        self.undo("review", "A 2")
+        self.check("review", "A 2", lambda before, after: after[0]["Globex"] == before[0]["Globex"] + 720)
+        self.assertEqual(project(), [("Globex", "website", "project")])
+
+    def test_one_action_becomes_a_range_and_a_point_again(self):
+        self.in_t3_code(40, "website / Reply", "thread-2", app="t3code-remote")
+        points = lambda: [row["detail"] for row in self.get(f"/api/clients/log?date={TODAY}") if row.get("point")]
+        self.assertEqual(points(), ["website / Reply"])
+        keys = "/ r e p l y Return Return 5 m Return"
+        self.undo("activity", keys)
+        self.assertEqual(points(), ["website / Reply"])
+        self.check("activity", keys + " F5", lambda before, after: after[1] == before[1] + 300)
+        self.assertEqual(points(), [])
+
     def test_a_focus_session_gives_its_open_time(self):
         stamp = lambda: datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
         self.request("POST", "/api/events", {"appName": "paint", "bundleId": "paint", "windowTitle": "sketch", "timestamp": stamp()})

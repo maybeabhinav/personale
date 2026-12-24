@@ -92,6 +92,15 @@ T.ApplicationWindow {
             onRow(() => give(item, client, project))
     }
 
+    /** For a row that matches the rules of several clients, the first numbers are these clients. */
+    function press(number) {
+        const choice = list.marks?.items.length ? undefined : Rules.conflictOf(item)[number]
+        if (choice)
+            assign(choice.client, choice.project ?? "")
+        else
+            assign(Session.quickClients[number])
+    }
+
     function give(item, client, project) {
         if (view.pick)
             view.pick(client, item, project)
@@ -471,6 +480,9 @@ T.ApplicationWindow {
             else
                 breakDialog.get().show(entry)
         }
+        function onPointRequested(point) {
+            breakDialog.get().addPoint(point)
+        }
         function onExclusionRequested(range) {
             excludeDialog.get().show(range)
         }
@@ -594,6 +606,11 @@ T.ApplicationWindow {
         }
     }
     Binding {
+        target: Api
+        property: "isWatched"
+        value: win.visible
+    }
+    Binding {
         target: FocusTimer
         property: "isWatched"
         value: win.visible
@@ -618,7 +635,7 @@ T.ApplicationWindow {
         onTriggered: {
             Session.tick()
             Settings.reload()
-            Api.refreshLive()
+            Api.poll()
         }
     }
 
@@ -643,8 +660,8 @@ T.ApplicationWindow {
             required property int index
             Shortcut {
                 sequence: String(index + 1)
-                enabled: !win.typing && (!!win.item || !!win.list?.marks?.items.length) && index < Session.quickClients.length
-                onActivated: win.assign(Session.quickClients[index])
+                enabled: !win.typing && (!!win.item || !!win.list?.marks?.items.length) && index < Math.max(Session.quickClients.length, Rules.conflictOf(win.item).length)
+                onActivated: win.press(index)
             }
         }
     }
@@ -754,6 +771,11 @@ T.ApplicationWindow {
         sequence: "Return"
         enabled: !win.typing && !win.focused && !!win.list?.currentBreak
         onActivated: win.onRow(() => breakDialog.get().show(win.list.currentBreak))
+    }
+    Shortcut {
+        sequence: "Return"
+        enabled: !win.typing && !win.focused && !!win.list?.currentPoint && Api.online
+        onActivated: win.onRow(() => Session.pointRequested(win.list.currentPoint))
     }
     Shortcut {
         sequence: "Return"

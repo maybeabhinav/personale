@@ -37,6 +37,7 @@ qt_add_qml_module(personale_core
 set_target_properties(personale_core PROPERTIES UNITY_BUILD ON UNITY_BUILD_BATCH_SIZE 12)
 target_include_directories(personale_core PUBLIC src)
 target_compile_options(personale_core PRIVATE -Wall -Wextra)
+target_compile_definitions(personale_core PRIVATE EXTENSION_FOLDER="${CMAKE_CURRENT_SOURCE_DIR}/../../extension")
 target_link_libraries(personale_core PUBLIC
   Qt6::Core Qt6::Gui Qt6::Network Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::DBus Qt6::Svg)
 
@@ -48,7 +49,7 @@ enable_testing()
 qt_add_executable(personale-app-tests
   tests/main.cpp tests/app_test.h
   tests/start_tests.cpp tests/today_tests.cpp tests/rules_tests.cpp
-  tests/billing_tests.cpp tests/switch_tests.cpp tests/activity_tests.cpp tests/shell_tests.cpp tests/tracking_tests.cpp tests/trust_tests.cpp tests/notification_tests.cpp)
+  tests/billing_tests.cpp tests/switch_tests.cpp tests/activity_tests.cpp tests/shell_tests.cpp tests/tracking_tests.cpp tests/trust_tests.cpp tests/evidence_tests.cpp tests/live_tests.cpp tests/notification_tests.cpp)
 target_link_libraries(personale-app-tests PRIVATE personale_core personale_coreplugin Qt6::Test)
 add_test(NAME personale-app-tests COMMAND personale-app-tests)
 set_tests_properties(personale-app-tests PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)

@@ -68,6 +68,12 @@ Card {
         select(at >= 0 ? at : index)
     }
 
+    function ruleText(row) {
+        return row.scope ? Rules.reasonText({
+            kind: row.scope,
+            keyword: row.keyword
+        }) : "“" + row.keyword + "”"
+    }
     function isByHand(row) {
         return root.client !== "" && !row?.ruleId
     }
@@ -151,7 +157,7 @@ Card {
     Repeater {
         id: repeater
         model: Rows {
-            keys: ["app", "bundleId", "domain", "detail", "folder", "ruleId"]
+            keys: ["app", "bundleId", "domain", "detail", "folder", "threadId", "ruleId"]
             items: root.rows
         }
         ItemRow {
@@ -159,9 +165,9 @@ Card {
             required property int index
             item: modelData
             heading: Session.nameOf(modelData)
-            subheading: Session.appName(modelData) + (modelData.keyword ? "  ·  “" + modelData.keyword + "”" + (modelData.project ? " → " + modelData.project : "") : Session.isBilled(modelData) ? "  ·  billed" : root.client ? "  ·  set by hand" : suggestion ? "  ·  " + suggestion : "")
+            subheading: Session.appName(modelData) + (modelData.ruleId ? "  ·  " + root.ruleText(modelData) + (modelData.project ? " → " + modelData.project : "") : Session.isBilled(modelData) ? "  ·  billed" : root.client ? "  ·  set by hand" : suggestion ? "  ·  " + suggestion : "")
             readonly property string suggestion: Rules.evidence(modelData)
-            verb: root.isByHand(modelData) ? "Show" : root.client ? "Change" : suggestion && modelData.times?.length ? "Give to " + Rules.offerOf(modelData).client : "Assign"
+            verb: root.isByHand(modelData) ? "Show" : root.client ? "Change" : Rules.suggested(modelData) && modelData.times?.length ? "Give to " + Rules.offerOf(modelData).client : "Assign"
             tint: Theme.muted
             assignable: true
             current: root.index === index

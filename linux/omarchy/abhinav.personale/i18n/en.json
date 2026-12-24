@@ -11,6 +11,8 @@
   "notClient": "Not client work",
   "largest": "Largest with no client",
   "byRule": "rule “%1”",
+  "byProject": "project “%1”",
+  "byThread": "same thread",
   "byAnyRule": "by a rule",
   "byHand": "given by hand",
   "byWork": "working for %1",

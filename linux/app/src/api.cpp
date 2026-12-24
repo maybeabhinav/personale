@@ -3,6 +3,7 @@
 #include <QCoreApplication>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QHttp1Configuration>
 #include <QJSEngine>
 #include <QNetworkReply>
 #include <QNetworkRequest>
@@ -18,6 +19,14 @@ constexpr int maxCacheEntries = 200;
 constexpr int longestRetryMs = 10000;
 constexpr int readTimeoutMs = 15000;
 constexpr int writeTimeoutMs = 180000;
+constexpr int longestRedialMs = 30000;
+/** The server says something at least every 25 seconds. */
+constexpr int longestQuietMs = 60000;
+constexpr int slowPollMs = 55000;
+constexpr int paceMs = 1000;
+constexpr int longestLine = 4096;
+/** The six that Qt has, and one for the push. */
+constexpr int connections = 7;
 
 int statusOf(QNetworkReply *reply) { return reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt(); }
 
@@ -73,6 +82,14 @@ Api::Api(QObject *parent) : QObject(parent) {
     m_patience.setSingleShot(true);
     m_patience.setInterval(patienceMs);
     connect(&m_patience, &QTimer::timeout, this, &Api::snapshotTimeChanged);
+    m_redial.setSingleShot(true);
+    connect(&m_redial, &QTimer::timeout, this, &Api::listen);
+    m_pace.setSingleShot(true);
+    m_pace.setInterval(paceMs);
+    connect(&m_pace, &QTimer::timeout, this, [this] {
+        if (m_isBehind)
+            catchUp();
+    });
     m_save.setSingleShot(true);
     m_save.setInterval(saveDelayMs);
     connect(&m_save, &QTimer::timeout, this, &Api::save);
@@ -99,6 +116,8 @@ void Api::setBaseUrl(const QString &url) {
         return;
     m_baseUrl = clean;
     m_answered = false;
+    hangUp();
+    m_hasMissed = false;
     dropReads();
     m_save.stop();
     m_unsaved = false;
@@ -132,6 +151,9 @@ double Api::snapshotTime() const {
 QNetworkRequest Api::request(const QString &path) const {
     QNetworkRequest request(QUrl(m_baseUrl + path));
     request.setTransferTimeout(readTimeoutMs);
+    QHttp1Configuration http;
+    http.setNumberOfConnectionsPerHost(connections);
+    request.setHttp1Configuration(http);
     return request;
 }
 
@@ -228,6 +250,102 @@ void Api::refreshLive() {
         refetch(true);
 }
 
+void Api::poll() {
+    const QDateTime now = QDateTime::currentDateTime();
+    if (m_push && m_heardAt.msecsTo(now) > longestQuietMs) {
+        hangUp();
+        listen();
+    }
+    if (m_isLive && m_polledAt.isValid() && m_polledAt.msecsTo(now) < slowPollMs)
+        return;
+    m_polledAt = now;
+    refreshLive();
+}
+
+void Api::setWatched(bool watched) {
+    if (watched == m_isWatched)
+        return;
+    m_isWatched = watched;
+    emit watchedChanged();
+    listen();
+}
+
+/** Keeps one connection while the window is visible and the server answers. */
+void Api::listen() {
+    if (!m_isWatched || !m_online || !m_answered) {
+        hangUp();
+        return;
+    }
+    if (m_push || m_redial.isActive())
+        return;
+    QNetworkRequest head = request("/api/live");
+    head.setTransferTimeout(0);
+    head.setRawHeader("Accept", "text/event-stream");
+    m_push = m_network.get(head);
+    m_heardAt = QDateTime::currentDateTime();
+    connect(m_push, &QNetworkReply::readyRead, this, &Api::readPush);
+    connect(m_push, &QNetworkReply::metaDataChanged, this, [this] {
+        const bool isStream = statusOf(m_push) == 200 && m_push->header(QNetworkRequest::ContentTypeHeader).toString().startsWith("text/event-stream");
+        setLive(isStream);
+        if (isStream && std::exchange(m_hasMissed, true))
+            hearChange();
+    });
+    connect(m_push, &QNetworkReply::finished, this, [this] {
+        hangUp();
+        m_redial.start(m_redialWait);
+        m_redialWait = std::min(2 * m_redialWait, longestRedialMs);
+    });
+}
+
+void Api::hangUp() {
+    m_redial.stop();
+    m_pace.stop();
+    m_isBehind = false;
+    m_line.clear();
+    if (QNetworkReply *push = m_push) {
+        m_push = nullptr;
+        push->disconnect(this);
+        push->abort();
+        push->deleteLater();
+    }
+    setLive(false);
+}
+
+void Api::setLive(bool live) {
+    if (live == m_isLive)
+        return;
+    m_isLive = live;
+    emit liveChanged();
+}
+
+/** Only the name of the event counts. The server sends no content with it. */
+void Api::readPush() {
+    m_heardAt = QDateTime::currentDateTime();
+    m_line += m_push->readAll();
+    if (!m_isLive)
+        return;
+    m_redialWait = firstRedialMs;
+    const QList<QByteArray> lines = m_line.split('\n');
+    m_line = lines.last().right(longestLine);
+    for (const QByteArray &line : lines.first(lines.size() - 1))
+        if (line.startsWith("event:") && line.sliced(6).trimmed() == "change")
+            hearChange();
+}
+
+void Api::hearChange() {
+    if (m_pace.isActive())
+        m_isBehind = true;
+    else
+        catchUp();
+}
+
+/** At most once per second. A read that is on its way can be from before the change, so it is followed by another look. */
+void Api::catchUp() {
+    m_isBehind = !m_reads.isEmpty();
+    refreshLive();
+    m_pace.start();
+}
+
 void Api::refetch(bool onlyLive) {
     QSet<QString> paths;
     for (const Query *query : std::as_const(m_queries)) {
@@ -262,9 +380,12 @@ void Api::setOnline(bool online) {
     if (online == m_online) {
         if (isFirst)
             emit onlineChanged();
+        listen();
         return;
     }
     m_online = online;
+    m_redialWait = firstRedialMs;
+    listen();
     if (online)
         for (Query *query : std::as_const(m_queries))
             query->forgetError();

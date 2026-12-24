@@ -41,7 +41,7 @@ BarWidget {
   property string choosing: ""
   property var steps: []
   property bool failed: false
-  readonly property bool busy: command.running || workRequest.running
+  readonly property bool busy: command.running || writeRequest.isBusy || workRequest.isBusy
   readonly property var work: Logic.readWork(current)
   property var lastWork: null
   /** The client of a stop that gave no time. */
@@ -110,22 +110,15 @@ BarWidget {
   function refresh() {
     load(todayRequest, "today")
     if (popupOpen && range !== "today") load(rangeRequest, range)
-    if (popupOpen) ask(lastWorkRequest, "/api/clients/work/last")
-    askWithStatus(currentRequest, "/api/clients/current")
-    ask(stateRequest, "/api/tracking/state")
-    ask(focusRequest, "/api/pomodoro/active")
+    if (popupOpen) lastWorkRequest.send("GET", "/api/clients/work/last")
+    currentRequest.send("GET", "/api/clients/current")
+    stateRequest.send("GET", "/api/tracking/state")
+    focusRequest.send("GET", "/api/pomodoro/active")
     run(trackerRequest, ["systemctl", "--user", "show", trackerUnit, resumeUnit + ".timer",
       "-p", "Id,LoadState,ActiveState,TimersCalendar"])
   }
 
-  function load(request, name) { askWithStatus(request, reportUrl(name)) }
-
-  /** The status is the last line. A request that a new one replaced has none, and says nothing about the server. */
-  function askWithStatus(request, path) { ask(request, path, ["-w", "\n%{http_code}"]) }
-
-  function ask(request, path, options) {
-    run(request, ["curl", "-s"].concat(options ?? ["-f"], ["-m", "20", "--max-filesize", "1000000", "--proto", "=http,https", "--", baseUrl + path]))
-  }
+  function load(request, name) { request.send("GET", reportUrl(name)) }
 
   function run(request, command) {
     request.running = false
@@ -147,20 +140,17 @@ BarWidget {
     run(command, next)
   }
 
-  function write(method, path, body, output) {
-    return ["curl", "-sf", "-m", "180", "--max-filesize", "1000000", "-o", output, "--proto", "=http,https", "-X", method,
-      "-H", "Content-Type: application/json", "--data", body, "--", baseUrl + path]
-  }
-
-  function post(path, body) { act([write("POST", path, body, "/dev/null")]) }
-
-  function changeWork(method, body) {
+  function change(request, method, path, body) {
     if (busy) return
     choosing = ""
     failed = false
     emptyStop = ""
-    run(workRequest, write(method, "/api/clients/work", body, "-"))
+    request.send(method, path, body)
   }
+
+  function post(path, body) { change(writeRequest, "POST", path, body) }
+
+  function changeWork(method, body) { change(workRequest, method, "/api/clients/work", body) }
 
   function startWork(client) {
     changeWork("POST", JSON.stringify({ client: client, project: null, dayStartHour: dayStartHour }))
@@ -197,8 +187,8 @@ BarWidget {
     emptyStop = ""
     if (!popupOpen) return
     refresh()
-    ask(namesRequest, "/api/clients/names")
-    ask(profilesRequest, "/api/clients/profiles")
+    namesRequest.send("GET", "/api/clients/names")
+    profilesRequest.send("GET", "/api/clients/profiles")
   }
   onRangeChanged: {
     report = null
@@ -228,70 +218,56 @@ BarWidget {
     onTriggered: root.refresh()
   }
 
-  Process {
+  component Ask: Request { baseUrl: root.baseUrl }
+
+  Ask {
     id: todayRequest
-    stdout: StdioCollector {
-      onStreamFinished: {
-        const answer = Logic.readAnswer(text)
-        if (!answer) return
-        const data = Logic.readReport(answer.body)
-        root.online = answer.status > 0
-        if (!root.online) root.current = undefined
-        if (root.range === "today") root.isReportBroken = root.online && !data
-        if (data) root.todaySeconds = data.totalSeconds
-        if (data) root.todayOpen = data.unmatchedSeconds
-        if (data && root.range === "today") root.report = data
-      }
+    onAnswered: (status, body) => {
+      const data = Logic.readReport(body)
+      root.online = status > 0
+      if (!root.online) root.current = undefined
+      if (root.range === "today") root.isReportBroken = root.online && !data
+      if (data) root.todaySeconds = data.totalSeconds
+      if (data) root.todayOpen = data.unmatchedSeconds
+      if (data && root.range === "today") root.report = data
     }
   }
 
-  Process {
+  Ask {
     id: rangeRequest
-    stdout: StdioCollector {
-      onStreamFinished: {
-        const answer = Logic.readAnswer(text)
-        if (!answer || root.range === "today") return
-        const data = Logic.readReport(answer.body)
-        root.isReportBroken = !data
-        if (data) root.report = data
-      }
+    onAnswered: (status, body) => {
+      if (root.range === "today") return
+      const data = Logic.readReport(body)
+      root.isReportBroken = !data
+      if (data) root.report = data
     }
   }
 
-  Process {
+  Ask {
     id: currentRequest
-    stdout: StdioCollector {
-      onStreamFinished: {
-        const answer = Logic.readAnswer(text)
-        if (answer) root.current = Logic.readJson(answer.body) ?? (answer.status > 0 ? null : undefined)
-      }
-    }
+    onAnswered: (status, body) => root.current = Logic.readJson(body) ?? (status > 0 ? null : undefined)
   }
 
-  Process {
+  Ask {
     id: stateRequest
-    stdout: StdioCollector {
-      onStreamFinished: {
-        root.trackingState = Logic.readJson(text)
-        const isQuiet = !root.isHalted && Logic.isQuiet(root.trackingState, root.current, root.remoteGapMinutes)
-        root.listened = Logic.listen(root.listened, isQuiet, Date.now())
-        root.isSilent = Logic.isSilent(root.listened, Date.now())
-      }
+    onAnswered: (status, body) => {
+      root.trackingState = Logic.readJson(body)
+      const isQuiet = !root.isHalted && Logic.isQuiet(root.trackingState, root.current, root.remoteGapMinutes)
+      root.listened = Logic.listen(root.listened, isQuiet, Date.now())
+      root.isSilent = Logic.isSilent(root.listened, Date.now())
     }
   }
 
-  Process {
+  Ask {
     id: lastWorkRequest
-    stdout: StdioCollector { onStreamFinished: root.lastWork = Logic.readLastWork(text) }
+    onAnswered: (status, body) => root.lastWork = Logic.readLastWork(body)
   }
 
-  Process {
+  Ask {
     id: focusRequest
-    stdout: StdioCollector {
-      onStreamFinished: {
-        root.now = Date.now()
-        root.focusSession = Logic.readFocus(text)
-      }
+    onAnswered: (status, body) => {
+      root.now = Date.now()
+      root.focusSession = Logic.readFocus(body)
     }
   }
 
@@ -302,26 +278,34 @@ BarWidget {
     }
   }
 
-  Process {
+  Ask {
     id: namesRequest
-    stdout: StdioCollector { onStreamFinished: root.names = Logic.readJson(text) }
+    onAnswered: (status, body) => root.names = Logic.readJson(body)
   }
 
-  Process {
+  Ask {
     id: profilesRequest
-    stdout: StdioCollector { onStreamFinished: root.profiles = Logic.readJson(text) }
+    onAnswered: (status, body) => root.profiles = Logic.readJson(body)
   }
 
-  Process {
+  Ask {
+    id: writeRequest
+    interval: 180000
+    onAnswered: status => {
+      root.failed = status < 200 || status > 299
+      root.refresh()
+    }
+  }
+
+  Ask {
     id: workRequest
-    stdout: StdioCollector {
-      onStreamFinished: {
-        const answer = Logic.readJson(text)
-        root.failed = answer === null
-        const ended = Logic.readEndedWork(answer)
-        root.emptyStop = ended && ended.given.length === 0 ? ended.client : ""
-        root.refresh()
-      }
+    interval: 180000
+    onAnswered: (status, body) => {
+      const answer = Logic.readJson(body)
+      root.failed = answer === null
+      const ended = Logic.readEndedWork(answer)
+      root.emptyStop = ended && ended.given.length === 0 ? ended.client : ""
+      root.refresh()
     }
   }
 

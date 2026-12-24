@@ -11,6 +11,9 @@ Page {
     readonly property bool isConfirmed: day.confirmed
     property bool always: false
     property var rule: null
+    /** What can count always, from the whole project to the words. A goes through them. */
+    property var rules: []
+    property var shared: null
     property int asked: 0
     isBlank: !day.ready
     readonly property string problem: day.error
@@ -20,9 +23,10 @@ Page {
     readonly property bool isThrough: day.ready && queue.length === 0
     /** The end is shown only when every change is saved and the server's answers hold it. */
     readonly property bool isDone: isThrough && day.isSettled
-    readonly property bool isItem: !!entry && !entry.away && !entry.visits
+    readonly property bool isItem: !!entry && !entry.away && !entry.visits && !entry.point
+    readonly property var choices: isItem ? Rules.conflictOf(entry) : []
     readonly property int unsettled: day.open.length - queue.length
-    readonly property var suggested: !isItem ? null : Rules.offerOf(entry) ?? (place.client ? {
+    readonly property var suggested: !isItem ? null : Rules.offerOf(entry) ?? (place.client && choices.length === 0 ? {
             client: place.client
         } : null)
     readonly property bool hasKey: !!suggested && !suggested.project
@@ -31,6 +35,7 @@ Page {
     readonly property QtObject list: QtObject {
         readonly property var current: root.isItem ? root.entry : null
         readonly property var currentBreak: root.entry?.away ? root.entry : null
+        readonly property var currentPoint: root.entry?.point ? root.entry : null
         readonly property string currentGroup: root.entry?.visits ? "visits" : !root.isDone || !days.ready && !days.error ? "" : root.nextDay ? "next" : delivered.canWrite ? "delivered" : ""
         readonly property Item currentRow: heading
         function step(count) {
@@ -87,16 +92,22 @@ Page {
     }
 
     function loadRule() {
-        const words = isItem ? Rules.narrowWords(entry) : []
+        const choices = isItem ? Rules.narrowChoices(entry) : []
         const request = ++asked
         rule = null
-        if (words.length)
-            Rules.preview(words.map(word => ({
-                        client: "?",
-                        keyword: word
-                    })), null, answers => {
-                if (request === asked)
-                    rule = Rules.best(entry, answers) ?? null
+        rules = []
+        shared = null
+        if (choices.length)
+            Rules.preview(choices.map(choice => Rules.bodyOf(Object.assign({
+                    client: "?"
+                }, choice))), null, answers => {
+                if (request !== asked)
+                    return
+                const best = Rules.best(answers)
+                const known = answers.filter(answer => answer.scope && !answer.shared && answer.seconds > 0)
+                rules = known.length ? known : best ? [best] : []
+                rule = best ?? null
+                shared = answers.find(answer => answer.shared)?.shared ?? null
             })
     }
 
@@ -137,7 +148,14 @@ Page {
     }
 
     function toggleScope() {
-        always = !always
+        const next = always && rule ? rules.findIndex(other => Rules.sameRule(other, rule)) + 1 : always ? rules.length || 1 : 0
+        always = next < Math.max(1, rules.length)
+        rule = rules[always ? next : 0] ?? null
+    }
+
+    function chooseRule(answer) {
+        rule = answer
+        always = true
     }
 
     function skip() {
@@ -155,14 +173,14 @@ Page {
         const [date, key] = [Session.date, entryKey]
         if (entry?.visits)
             Rules.assignBlocks([entry], Session.internalClient)
-        else if (entry?.away)
-            answerBreak(date, key)
+        else if (entry?.away || entry?.point)
+            answer(date, key, entry.away ? "It was a break" : "It stays without a time")
         moveOn()
     }
 
-    function answerBreak(date, key) {
+    function answer(date, key, message) {
         Entries.answer(key)
-        Session.toast("It was a break", done => {
+        Session.toast(message, done => {
             Entries.takeBack(date, key)
             done(true)
         })
@@ -204,8 +222,8 @@ Page {
     }
 
     readonly property var place: {
-        const log = day.log.filter(other => !other.away)
-        const main = !entry || entry.visits ? undefined : entry.away ? entry : [...(entry.times ?? [])].sort((a, b) => Date.parse(b.to) - Date.parse(b.from) - Date.parse(a.to) + Date.parse(a.from))[0]
+        const log = day.log.filter(other => !other.away && !other.point)
+        const main = !entry || entry.visits ? undefined : entry.away || entry.point ? entry : [...(entry.times ?? [])].sort((a, b) => Date.parse(b.to) - Date.parse(b.from) - Date.parse(a.to) + Date.parse(a.from))[0]
         if (!main)
             return {
                 text: "",
@@ -218,8 +236,8 @@ Page {
         const time = (entry.times?.length > 1 ? "Longest " : "") + Format.timeOf(main.from) + " – " + Format.timeOf(main.to)
         const between = sides.length === 2 ? "between " + sides.join(" and ") : sides.length ? "next to " + sides[0] : ""
         return {
-            text: entry.away ? between.charAt(0).toUpperCase() + between.slice(1) : [time, between].filter(part => part).join(", "),
-            client: before && after && before.client === after.client && !entry.away && before.client !== Session.internalClient ? before.client : ""
+            text: entry.away || entry.point ? Format.sentence(between) : [time, between].filter(part => part).join(", "),
+            client: before && after && before.client === after.client && !entry.away && !entry.point && before.client !== Session.internalClient ? before.client : ""
         }
     }
 
@@ -274,7 +292,7 @@ Page {
             Layout.fillWidth: true
             byClient: true
             log: day.log
-            marked: !root.entry ? [] : root.entry.away ? [root.entry] : root.entry.times
+            marked: !root.entry ? [] : root.entry.away || root.entry.point ? [root.entry] : root.entry.times
             onPicked: time => Session.momentRequested(Session.date, time)
             onOpened: (from, to) => Session.stretchRequested(Session.date, from, to)
         }
@@ -316,7 +334,7 @@ Page {
             Label {
                 Layout.fillWidth: true
                 readonly property int count: root.entry?.times?.length ?? 0
-                text: !root.entry ? "" : Format.duration(root.entry.seconds) + (root.entry.visits ? " in total, each item under 2 minutes" : root.entry.away ? ", not in your recorded time" : (count > 1 ? " in " + count + " parts" : "") + "  ·  " + Session.appName(root.entry))
+                text: !root.entry ? "" : root.entry.point ? "Activity at " + Format.timeOf(root.entry.from) + ", time not measured  ·  " + Session.appName(root.entry) : Format.duration(root.entry.seconds) + (root.entry.visits ? " in total, each item under 2 minutes" : root.entry.away ? ", not in your recorded time" : (count > 1 ? " in " + count + " parts" : "") + "  ·  " + Session.appName(root.entry))
                 color: Theme.soft
             }
             Label {
@@ -329,7 +347,7 @@ Page {
                 Layout.fillWidth: true
                 visible: text !== ""
                 wrapMode: Text.WordWrap
-                text: root.isItem ? Rules.evidence(root.entry) : ""
+                text: [root.isItem || root.entry?.point ? Rules.evidence(root.entry) || [Session.fullName(root.entry.client, root.entry.project), Rules.reasonText(root.entry.reason)].filter(part => part).join(", ") : "", root.shared ? Rules.sharedText(root.shared, root.entry) : ""].filter(part => part).join("\n")
                 color: Theme.muted
             }
         }
@@ -344,18 +362,30 @@ Page {
                 onClicked: root.always = false
             }
             KeywordOption {
+                visible: root.rules.length === 0
                 keys: "A"
-                text: root.rule ? (root.rule.keyword === root.entry?.folder ? "Always, " : root.width > 520 ? "Always match " : "Always ") + Rules.wordsOf(root.entry ?? {}, root.rule.keyword) : "Always, with words you choose"
-                effect: root.rule ? Rules.figures(root.rule) : ""
+                text: "Always, with words you choose"
                 checked: root.always
                 onClicked: root.always = true
+            }
+            Repeater {
+                model: root.rules
+                KeywordOption {
+                    required property var modelData
+                    required property int index
+                    keys: index === 0 ? "A" : ""
+                    text: (modelData.scope ? "Always, " : root.width > 520 ? "Always match " : "Always ") + Rules.textOf(modelData, root.entry)
+                    effect: Rules.figures(modelData)
+                    checked: root.always && !!root.rule && Rules.sameRule(root.rule, modelData)
+                    onClicked: root.chooseRule(root.rules[index])
+                }
             }
             Label {
                 Layout.fillWidth: true
                 Layout.leftMargin: 32
                 visible: root.always
                 wrapMode: Text.WordWrap
-                text: !root.rule ? "Choose a client. You then see what the words cover before you save." : (root.rule.movedSeconds > 0 ? Format.duration(root.rule.movedSeconds) + " of it belongs to " + root.rule.movedFrom.map(Session.label).join(", ") + " now. " : "") + "Matches “" + root.rule.keyword + "” in the last 12 months and from now on."
+                text: !root.rule ? "Choose a client. You then see what the words cover before you save." : (Rules.takes(root.rule) ? "It takes " + Rules.takes(root.rule) + ". " : "") + (root.rule.scope ? Format.sentence(Rules.textOf(root.rule, root.entry)) + " counts" : "Matches “" + root.rule.keyword + "”") + " in the last 12 months and from now on."
                 color: Theme.muted
                 font.pixelSize: Theme.small
             }
@@ -373,11 +403,22 @@ Page {
                 onClicked: root.accept()
             }
             Repeater {
+                model: root.choices
+                AppButton {
+                    required property var modelData
+                    required property int index
+                    keys: String(index + 1)
+                    text: Session.fullName(modelData.client, modelData.project) + "  “" + modelData.keyword + "”"
+                    hint: root.scope
+                    onClicked: root.pick(modelData.client, root.entry, modelData.project ?? "")
+                }
+            }
+            Repeater {
                 model: Session.quickClients
                 AppButton {
                     required property string modelData
                     required property int index
-                    visible: !root.hasKey || modelData !== root.suggested.client
+                    visible: index >= root.choices.length && (!root.hasKey || modelData !== root.suggested.client)
                     keys: String(index + 1)
                     text: modelData
                     hint: root.scope
@@ -411,6 +452,20 @@ Page {
                 visible: !!root.entry?.away
                 keys: "0"
                 text: "It was a break"
+                onClicked: root.finish()
+            }
+            AppButton {
+                visible: !!root.entry?.point
+                keys: "Enter"
+                text: "Add time…"
+                hint: "Say how long it took"
+                primary: true
+                onClicked: Session.pointRequested(root.entry)
+            }
+            AppButton {
+                visible: !!root.entry?.point
+                keys: "0"
+                text: "Leave it without a time"
                 onClicked: root.finish()
             }
             AppButton {
@@ -464,7 +519,8 @@ Page {
             DayLine {
                 required property var modelData
                 name: root.nameOf(modelData)
-                detail: Rules.suggested(modelData)
+                detail: Rules.suggested(modelData) || Rules.conflictText(modelData)
+                trailing: modelData.point ? "–" : Format.duration(seconds)
                 seconds: modelData.seconds
             }
         }
@@ -495,7 +551,7 @@ Page {
             }
             Label {
                 Layout.fillWidth: true
-                text: root.unsettled === 0 ? "Finished" : day.openSeconds ? Format.duration(day.openSeconds) + " with no client" : Format.plural(day.breaks.length, "break", "breaks") + " left"
+                text: root.unsettled === 0 ? "Finished" : day.openSeconds ? Format.duration(day.openSeconds) + " with no client" : day.openText + " left"
                 font.pixelSize: Theme.title
                 font.weight: Font.DemiBold
             }

@@ -8,10 +8,11 @@ Timeline {
     tintOf: item => colorOf(ownerOf(item))
     property var log: []
     isToday: Session.date === Session.today
+    points: log.filter(entry => entry.point)
     blocks: [...ownedBlocks(), ...awayBlocks(), ...excludedBlocks()].sort((a, b) => Date.parse(a.from) - Date.parse(b.from))
     readonly property var legend: {
         const sums = {}
-        for (const entry of log.filter(entry => !entry.away && !entry.excluded)) {
+        for (const entry of log.filter(entry => !entry.away && !entry.excluded && !entry.point)) {
             const owner = ownerOf(entry)
             sums[owner] = (sums[owner] ?? 0) + entry.seconds
         }
@@ -62,7 +63,7 @@ Timeline {
     function ownedBlocks() {
         const blocks = []
         let last = null
-        for (const entry of log) {
+        for (const entry of log.filter(entry => !entry.point)) {
             if (entry.away || entry.excluded) {
                 last = null
                 continue

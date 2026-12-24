@@ -46,6 +46,24 @@ Dialog {
         })
     }
 
+    /** Proposes the time that the tracker counts after an action on another device. Nothing is saved until the owner agrees. */
+    function addPoint(point) {
+        Api.ask("GET", Session.day("/api/clients/log"), undefined, (ok, log) => {
+            const start = Date.parse(point.from)
+            const next = ok ? log.find(entry => !entry.point && !entry.away && Date.parse(entry.from) > start) : null
+            const end = Math.min(start + Settings.remoteGapMinutes * 60000, next ? Date.parse(next.from) : Infinity, Date.now())
+            const offer = Rules.offerOf(point)
+            show(Object.assign({}, point, {
+                to: new Date(end).toISOString(),
+                detail: Session.title(point),
+                client: point.client ?? offer?.client,
+                project: point.client ? point.project : offer?.project
+            }))
+            toField.forceActiveFocus()
+            toField.selectAll()
+        }, true)
+    }
+
     function add() {
         const now = new Date()
         const isToday = Session.date === Session.today
@@ -160,6 +178,13 @@ Dialog {
         }
     }
 
+    Label {
+        visible: !!root.entry.point
+        Layout.fillWidth: true
+        wrapMode: Text.WordWrap
+        text: ["One action at " + timeOf(root.entry.from ?? 0) + " on another device. How long it took was not measured, so the end is a proposal.", Rules.evidence(root.entry)].filter(part => part).join("\n")
+        color: Theme.soft
+    }
     ColumnLayout {
         Layout.fillWidth: true
         spacing: 6

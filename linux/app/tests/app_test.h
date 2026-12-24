@@ -89,6 +89,32 @@ public:
     int unwrittenDays = 0;
     QJsonArray rules{QJsonObject{{"id", 1}, {"client", "Globex"}, {"keyword", "globex"}}};
 
+    /** The open connections of the live push, and all that were ever made. */
+    QList<QPointer<QTcpSocket>> listeners;
+    int listenerCount = 0;
+    bool hasPush = true;
+    /** What another client has in any range, with the parts that are free. */
+    QJsonObject rangePreview{{"seconds", 600}, {"conflicts", QJsonArray()}, {"apart", QJsonArray()}};
+    QJsonArray places;
+    /** Fields that the preview of a rule for a project has besides its figures. */
+    QJsonObject projectFigures;
+
+    int openListeners() const {
+        return int(std::count_if(listeners.cbegin(), listeners.cend(), [](const auto &socket) { return socket && socket->state() == QAbstractSocket::ConnectedState; }));
+    }
+
+    void push() {
+        for (const auto &socket : std::as_const(listeners))
+            if (socket)
+                socket->write("event:change\ndata:{\"at\":\"2026-01-05T09:00:00Z\"}\n\n");
+    }
+
+    void dropListeners() {
+        for (const auto &socket : std::exchange(listeners, {}))
+            if (socket)
+                socket->disconnectFromHost();
+    }
+
     QDateTime endOfFocus() const { return focusEndedAt.isValid() ? focusEndedAt : QDateTime::currentDateTimeUtc(); }
 
     QJsonObject focusSession(const char *status) const {
@@ -170,6 +196,12 @@ private:
         socket->setProperty("data", QByteArray());
         const QList<QByteArray> line = data.left(data.indexOf("\r\n")).split(' ');
         const Request request{line[0], line[1], data.mid(head + 4, size)};
+        if (hasPush && request.path == "/api/live") {
+            ++listenerCount;
+            listeners << socket;
+            socket->write("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n:ok\n\n");
+            return;
+        }
         const bool isWrite = request.method != "GET";
         if (isWrite && !lostWrite.isEmpty() && request.body.contains(lostWrite)) {
             writes << request;
@@ -197,7 +229,7 @@ private:
             billingSwitch << request.method + ' ' + request.body;
             return request.body;
         }
-        if (request.method != "GET" && path != "/api/clients/rules/preview" && path != "/api/clients/statement")
+        if (request.method != "GET" && path != "/api/clients/rules/preview" && path != "/api/clients/statement" && path != "/api/clients/blocks/preview")
             writes << request;
         if (request.method != "GET" && !refusedPath.isEmpty() && request.path.startsWith(refusedPath))
             return QJsonDocument(QJsonObject{{"status", 409}, {"message", refusal}}).toJson();
@@ -217,11 +249,19 @@ private:
             QJsonArray answers;
             for (const QJsonValue &rule : QJsonDocument::fromJson(request.body)["rules"].toArray()) {
                 const QString keyword = rule["keyword"].toString();
-                answers << QJsonObject{{"keyword", keyword}, {"seconds", keyword == "Studio Northwind" ? 9000 : 3000},
+                QJsonObject answer{{"keyword", keyword}, {"seconds", keyword == "Studio Northwind" ? 9000 : 3000},
                     {"movedSeconds", keyword == takenWord ? 1800 : 0}, {"movedFrom", keyword == takenWord ? QJsonArray{"Acme"} : QJsonArray{}}, {"days", 31}};
+                if (rule["scope"].toString() == "project")
+                    for (auto field = projectFigures.constBegin(); field != projectFigures.constEnd(); ++field)
+                        answer[field.key()] = field.value();
+                answers << answer;
             }
             return QJsonDocument(answers).toJson();
         }
+        if (path == "/api/clients/blocks/preview")
+            return QJsonDocument(rangePreview).toJson();
+        if (path == "/api/clients/places")
+            return request.method == "PUT" ? QByteArray(R"({"name":"website","shared":null})") : QJsonDocument(places).toJson();
         if (itemCount && path == "/api/clients/blocks")
             return give(QJsonDocument::fromJson(request.body).array());
         if (itemCount && path == "/api/clients/report")
