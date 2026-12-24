@@ -60,25 +60,24 @@ QtObject {
         return moment <= new Date(range.to) ? moment.toISOString() : ""
     }
 
-    function pastYear(month, day) {
-        const now = new Date()
-        return new Date(now.getFullYear(), month, day) > now ? now.getFullYear() - 1 : now.getFullYear()
+    function nearYear(month, day, after) {
+        const now = after ? parse(after) : new Date()
+        const date = new Date(now.getFullYear(), month, day)
+        return now.getFullYear() + (after ? (date < now ? 1 : 0) : date > now ? -1 : 0)
     }
 
-    function readDate(text) {
+    /** A date without a year is the last one until today, or the first one from a given date on. */
+    function readDate(text, after) {
         const full = text.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/)
         const words = text.toLowerCase().replace(/^([a-z]{3,})[ .]*(\d{1,2})(?=$|[ ,])/, "$2 $1").replace(",", "")
         const short = words.match(/^(\d{1,2})[ .]*([a-z]{3})[a-z]*(?: +(\d{4}))?$/)
         const plain = text.match(/^(\d{1,2})\.(\d{1,2})\.?(\d{4})?$/)
         if (plain)
-            return readDate([plain[3] ?? pastYear(plain[2] - 1, plain[1]), plain[2], plain[1]].join("-"))
+            return readDate([plain[3] ?? nearYear(plain[2] - 1, plain[1], after), plain[2], plain[1]].join("-"))
         const month = short ? "janfebmaraprmayjunjulaugsepoctnovdec".indexOf(short[2]) / 3 : -1
-        const now = new Date()
-        let date = full ? new Date(full[1], full[2] - 1, full[3]) : Number.isInteger(month) && month >= 0 ? new Date(short[3] ?? now.getFullYear(), month, short[1]) : null
+        const date = full ? new Date(full[1], full[2] - 1, full[3]) : Number.isInteger(month) && month >= 0 ? new Date(short[3] ?? nearYear(month, short[1], after), month, short[1]) : null
         if (!date || isNaN(date) || date.getDate() !== Number(full ? full[3] : short[1]) || full && date.getMonth() !== full[2] - 1)
             return ""
-        if (short && !short[3] && date > now)
-            date.setFullYear(date.getFullYear() - 1)
         return Format.iso(date)
     }
 
@@ -115,9 +114,17 @@ QtObject {
         return parts[0] + parts[1] / 60 + (parts[2] ?? 0) / 3600
     }
 
+    /** Reads the separators of the chosen format. The other one counts as decimal only where it cannot mean thousands. */
     function number(text) {
-        const plain = String(text).trim().replace(",", ".")
-        return plain === "" ? null : Number(plain)
+        const typed = text.trim()
+        const plain = Settings.decimalComma ? typed.replace(/[.,]/g, mark => mark === "." ? "," : ".") : typed
+        if (/^[1-9]\d{0,2}(,\d{3})+(\.\d+)?$/.test(plain))
+            return Number(plain.replace(/,/g, ""))
+        return plain === "" ? null : Number(plain.replace(/^(-?\d+),(\d{1,2})$/, "$1.$2"))
+    }
+
+    function typed(value) {
+        return String(value ?? "").replace(".", Settings.decimalComma ? "," : ".")
     }
 
     function plural(count, one, many) {

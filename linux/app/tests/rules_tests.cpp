@@ -1,0 +1,325 @@
+#include "app_test.h"
+
+class RulesTests : public AppTest {
+    Q_OBJECT
+
+private slots:
+    void aRuleIsSavedOnlyAfterItsFiguresAreShown() {
+        openReview();
+        QVERIFY(evaluate("item.detail").toString().startsWith("Q3 plan"));
+        QVERIFY(!evaluate("view.always").toBool());
+        QTRY_VERIFY(evaluate("!!view.rule").toBool());
+        QCOMPARE(evaluate("view.rule.keyword + ' ' + Rules.figures(view.rule)").toString(), "Q3 plan 50m on 31 days");
+        press(Qt::Key_A);
+        QVERIFY(evaluate("view.always").toBool());
+        QVERIFY(m_server.writes.isEmpty());
+        press(Qt::Key_1);
+        QTRY_COMPARE(m_server.writes.size(), 1);
+        QCOMPARE(m_server.writes[0].path, "/api/clients/rules");
+        QCOMPARE(QJsonDocument::fromJson(m_server.writes[0].body).array().first()["keyword"].toString(), "Q3 plan");
+        QTest::qWait(100);
+        press(Qt::Key_Z, Qt::ControlModifier);
+        QTRY_COMPARE(m_server.writes.size(), 2);
+        QCOMPARE(m_server.writes[1].path, "/api/clients/rules/2");
+        m_server.rules.removeLast();
+        serverChanged();
+    }
+
+    void aRuleWithoutFiguresOpensTheDialog() {
+        openReview();
+        evaluate("view.always = true; view.rule = null");
+        press(Qt::Key_1);
+        QTRY_VERIFY(evaluate("assignDialog.get().opened && !assignDialog.get().once").toBool());
+        QVERIFY(m_server.writes.isEmpty());
+        evaluate("assignDialog.get().close()");
+        QTRY_VERIFY(!evaluate("assignDialog.visible").toBool());
+    }
+
+    void severalRulesShowTheirFiguresBeforeTheyAreSaved() {
+        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "clients"));
+        QTRY_VERIFY(evaluate("list?.rows?.length > 0").toBool());
+        evaluate("list.select(0); list.marks.toggle(item)");
+        press(Qt::Key_1);
+        QTRY_VERIFY(evaluate("chooser.get().opened").toBool());
+        QVERIFY(m_server.writes.isEmpty());
+        QCOMPARE(evaluate("chooser.get().options[0].detail").toString(), "50m on 31 days");
+        evaluate("chooser.get().close(); list.marks.clear()");
+        QTRY_VERIFY(!evaluate("chooser.visible").toBool());
+    }
+
+    void aRuleThatTakesTimeFromAnotherClientAsksFirst() {
+        openReview();
+        press(Qt::Key_S);
+        QCOMPARE(evaluate("item.detail").toString(), "notes");
+        QTRY_VERIFY(evaluate("!!view.rule").toBool());
+        press(Qt::Key_A);
+        press(Qt::Key_1);
+        QTRY_VERIFY(evaluate("assignDialog.visible").toBool());
+        QVERIFY(m_server.writes.isEmpty());
+        evaluate("assignDialog.get().close()");
+        QTRY_VERIFY(!evaluate("assignDialog.visible").toBool());
+    }
+
+    void aCategoryChangeIsUndoneToTheEarlierCategory() {
+        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "today"));
+        QTRY_VERIFY(evaluate("list?.rows?.length > 1").toBool());
+        evaluate("list.select(1)");
+        QTRY_COMPARE(evaluate("item?.detail").toString(), "notes");
+        evaluate("Apps.assignCategory(item, 'Other')");
+        QTRY_COMPARE(m_server.writes.size(), 1);
+        QTest::qWait(50);
+        press(Qt::Key_Z, Qt::ControlModifier);
+        QTRY_COMPARE(m_server.writes.size(), 2);
+        QCOMPARE(QJsonDocument::fromJson(m_server.writes[1].body).array().first()["category"].toString(), "Code");
+    }
+
+    void aClientOpensToItsTimeAndEscapeCloses() {
+        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "clients"));
+        QTRY_VERIFY(evaluate("list?.rows?.length > 0").toBool());
+        evaluate("list.client = 'Globex'");
+        QTRY_COMPARE(evaluate("item?.keyword").toString(), "globex");
+        press(Qt::Key_Escape);
+        QTRY_COMPARE(evaluate("item?.detail").toString().left(7), "Q3 plan");
+        press(Qt::Key_Left);
+        QVERIFY(evaluate("view.to < view.start(Session.today) && view.from === view.to.slice(0, 8) + '01'").toBool());
+        press(Qt::Key_T);
+        QCOMPARE(evaluate("view.to").toString(), evaluate("Session.today").toString());
+    }
+
+    void anAddedRuleHasAHeadingAndNoOldNumbers() {
+        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "clients"));
+        evaluate("assignDialog.get().preview = { x: { seconds: 1 } }");
+        evaluate("assignDialog.get().show({ app: '', detail: '' })");
+        QTRY_VERIFY(evaluate("assignDialog.visible").toBool());
+        QVERIFY(evaluate("assignDialog.get().isGeneral && Object.keys(assignDialog.get().preview).length === 0").toBool());
+        evaluate("assignDialog.get().close()");
+        QTRY_VERIFY(!evaluate("assignDialog.visible").toBool());
+    }
+
+    void aClientKeepsItsNumber() {
+        evaluate("Settings.clientOrder = ['Umbrella', 'Globex', 'Acme']");
+        const QString first = evaluate("Session.quickClients[0]").toString();
+        QCOMPARE(first, "Globex");
+        m_server.rules << QJsonObject{{"id", 12}, {"client", "Umbrella"}, {"keyword", "umbrella"}};
+        serverChanged();
+        QTRY_COMPARE(evaluate("Session.quickClients[0]").toString(), "Umbrella");
+        m_server.rules.removeLast();
+        evaluate("Settings.clientOrder = []");
+        serverChanged();
+        QTRY_COMPARE(evaluate("Session.quickClients[0]").toString(), "Globex");
+    }
+
+    void enterInTheClientFieldSavesTheTypedClient_data() {
+        QTest::addColumn<QString>("typed");
+        QTest::addColumn<QString>("saved");
+        QTest::newRow("part of a name") << "glo" << "Globex";
+        QTest::newRow("other case") << "gLOBEX" << "Globex";
+    }
+
+    void enterInTheClientFieldSavesTheTypedClient() {
+        QFETCH(QString, typed);
+        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "today"));
+        QTRY_VERIFY(evaluate("list?.rows?.length > 0").toBool());
+        press(Qt::Key_Return);
+        QTRY_VERIFY(evaluate("assignDialog.get().opened").toBool());
+        for (const QChar letter : typed)
+            QTest::keyClick(m_window, letter.toLatin1());
+        press(Qt::Key_Return);
+        if (typed == "glo") {
+            QCOMPARE(evaluate("assignDialog.get().clientName()").toString(), "Globex");
+            press(Qt::Key_Return);
+        }
+        QTRY_COMPARE(m_server.writes.size(), 1);
+        QFETCH(QString, saved);
+        QCOMPARE(QJsonDocument::fromJson(m_server.writes[0].body).array().first()["client"].toString(), saved);
+        QTRY_VERIFY(!evaluate("assignDialog.visible").toBool());
+    }
+
+    void oneBlockOfTimeIsAssignedWithoutARule() {
+        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "activity"));
+        QTRY_VERIFY(evaluate("list?.count > 1").toBool());
+        evaluate("assignDialog.get().show(Object.assign({}, view.log[1], { once: true, newClient: 'Globex' }))");
+        QTRY_VERIFY(evaluate("assignDialog.get().opened").toBool());
+        press(Qt::Key_Return);
+        QTRY_COMPARE(m_server.writes.size(), 1);
+        QCOMPARE(m_server.writes[0].path, "/api/clients/blocks");
+        QCOMPARE(QJsonDocument::fromJson(m_server.writes[0].body).array().first()["from"].toString(), "2026-01-05T09:00:00Z");
+        QTRY_VERIFY(!evaluate("assignDialog.visible").toBool());
+    }
+
+    void timeWithoutATitleCanBeAssigned() {
+        QCOMPARE(evaluate("Rules.keywords({ app: 'spotify', bundleId: 'spotify', detail: '' })[0]").toString(), "spotify");
+    }
+
+    void timeThatHasAClientAsksBeforeItMoves() {
+        evaluate("Rules.assignClient({ app: 'foot', detail: 'globex api', client: 'Globex', seconds: 60 }, 'Acme')");
+        QTRY_VERIFY(evaluate("assignDialog.get().opened").toBool());
+        QVERIFY(m_server.writes.isEmpty());
+        evaluate("assignDialog.get().close()");
+        QTRY_VERIFY(!evaluate("assignDialog.visible").toBool());
+    }
+
+    void aRowAssignedByHandStaysAnExactTime() {
+        evaluate("Rules.assignClient({ app: 'foot', detail: 'x', client: 'Globex', assigned: true, from: '2026-01-05T09:00:00Z', to: '2026-01-05T09:10:00Z' }, 'Acme')");
+        QTRY_COMPARE(m_server.writes.size(), 1);
+        QCOMPARE(m_server.writes[0].path, "/api/clients/blocks");
+        QVERIFY(!evaluate("assignDialog.visible").toBool());
+    }
+
+    void oneKeyCorrectsAWrongClientForThatTimeOnly() {
+        openLog();
+        selectInLog("row.client === 'Globex'");
+        press(Qt::Key_0);
+        QTRY_COMPARE(m_server.writes.size(), 1);
+        QCOMPARE(m_server.writes[0].path, "/api/clients/blocks");
+        const QJsonArray blocks = QJsonDocument::fromJson(m_server.writes[0].body).array();
+        QCOMPARE(blocks.size(), 1);
+        QCOMPARE(blocks[0]["client"].toString(), "Internal");
+        QCOMPARE(blocks[0]["from"].toString(), "2026-01-05T09:00:00Z");
+        QCOMPARE(blocks[0]["to"].toString(), "2026-01-05T09:10:00Z");
+        QTRY_VERIFY(evaluate("toast.message").toString().endsWith("is not client work"));
+        press(Qt::Key_Z, Qt::ControlModifier);
+        QTRY_COMPARE(m_server.writes.size(), 2);
+        selectInLog("row.client === 'Globex'");
+        press(Qt::Key_Return);
+        QTRY_VERIFY(evaluate("assignDialog.get().opened && assignDialog.get().once").toBool());
+        evaluate("assignDialog.get().close()");
+        QTRY_VERIFY(!evaluate("assignDialog.visible").toBool());
+        press(Qt::Key_A);
+        QTRY_VERIFY(evaluate("assignDialog.get().opened && !assignDialog.get().once").toBool());
+        evaluate("assignDialog.get().close(); Session.date = Session.today");
+        QTRY_VERIFY(!evaluate("assignDialog.visible").toBool());
+        QCOMPARE(m_server.writes.size(), 2);
+    }
+
+    void aLongEffectNeverCutsTheWordsOfARule() {
+        m_server.takenWord = "a rather long name of a branch in some project";
+        evaluate("assignDialog.get().show({ app: 'foot', bundleId: 'foot', detail: 'a rather long name of a branch in some project', newClient: 'Globex' })");
+        const QString option = "(() => { const find = item => { if (item.effect !== undefined && item.text.includes('rather long')) return item; for (const child of item.children) { const found = find(child); if (found) return found } return null }; return find(assignDialog.get().contentItem) })()";
+        QTRY_VERIFY(evaluate(option + "?.effect.includes('from Acme')").toBool());
+        QTest::qWait(60);
+        QVERIFY(evaluate("(() => { const walk = item => (item.truncated !== true) && [...item.children].every(walk); return walk(" + option + ") })()").toBool());
+        evaluate("assignDialog.get().close()");
+        QTRY_VERIFY(!evaluate("assignDialog.visible").toBool());
+        m_server.takenWord = "notes";
+    }
+
+    void everyClientBarHasTheSameScale() {
+        evaluate("Session.date = Session.today");
+        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "clients"));
+        QTRY_VERIFY(evaluate("!!view?.report").toBool());
+        QTest::qWait(60);
+        QCOMPARE(evaluate("(() => { const found = []; const walk = item => { if (!item.visible) return; if (item.value !== undefined && item.fill !== undefined) found.push(item.value.toFixed(3)); for (const child of item.children) walk(child) }; walk(view); return found })()").toStringList().mid(0, 3), QStringList({"0.500", "0.017", "0.500"}));
+    }
+
+    void aClientButtonFillsTheField() {
+        evaluate("assignDialog.get().show({ app: 'foot', detail: 'notes' })");
+        QTRY_VERIFY(evaluate("assignDialog.get().opened").toBool());
+        press(Qt::Key_Tab);
+        press(Qt::Key_Space);
+        QTRY_COMPARE(evaluate("assignDialog.get().clientName()").toString(), "Globex");
+        QTest::qWait(300);
+        evaluate("assignDialog.get().close()");
+        QTRY_VERIFY(!evaluate("assignDialog.visible").toBool());
+    }
+
+    void notClientWorkIsNeverShownAsAClient() {
+        m_server.rules << QJsonObject{{"id", 9}, {"client", "Internal"}, {"keyword", "music"}};
+        serverChanged();
+        QTRY_VERIFY(evaluate("Session.clientRules.some(rule => rule.client === 'Internal')").toBool());
+        QVERIFY(!evaluate("Session.clients.includes('Internal')").toBool());
+        evaluate("assignDialog.get().edit(Session.clientRules.find(rule => rule.client === 'Internal'))");
+        QTRY_VERIFY(evaluate("assignDialog.get().opened").toBool());
+        QCOMPARE(evaluate("assignDialog.get().clientName()").toString(), "Internal");
+        QVERIFY(!evaluate("assignDialog.get().isNewClient").toBool());
+        evaluate("assignDialog.get().close()");
+        QTRY_VERIFY(!evaluate("assignDialog.visible").toBool());
+        m_server.rules.removeLast();
+        serverChanged();
+    }
+
+    void aKeyNeverClaimsAWholeApp() {
+        evaluate("Rules.assignClient({ app: 'Zotero', bundleId: 'Zotero', detail: '', seconds: 60 }, 'Globex')");
+        QTRY_VERIFY(evaluate("assignDialog.get().opened").toBool());
+        QVERIFY(m_server.writes.isEmpty());
+        evaluate("assignDialog.get().close()");
+        QTRY_VERIFY(!evaluate("assignDialog.visible").toBool());
+    }
+
+    void aFailedSaveKeepsTheDialogOpen() {
+        evaluate("assignDialog.get().show({ app: 'foot', detail: 'notes', newClient: 'Globex' })");
+        QTRY_VERIFY(evaluate("assignDialog.get().opened").toBool());
+        QTest::qWait(100);
+        m_server.broken = true;
+        press(Qt::Key_Return);
+        QTest::qWait(200);
+        QVERIFY(evaluate("assignDialog.get().opened && !assignDialog.get().saving && assignDialog.get().clientName() === 'Globex'").toBool());
+        m_server.broken = false;
+        press(Qt::Key_Return);
+        QTRY_VERIFY(!evaluate("assignDialog.visible").toBool());
+        QCOMPARE(m_server.writes.size(), 1);
+    }
+
+    void aClientKeepsItsColor() {
+        evaluate("Settings.clientOrder = ['Zeta', 'Globex']");
+        const QString color = evaluate("String(Session.clientColor('Globex'))").toString();
+        evaluate("Settings.clientOrder = ['Zeta', 'Globex', 'Beta']");
+        QCOMPARE(evaluate("String(Session.clientColor('Globex'))").toString(), color);
+        evaluate("Settings.clientOrder = []");
+    }
+
+    void aSelectedRowGetsAnExactTimeWithOneKey() {
+        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "activity"));
+        QTRY_VERIFY(evaluate("list?.count > 1").toBool());
+        evaluate("list.select(1)");
+        press(Qt::Key_X);
+        QCOMPARE(evaluate("list.marks.items.length").toInt(), 1);
+        press(Qt::Key_Escape);
+        QCOMPARE(evaluate("list.marks.items.length").toInt(), 0);
+        press(Qt::Key_X);
+        press(Qt::Key_0);
+        QTRY_COMPARE(m_server.writes.size(), 1);
+        QCOMPARE(m_server.writes[0].path, "/api/clients/blocks");
+        QVERIFY(m_server.writes[0].body.contains("Internal"));
+        QTRY_COMPARE(evaluate("list.marks.items.length").toInt(), 0);
+        press(Qt::Key_Z, Qt::ControlModifier);
+        QTRY_COMPARE(m_server.writes.size(), 2);
+    }
+
+    void changingARowNeverPicksTheWholeApp() {
+        evaluate("assignDialog.get().show({ app: 'foot', bundleId: 'foot', detail: 'globex api / routes.go', keyword: 'globex', client: 'Globex', ruleId: 1 })");
+        QTRY_VERIFY(evaluate("assignDialog.get().opened && Object.keys(assignDialog.get().preview).length > 0").toBool());
+        QCOMPARE(evaluate("assignDialog.get().keyword").toString(), "globex");
+        QVERIFY(evaluate("assignDialog.get().keywords.includes('foot')").toBool());
+        evaluate("assignDialog.get().close()");
+        QTRY_VERIFY(!evaluate("assignDialog.visible").toBool());
+    }
+
+    void theReservedNameIsAlwaysNotClientWork() {
+        QCOMPARE(evaluate("[' not CLIENT work', 'internal', 'glObex'].map(Session.clientNamed).join()").toString(), "Internal,Internal,Globex");
+    }
+
+    void anArchivedClientHasNoKey() {
+        QVERIFY(evaluate("Session.quickClients.includes('Globex')").toBool());
+        QVERIFY(evaluate("Session.activeClients.includes('Globex') && Billing.profileOf('Nobody').archived === false").toBool());
+    }
+
+    void aChangedRuleWaitsForItsOwnFigures() {
+        evaluate("assignDialog.get().edit({ id: 1, client: 'Globex', keyword: 'globex', app: 'slack' })");
+        QTRY_VERIFY(evaluate("assignDialog.get().opened && !!assignDialog.get().preview.globex").toBool());
+        evaluate("(() => { const find = item => { if (item.placeholderText === 'firefox or github.com') return item; for (const child of item.children) { const found = find(child); if (found) return found } return null }; find(assignDialog.get().contentItem).forceActiveFocus() })()");
+        press(Qt::Key_A, Qt::ControlModifier);
+        press(Qt::Key_Backspace);
+        press(Qt::Key_Return);
+        QTest::qWait(150);
+        QVERIFY(m_server.writes.isEmpty());
+        press(Qt::Key_Return);
+        QTRY_COMPARE(m_server.writes.size(), 1);
+        QVERIFY(QJsonDocument::fromJson(m_server.writes[0].body)["app"].isNull());
+        QTRY_VERIFY(!evaluate("assignDialog.visible").toBool());
+    }
+};
+
+std::unique_ptr<QObject> rulesTests() { return std::make_unique<RulesTests>(); }
+
+#include "rules_tests.moc"

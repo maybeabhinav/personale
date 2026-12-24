@@ -1,0 +1,327 @@
+#include "app_test.h"
+
+class ShellTests : public AppTest {
+    Q_OBJECT
+
+private slots:
+    void enterPressesTheFocusedControl() {
+        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "today"));
+        QTest::qWait(50);
+        for (int i = 0; i < 60 && evaluate("focused?.label").toString() != "Clients"; ++i)
+            press(Qt::Key_Tab, Qt::ShiftModifier);
+        QCOMPARE(evaluate("focused?.label").toString(), "Clients");
+        press(Qt::Key_Return);
+        QTRY_COMPARE(m_window->property("page").toString(), "clients");
+    }
+
+    void anUnknownAppGetsAReadableName() {
+        QCOMPARE(evaluate("Session.appName({ app: 'app.slack.example.com' })").toString(), "app.slack.example.com");
+        QCOMPARE(evaluate("Session.appName({ app: 'org.example.Notes' })").toString(), "Notes");
+        QCOMPARE(evaluate("Session.appName({ app: 'unknown-editor' })").toString(), "Unknown-editor");
+    }
+
+    void tabScrollsToTheFocusedControl() {
+        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "settings"));
+        QTRY_COMPARE(m_window->property("page").toString(), "settings");
+        m_window->resize(900, 500);
+        QTRY_VERIFY(evaluate("view.contentHeight > view.height").toBool());
+        for (int i = 0; i < 40 && evaluate("view.contentY").toReal() == 0; ++i)
+            press(Qt::Key_Tab);
+        QVERIFY(evaluate("view.contentY > 0").toBool());
+        m_window->resize(1280, 860);
+    }
+
+    void aFailedUndoCanBeTriedAgain() {
+        evaluate("toast.show('x', done => done(false))");
+        const int before = evaluate("toast.history.length").toInt();
+        press(Qt::Key_Z, Qt::ControlModifier);
+        QCOMPARE(evaluate("toast.history.length").toInt(), before);
+        evaluate("toast.history = []");
+    }
+
+    void searchFindsClientsAndDates() {
+        QCOMPARE(evaluate("Format.readDate('2026-02-03')").toString(), "2026-02-03");
+        QCOMPARE(evaluate("Format.readDate('3 oct 2025')").toString(), "2025-10-03");
+        QCOMPARE(evaluate("Format.readDate('globex')").toString(), "");
+        QCOMPARE(evaluate("Format.readDate('2026-02-31')").toString(), "");
+        QCOMPARE(evaluate("Format.readDate('15.11.2025')").toString(), "2025-11-15");
+        evaluate("openClient('Globex')");
+        QTRY_COMPARE(evaluate("item?.keyword").toString(), "globex");
+    }
+
+    void theFirstTabGoesToThePageNotTheSidebar() {
+        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "focus"));
+        QTRY_COMPARE(m_window->property("page").toString(), "focus");
+        QTest::qWait(50);
+        press(Qt::Key_Tab);
+        QCOMPARE(evaluate("focused?.text").toString(), QString::fromUtf8("–"));
+    }
+
+    void enterOpensAPickerAndKeepsItOpen() {
+        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "settings"));
+        QTRY_COMPARE(m_window->property("page").toString(), "settings");
+        QTest::qWait(50);
+        for (int i = 0; i < 12 && !evaluate("!!focused?.popup").toBool(); ++i)
+            press(Qt::Key_Tab);
+        press(Qt::Key_Return);
+        QTest::qWait(50);
+        QVERIFY(evaluate("focused.popup.visible").toBool());
+        press(Qt::Key_Escape);
+        QTRY_VERIFY(!evaluate("!!focused?.popup?.visible").toBool());
+    }
+
+    void enterPressesAButtonInsideADialog() {
+        evaluate("assignDialog.get().show({ app: 'foot', detail: 'notes' })");
+        QTRY_VERIFY(evaluate("assignDialog.get().opened").toBool());
+        for (int i = 0; i < 12 && evaluate("activeFocusItem?.text").toString() != "Cancel"; ++i)
+            press(Qt::Key_Tab);
+        QCOMPARE(evaluate("activeFocusItem?.text").toString(), "Cancel");
+        press(Qt::Key_Return);
+        QTRY_VERIFY(!evaluate("assignDialog.visible").toBool());
+        QVERIFY(m_server.writes.isEmpty());
+    }
+
+    void theRowMenuWorksWithArrowsAndEnter() {
+        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "activity"));
+        QTRY_VERIFY(evaluate("list?.count > 1").toBool());
+        press(Qt::Key_J);
+        press(Qt::Key_J);
+        press(Qt::Key_M);
+        QTRY_VERIFY(evaluate("menu.get().opened").toBool());
+        QVERIFY(evaluate("menu.get().item.client !== activeFocusItem.text").toBool());
+        for (int i = 0; i < 12 && evaluate("activeFocusItem.text").toString() != QString::fromUtf8("Assign to client…"); ++i)
+            press(Qt::Key_Down);
+        press(Qt::Key_Return);
+        QTRY_VERIFY(evaluate("assignDialog.get().opened && assignDialog.get().once").toBool());
+        evaluate("assignDialog.get().close()");
+        QTRY_VERIFY(!evaluate("assignDialog.visible").toBool());
+    }
+
+    void enterInTheFilterGoesToTheFirstResult() {
+        press(Qt::Key_Slash);
+        QTRY_VERIFY(m_window->property("typing").toBool());
+        for (const char letter : QByteArray("notes"))
+            QTest::keyClick(m_window, letter);
+        press(Qt::Key_Return);
+        QTRY_COMPARE(evaluate("item?.detail").toString(), "notes");
+        QVERIFY(!m_window->property("typing").toBool());
+        press(Qt::Key_Escape);
+        QTRY_VERIFY(evaluate("list.count > 1").toBool());
+    }
+
+    void aDateInAnotherYearShowsItsYear() {
+        QVERIFY(evaluate("Format.longDate('2020-01-01')").toString().endsWith("2020"));
+        QVERIFY(!evaluate("Format.shortDate(Session.today)").toString().contains("20" + QString::number(QDate::currentDate().year() % 100)));
+    }
+
+    void theAiButtonsSendTheirRequests() {
+        evaluate("Session.summarize('2026-01-01', '2026-01-07')");
+        QTRY_COMPARE(m_server.writes.size(), 1);
+        QVERIFY(m_server.writes[0].path.startsWith("/api/insights/narrative?from=2026-01-01"));
+        evaluate("Session.writeSession('k', '/api/reviews/k/generate')");
+        QTRY_COMPARE(m_server.writes.size(), 2);
+        QTRY_VERIFY(evaluate("Session.summarizing === '' && Session.writingSession === ''").toBool());
+    }
+
+    void tabLeavesTheNotesForTheNextControl() {
+        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "activity"));
+        QTRY_VERIFY(evaluate("view.sessions?.length > 0").toBool());
+        evaluate("view.selected = '09:00'");
+        QTRY_VERIFY(evaluate("view.review !== undefined").toBool());
+        QTest::qWait(50);
+        evaluate("view.editTitle()");
+        press(Qt::Key_Tab);
+        press(Qt::Key_Tab);
+        QCOMPARE(evaluate("focused?.text").toString(), "Write with AI");
+        evaluate("view.selected = ''");
+    }
+
+    void keysDoNothingWhileTheListIsHidden() {
+        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "activity"));
+        QTRY_VERIFY(evaluate("list?.count > 1").toBool());
+        press(Qt::Key_J);
+        press(Qt::Key_J);
+        QTRY_VERIFY(evaluate("!!item").toBool());
+        evaluate("view.mode = 'week'");
+        QVERIFY(evaluate("item === null").toBool());
+        press(Qt::Key_1);
+        QTest::qWait(50);
+        QVERIFY(m_server.writes.isEmpty());
+        evaluate("view.mode = 'day'");
+    }
+
+    void tabAfterEscapeStaysOnThePage() {
+        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "clients"));
+        QTRY_VERIFY(evaluate("!!view?.focusFilter").toBool());
+        QTest::qWait(50);
+        press(Qt::Key_Slash);
+        QTRY_VERIFY(m_window->property("typing").toBool());
+        press(Qt::Key_Escape);
+        QTest::qWait(50);
+        press(Qt::Key_Tab);
+        QCOMPARE(evaluate("focused?.text").toString(), "Time");
+    }
+
+    void buttonsShowTheirWholeText() {
+        for (const char *page : {"today", "clients", "billing", "focus", "settings"}) {
+            QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, page));
+            QTRY_COMPARE(m_window->property("page").toString(), page);
+            QTest::qWait(100);
+            const QString cut = evaluate(R"((() => {
+                const cut = []
+                const walk = item => {
+                    if (!item.visible) return
+                    if (item.iconSpace !== undefined && item.width + 1 < item.implicitWidth) cut.push(item.text)
+                    if (item.truncated && item.parent?.parent?.parent?.iconSpace !== undefined) cut.push(item.text)
+                    for (const child of item.children) walk(child)
+                }
+                walk(contentItem)
+                return cut.join('|')
+            })())").toString();
+            QCOMPARE(cut, "");
+        }
+    }
+
+    void aHeatmapCellOpensItsHour() {
+        evaluate("Session.momentRequested('2026-01-05', '09:00')");
+        QTRY_COMPARE(evaluate("item?.detail").toString(), "notes");
+        evaluate("Session.date = Session.today");
+    }
+
+    void aWrongDateIsNotOffered() {
+        QCOMPARE(evaluate("Format.readDate('2026-13-05') + Format.readDate('2026-00-15') + Format.readDate('31.02')").toString(), "");
+        QCOMPARE(evaluate("Format.readDate('Dec 15 2025')").toString(), "2025-12-15");
+        QCOMPARE(evaluate("Format.readDate('15 december 2025')").toString(), "2025-12-15");
+    }
+
+    void arrowsMoveInsideAChoice() {
+        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "insights"));
+        QTRY_VERIFY(evaluate("view?.days === 30").toBool());
+        QTest::qWait(50);
+        press(Qt::Key_Tab);
+        press(Qt::Key_Right);
+        QCOMPARE(evaluate("view.days").toInt(), 90);
+        press(Qt::Key_Left);
+        QCOMPARE(evaluate("view.days").toInt(), 30);
+        QVERIFY(evaluate("view.isNow").toBool());
+    }
+
+    void undoReachesBackPastTheLastMessage() {
+        evaluate("Apps.ignoreApp({ app: 'a', bundleId: 'a' }, true)");
+        evaluate("Apps.ignoreApp({ app: 'b', bundleId: 'b' }, true)");
+        evaluate("Session.toast('Copied', undefined)");
+        QCOMPARE(evaluate("Settings.ignoredApps.length").toInt(), 2);
+        press(Qt::Key_Z, Qt::ControlModifier);
+        QCOMPARE(evaluate("Settings.ignoredApps.length").toInt(), 1);
+        press(Qt::Key_Z, Qt::ControlModifier);
+        QCOMPARE(evaluate("Settings.ignoredApps.length").toInt(), 0);
+    }
+
+    void aMenuHasAHeadingAndTakesTheArrows() {
+        evaluate("Session.choiceRequested('Acme, November 2026', [{ label: 'One', value: () => toast.show('one') }, { label: 'Two', value: () => toast.show('two') }])");
+        QTRY_VERIFY(evaluate("chooser.get().opened").toBool());
+        QVERIFY(!evaluate("activeFocusItem instanceof TextInput").toBool());
+        press(Qt::Key_Down);
+        press(Qt::Key_Return);
+        QTRY_COMPARE(evaluate("toast.message").toString(), "two");
+        QTRY_VERIFY(!evaluate("chooser.visible").toBool());
+    }
+
+    void aClientCanBeAddedFromThePalette() {
+        press(Qt::Key_K, Qt::ControlModifier);
+        QTRY_VERIFY(evaluate("chooser.get().opened").toBool());
+        type("add client");
+        QCOMPARE(evaluate("chooser.get().matches[0].label").toString(), "Add client");
+        press(Qt::Key_Return);
+        QTRY_VERIFY(evaluate("profile.get().opened && profile.get().client === ''").toBool());
+        evaluate("profile.get().close()");
+        QTRY_VERIFY(!evaluate("profile.visible").toBool());
+    }
+
+    void bothChartsOfInsightsEndWithToday() {
+        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "insights"));
+        QTRY_COMPARE(shownTexts().count("Today"), 2);
+    }
+
+    void aDayWithAlmostNoTimeHasNoBar() {
+        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "insights"));
+        QTRY_COMPARE(evaluate("(() => { const found = []; const walk = item => { if (item.summary?.endsWith(' tracked')) found.push([...item.children].find(child => child.radius === 2).visible); for (const child of item.children) walk(child) }; walk(view); return found.join() })()").toString(), "true,false");
+    }
+
+    void allControlsShareOneTooltip() {
+        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "insights"));
+        QTRY_VERIFY(evaluate("!view.isBlank").toBool());
+        for (int i = 0; i < 12 && !evaluate("!!Session.hint").toBool(); ++i)
+            press(Qt::Key_Tab);
+        QTRY_VERIFY(evaluate("tip.opened && tip.text !== '' && tip.text === Session.hint.text").toBool());
+        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "today"));
+        QTRY_VERIFY(evaluate("!tip.visible && !Session.hint").toBool());
+    }
+
+    void typingInTheFilterDoesNotTriggerShortcuts() {
+        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "activity"));
+        QTRY_VERIFY(evaluate("!!view?.focusFilter").toBool());
+        press(Qt::Key_Slash);
+        QTRY_VERIFY(m_window->property("typing").toBool());
+        press(Qt::Key_1);
+        press(Qt::Key_C);
+        QTest::qWait(50);
+        QVERIFY(m_server.writes.isEmpty());
+        press(Qt::Key_Escape);
+        QTRY_VERIFY(!m_window->property("typing").toBool());
+        QVERIFY(evaluate("list.count").toInt() == 0);
+        press(Qt::Key_Escape);
+        QTRY_VERIFY(evaluate("list.count").toInt() > 0);
+    }
+
+    void aPauseReplacesTheTimerOfTheLastPause() {
+        const QString stop = "systemctl --user stop personale-resume*.timer personale-tracker.service";
+        const QString resume = "systemd-run --user --collect --unit=personale-resume --on-active=15min systemctl --user start personale-tracker.service";
+        QFile::remove(m_config.filePath("commands"));
+        evaluate("Desktop.stopTracker(15)");
+        QTRY_COMPARE(takeCommands(), (QStringList{stop, resume}));
+        evaluate("Desktop.stopTracker(0)");
+        QTRY_COMPARE(takeCommands(), (QStringList{stop, resume, stop}));
+        QFile broken(m_config.filePath("systemd-run.broken"));
+        QVERIFY(broken.open(QIODevice::WriteOnly));
+        evaluate("Desktop.stopTracker(15)");
+        QTRY_COMPARE(evaluate("toast.message").toString(), "Tracking stays paused until you resume it. no user bus");
+        broken.remove();
+        QFile::remove(m_config.filePath("commands"));
+        evaluate("Desktop.startTracker()");
+        QTRY_COMPARE(takeCommands(), (QStringList{"systemctl --user start personale-tracker.service", "systemctl --user stop personale-resume*.timer"}));
+        QTRY_VERIFY(!evaluate("Desktop.busy").toBool());
+    }
+
+    void aRefusedUndoSaysWhyAndLeavesTheHistory() {
+        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "today"));
+        QTRY_VERIFY(evaluate("!!item?.times?.length").toBool());
+        QTest::qWait(60);
+        const int before = evaluate("toast.history.length").toInt();
+        press(Qt::Key_1);
+        QTRY_COMPARE(evaluate("toast.history.length").toInt(), before + 1);
+        m_server.refusedPath = "/api/clients/blocks";
+        press(Qt::Key_Z, Qt::ControlModifier);
+        QTRY_COMPARE(evaluate("toast.message").toString(), "Not undone. Globex is billed");
+        QCOMPARE(evaluate("toast.history.length").toInt(), before);
+        m_server.refusedPath.clear();
+    }
+
+    void enterNeverOpensAResultOfAnEarlierText() {
+        evaluate("chooser.get().choose({ options: [], placeholder: '', search: (text, done) => { if (text === 'ab') done([{ label: 'Old', value: 'old' }]) }, handler: value => Session.toast('Chose ' + value, undefined) })");
+        QTRY_VERIFY(evaluate("chooser.get().opened").toBool());
+        type("ab");
+        QTRY_COMPARE(evaluate("chooser.get().matches.length").toInt(), 1);
+        type("c");
+        press(Qt::Key_Return);
+        QVERIFY(evaluate("chooser.get().opened").toBool());
+        press(Qt::Key_Backspace);
+        QTest::qWait(150);
+        press(Qt::Key_Return);
+        QTRY_COMPARE(evaluate("toast.message").toString(), "Chose old");
+    }
+};
+
+std::unique_ptr<QObject> shellTests() { return std::make_unique<ShellTests>(); }
+
+#include "shell_tests.moc"

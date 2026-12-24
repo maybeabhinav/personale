@@ -12,7 +12,7 @@ Dialog {
     property bool picked: false
     property int asked: 0
     readonly property bool isGeneral: appLimit === "" || !!editing
-    readonly property string wholeApp: editing ? "" : Session.wholeApp(item)
+    readonly property string wholeApp: editing ? "" : Rules.wholeApp(item)
     property var editing
     property bool once: false
     readonly property bool isDay: (item.times ?? []).length > 0
@@ -25,7 +25,7 @@ Dialog {
     function show(item) {
         root.item = item
         editing = undefined
-        keywords = [...new Set([...(item.keyword ? [item.keyword] : []), ...Session.keywords(item), wholeApp])].filter(word => word.length >= 2)
+        keywords = [...new Set([...(item.keyword ? [item.keyword] : []), ...Rules.keywords(item), wholeApp])].filter(word => word.length >= 2)
         keyword = keywords[0] ?? ""
         customField.text = ""
         clientField.text = Session.label(item.newClient)
@@ -33,7 +33,7 @@ Dialog {
         appField.text = ""
         fromField.text = item.from ? Format.timeOf(item.from) : ""
         toField.text = item.to ? Format.timeOf(item.to) : ""
-        once = item.once ?? (!!item.assigned || !item.client && isDay)
+        once = item.once ?? Rules.isTimed(item)
         preview = {}
         onlyApp = false
         picked = false
@@ -88,17 +88,17 @@ Dialog {
             return
         const request = ++asked
         const rules = candidates.map(rule)
-        Session.preview(rules, editing?.id ?? null, answers => {
+        Rules.preview(rules, editing?.id ?? null, answers => {
             if (request !== asked)
                 return
             const found = {}
             answers.forEach((answer, at) => found[answer.keyword] = Object.assign({
-                rule: rules[at]
-            }, answer))
+                    rule: rules[at]
+                }, answer))
             preview = found
             problem.text = ""
             if (!picked && !customField.text)
-                keyword = item.keyword && found[item.keyword] ? item.keyword : Session.narrowest(answers.filter(answer => answer.keyword !== wholeApp))?.keyword ?? keyword
+                keyword = item.keyword && found[item.keyword] ? item.keyword : Rules.narrowest(answers.filter(answer => answer.keyword !== wholeApp))?.keyword ?? keyword
         })
     }
 
@@ -110,7 +110,7 @@ Dialog {
             return "“" + item.keyword + "” is longer and wins"
         const moved = answer.movedSeconds > 0 ? ", " + Format.duration(answer.movedSeconds) + " from " + answer.movedFrom.map(Session.label).join(", ") : ""
         const lost = answer.lostSeconds > 0 ? ", " + Format.duration(answer.lostSeconds) + " loses its client" : ""
-        return Session.figures({
+        return Rules.figures({
             seconds: editing ? answer.matchedSeconds : answer.seconds,
             days: answer.days
         }) + moved + (editing ? lost : "")
@@ -146,7 +146,7 @@ Dialog {
         }
         if (once && isDay) {
             saving = true
-            Session.assignBlocks([item], clientName(), finish, projectField.text.trim() || null)
+            Rules.assignBlocks([item], clientName(), finish, projectField.text.trim() || null)
             return
         }
         if (once) {
@@ -154,7 +154,7 @@ Dialog {
             if (!range)
                 return
             saving = true
-            Session.assignBlock(range.from, range.to, clientName(), projectField.text.trim() || null, finish)
+            Rules.assignBlock(range.from, range.to, clientName(), projectField.text.trim() || null, finish)
             return
         }
         if (keyword.trim().length < 2) {
@@ -169,16 +169,16 @@ Dialog {
             loadPreview()
             return
         }
-        const other = editing ? Session.clientRules.find(saved => saved.id !== editing.id && Session.sameRule(saved, wanted)) : undefined
+        const other = editing ? Session.clientRules.find(saved => saved.id !== editing.id && Rules.sameRule(saved, wanted)) : undefined
         if (other) {
             problem.text = "This word already counts for " + Session.label(other.client)
             return
         }
         saving = true
         if (editing)
-            Session.replaceRule(editing, wanted, finish)
+            Rules.replaceRule(editing, wanted, finish)
         else
-            Session.saveRule(wanted, shown.seconds, finish)
+            Rules.saveRule(wanted, shown.seconds, finish)
     }
 
     function finish(ok, message) {
@@ -343,7 +343,7 @@ Dialog {
             model: root.keywords
             KeywordOption {
                 required property string modelData
-                text: modelData === root.wholeApp ? "All time in " + Session.appName(root.item) : "“" + modelData + "”"
+                text: modelData === root.wholeApp ? "Time in " + Session.appName(root.item) + " without a more exact rule" : "“" + modelData + "”"
                 effect: root.effect(modelData)
                 checked: root.keyword === modelData
                 onClicked: {
@@ -436,11 +436,11 @@ Dialog {
             enabled: Api.online && !root.saving
             onClicked: {
                 root.saving = true
-                Session.deleteRule(root.editing, root.finish)
+                Rules.deleteRule(root.editing, root.finish)
             }
         },
         AppButton {
-            visible: root.once && !root.isDay && !root.editing && Session.canExcludeTime(root.item)
+            visible: root.once && !root.isDay && !root.editing && Entries.canExcludeTime(root.item)
             text: "Exclude this time…"
             quiet: true
             enabled: Api.online && !root.saving

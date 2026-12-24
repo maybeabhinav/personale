@@ -54,7 +54,7 @@ Card {
             Query {
                 id: billing
                 live: false
-                path: Session.billingPath(row.month, Session.monthSpan(row.month).to)
+                path: Billing.billingPath(row.month, Session.monthSpan(row.month).to)
                 onDataChanged: row.report()
             }
             background: Rectangle {

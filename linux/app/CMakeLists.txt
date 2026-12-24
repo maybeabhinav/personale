@@ -12,7 +12,7 @@ qt_standard_project_setup(REQUIRES 6.8)
 
 file(GLOB qml_files RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} CONFIGURE_DEPENDS qml/*.qml)
 file(GLOB icon_files RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} CONFIGURE_DEPENDS assets/icons/*.svg)
-set_source_files_properties(qml/Theme.qml qml/Format.qml qml/Session.qml qml/FocusTimer.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+set_source_files_properties(qml/Theme.qml qml/Format.qml qml/Session.qml qml/Billing.qml qml/Rules.qml qml/Entries.qml qml/Apps.qml qml/FocusTimer.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 foreach(file ${qml_files})
   get_filename_component(name ${file} NAME)
   set_source_files_properties(${file} PROPERTIES QT_RESOURCE_ALIAS ${name})
@@ -45,7 +45,10 @@ target_compile_definitions(personale-app PRIVATE APP_VERSION="${PROJECT_VERSION}
 target_link_libraries(personale-app PRIVATE personale_core personale_coreplugin)
 
 enable_testing()
-qt_add_executable(personale-app-tests tests/app_tests.cpp)
+qt_add_executable(personale-app-tests
+  tests/main.cpp tests/app_test.h
+  tests/start_tests.cpp tests/today_tests.cpp tests/rules_tests.cpp
+  tests/billing_tests.cpp tests/activity_tests.cpp tests/shell_tests.cpp)
 target_link_libraries(personale-app-tests PRIVATE personale_core personale_coreplugin Qt6::Test)
 add_test(NAME personale-app-tests COMMAND personale-app-tests)
 set_tests_properties(personale-app-tests PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)

@@ -35,10 +35,10 @@ Page {
     function acceptAll() {
         const assignments = suggested.map(app => Object.assign({
                 category: guess(app)
-            }, Session.target(app)))
-        Session.assignCategories(assignments, "Set " + Format.plural(assignments.length, "category", "categories"), suggested.map(app => Object.assign({
+            }, Apps.target(app)))
+        Apps.assignCategories(assignments, "Set " + Format.plural(assignments.length, "category", "categories"), suggested.map(app => Object.assign({
                 category: "Other"
-            }, Session.target(app))))
+            }, Apps.target(app))))
     }
 
     Query {
@@ -146,7 +146,7 @@ Page {
                             currentIndex: Session.categoryNames.indexOf(row.modelData.category)
                             Accessible.name: "Category of " + Session.appName(row.modelData)
                             onActivated: if (currentValue !== row.modelData.category)
-                                Session.assignCategory(row.modelData, currentValue)
+                                Apps.assignCategory(row.modelData, currentValue)
                         }
                     }
                 }
@@ -195,7 +195,7 @@ Page {
                     Toggle {
                         checked: Session.focusCategories.includes(kind.modelData)
                         Accessible.name: kind.modelData + " is a focus category"
-                        onToggled: Session.setFocus(kind.modelData, checked)
+                        onToggled: Apps.setFocus(kind.modelData, checked)
                     }
                 }
             }

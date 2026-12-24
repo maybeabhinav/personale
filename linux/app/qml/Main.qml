@@ -76,7 +76,7 @@ T.ApplicationWindow {
 
     function assign(client) {
         if (list.marks?.items.length)
-            Session.assignMany(list.marks, client)
+            Rules.assignMany(list.marks, client)
         else
             onRow(() => give(item, client))
     }
@@ -85,7 +85,7 @@ T.ApplicationWindow {
         if (view.pick)
             view.pick(client, item)
         else
-            Session.assignClient(item, client)
+            Rules.assignClient(item, client)
     }
 
     function assignAlways() {
@@ -98,7 +98,7 @@ T.ApplicationWindow {
     }
 
     function openAssign(item) {
-        if (!Session.refuseBilled(item))
+        if (!Rules.refuseBilled(item))
             assignDialog.get().show(item)
     }
 
@@ -141,10 +141,10 @@ T.ApplicationWindow {
         if (!item)
             return
         const marked = list?.marks?.items.length ?? 0
-        if (!marked && Session.refuseBilled(item))
+        if (!marked && Rules.refuseBilled(item))
             return
         const title = Session.title(item) || Session.appName(item)
-        const what = !item.client && (item.from || item.times?.length) && !view?.always ? Session.covered([item]) : "“" + title + "”"
+        const what = Rules.isTimed(item) && !view?.always ? Rules.covered([item]) : "“" + title + "”"
         chooser.get().choose({
             placeholder: marked ? "Assign " + marked + " rows to…" : "Assign " + what + " to…",
             createLabel: "New client “%1”",
@@ -175,7 +175,7 @@ T.ApplicationWindow {
                         color: Theme.category(name),
                         detail: name === item.category ? "Now" : ""
                     })),
-            handler: category => Session.assignCategory(item, category)
+            handler: category => Apps.assignCategory(item, category)
         })
     }
 
@@ -276,6 +276,11 @@ T.ApplicationWindow {
                     value: () => Session.billingRequested(months[0].from)
                 },
                 {
+                    label: "Add client",
+                    glyph: "plus",
+                    value: () => Session.profileRequested("")
+                },
+                {
                     label: "Add client rule",
                     glyph: "plus",
                     value: () => assignDialog.get().show({
@@ -366,7 +371,7 @@ T.ApplicationWindow {
         }
         function onBreakRequested(entry) {
             if (entry.entryId)
-                Session.whole(entry, "entryId", whole => breakDialog.get().show(whole))
+                Entries.whole(entry, "entryId", whole => breakDialog.get().show(whole))
             else
                 breakDialog.get().show(entry)
         }
@@ -389,7 +394,7 @@ T.ApplicationWindow {
         }
         function onPauseRequested() {
             chooser.get().choose({
-                placeholder: "Pause tracking for how long?",
+                heading: "Pause tracking for how long?",
                 options: [["Until I resume it", 0], ["15 minutes", 15], ["1 hour", 60], ["3 hours", 180]].map(([label, minutes]) => ({
                             label: label,
                             detail: minutes ? "Resumes at " + Qt.formatTime(new Date(Date.now() + minutes * 60000), "HH:mm") : "",
@@ -411,9 +416,9 @@ T.ApplicationWindow {
                 handler: action => typeof action === "string" ? named(action) : action()
             })
         }
-        function onChoiceRequested(placeholder, options) {
+        function onChoiceRequested(heading, options) {
             chooser.get().choose({
-                placeholder: placeholder,
+                heading: heading,
                 options: options,
                 handler: action => action()
             })
@@ -627,7 +632,7 @@ T.ApplicationWindow {
     Shortcut {
         sequence: "Return"
         enabled: !win.typing && !win.focused && !!win.list?.currentExcluded && Api.online
-        onActivated: win.onRow(() => Session.restoreTime(win.list.currentExcluded))
+        onActivated: win.onRow(() => Entries.restoreTime(win.list.currentExcluded))
     }
     Shortcut {
         sequences: ["+", "="]

@@ -24,14 +24,14 @@ Flow {
             implicitHeight: 26
             font.pixelSize: Theme.small
             text: (index + 1) + "  " + modelData
-            onClicked: Session.assignMany(root.marks, modelData)
+            onClicked: Rules.assignMany(root.marks, modelData)
         }
     }
     AppButton {
         implicitHeight: 26
         font.pixelSize: Theme.small
         text: "0  " + Session.label(Session.internalClient)
-        onClicked: Session.assignMany(root.marks, Session.internalClient)
+        onClicked: Rules.assignMany(root.marks, Session.internalClient)
     }
     AppButton {
         implicitHeight: 26

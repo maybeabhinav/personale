@@ -6,6 +6,7 @@ T.Popup {
     id: root
     property var options: []
     property string placeholder: "Search"
+    property string heading
     property string createLabel
     property string dateLabel
     property var handler
@@ -57,7 +58,8 @@ T.Popup {
     function choose(settings) {
         later.stop()
         options = settings.options
-        placeholder = settings.placeholder
+        placeholder = settings.placeholder ?? ""
+        heading = settings.heading ?? ""
         createLabel = settings.createLabel ?? ""
         dateLabel = settings.dateLabel ?? ""
         handler = settings.handler
@@ -76,7 +78,7 @@ T.Popup {
         act(option.value)
     }
 
-    onOpened: field.forceActiveFocus()
+    onOpened: (heading ? list : field).forceActiveFocus()
 
     Timer {
         id: later
@@ -99,8 +101,20 @@ T.Popup {
 
     contentItem: ColumnLayout {
         spacing: 0
+        Label {
+            visible: root.heading !== ""
+            Layout.fillWidth: true
+            Layout.preferredHeight: 48
+            leftPadding: 16
+            rightPadding: 16
+            verticalAlignment: Text.AlignVCenter
+            text: root.heading
+            font.pixelSize: 15
+            font.weight: Font.DemiBold
+        }
         T.TextField {
             id: field
+            visible: root.heading === ""
             Layout.fillWidth: true
             Layout.preferredHeight: 48
             leftPadding: 44
@@ -150,6 +164,9 @@ T.Popup {
             Layout.margins: 6
             clip: true
             model: root.matches
+            Accessible.name: root.heading
+            Keys.onReturnPressed: root.accept(root.matches[currentIndex])
+            Keys.onEnterPressed: root.accept(root.matches[currentIndex])
             boundsBehavior: Flickable.StopAtBounds
             keyNavigationWraps: true
             highlightMoveDuration: 0

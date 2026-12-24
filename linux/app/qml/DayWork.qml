@@ -57,7 +57,7 @@ Item {
     }
 
     function keyOf(entry) {
-        return entry.visits ? "visits" : entry.away ? "away" + entry.from : Session.itemKey(entry)
+        return entry.visits ? "visits" : entry.away ? "away" + entry.from : Rules.itemKey(entry)
     }
 
     Query {

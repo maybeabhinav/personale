@@ -22,7 +22,7 @@ qmlformat -i qml/*.qml    # format, settings are in .qmlformat.ini
 | T | Today |
 | J K | Move in the list |
 | Enter | Assign the selected row to a client, say what you did while away, or restore excluded time |
-| 1 to 9 | Assign it to client 1 to 9. On a day this gives only the time of that day |
+| 1 to 9 | Assign it to client 1 to 9. On a day this gives only the time of that day. In Activity it gives only the time of that row, also if the row has another client |
 | 0 | It is not client work |
 | A | Always: make a rule for the row. Shows the time and the days it covers first |
 | X, Shift+J, Shift+K, Ctrl+click | Select several rows, then use 1 to 9, 0 or C for all of them |
@@ -48,7 +48,7 @@ The colors, spacing and icons follow `design-system/`. These points differ from 
 - **Today does not repeat other pages.** The sessions are in Activity. The apps and websites of the day appear in place of the clients when you switch the timeline to Categories. No other page has them per day.
 - **Today and the review count the same.** `DayWork.qml` is the one model of open work. Open time is all time without a client: items of 2 minutes or more plus the short visits. Breaks of 10 minutes or more are counted as items, but their time is not recorded time.
 - **Corrections happen where the wrong time shows.** Rows have one menu for client, category and privacy. Each change has an undo.
-- **One key gives one day.** In Today, in the review and in Activity, a number key gives exact time on that day and makes no rule. The button and the message say how much.
+- **One key gives one day.** In Today, in the review and in Activity, a number key gives exact time on that day and makes no rule. The button and the message say how much. In Activity the same key corrects a wrong client. `Enter` opens the dialog at "Only this time", and `A` opens it at the rule.
 - **A rule shows its effect first.** `A` chooses the rule. The review shows its words, its time and its days before you can save it. It takes the words that match the least time, so it never claims a whole app. If the rule would take time from another client, the dialog opens and shows how much. On Clients a number key opens this dialog, because that list holds more than one day.
 - **The review ends with the truth.** It says "Finished" only when nothing is open. Skipped items stay open and can be shown again. The skipped items are kept until you change the date or close the app.
 - **"What did you deliver?" is optional.** The text goes to the timesheet line of that day and project. Window titles are never suggested as this text. "Show activity" shows them for you only.
@@ -61,8 +61,10 @@ The colors, spacing and icons follow `design-system/`. These points differ from 
 - **Amounts of different currencies are never added.** Each currency has its own total. A row or a timesheet that holds more than one says "Several currencies". An invoice keeps the currency it was made with.
 - **One Export button.** It names its period, client and rounding, and gives totals or hours per day, with the recorded seconds.
 - **The timesheet has two steps.** First the hours, the descriptions and the direct exports. Then the invoice with its number, dates, rate, tax and a draft. The final PDF is made from the stored invoice.
+- **Invoice numbers follow the year.** If the last number starts with another year than the invoice date, the proposal is number 1 of the new year.
+- **A typed number follows the "Amounts" format.** `1,250` is 1250 or 1.25, as in Settings. A number that is not clear is refused.
 - **A rate typed for an invoice counts only there.** Gray text in these fields is the value that is used when you type nothing. The lasting rates are in the client settings, also per project.
-- **The pace compares with the calendar.** The mark on the bar is the share of the month that is over today. More than 10% of the monthly hours away from it is over or under pace.
+- **The pace compares with the calendar.** All bars in Clients are shares of the recorded time. The thin line below a bar is the share of the monthly hours, and its mark is the share of the month that is over today. More than 10% of the monthly hours away from it is over or under pace.
 - **Time away can become work.** Select an Away row in Activity and say what you did, for whom, and in which part of the break. It counts like other time.
 - **A client keeps its number key and its color.** New clients come last. Client colors are lighter than category colors, so a purple block never looks like a client.
 - **A rule is checked against the last 12 months**, because it changes past time too.
@@ -83,7 +85,7 @@ The colors, spacing and icons follow `design-system/`. These points differ from 
 - **A focus session is time that you started.** "Focus categories" are the categories you switch on in Categories. Insights reports the time in them, and its averages use only days with recorded time.
 - **One timer resumes the tracker.** Each pause and each resume stops the unit `personale-resume`, so an old timed pause never ends a new one.
 - **Enter first completes a client name.** "glo" becomes Globex. A new client that starts like a known one needs the button.
-- **Added time never counts twice.** It fills only time without recorded work.
+- **Added time never counts twice.** It fills only time without recorded work. "Add time" proposes the latest break or free time of 5 minutes or more on that day. An end before the start is on the next day.
 - **Several rows are safe too.** In Activity and Today they get exact time. On Clients they get one rule each, but only rules that take no time from another client. A list shows the time and days of each rule before you save. The others stay for a closer look.
 - **Nothing is selected in Activity until you move.** New entries arrive at the top, so a key could otherwise act on a row you did not choose.
 - **The timeline shows clients or categories.** Clients come first when you have one. Gray time has no client. An outlined block is time away of 5 minutes or more. Click it to say what you did.
@@ -100,6 +102,8 @@ The colors, spacing and icons follow `design-system/`. These points differ from 
 - **"Not client work" is not a client.** It has its own row and stays out of the client total and the copied tables.
 - **A stopped tracker or server shows a banner.** An error never looks like an empty day.
 - **No header arrows, avatar or sound controls.** They have no function in the macOS app.
+
+The singletons in `qml/` have one job each: `Session` holds the page, the date, the shared queries and the signals, `Rules` gives time to clients, `Billing` holds billed periods and invoices, `Entries` holds added time, breaks and excluded time, and `Apps` holds categories and privacy of apps. The others use `Session`; `Session` uses none of them. The tests in `tests/` are split the same way over one fake server in `app_test.h`. `build/personale-app-tests <name>` runs one test.
 
 `Query` in `src/api.h` is the only way QML reads data. It shows the cached answer at once and then refreshes.
 

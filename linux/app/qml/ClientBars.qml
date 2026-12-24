@@ -70,11 +70,11 @@ Card {
         T.AbstractButton {
             id: entry
             required property var modelData
-            readonly property real wanted: root.monthly && !modelData.isPart ? (Session.profileOf(modelData.client).monthlyHours ?? 0) * 3600 : 0
+            readonly property real wanted: root.monthly && !modelData.isPart ? (Billing.profileOf(modelData.client).monthlyHours ?? 0) * 3600 : 0
             Layout.fillWidth: true
             Layout.leftMargin: -8
             Layout.rightMargin: -8
-            implicitHeight: modelData.isPart ? 34 : 48
+            implicitHeight: modelData.isPart ? 34 : wanted > 0 ? 57 : 48
             topPadding: 8
             bottomPadding: modelData.isPart ? 6 : 10
             enabled: modelData.client !== "" || root.selected !== ""
@@ -100,7 +100,7 @@ Card {
                     Layout.rightMargin: 8
                     spacing: 12
                     Icon {
-                        visible: root.from !== "" && !!Session.coveringPeriod(entry.modelData.client, entry.modelData.isPart ? entry.modelData.project : undefined, root.from, root.to)
+                        visible: root.from !== "" && !!Billing.coveringPeriod(entry.modelData.client, entry.modelData.isPart ? entry.modelData.project : undefined, root.from, root.to)
                         name: "circle-check"
                         size: 14
                         color: Theme.success
@@ -127,10 +127,19 @@ Card {
                     Layout.fillWidth: true
                     Layout.leftMargin: 8
                     Layout.rightMargin: 8
-                    value: entry.modelData.seconds / (entry.wanted || Math.max(1, root.report.totalSeconds))
+                    value: entry.modelData.seconds / Math.max(1, root.report.totalSeconds)
                     fill: entry.modelData.color
+                }
+                Bar {
+                    visible: entry.wanted > 0
+                    Layout.fillWidth: true
+                    Layout.leftMargin: 8
+                    Layout.rightMargin: 8
+                    implicitHeight: 3
+                    value: entry.modelData.seconds / entry.wanted
+                    fill: entry.modelData.seconds > entry.wanted ? Theme.destructive : Theme.muted
                     Rectangle {
-                        visible: entry.wanted > 0 && root.isThisMonth
+                        visible: root.isThisMonth
                         x: Math.round(parent.width * root.expected) - 1
                         y: -3
                         width: 2

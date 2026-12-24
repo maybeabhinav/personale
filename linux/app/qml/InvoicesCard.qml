@@ -25,7 +25,7 @@ Card {
         T.AbstractButton {
             id: row
             required property var modelData
-            readonly property string status: Session.invoiceState(modelData)
+            readonly property string status: Billing.invoiceState(modelData)
             Layout.fillWidth: true
             Layout.leftMargin: -8
             Layout.rightMargin: -8
@@ -34,7 +34,7 @@ Card {
             rightPadding: 8
             focusPolicy: Qt.TabFocus
             Accessible.name: "Invoice " + modelData.number + ", " + modelData.client + ", " + status
-            onClicked: Session.chooseForInvoice(modelData)
+            onClicked: Billing.chooseForInvoice(modelData)
             HoverHandler {
                 cursorShape: Qt.PointingHandCursor
             }

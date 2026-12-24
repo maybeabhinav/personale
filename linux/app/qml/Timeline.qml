@@ -165,7 +165,7 @@ Item {
             readonly property var away: modelData.block.away
             readonly property var excluded: modelData.block.excluded
             readonly property string name: modelData.block.color || away || excluded ? "" : Session.headingOf(modelData.block, [])
-            readonly property string summary: away ? "Away " + modelData.block.startTime + " – " + modelData.block.endTime + "  ·  Click to say what you did" : excluded ? Session.excludedText(excluded) : modelData.block.startTime + " – " + modelData.block.endTime + "   " + modelData.block.name + "   " + Format.duration(modelData.block.durationSeconds)
+            readonly property string summary: away ? "Away " + modelData.block.startTime + " – " + modelData.block.endTime + "  ·  Click to say what you did" : excluded ? Entries.excludedText(excluded) : modelData.block.startTime + " – " + modelData.block.endTime + "   " + modelData.block.name + "   " + Format.duration(modelData.block.durationSeconds)
             x: Math.min(root.width - 3, root.edge(modelData.start))
             width: Math.max(3, root.edge(modelData.end) - x - 1)
             visible: root.isInView(modelData)

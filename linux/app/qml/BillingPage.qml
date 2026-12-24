@@ -135,22 +135,22 @@ Page {
         const reopen = period => {
             const invoice = invoices.find(invoice => !invoice.canceled && invoice.billedId === period.id)
             const what = (period.project ? period.project + ", " : "") + dates(period)
-            return invoice ? option("Invoice " + invoice.number + ", " + what, "circle-check", () => Session.chooseForInvoice(invoice)) : option("Reopen " + what, "undo", () => Session.reopen(Object.assign({
+            return invoice ? option("Invoice " + invoice.number + ", " + what, "circle-check", () => Billing.chooseForInvoice(invoice)) : option("Reopen " + what, "undo", () => Billing.reopen(Object.assign({
                     client: line.client
                 }, period)))
         }
         const isExact = line.billed?.fromDate === from && line.billed?.toDate === to
         const create = option("Create invoice", "plus", () => openTimesheet(line, true))
         const isFree = line.periods.length === 0 && isOver
-        const actions = isFree ? [create, option("Mark as billed", "circle-check", () => Session.bill(line.client, line.project, from, to, period, line.source?.currency ?? Settings.currency))] : line.billed && !line.invoice && isExact && !line.followsClient ? [create] : []
+        const actions = isFree ? [create, option("Mark as billed", "circle-check", () => Billing.bill(line.client, line.project, from, to, period, line.source?.currency ?? Settings.currency))] : line.billed && !line.invoice && isExact && !line.followsClient ? [create] : []
         const ranges = line.isSplit || line.billed || line.periods.length === 0 ? [] : openRanges(line.periods)
-        Session.choiceRequested(line.client + (line.isPart ? " · " + (line.project || "No project") : "") + ", " + period, [option("Timesheet", "calendar", () => openTimesheet(line, false)), ...actions, ...ranges.map(range => option("Timesheet " + dates(range), "calendar", () => Session.timesheetRequested(line.client, line.project, range.from, range.to, dates(range), false))), ...(line.invoice && recordOf(line.invoice.id) ? Session.invoiceOptions(recordOf(line.invoice.id)) : line.periods.map(reopen)), option("Rate, currency and address", "pencil", () => Session.profileRequested(line.client))])
+        Session.choiceRequested(line.client + (line.isPart ? " · " + (line.project || "No project") : "") + ", " + period, [option("Timesheet", "calendar", () => openTimesheet(line, false)), ...actions, ...ranges.map(range => option("Timesheet " + dates(range), "calendar", () => Session.timesheetRequested(line.client, line.project, range.from, range.to, dates(range), false))), ...(line.invoice && recordOf(line.invoice.id) ? Billing.invoiceOptions(recordOf(line.invoice.id)) : line.periods.map(reopen)), option("Rate, currency and address", "pencil", () => Session.profileRequested(line.client))])
     }
 
     Query {
         id: billingQuery
         live: false
-        path: Session.billingPath(root.from, root.to)
+        path: Billing.billingPath(root.from, root.to)
     }
     Query {
         id: invoicesQuery

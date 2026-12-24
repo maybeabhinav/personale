@@ -10,19 +10,30 @@ Dialog {
     readonly property bool editing: !!entry.entryId
     readonly property bool isFree: editing || !entry.breakId
     readonly property string client: clientField.client
+    readonly property string overnight: {
+        const date = isFree && entry.from ? Format.readDate(dateField.text.trim()) : ""
+        const range = date ? rangeOn(date) : {}
+        if (!range.from || !range.to || Format.iso(new Date(range.from)) === Format.iso(new Date(range.to)))
+            return ""
+        return "Ends on " + Format.shortDate(Format.iso(new Date(range.to))) + ", " + Format.duration((Date.parse(range.to) - Date.parse(range.from)) / 1000)
+    }
 
     function show(entry) {
         root.entry = entry
         what.text = entry.detail ?? ""
         clientField.text = entry.client ? Session.label(entry.client) : ""
         projectField.text = entry.project ?? ""
-        dateField.text = editing ? dateOf(entry.from) : Session.date
-        fromField.text = timeOf(entry.from)
-        toField.text = timeOf(entry.to)
+        showTimes()
         problem.text = ""
         isPartlyTaken = false
         open()
         what.forceActiveFocus()
+    }
+
+    function showTimes() {
+        dateField.text = dateOf(entry.from)
+        fromField.text = timeOf(entry.from)
+        toField.text = timeOf(entry.to)
     }
 
     function addAt(from, to) {
@@ -40,17 +51,37 @@ Dialog {
             from: new Date(end - 1800000).toISOString(),
             to: end.toISOString()
         })
+        const [proposed, times] = [entry, typedTimes()]
+        Api.ask("GET", Session.day("/api/clients/log"), undefined, (ok, log) => {
+            const gap = ok ? Entries.latestGap(log, isToday ? now : null) : null
+            if (!gap || !visible || entry !== proposed || typedTimes() !== times)
+                return
+            entry = gap
+            showTimes()
+        })
+    }
+
+    function typedTimes() {
+        return [dateField.text, fromField.text, toField.text].join()
     }
 
     function dateOf(instant) {
         return Format.iso(new Date(Date.parse(instant) - Settings.dayStartHour * 3600000))
     }
 
-    /** Keeps the exact seconds of a time that nobody changed. */
-    function momentIn(text, original, days) {
-        if (days === 0 && text.trim().padStart(5, "0") === timeOf(original))
-            return original
-        return momentOn(Format.addDays(dateOf(original), days), text)?.toISOString() ?? ""
+    /** Keeps the exact seconds of a time that nobody changed. An end before the start is on the next day. */
+    function rangeOn(date) {
+        const momentIn = (text, original) => date === dateOf(entry.from) && text.trim().padStart(5, "0") === timeOf(original) ? original : momentOn(date, text)?.toISOString() ?? ""
+        const range = {
+            from: momentIn(fromField.text, entry.from),
+            to: momentIn(toField.text, entry.to)
+        }
+        if (range.from && range.to && Date.parse(range.to) < Date.parse(range.from) && timeOf(range.to) !== timeOf(range.from)) {
+            const end = new Date(range.to)
+            end.setDate(end.getDate() + 1)
+            range.to = end.toISOString()
+        }
+        return range
     }
 
     function momentOn(date, time) {
@@ -85,9 +116,13 @@ Dialog {
         const title = what.text.trim() || (client ? Session.label(client) : "")
         const project = client && projectField.text.trim() || null
         const date = isFree ? Format.readDate(dateField.text.trim()) : ""
-        const days = date ? Math.round((Format.parse(date) - Format.parse(editing ? dateOf(entry.from) : Session.date)) / 86400000) : 0
-        const from = isFree ? momentIn(fromField.text, entry.from, days) : instantOf(fromField.text, entry.from)
-        const to = isFree ? momentIn(toField.text, entry.to, days) : instantOf(toField.text, entry.to)
+        const {
+            from,
+            to
+        } = !isFree ? {
+            from: instantOf(fromField.text, entry.from),
+            to: instantOf(toField.text, entry.to)
+        } : rangeOn(date)
         if (!title)
             problem.text = "Say what you did, or choose a client"
         else if (isFree && !date)
@@ -105,11 +140,11 @@ Dialog {
                 fillGaps: fillGaps === true
             }
             if (editing)
-                Session.changeEntry(entry.entryId, work, finish)
+                Entries.changeEntry(entry.entryId, work, finish)
             else if (isFree)
-                Session.addEntry(work, finish)
+                Entries.addEntry(work, finish)
             else
-                Session.describeBreak({
+                Entries.describeBreak({
                     breakId: entry.breakId,
                     from: from,
                     to: to
@@ -147,7 +182,7 @@ Dialog {
         }
         Field {
             id: projectField
-            placeholderText: Session.projectsOf(root.client).join(", ")
+            placeholderText: Rules.projectsOf(root.client).join(", ")
             Layout.fillWidth: true
             Accessible.name: "Project"
             onAccepted: root.save()
@@ -187,6 +222,12 @@ Dialog {
             Accessible.name: "To"
             onAccepted: root.save()
         }
+    }
+    Label {
+        visible: root.overnight !== ""
+        Layout.fillWidth: true
+        text: root.overnight
+        color: Theme.muted
     }
     Label {
         visible: (root.entry.clients ?? []).length > 1

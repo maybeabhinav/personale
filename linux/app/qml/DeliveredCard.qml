@@ -64,7 +64,7 @@ Card {
                 if (text === sent)
                     return
                 sent = text
-                Session.describeDay(modelData.client, {
+                Billing.describeDay(modelData.client, {
                     project: modelData.project,
                     date: modelData.date,
                     note: known

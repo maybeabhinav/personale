@@ -215,7 +215,8 @@ Page {
                         anchors.bottom: parent.bottom
                         anchors.horizontalCenter: parent.horizontalCenter
                         width: Math.max(2, Math.min(28, parent.width - 3))
-                        height: Math.max(2, point.modelData.totalSeconds / trend.longest * parent.height)
+                        height: point.modelData.totalSeconds / trend.longest * parent.height
+                        visible: height >= 1
                         radius: 2
                         color: point.hovered ? Theme.strongBorder : Theme.hover
                         Rectangle {

@@ -54,10 +54,10 @@ Card {
     }
 
     function isByHand(row) {
-        return root.client !== "" && !row.ruleId
+        return root.client !== "" && !row?.ruleId
     }
     function keyOf(row) {
-        return row ? Session.itemKey(row) : ""
+        return row ? Rules.itemKey(row) : ""
     }
     function select(at) {
         index = Math.max(0, Math.min(rows.length - 1, at))
@@ -171,17 +171,17 @@ Card {
         marks: root.marks
     }
     Label {
-        visible: root.canAssign && root.isDay
+        visible: text !== ""
         Layout.fillWidth: true
         Layout.topMargin: 8
-        text: root.isDay ? "Give " + Format.duration(root.current.seconds) + " " + Session.dayName() + " to" : ""
+        text: !root.current || !root.canAssign || root.isByHand(root.current) ? "" : root.isDay ? "Give " + Format.duration(root.current.seconds) + " " + Session.dayName() + " to" : "Make a rule that gives “" + (Session.title(root.current) || Session.appName(root.current)) + "” to"
         color: Theme.muted
         font.pixelSize: Theme.small
     }
     Flow {
         visible: root.canAssign
         Layout.fillWidth: true
-        Layout.topMargin: root.isDay ? 4 : 8
+        Layout.topMargin: 4
         spacing: 6
         Repeater {
             model: Session.quickClients.slice(0, root.width > 420 ? 6 : 3)
@@ -193,7 +193,7 @@ Card {
                 font.pixelSize: Theme.small
                 text: (index + 1) + "  " + modelData
                 hint: root.scopeHint
-                onClicked: Session.assignClient(root.current, modelData)
+                onClicked: Rules.assignClient(root.current, modelData)
             }
         }
         AppButton {
@@ -202,7 +202,7 @@ Card {
             font.pixelSize: Theme.small
             text: "0  " + Session.label(Session.internalClient)
             hint: root.scopeHint
-            onClicked: Session.assignClient(root.current, Session.internalClient)
+            onClicked: Rules.assignClient(root.current, Session.internalClient)
         }
         AppButton {
             implicitHeight: 26

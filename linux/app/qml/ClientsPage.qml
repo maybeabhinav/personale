@@ -224,6 +224,12 @@ Page {
             Layout.alignment: Qt.AlignTop
             spacing: Theme.gap
             ClientBars {
+                actions: AppButton {
+                    text: "Add client"
+                    quiet: true
+                    implicitHeight: 24
+                    onClicked: Session.profileRequested("")
+                }
                 hint: root.report?.totalSeconds ? Format.duration(root.clientSeconds) + " of " + Format.duration(root.report.totalSeconds) : ""
                 Layout.fillWidth: true
                 Layout.alignment: Qt.AlignTop
@@ -270,13 +276,6 @@ Page {
                     implicitWidth: Math.min(180, root.width * 0.3)
                     implicitHeight: 28
                     Accessible.name: "Filter rules"
-                },
-                AppButton {
-                    text: "Add client"
-                    quiet: true
-                    visible: root.width > 640
-                    implicitHeight: 28
-                    onClicked: Session.profileRequested("")
                 },
                 AppButton {
                     text: "Add rule"

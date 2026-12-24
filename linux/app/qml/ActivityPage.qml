@@ -95,8 +95,6 @@ Item {
     property var opened: ({})
 
     function grouped(entries) {
-        if (!Settings.groupShort)
-            return [...entries]
         const rows = []
         let run = []
         const flush = () => {
@@ -115,6 +113,7 @@ Item {
                     seconds: run.reduce((sum, entry) => sum + entry.seconds, 0),
                     app: "",
                     detail: "",
+                    clients: [...new Set(run.map(entry => entry.client ?? ""))].sort().reverse(),
                     names: [...new Set(run.map(entry => Session.appName(entry)))].join(", ")
                 })
             run = []
@@ -336,8 +335,7 @@ Item {
             hint: timeline.isZoomed && root.width > 480 ? timeline.timeAt(timeline.from) + " – " + timeline.timeAt(timeline.to) : ""
             actions: [
                 AppButton {
-                    text: "–"
-                    Accessible.name: hint
+                    glyph: "minus"
                     hint: "Show more of the day  –"
                     quiet: true
                     implicitHeight: 28
@@ -345,8 +343,7 @@ Item {
                     onClicked: root.zoom(0.5)
                 },
                 AppButton {
-                    text: "+"
-                    Accessible.name: hint
+                    glyph: "plus"
                     hint: "Zoom in  +"
                     quiet: true
                     implicitHeight: 28
@@ -362,7 +359,7 @@ Item {
                 sessions: root.sessions
                 log: logQuery.data ?? []
                 selected: root.selected
-                marked: root.occurrencesOf(root.row)
+                marked: logList.marks.items.length ? logList.marks.items : root.occurrencesOf(root.row)
                 chosenStart: root.row ? hourOf(root.row.from) : -1
                 chosenEnd: root.row ? spanOf(root.row.from, root.row.to).end : -1
                 draggable: true
@@ -483,7 +480,7 @@ Item {
                         radius: Theme.controlRadius
                         color: logList.marks.has(modelData) ? Theme.fade(Theme.primary, ListView.isCurrentItem ? 0.42 : 0.28) : ListView.isCurrentItem ? Theme.raised : hover.hovered ? Theme.fade(Theme.raised, 0.6) : "transparent"
                         Accessible.role: Accessible.ListItem
-                        Accessible.name: [modelData.time.slice(0, 5), kind, modelData.detail, modelData.client, Format.duration(modelData.seconds)].filter(text => text).join(", ")
+                        Accessible.name: [modelData.time.slice(0, 5), kind, modelData.detail, (modelData.clients ?? [modelData.client]).map(client => Session.label(client) || (isGroup ? "no client" : "")).filter(name => name).join(" and "), Format.duration(modelData.seconds)].filter(text => text).join(", ")
                         HoverHandler {
                             id: hover
                         }
@@ -508,7 +505,7 @@ Item {
                                 logList.select(entry.index)
                                 logList.forceActiveFocus()
                             }
-                            onDoubleTapped: entry.isExcluded ? Session.restoreTime(entry.modelData) : entry.isGroup ? root.openGroup(entry.modelData.group) : entry.isAway ? Session.breakRequested(entry.modelData) : Session.assignRequested(entry.item)
+                            onDoubleTapped: entry.isExcluded ? Entries.restoreTime(entry.modelData) : entry.isGroup ? root.openGroup(entry.modelData.group) : entry.isAway ? Session.breakRequested(entry.modelData) : Session.assignRequested(entry.item)
                         }
                         RowLayout {
                             anchors.fill: parent
@@ -545,7 +542,7 @@ Item {
                                 Label {
                                     id: titleLabel
                                     Layout.fillWidth: true
-                                    text: entry.modelData.away ? "" : entry.isExcluded ? [(root.width > 480 ? "" : "Excluded ") + Session.timesOf(entry.modelData), entry.modelData.detail].filter(part => part).join("  ·  ") : entry.modelData.group ? (root.width > 480 ? entry.modelData.names : entry.modelData.count + " short visits") : Session.title(entry.modelData)
+                                    text: entry.modelData.away ? "" : entry.isExcluded ? [(root.width > 480 ? "" : "Excluded ") + Entries.timesOf(entry.modelData), entry.modelData.detail].filter(part => part).join("  ·  ") : entry.modelData.group ? (root.width > 480 ? entry.modelData.names : entry.modelData.count + " short visits") : Session.title(entry.modelData)
                                     color: entry.isExcluded ? Theme.muted : Theme.soft
                                     Hint {
                                         visible: hover.hovered && titleLabel.truncated
@@ -574,7 +571,22 @@ Item {
                                 hint: "This time counts again"
                                 implicitHeight: 24
                                 enabled: Api.online
-                                onClicked: Session.restoreTime(entry.modelData)
+                                onClicked: Entries.restoreTime(entry.modelData)
+                            }
+                            Row {
+                                visible: entry.isGroup
+                                Layout.preferredWidth: root.width > 640 ? 118 : root.width > 480 ? 88 : -1
+                                spacing: 4
+                                Repeater {
+                                    model: entry.modelData.clients ?? []
+                                    Rectangle {
+                                        required property string modelData
+                                        width: 6
+                                        height: 6
+                                        radius: 3
+                                        color: modelData ? Session.clientColor(modelData) : Theme.strongBorder
+                                    }
+                                }
                             }
                             Rectangle {
                                 visible: root.width > 480 && !!entry.modelData.client

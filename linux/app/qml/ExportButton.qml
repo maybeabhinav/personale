@@ -21,7 +21,7 @@ AppButton {
             })))
 
     function loadRows(done) {
-        Api.ask("GET", Session.billingPath(from, to), undefined, (ok, billing) => {
+        Api.ask("GET", Billing.billingPath(from, to), undefined, (ok, billing) => {
             if (ok)
                 done(billing.rows.filter(row => !client || row.client === client && (project === undefined || (row.project ?? "") === project)))
         })
@@ -47,7 +47,7 @@ AppButton {
                     return
                 }
                 const row = rows[at]
-                Api.ask("GET", Session.statementPath(row.client, row.project ?? "", from, to), undefined, (ok, statement) => {
+                Api.ask("GET", Billing.statementPath(row.client, row.project ?? "", from, to), undefined, (ok, statement) => {
                     if (!ok)
                         return
                     lines.push(...statement.lines.map(line => [line.date, row.client, row.project ?? "", ...amounts(line, line.currency ?? statement.currency)]))

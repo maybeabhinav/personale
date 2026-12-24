@@ -20,12 +20,12 @@ Page {
         const id = name.toLowerCase()
         const known = root.apps.find(app => [app.app, app.bundleId, app.domain, Session.appName(app)].some(part => (part ?? "").toLowerCase() === id))
         if (known ? known.domain : /^[^\s]+\.[a-z]{2,}$/.test(id))
-            Session.recordTitles(known ?? {
+            Apps.recordTitles(known ?? {
                 app: id,
                 domain: id
             }, false)
         else
-            Session.ignoreApp(known ?? {
+            Apps.ignoreApp(known ?? {
                 app: name,
                 bundleId: name
             }, true)
@@ -183,14 +183,14 @@ Page {
             glyph: "plus"
             implicitHeight: 28
             enabled: recent.ready
-            onClicked: Session.privacyRequested([...root.apps.filter(app => Session.canExclude(app) && !Session.isIgnored(app)).map(app => ({
+            onClicked: Session.privacyRequested([...root.apps.filter(app => Apps.canExclude(app) && !Apps.isIgnored(app)).map(app => ({
                             label: "Do not record " + Session.appName(app),
                             glyph: "monitor-off",
-                            value: () => Session.ignoreApp(app, true)
-                        })), ...root.apps.filter(app => !Session.isUntitled(app)).map(app => ({
+                            value: () => Apps.ignoreApp(app, true)
+                        })), ...root.apps.filter(app => !Apps.isUntitled(app)).map(app => ({
                             label: "Hide titles of " + Session.appName(app),
                             glyph: "eye-off",
-                            value: () => Session.recordTitles(app, false)
+                            value: () => Apps.recordTitles(app, false)
                         }))], root.makePrivate)
         }
         spacing: 4
@@ -241,7 +241,7 @@ Page {
                     glyph: "x"
                     quiet: true
                     hint: "Record again"
-                    onClicked: entry.modelData.ignored ? Session.ignoreApp(entry.modelData.item, false) : Session.recordTitles(entry.modelData.item, true)
+                    onClicked: entry.modelData.ignored ? Apps.ignoreApp(entry.modelData.item, false) : Apps.recordTitles(entry.modelData.item, true)
                 }
             }
         }
@@ -329,14 +329,14 @@ Page {
             help: "Percent added on invoices. 0 leaves it out."
             Field {
                 implicitWidth: 70
-                text: Settings.taxPercent
+                text: Format.typed(Settings.taxPercent)
                 Accessible.name: "Tax percent"
                 onEditingFinished: {
-                    const value = Number(text.replace(",", "."))
+                    const value = Format.number(text) ?? 0
                     if (value >= 0 && value < 100)
                         Settings.taxPercent = value
                     else
-                        text = Settings.taxPercent
+                        text = Format.typed(Settings.taxPercent)
                 }
             }
         }

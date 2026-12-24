@@ -1,0 +1,246 @@
+#include "app_test.h"
+
+class StartTests : public AppTest {
+    Q_OBJECT
+
+private slots:
+    void eachPathIsRequestedOnceAtStart() {
+        QTRY_VERIFY(evaluate("Session.clientsReady && FocusTimer.ready && !view.isBlank").toBool());
+        QTest::qWait(200);
+        QVERIFY(m_server.reads.size() > 10);
+        QCOMPARE(m_server.reads.size(), QSet<QString>(m_server.reads.cbegin(), m_server.reads.cend()).size());
+    }
+
+    void everyPageLoadsWithoutWarnings_data() {
+        QTest::addColumn<QString>("page");
+        for (const char *page : {"today", "activity", "clients", "billing", "focus", "insights", "settings", "categories", "review"})
+            QTest::newRow(page) << page;
+    }
+
+    void everyPageLoadsWithoutWarnings() {
+        QFETCH(QString, page);
+        for (const QSize size : {QSize(1280, 860), QSize(420, 700)}) {
+            m_window->resize(size);
+            QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, page));
+            QTRY_COMPARE(m_window->property("page").toString(), page);
+            QTest::qWait(120);
+            QVERIFY2(evaluate("view.contentItem ? view.contentItem.children[0].width <= view.width : true").toBool(), "page is wider than the window");
+        }
+        m_window->resize(1280, 860);
+    }
+
+    void aSettingIsSavedAndUsedInRequests() {
+        evaluate("Settings.dayStartHour = 6");
+        QFile file(m_config.filePath("personale/settings.json"));
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QCOMPARE(QJsonDocument::fromJson(file.readAll())["dayStartHour"].toInt(), 6);
+        QVERIFY(evaluate("Session.day('/x')").toString().contains("dayStartHour=6"));
+    }
+
+    void aBrokenSettingsFileIsNeverOverwritten() {
+        const QByteArray broken = R"({"ignoredApps":["vault"],"dayStartHour":6,})";
+        QFile file(m_config.filePath("personale/settings.json"));
+        QVERIFY(file.open(QIODevice::WriteOnly) && file.write(broken) == broken.size());
+        file.close();
+        evaluate("Settings.focusMinutes = 50");
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QCOMPARE(file.readAll(), broken);
+        file.close();
+        QVERIFY(!evaluate("Settings.problem").toString().isEmpty());
+        QCOMPARE(evaluate("Settings.focusMinutes").toInt(), 25);
+
+        QVERIFY(file.open(QIODevice::WriteOnly) && file.write(R"({"ignoredApps":["vault"],"idleMinutes":null})") > 0);
+        file.close();
+        evaluate("Settings.focusMinutes = 50");
+        QVERIFY(evaluate("Settings.problem").toString().isEmpty());
+        QCOMPARE(evaluate("Settings.ignoredApps[0]").toString(), "vault");
+        QCOMPARE(evaluate("Settings.idleMinutes").toInt(), 3);
+        evaluate("Settings.focusMinutes = 25");
+        evaluate("Settings.ignoredApps = []");
+    }
+
+    void theAppRecoversWhenTheServerReturns() {
+        const QString url = evaluate("Api.baseUrl").toString();
+        evaluate("toast.show('x', done => done(true)); Settings.serverUrl = 'http://127.0.0.1:1'");
+        QTRY_VERIFY(!evaluate("Api.online").toBool());
+        evaluate("Settings.serverUrl = ''");
+        QTRY_VERIFY(evaluate("Api.online").toBool());
+        QCOMPARE(evaluate("Api.baseUrl").toString(), url);
+        QCOMPARE(evaluate("toast.history.length").toInt(), 0);
+        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "today"));
+        QTRY_VERIFY(evaluate("list?.rows?.length > 0").toBool());
+    }
+
+    void aServerErrorIsShownAndNotAnEmptyPage() {
+        m_server.broken = true;
+        evaluate("Session.date = '2026-01-02'");
+        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "today"));
+        QTRY_VERIFY(evaluate("unreachable.visible").toBool());
+        QVERIFY(evaluate("unreachable.detail").toString().contains("database"));
+        m_server.broken = false;
+        serverChanged();
+        QTRY_VERIFY(!evaluate("unreachable.visible").toBool());
+        evaluate("Session.date = Session.today");
+    }
+
+    void cardsNeverOverlapOrLeaveThePage_data() {
+        QTest::addColumn<QString>("page");
+        for (const char *page : {"today", "activity", "clients", "billing", "focus", "insights", "settings", "review"})
+            QTest::newRow(page) << page;
+    }
+
+    void cardsNeverOverlapOrLeaveThePage() {
+        QFETCH(QString, page);
+        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, page));
+        QTRY_COMPARE(m_window->property("page").toString(), page);
+        for (const QSize size : {QSize(2560, 1440), QSize(1920, 1080), QSize(1280, 860), QSize(1000, 700), QSize(420, 700)}) {
+            m_window->resize(size);
+            QTest::qWait(120);
+            const QString wrong = evaluate(R"((() => {
+                const cards = []
+                const outside = []
+                const walk = item => {
+                    if (!item.visible) return
+                    if (item.actions !== undefined && item.hint !== undefined) {
+                        const at = item.mapToItem(view, 0, 0)
+                        cards.push({ name: item.title, x: at.x, y: at.y, w: item.width, h: item.height })
+                        const inside = child => {
+                            if (!child.visible || child.opacity === 0) return
+                            const right = child.mapToItem(item, child.width, 0).x
+                            if (child.text && right > item.width + 1) outside.push(child.text + ' leaves ' + item.title)
+                            for (const next of child.children) inside(next)
+                        }
+                        inside(item)
+                        return
+                    }
+                    for (const child of item.children) walk(child)
+                }
+                walk(view)
+                const wrong = cards.filter(card => card.x < 0 || card.x + card.w > view.width + 1).map(card => card.name + ' leaves the page')
+                for (const a of cards) for (const b of cards)
+                    if (a !== b && a.x + 1 < b.x + b.w && b.x + 1 < a.x + a.w && a.y + 1 < b.y + b.h && b.y + 1 < a.y + a.h) wrong.push(a.name + ' covers ' + b.name)
+                return cards.length === 0 ? 'no cards' : [...wrong, ...outside].join(', ')
+            })())").toString();
+            QVERIFY2(wrong.isEmpty(), qPrintable(QString::number(size.width()) + ": " + wrong));
+        }
+        m_window->resize(1280, 860);
+    }
+
+    void anAnswerFromBeforeAWriteNeverReplacesTheStateAfterIt() {
+        const QString path = "/api/clients/rules";
+        QTest::qWait(60);
+        QCOMPARE(evaluate("Session.clientRules.length").toInt(), m_server.rules.size());
+        m_server.reads.clear();
+        m_server.heldPath = path;
+        evaluate("Api.refresh()");
+        evaluate("Api.refresh()");
+        QTRY_COMPARE(m_server.held.size(), 1);
+        m_server.heldPath.clear();
+        const int before = m_server.rules.size();
+        evaluate("Api.send('POST', '/api/clients/rules', [{ client: 'Late', keyword: 'late' }])");
+        QTRY_COMPARE(evaluate("Session.clientRules.length").toInt(), before + 1);
+        m_server.held.takeFirst()();
+        QTest::qWait(60);
+        QCOMPARE(evaluate("Session.clientRules.length").toInt(), before + 1);
+        QCOMPARE(m_server.reads.count(path), 2);
+        m_server.rules.removeLast();
+        evaluate("Api.changed()");
+        QTRY_COMPARE(evaluate("Session.clientRules.length").toInt(), before);
+        evaluate("Settings.clientOrder = []");
+    }
+
+    void aHiddenPageAsksOnceWhenItIsShownAgain() {
+        const auto overviews = [this] { return m_server.reads.filter("/api/insights/overview").size(); };
+        const auto open = [this](const char *page) {
+            QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, page));
+            QTest::qWait(80);
+        };
+        open("insights");
+        open("today");
+        m_server.reads.clear();
+        evaluate("Api.refresh()");
+        evaluate("Api.refreshLive()");
+        evaluate("Api.changed()");
+        QTest::qWait(80);
+        QVERIFY(!m_server.reads.isEmpty());
+        QCOMPARE(overviews(), 0);
+        open("insights");
+        QCOMPARE(overviews(), 1);
+        open("today");
+        m_server.reads.clear();
+        open("insights");
+        open("today");
+        QCOMPARE(m_server.reads, QStringList());
+    }
+
+    void theSnapshotIsPrivateAndBelongsToOneServerAndVersion() {
+        const QString path = QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + "/snapshot";
+        const QString server = evaluate("Api.baseUrl").toString();
+        QVERIFY(path.startsWith(m_config.path()));
+        QTest::qWait(60);
+        evaluate("Api.changed()");
+        QTRY_VERIFY(!QFile::exists(path));
+        QTRY_VERIFY(QFile::exists(path));
+        QCOMPARE(QFile::permissions(path) & ~(QFile::ReadUser | QFile::WriteUser), QFile::ReadOwner | QFile::WriteOwner);
+        Snapshot snapshot;
+        const Snapshot::Answers answers = snapshot.load(server);
+        QVERIFY(answers.contains("/api/clients/names"));
+        for (const QString &saved : answers.keys())
+            QVERIFY2(!saved.contains("/current") && !saved.contains("/pomodoro") && !saved.contains("/browsers") && !saved.contains("/backup"), qPrintable(saved));
+        QVERIFY(snapshot.load("http://elsewhere").isEmpty());
+        QVERIFY(!QFile::exists(path));
+        snapshot.save(server, answers);
+        QCoreApplication::setApplicationVersion("newer");
+        QVERIFY(snapshot.load(server).isEmpty());
+        QVERIFY(!QFile::exists(path));
+        QCoreApplication::setApplicationVersion("test");
+    }
+
+    void aSnapshotIsShownWithItsTimeWhenTheServerIsDown() {
+        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "today"));
+        QTest::qWait(60);
+        const QString pomodoro = evaluate("'/api/pomodoro' + Format.query({ date: Session.today, dayStartHour: Settings.dayStartHour })").toString();
+        const QString report = evaluate("Session.range('/api/clients/report', Session.date, Session.date, { unmatchedLimit: 100 })").toString();
+        const QString server = "http://127.0.0.1:1";
+        const QDateTime at = QDateTime::currentDateTime().addSecs(-60);
+        Snapshot snapshot;
+        snapshot.save(server, {{"/api/clients/rules", {R"([{"id":1,"client":"Saved","keyword":"saved"}])", at}},
+            {report, {R"({"totalSeconds":60,"clients":[],"unmatchedSeconds":60,"unmatched":[]})", at}},
+            {pomodoro, {R"([{"id":7,"status":"running","startedAt":"2026-01-05T09:00:00Z","targetSeconds":1500}])", at}}});
+        QVERIFY(!snapshot.load(server).isEmpty());
+        evaluate("Settings.serverUrl = 'http://127.0.0.1:1'");
+        QCOMPARE(evaluate("Session.clientRules[0].client").toString(), "Saved");
+        QCOMPARE(evaluate("view.total").toInt(), 60);
+        QVERIFY(!evaluate("FocusTimer.active").toBool());
+        QTRY_VERIFY(!evaluate("Api.online").toBool());
+        QVERIFY(evaluate("banner.visible").toBool());
+        QVERIFY(evaluate("banner.age").toString().contains(at.toString("HH:mm")));
+        QVERIFY(!evaluate("unreachable.visible").toBool());
+        evaluate("Settings.serverUrl = ''");
+        QTRY_VERIFY(evaluate("Api.online && !banner.visible && Session.clientRules[0].client === 'Globex'").toBool());
+        evaluate("Settings.clientOrder = []");
+    }
+
+    void rowsAreInsertedOnceAndUpdatedInPlace() {
+        const auto row = [](const char *key, int value) { return QVariant(QVariantMap{{"key", key}, {"value", value}}); };
+        Rows rows;
+        rows.setProperty("keys", QStringList{"key"});
+        QSignalSpy inserted(&rows, &Rows::rowsInserted), removed(&rows, &Rows::rowsRemoved), moved(&rows, &Rows::rowsMoved), changed(&rows, &Rows::dataChanged);
+        rows.setItems({row("a", 1), row("b", 1), row("c", 1)});
+        QCOMPARE(inserted.size(), 1);
+        rows.setItems({row("a", 1), row("b", 2), row("c", 1)});
+        QCOMPARE(changed.size(), 1);
+        QCOMPARE(inserted.size() + removed.size() + moved.size(), 1);
+        const QVariantList mixed{row("new", 1), row("c", 1), row("a", 1), row("a", 3), row("d", 1)};
+        rows.setItems(mixed);
+        QCOMPARE(rows.items(), mixed);
+        QCOMPARE(removed.size(), 1);
+        QCOMPARE(moved.size(), 1);
+        rows.setItems({});
+        QCOMPARE(rows.rowCount(), 0);
+    }
+};
+
+std::unique_ptr<QObject> startTests() { return std::make_unique<StartTests>(); }
+
+#include "start_tests.moc"

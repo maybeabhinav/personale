@@ -9,15 +9,17 @@ Dialog {
     property var projectTexts: ({})
 
     function show(name) {
-        const profile = Session.profileOf(name)
+        const profile = Billing.profileOf(name)
         client = name
         nameField.text = name
-        rateField.text = profile.rate ?? ""
+        rateField.text = Format.typed(profile.rate)
         currencyField.text = profile.currency ?? ""
         const rates = profile.projectRates ?? {}
-        projects = [...new Set([...Session.projectsOf(name), ...Object.keys(rates)])].sort()
-        projectTexts = Object.assign({}, rates)
-        hoursField.text = profile.monthlyHours ?? ""
+        projects = [...new Set([...Rules.projectsOf(name), ...Object.keys(rates)])].sort()
+        projectTexts = {}
+        for (const project of Object.keys(rates))
+            projectTexts[project] = Format.typed(rates[project])
+        hoursField.text = Format.typed(profile.monthlyHours)
         archived.checked = profile.archived
         addressField.text = profile.address ?? ""
         problem.text = ""
@@ -38,7 +40,7 @@ Dialog {
         if (saving)
             return
         if (!name || isNaN(rate) || rate < 0 || isNaN(hours) || hours < 0 || Object.values(projectRates).some(value => isNaN(value) || value < 0)) {
-            problem.text = name ? "Enter numbers, for example 85 or 85.50" : "Enter a name"
+            problem.text = name ? "Enter numbers, for example 85 or " + Format.decimal(85.5) : "Enter a name"
             return
         }
         saving = true
@@ -58,10 +60,10 @@ Dialog {
             currency: currencyField.text.trim() || null,
             projectRates: projectRates
         }
-        const before = Session.profileOf(client)
+        const before = Billing.profileOf(client)
         const rates = known => JSON.stringify(projects.map(project => known?.[project] ?? null))
         const isChanged = profile.currency !== (before.currency ?? null) || rates(projectRates) !== rates(before.projectRates) || rate !== (before.rate ?? null) || hours !== (before.monthlyHours ?? null) || archived.checked !== before.archived || profile.address !== (before.address ?? null)
-        const saveRest = () => isChanged || !client ? Session.saveProfile(profile, done) : done(true, "")
+        const saveRest = () => isChanged || !client ? Billing.saveProfile(profile, done) : done(true, "")
         if (!client && Session.clients.some(known => known.toLowerCase() === name.toLowerCase()))
             done(false, name + " already exists")
         else if (!client || name === client)

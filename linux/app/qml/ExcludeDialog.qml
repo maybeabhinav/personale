@@ -32,7 +32,7 @@ Dialog {
         if (saving || !confirm.enabled)
             return
         saving = true
-        Session.excludeTime({
+        Entries.excludeTime({
             from: range.from,
             to: range.to,
             reason: reason.text.trim()
@@ -47,7 +47,7 @@ Dialog {
 
     Label {
         Layout.fillWidth: true
-        text: root.range.from ? "Exclude " + Session.timesOf(root.range) : ""
+        text: root.range.from ? "Exclude " + Entries.timesOf(root.range) : ""
         font.pixelSize: 15
         font.weight: Font.DemiBold
     }

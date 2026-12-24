@@ -56,16 +56,16 @@ Page {
     }
 
     function loadRule() {
-        const words = isItem ? Session.narrowWords(entry) : []
+        const words = isItem ? Rules.narrowWords(entry) : []
         const request = ++asked
         rule = null
         if (words.length)
-            Session.preview(words.map(word => ({
+            Rules.preview(words.map(word => ({
                         client: "?",
                         keyword: word
                     })), null, answers => {
                 if (request === asked)
-                    rule = Session.narrowest(answers) ?? null
+                    rule = Rules.narrowest(answers) ?? null
             })
     }
 
@@ -78,9 +78,9 @@ Page {
             return
         const target = item ?? entry
         if (always)
-            Session.assignAlways(target, client, day.keyOf(target) === entryKey ? rule : null)
+            Rules.assignAlways(target, client, day.keyOf(target) === entryKey ? rule : null)
         else
-            Session.assignClient(target, client)
+            Rules.assignClient(target, client)
     }
 
     function accept() {
@@ -107,13 +107,13 @@ Page {
 
     function finish() {
         if (entry?.visits && Api.writes === 0)
-            Session.assignBlocks([entry], Session.internalClient)
+            Rules.assignBlocks([entry], Session.internalClient)
         if (!entry?.away)
             return
         const [date, key] = [Session.date, entryKey]
-        Session.answer(key)
+        Entries.answer(key)
         Session.toast("It was a break", done => {
-            Session.takeBack(date, key)
+            Entries.takeBack(date, key)
             done(true)
         })
     }
@@ -154,8 +154,9 @@ Page {
                 text: "",
                 client: ""
             }
-        const before = [...log].reverse().find(other => other.client && Date.parse(other.to) <= Date.parse(main.from))
-        const after = log.find(other => other.client && Date.parse(other.from) >= Date.parse(main.to))
+        const isNear = (from, to) => Date.parse(to) >= Date.parse(from) && Date.parse(to) - Date.parse(from) <= 900000
+        const before = [...log].reverse().find(other => other.client && isNear(other.to, main.from))
+        const after = log.find(other => other.client && isNear(main.to, other.from))
         const sides = [...new Set([before, after].filter(other => other).map(other => Session.label(other.client)))]
         const time = (entry.times?.length > 1 ? "Longest " : "") + Format.timeOf(main.from) + " – " + Format.timeOf(main.to)
         const between = sides.length === 2 ? "between " + sides.join(" and ") : sides.length ? "next to " + sides[0] : ""
@@ -267,7 +268,7 @@ Page {
             }
             KeywordOption {
                 text: "A  " + (root.rule ? (root.width > 520 ? "Always match “" : "Always “") + root.rule.keyword + "”" : "Always, with words you choose")
-                effect: root.rule ? Session.figures(root.rule) : ""
+                effect: root.rule ? Rules.figures(root.rule) : ""
                 checked: root.always
                 onClicked: root.always = true
             }
@@ -287,7 +288,8 @@ Page {
             spacing: 8
             AppButton {
                 visible: root.suggested !== ""
-                text: "Enter  " + root.suggested + "  ·  " + root.scope
+                readonly property int key: Session.quickClients.indexOf(root.suggested) + 1
+                text: "Enter" + (key ? " or " + key : "") + "  " + root.suggested + "  ·  " + root.scope
                 primary: true
                 onClicked: root.pick(root.suggested)
             }
@@ -296,6 +298,7 @@ Page {
                 AppButton {
                     required property string modelData
                     required property int index
+                    visible: modelData !== root.suggested
                     text: (index + 1) + "  " + modelData
                     hint: root.scope
                     onClicked: root.pick(modelData)

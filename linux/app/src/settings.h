@@ -26,7 +26,6 @@ class Settings : public QObject {
     Q_PROPERTY(QString business READ business WRITE setBusiness NOTIFY changed)
     Q_PROPERTY(QVariantMap answered READ answered WRITE setAnswered NOTIFY changed)
     Q_PROPERTY(bool setupDone READ setupDone WRITE setSetupDone NOTIFY changed)
-    Q_PROPERTY(bool groupShort READ groupShort WRITE setGroupShort NOTIFY changed)
     Q_PROPERTY(bool byClient READ byClient WRITE setByClient NOTIFY changed)
     Q_PROPERTY(int askAfterMinutes READ askAfterMinutes WRITE setAskAfterMinutes NOTIFY trackerSettingsChanged)
     Q_PROPERTY(bool desktopColors READ desktopColors WRITE setDesktopColors NOTIFY changed)
@@ -56,7 +55,6 @@ public:
     QString business() const { return m_values.value("business").toString(); }
     QVariantMap answered() const { return m_values.value("answered").toMap(); }
     bool setupDone() const { return m_values.value("setupDone").toBool(); }
-    bool groupShort() const { return m_values.value("groupShort", true).toBool(); }
     bool byClient() const { return m_values.value("byClient", true).toBool(); }
     int askAfterMinutes() const { return number("askAfterMinutes", 0, 0, 60); }
     bool desktopColors() const { return m_values.value("desktopColors").toBool(); }
@@ -85,7 +83,6 @@ public:
     void setBusiness(const QString &value) { set("business", value.trimmed()); }
     void setAnswered(const QVariantMap &value) { set("answered", value); }
     void setSetupDone(bool value) { set("setupDone", value); }
-    void setGroupShort(bool value) { set("groupShort", value); }
     void setByClient(bool value) { set("byClient", value); }
     void setAskAfterMinutes(int value) { set("askAfterMinutes", value); }
     void setDesktopColors(bool value) { set("desktopColors", value); }

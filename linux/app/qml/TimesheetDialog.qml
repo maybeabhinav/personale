@@ -18,7 +18,7 @@ Dialog {
     property var statement: null
     property int asked: 0
     readonly property bool narrow: width < 620
-    readonly property var profile: Session.profileOf(client)
+    readonly property var profile: Billing.profileOf(client)
     readonly property string currency: statement?.currency ?? Settings.currency
     readonly property bool isMixed: rows.some(row => row.currency !== currency)
     readonly property bool hasMoney: isMixed || (statement?.net ?? 0) > 0
@@ -34,20 +34,17 @@ Dialog {
     }
 
     readonly property var invoices: invoicesQuery.data ?? []
-    readonly property string nextNumber: {
-        const last = [...invoices].sort((a, b) => b.id - a.id)[0]?.number ?? Session.today.slice(0, 4) + "-0";
-        return last.replace(/(\d+)(?!.*\d)/, digits => String(Number(digits) + 1).padStart(digits.length, "0"))
-    }
+    readonly property string nextNumber: Billing.nextNumber([...invoices].sort((a, b) => b.id - a.id).map(invoice => invoice.number), issuedOn || Session.today)
     readonly property string number: made?.number ?? (numberField.text.trim() || nextNumber)
     readonly property string issuedOn: issuedField.text.trim() ? Format.readDate(issuedField.text.trim()) : Session.today
-    readonly property string dueOn: dueField.text.trim() ? Format.readDate(dueField.text.trim()) : issuedOn ? Format.addDays(issuedOn, Settings.dueDays) : ""
+    readonly property string dueOn: dueField.text.trim() ? Format.readDate(dueField.text.trim(), issuedOn) : issuedOn ? Format.addDays(issuedOn, Settings.dueDays) : ""
     readonly property bool areDatesWrong: !issuedOn || !dueOn || dueOn < issuedOn
 
     readonly property var billed: statement?.billedId ? Session.billed.find(period => period.id === statement.billedId) : undefined
     readonly property var invoice: billed ? invoices.find(invoice => !invoice.canceled && invoice.billedId === billed.id) : undefined
     readonly property bool isExact: billed?.fromDate === from && billed?.toDate === to && (billed?.project ?? undefined) === project
     readonly property bool isOver: to < Session.today
-    readonly property bool canBill: !!statement && !statement.billedId && isOver && rows.length > 0 && Session.billedPeriods(client, project, from, to).length === 0
+    readonly property bool canBill: !!statement && !statement.billedId && isOver && rows.length > 0 && Billing.billedPeriods(client, project, from, to).length === 0
     readonly property bool canInvoice: canBill || rows.length > 0 && !!billed && isExact && !invoice
     readonly property bool invoicing: wantsInvoice && (canInvoice || !!made)
     readonly property int printedTitles: Settings.windowTitles && !statement?.billedId ? statement?.missing ?? 0 : 0
@@ -91,6 +88,7 @@ Dialog {
         for (const field of [numberField, issuedField, dueField, rateField, taxField])
             field.text = ""
         open()
+        contentItem.forceActiveFocus()
         if (asInvoice)
             startInvoice()
     }
@@ -104,7 +102,7 @@ Dialog {
     /** Runs an action with the statement that the server answers after the last write. Any change before that answer cancels it. */
     function whenReady(action) {
         const request = ++asked
-        Session.whenSaved(() => {
+        Billing.whenSaved(() => {
             if (request === asked)
                 Api.ask("GET", sheet.path, undefined, (ok, answer) => {
                     if (!ok || request !== asked)
@@ -155,7 +153,7 @@ Dialog {
         edited = Object.assign({}, edited, {
             [row.date + row.project]: wanted
         })
-        Session.describeDay(client, row, wanted, ok => {
+        Billing.describeDay(client, row, wanted, ok => {
             if (!ok)
                 cancel()
         })
@@ -171,9 +169,9 @@ Dialog {
             return
         creating = true
         problem = ""
-        Session.createInvoice({
+        Billing.createInvoice({
             number: number,
-            bill: Session.billOf(client, project, from, to, statement.rounding, currency, otherRate),
+            bill: Billing.billOf(client, project, from, to, statement.rounding, currency, otherRate),
             issuedOn: issuedOn,
             dueOn: dueOn,
             net: statement.net,
@@ -188,7 +186,7 @@ Dialog {
                 return
             }
             made = invoice
-            Session.saveInvoicePage(invoice, path => saved = path)
+            Billing.saveInvoicePage(invoice, path => saved = path)
         })
     }
 
@@ -202,7 +200,7 @@ Dialog {
         id: sheet
         snapshot: false
         live: false
-        path: !root.visible ? "" : Session.statementPath(root.client, root.project, root.from, root.to, Object.assign({}, root.otherRate === undefined ? {} : {
+        path: !root.visible ? "" : Billing.statementPath(root.client, root.project, root.from, root.to, Object.assign({}, root.otherRate === undefined ? {} : {
             rate: root.otherRate
         }, root.typedTax === null || root.isTaxWrong ? {} : {
             taxPercent: root.typedTax
@@ -400,7 +398,7 @@ Dialog {
                 id: rateField
                 Layout.fillWidth: true
                 enabled: !root.statement?.billedId
-                placeholderText: !root.statement ? "" : root.statement.uniformRate ? root.statement.rate.toFixed(2) : "By project"
+                placeholderText: !root.statement ? "" : root.statement.uniformRate ? Format.decimal(root.statement.rate) : "By project"
                 Accessible.name: "Hourly rate"
             }
         }
@@ -409,7 +407,7 @@ Dialog {
             Field {
                 id: taxField
                 Layout.fillWidth: true
-                placeholderText: Settings.taxPercent
+                placeholderText: Format.typed(Settings.taxPercent)
                 Accessible.name: "Tax percent"
             }
         }
@@ -505,7 +503,7 @@ Dialog {
                 text: "Reopen"
                 hint: "Makes this time open again, so you can change it"
                 implicitHeight: 28
-                onClicked: Session.reopen(root.billed)
+                onClicked: Billing.reopen(root.billed)
             }
         }
         GridLayout {
@@ -585,7 +583,7 @@ Dialog {
                 enabled: Api.online && !root.isRateWrong && !root.creating
                 onClicked: root.whenReady(() => {
                     if (root.canBill)
-                        Session.bill(root.client, root.project, root.from, root.to, root.period, root.currency, root.otherRate)
+                        Billing.bill(root.client, root.project, root.from, root.to, root.period, root.currency, root.otherRate)
                 })
             }
             AppButton {

@@ -19,13 +19,13 @@ Card {
 
     function loadFigures() {
         for (let at = 0; at < names.length; at += 10)
-            Session.preview(names.slice(at, at + 10).map(name => ({
+            Rules.preview(names.slice(at, at + 10).map(name => ({
                         client: name,
                         keyword: name
                     })), null, answers => {
                 const found = Object.assign({}, figures)
                 for (const answer of answers)
-                    found[answer.keyword] = Session.figures(answer)
+                    found[answer.keyword] = Rules.figures(answer)
                 figures = found
             })
     }
@@ -85,7 +85,8 @@ Card {
     Query {
         id: browsers
         snapshot: false
-        path: "/api/events/browsers"
+        live: false
+        path: root.visible ? "/api/events/browsers" : ""
     }
 
     Repeater {
@@ -147,7 +148,7 @@ Card {
                 text: root.names.length > 1 ? "Add " + root.names.length + " clients" : "Add client"
                 primary: true
                 enabled: root.canAdd
-                onClicked: Session.addClients(root.names)
+                onClicked: Rules.addClients(root.names)
             }
         }
         Label {

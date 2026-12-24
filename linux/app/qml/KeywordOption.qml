@@ -6,7 +6,7 @@ T.AbstractButton {
     id: option
     property string effect
     Layout.fillWidth: true
-    implicitHeight: Math.max(32, effectLabel.implicitHeight + 14)
+    implicitHeight: Math.max(32, implicitContentHeight)
     focusPolicy: Qt.TabFocus
     HoverHandler {
         cursorShape: Qt.PointingHandCursor
@@ -21,6 +21,8 @@ T.AbstractButton {
     contentItem: RowLayout {
         spacing: 10
         Rectangle {
+            Layout.alignment: Qt.AlignTop
+            Layout.topMargin: 9
             Layout.leftMargin: 8
             implicitWidth: 14
             implicitHeight: 14
@@ -29,18 +31,30 @@ T.AbstractButton {
             border.width: option.checked ? 4 : 1
             border.color: option.checked ? Theme.primaryText : Theme.strongBorder
         }
-        Label {
+        GridLayout {
+            id: texts
+            readonly property bool isStacked: words.implicitWidth + effectLabel.implicitWidth + 60 > option.width
             Layout.fillWidth: true
-            text: option.text
-        }
-        Label {
-            id: effectLabel
             Layout.rightMargin: 8
-            horizontalAlignment: Text.AlignRight
-            wrapMode: Text.WordWrap
-            Layout.maximumWidth: option.width * 0.6
-            text: option.effect
-            color: Theme.muted
+            Layout.topMargin: 7
+            Layout.bottomMargin: 7
+            columns: isStacked ? 1 : 2
+            columnSpacing: 10
+            rowSpacing: 2
+            Label {
+                id: words
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                text: option.text
+            }
+            Label {
+                id: effectLabel
+                visible: text !== ""
+                Layout.fillWidth: texts.isStacked
+                wrapMode: Text.WordWrap
+                text: option.effect
+                color: Theme.muted
+            }
         }
     }
 }

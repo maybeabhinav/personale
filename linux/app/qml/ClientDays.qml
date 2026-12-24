@@ -153,7 +153,7 @@ Card {
             font.pixelSize: Theme.small
         }
         Label {
-            text: root.byMonth ? Qt.formatDate(Format.parse(root.to), "MMM") : Format.shortDate(root.to)
+            text: root.byMonth ? Qt.formatDate(Format.parse(root.to), "MMM") : root.to === Session.today ? "Today" : Format.shortDate(root.to)
             color: Theme.muted
             font.pixelSize: Theme.small
         }
