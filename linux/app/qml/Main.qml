@@ -10,6 +10,7 @@ T.ApplicationWindow {
     readonly property var pages: ["today", "activity", "clients", "billing", "focus", "insights", "settings", "categories", "review"]
     readonly property bool typing: activeFocusItem instanceof TextInput || activeFocusItem instanceof TextEdit || hasPopup
     readonly property bool hasPopup: [chooser, assignDialog, breakDialog, excludeDialog, timesheet, profile, shortcuts, menu].some(popup => popup.visible)
+    property bool quitting: false
     readonly property T.Control control: activeFocusItem as T.Control
     readonly property var focused: control?.visualFocus ? control : null
     readonly property Loader stage: stages.count ? stages.itemAt(pages.indexOf(page)) : null
@@ -408,6 +409,8 @@ T.ApplicationWindow {
     onFocusedChanged: if (focused && view?.holds?.(focused))
         view.reveal(focused)
     onClosing: close => {
+        if (quitting)
+            return
         close.accepted = false
         sidebar.forceActiveFocus()
         if (!FocusTimer.active) {
@@ -432,11 +435,16 @@ T.ApplicationWindow {
             Desktop.notify("Focus continues", "Personale closes when the session ends.")
     }
 
+    function quit() {
+        quitting = true
+        Qt.quit()
+    }
+
     function leave() {
         sidebar.forceActiveFocus()
         leaving = true
         if (Api.writes === 0)
-            Qt.quit()
+            quit()
         else
             hide()
     }
@@ -445,7 +453,7 @@ T.ApplicationWindow {
         id: patience
         interval: 3000
         running: win.leaving
-        onTriggered: Qt.quit()
+        onTriggered: win.quit()
     }
 
     Connections {
@@ -588,7 +596,7 @@ T.ApplicationWindow {
         }
         function onWritesChanged() {
             if (win.leaving && Api.writes === 0)
-                Qt.quit()
+                win.quit()
             else if (win.leaving)
                 patience.restart()
         }

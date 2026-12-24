@@ -53,6 +53,11 @@ qt_add_executable(personale-app-tests
 target_link_libraries(personale-app-tests PRIVATE personale_core personale_coreplugin Qt6::Test)
 add_test(NAME personale-app-tests COMMAND personale-app-tests)
 set_tests_properties(personale-app-tests PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)
+foreach(key Q W)
+    add_test(NAME closes-with-ctrl-${key} COMMAND personale-app)
+    set_tests_properties(closes-with-ctrl-${key} PROPERTIES TIMEOUT 10 ENVIRONMENT
+        "QT_QPA_PLATFORM=offscreen;DBUS_SESSION_BUS_ADDRESS=disabled:;PERSONALE_BASE_URL=http://127.0.0.1:9;OMARCHY_LOOK_SCREENSHOT=/dev/null;OMARCHY_LOOK_KEYS=Ctrl+${key};OMARCHY_LOOK_DELAY_MS=60000")
+endforeach()
 
 include(GNUInstallDirs)
 install(TARGETS personale-app RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
