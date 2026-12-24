@@ -165,13 +165,14 @@ Page {
     }
 
     Loader {
+        id: setup
         readonly property bool isOpen: root.isToday && Session.clientsReady && !Settings.setupDone
-        readonly property bool isNeeded: isOpen && (Session.hasNoRules || root.total === 0 && Session.recordedSeconds === 0)
+        readonly property bool isNeeded: isOpen && (Session.hasNoRules || Settings.setupStarted || root.total === 0 && Session.recordedSeconds === 0)
         property bool isUsed: false
         onIsNeededChanged: if (isNeeded)
             isUsed = true
         active: isUsed
-        visible: isOpen && !!item && !(item as SetupCard).isDone
+        visible: isOpen && !!item
         Layout.fillWidth: true
         sourceComponent: SetupCard {
             hasTime: root.total > 0 || Session.recordedSeconds > 0
@@ -180,7 +181,7 @@ Page {
     }
 
     Card {
-        visible: root.isEmpty && !(root.isToday && Session.hasNoRules)
+        visible: root.isEmpty && !(setup.visible && Session.hasNoRules)
         Layout.fillWidth: true
         EmptyState {
             minimumHeight: 240

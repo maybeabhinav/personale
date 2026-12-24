@@ -157,18 +157,17 @@ T.ApplicationWindow {
     }
 
     function reviewOpenDays() {
-        Api.ask("GET", Session.recentDaysPath(), undefined, (ok, days) => {
-            if (!ok)
-                return
-            const open = Session.openDays(days)
-            const next = open.find(day => day.date < Session.today) ?? open[0]
-            if (!next) {
-                toast.show("All time of the last 14 days is assigned")
-                return
-            }
-            Session.date = next.date
-            Session.show("review")
-        })
+        const ask = (path, then) => Api.ask("GET", Session.recentPath(path), undefined, (ok, rows) => ok && then(rows))
+        ask("/api/clients/days", days => ask("/api/clients/no-input", untouched => {
+                const open = Session.openDays(days, untouched)
+                const next = open.find(day => day.date < Session.today) ?? open[0]
+                if (!next) {
+                    toast.show("All time of the last 14 days is assigned")
+                    return
+                }
+                Session.date = next.date
+                Session.show("review")
+            }))
     }
 
     function chooseClient(item) {
@@ -473,6 +472,9 @@ T.ApplicationWindow {
         function onProblemFound(message) {
             toast.show(message, undefined, true)
         }
+        function onOffered(undo, offer) {
+            toast.suggest(undo, offer)
+        }
         function onTakenOff(undo) {
             toast.drop(undo)
         }
@@ -678,8 +680,8 @@ T.ApplicationWindow {
             required property int index
             Shortcut {
                 sequence: String(index + 1)
-                enabled: !win.typing && win.hasChoice && index < Math.max(Session.quickClients.length, win.view.bar.choices.length)
-                onActivated: win.onBar(() => win.view.bar.press(index))
+                enabled: !win.typing && (win.hasChoice ? index < Math.max(Session.quickClients.length, win.view.bar.choices.length) : win.page === "clients" && index < Session.quickClients.length)
+                onActivated: win.hasChoice ? win.onBar(() => win.view.bar.press(index)) : win.view.openClient(Session.quickClients[index])
             }
         }
     }
@@ -764,6 +766,16 @@ T.ApplicationWindow {
         sequence: "S"
         enabled: !win.typing && !!win.view?.skip
         onActivated: win.view.skip()
+    }
+    Shortcut {
+        sequence: "P"
+        enabled: !win.typing && !!win.view?.hasParts
+        onActivated: win.view.toggleParts()
+    }
+    Shortcut {
+        sequence: "Ctrl+A"
+        enabled: !win.typing && !!toast.offer
+        onActivated: toast.answer(toast.offer.accept)
     }
     Shortcut {
         sequence: "T"

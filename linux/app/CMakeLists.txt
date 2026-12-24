@@ -37,7 +37,6 @@ qt_add_qml_module(personale_core
 set_target_properties(personale_core PROPERTIES UNITY_BUILD ON UNITY_BUILD_BATCH_SIZE 12)
 target_include_directories(personale_core PUBLIC src)
 target_compile_options(personale_core PRIVATE -Wall -Wextra)
-target_compile_definitions(personale_core PRIVATE EXTENSION_FOLDER="${CMAKE_CURRENT_SOURCE_DIR}/../../extension")
 target_link_libraries(personale_core PUBLIC
   Qt6::Core Qt6::Gui Qt6::Network Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::DBus Qt6::Svg)
 

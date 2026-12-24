@@ -25,6 +25,117 @@ private slots:
         serverChanged();
     }
 
+    /** The server offers a rule after the third day by hand. It is never asked by an undo or by a key that gave nothing. */
+    void aRuleIsOfferedAfterTheThirdDayByHand() {
+        const QJsonObject rule{{"client", "Globex"}, {"project", QJsonValue()}, {"keyword", "Studio Northwind"}, {"app", QJsonValue()}, {"scope", QJsonValue()}};
+        const auto give = [this] {
+            openReview();
+            press(Qt::Key_1);
+            QTRY_COMPARE(m_server.offersAsked.size(), 1);
+            QTest::qWait(60);
+        };
+        const auto takeBack = [this] {
+            press(Qt::Key_Z, Qt::ControlModifier);
+            QTRY_COMPARE(evaluate("Api.writes").toInt(), 0);
+            QTest::qWait(60);
+            QCOMPARE(m_server.offersAsked.size(), 1);
+            m_server.offersAsked.clear();
+            m_server.writes.clear();
+        };
+        m_server.offersAsked.clear();
+        give();
+        QCOMPARE(m_server.offersAsked[0]["blocks"][0]["client"].toString(), "Globex");
+        QCOMPARE(m_server.offersAsked[0]["blocks"].toArray().size(), 2);
+        QVERIFY(evaluate("toast.offer === null").toBool());
+        takeBack();
+
+        m_server.offer = {{"days", 3}, {"seconds", 5400}, {"why", "title Studio Northwind"}, {"rule", rule}};
+        give();
+        QTRY_COMPARE(evaluate("toast.offer?.text ?? ''").toString(), "Third day for Globex: title Studio Northwind");
+        QVERIFY(evaluate("toast.message").toString().endsWith("counts for Globex"));
+        QCOMPARE(m_server.writes.size(), 1);
+        press(Qt::Key_A, Qt::ControlModifier);
+        QTRY_VERIFY(evaluate("assignDialog.get().opened && Object.keys(assignDialog.get().preview).length > 0").toBool());
+        QVERIFY(evaluate("toast.offer === null && !assignDialog.get().once").toBool());
+        QCOMPARE(evaluate("[assignDialog.get().keyword, assignDialog.get().clientName(), assignDialog.get().effect(assignDialog.get().choice)].join()").toString(), "Studio Northwind,Globex,2h 30m on 31 days");
+        QCOMPARE(m_server.writes.size(), 1);
+        evaluate("assignDialog.get().close()");
+        QTRY_VERIFY(!evaluate("assignDialog.visible").toBool());
+        takeBack();
+
+        give();
+        QTRY_VERIFY(evaluate("!!toast.offer").toBool());
+        evaluate("toast.answer(toast.offer.refuse)");
+        QTRY_COMPARE(m_server.writes.size(), 2);
+        QCOMPARE(m_server.writes[1].path, "/api/clients/rules/offer/refused");
+        QVERIFY(bodyOf(m_server.writes[1])["refused"].toBool() && bodyOf(m_server.writes[1])["keyword"] == rule["keyword"]);
+        press(Qt::Key_Z, Qt::ControlModifier);
+        QTRY_COMPARE(m_server.writes.size(), 3);
+        QVERIFY(!bodyOf(m_server.writes[2])["refused"].toBool(true));
+        QTRY_COMPARE(evaluate("Api.writes").toInt(), 0);
+        takeBack();
+        m_server.offer = {};
+    }
+
+    void aTypedTextShowsTheRuleThatWins() {
+        m_server.ruleTest = {{"as", "folder"}, {"client", "Globex"}, {"project", QJsonValue()}, {"reason", QJsonObject{{"kind", "rule"}, {"keyword", "globex"}, {"ruleId", 1}}}, {"why", "It is the longest match."}, {"choices", QJsonArray()},
+            {"others", QJsonArray{QJsonObject{{"client", "Acme"}, {"project", QJsonValue()}, {"keyword", "api"}, {"ruleId", 3}}}}};
+        m_server.rules[0] = QJsonObject{{"id", 1}, {"client", "Globex"}, {"keyword", "globex"}, {"seconds", 0}, {"lastMatch", QJsonValue()}, {"stale", true}};
+        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "rules"));
+        evaluate("Api.changed()");
+        QTRY_VERIFY(!shownTexts().filter("No match in 90 days").isEmpty());
+        fillIn("view", "Test a title, folder or address", "~/globex");
+        QTRY_VERIFY(shownTexts().contains(QString::fromUtf8("It is the longest match. Also matches: “api” for Acme.")));
+        QVERIFY(shownTexts().contains("Read as a folder") && shownTexts().contains("Edit rule"));
+        QCOMPARE(m_server.ruleTexts, QStringList("~/globex"));
+        press(Qt::Key_A, Qt::ControlModifier);
+        press(Qt::Key_Backspace);
+        QTRY_VERIFY(!shownTexts().contains("Read as a folder"));
+        QCOMPARE(m_server.ruleTexts.size(), 1);
+        m_server.rules[0] = QJsonObject{{"id", 1}, {"client", "Globex"}, {"keyword", "globex"}};
+        serverChanged();
+    }
+
+    void aNumberOpensAClientWhenNoRowIsChosen() {
+        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "clients"));
+        QTRY_VERIFY(evaluate("list?.rows?.length > 0 && !item").toBool());
+        press(Qt::Key_1);
+        QCOMPARE(evaluate("list.client").toString(), "Globex");
+        press(Qt::Key_2);
+        QCOMPARE(evaluate("list.client").toString(), "Globex");
+        press(Qt::Key_Escape);
+        QTRY_COMPARE(evaluate("list.client + list.rows[0].detail.slice(0, 7)").toString(), "Q3 plan");
+        press(Qt::Key_J);
+        press(Qt::Key_1);
+        QTRY_VERIFY(evaluate("assignDialog.visible").toBool());
+        QCOMPARE(evaluate("list.client").toString(), "");
+        evaluate("assignDialog.get().close(); list.leave()");
+        QTRY_VERIFY(!evaluate("assignDialog.visible").toBool());
+    }
+
+    void theRuleOfALogRowIsDeletedAndComesBack() {
+        m_server.rules[0] = QJsonObject{{"id", 1}, {"client", "Globex"}, {"project", "API"}, {"keyword", "globex"}, {"app", "foot"}};
+        m_server.addedTime = {QJsonObject{{"time", "10:00:00"}, {"from", "2026-01-05T10:00:00Z"}, {"to", "2026-01-05T10:10:00Z"}, {"assigned", false}, {"away", false}, {"app", "foot"}, {"bundleId", "foot"}, {"domain", QJsonValue()},
+            {"detail", "globex api"}, {"category", "Code"}, {"client", "Globex"}, {"seconds", 600}, {"reason", QJsonObject{{"kind", "rule"}, {"keyword", "globex"}, {"ruleId", 1}}}}};
+        openLog();
+        evaluate("Api.changed()");
+        QTRY_VERIFY(evaluate("view.log.some(row => row.detail === 'globex api')").toBool());
+        selectInLog("row.detail === 'globex api'");
+        QVERIFY(rowMenu().contains(QString::fromUtf8("Edit rule “globex”")));
+        pressInRowMenu("Delete rule “globex”");
+        QTRY_COMPARE(m_server.writes.size(), 1);
+        QCOMPARE(m_server.writes[0].method + m_server.writes[0].path, "DELETE/api/clients/rules/1");
+        QTRY_VERIFY(evaluate("toast.message").toString().startsWith("Deleted"));
+        press(Qt::Key_Z, Qt::ControlModifier);
+        QTRY_COMPARE(m_server.writes.size(), 2);
+        const QJsonValue back = QJsonDocument::fromJson(m_server.writes[1].body)[0];
+        QCOMPARE(back["keyword"].toString() + "/" + back["client"].toString() + "/" + back["project"].toString() + "/" + back["app"].toString(), "globex/Globex/API/foot");
+        m_server.addedTime = {};
+        m_server.rules = {QJsonObject{{"id", 1}, {"client", "Globex"}, {"keyword", "globex"}}};
+        evaluate("list.leave(); toast.history = []; Session.date = Session.today; Api.changed()");
+        QTest::qWait(60);
+    }
+
     void aRuleWithoutFiguresOpensTheDialog() {
         openReview();
         evaluate("view.bar.always = true; view.bar.rule = null");

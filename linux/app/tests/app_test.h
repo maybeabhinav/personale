@@ -99,6 +99,13 @@ public:
     QJsonArray places;
     /** A time without input, as the server lists it, and whose answer it keeps. */
     QJsonObject untouched;
+    /** The rule that the server offers after a change by hand, and what it was asked and told about it. */
+    QJsonObject offer;
+    QList<QJsonObject> offersAsked;
+    QJsonArray browsers;
+    QJsonArray names;
+    QJsonObject ruleTest;
+    QStringList ruleTexts;
     /** Fields that the preview of a rule for a project has besides its figures. */
     QJsonObject projectFigures;
 
@@ -235,6 +242,10 @@ private:
             }
             return QJsonDocument(QJsonObject{{"enabled", protectsBilled}}).toJson();
         }
+        if (path == "/api/clients/rules/offer") {
+            offersAsked << QJsonDocument::fromJson(request.body).object();
+            return offer.isEmpty() ? QByteArray("null") : QJsonDocument(offer).toJson();
+        }
         if (request.method != "GET" && path != "/api/clients/rules/preview" && path != "/api/clients/statement" && path != "/api/clients/blocks/preview")
             writes << request;
         if (request.method != "GET" && !refusedPath.isEmpty() && request.path.startsWith(refusedPath))
@@ -243,6 +254,25 @@ private:
             const QJsonObject note = QJsonDocument::fromJson(request.body).object();
             notes[note["date"].toString()] = note["note"].toString().isEmpty() ? QJsonValue() : note["note"];
         }
+        if (path == "/api/clients/rules/use") {
+            QJsonArray used;
+            for (const QJsonValue &rule : std::as_const(rules)) {
+                QJsonObject row = rule.toObject();
+                for (const auto &[key, value] : std::initializer_list<std::pair<QString, QJsonValue>>{{"seconds", 5400}, {"lastMatch", "2026-01-04"}, {"stale", false}})
+                    if (!row.contains(key))
+                        row[key] = value;
+                used << row;
+            }
+            return QJsonDocument(used).toJson();
+        }
+        if (path == "/api/clients/rules/test") {
+            ruleTexts << QUrlQuery(QUrl(request.path)).queryItemValue("text", QUrl::FullyDecoded);
+            return QJsonDocument(ruleTest).toJson();
+        }
+        if (path == "/api/clients/names/suggestions")
+            return QJsonDocument(names).toJson();
+        if (path == "/api/events/browsers")
+            return QJsonDocument(browsers).toJson();
         if (path == "/api/clients/rules") {
             if (request.method == "POST") {
                 QJsonObject rule = QJsonDocument::fromJson(request.body).array().first().toObject();

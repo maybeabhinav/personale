@@ -130,6 +130,10 @@ Card {
                         size: Theme.smallIcon
                         color: Theme.success
                     }
+                    KeyCap {
+                        readonly property int key: entry.modelData.isPart ? 0 : Session.quickClients.indexOf(entry.modelData.client) + 1
+                        text: key || ""
+                    }
                     Label {
                         Layout.fillWidth: true
                         textFormat: Text.StyledText

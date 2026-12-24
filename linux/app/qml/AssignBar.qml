@@ -13,6 +13,8 @@ Item {
     property string nearby
     /** One item at a time, with its rules in view from the start. */
     property bool isReview: false
+    /** The row is one part of an item, so only its time can be given. */
+    property bool isPart: false
 
     readonly property bool isShown: isMany || !!entry
     readonly property bool isMany: (marks?.items.length ?? 0) > 0
@@ -36,7 +38,7 @@ Item {
     /** Why the server would refuse a rule that this row could have. */
     property string refusal
     property int asked: 0
-    readonly property string scope: !item ? "" : always ? "always" + (rule ? ", " + Rules.figures(rule) + "," : "") : Format.duration(item.seconds) + " " + Session.dayName()
+    readonly property string scope: !item ? "" : always ? "always" + (rule ? ", " + Rules.figures(rule) + "," : "") : isPart ? Entries.timesOf(item) + " (" + Format.duration(item.seconds) + ")" : Format.duration(item.seconds) + " " + Session.dayName()
     readonly property string text: {
         if (isMany)
             return marks.items.length + " selected  ·  " + Format.duration(marks.seconds)
@@ -63,11 +65,12 @@ Item {
     implicitWidth: content.implicitWidth
 
     onItemKeyChanged: {
-        always = !!Given.failureOf(item)?.isRule
+        always = !isPart && !!Given.failureOf(item)?.isRule
         loadRules()
     }
     onAlwaysChanged: if (always && rules.length === 0)
         loadRules()
+    onIsPartChanged: loadRules()
     onVisibleChanged: if (visible)
         loadRules()
     Connections {
@@ -79,7 +82,7 @@ Item {
     }
 
     function loadRules() {
-        const choices = item && isTimed && (isReview || always) ? Rules.narrowChoices(item) : []
+        const choices = item && Rules.isTimed(item) && !isPart && (isReview || always) ? Rules.narrowChoices(item) : []
         refusal = ""
         const request = ++asked
         rule = null
@@ -164,7 +167,7 @@ Item {
     }
 
     function toggleScope() {
-        if (!item || Rules.refuseBilled(item))
+        if (!item || isPart || Rules.refuseBilled(item))
             return
         if (!isTimed) {
             Session.assignRequested(Object.assign({}, item, {
@@ -213,7 +216,7 @@ Item {
                 font.pixelSize: root.isReview ? Theme.body : Theme.small
             }
             ColumnLayout {
-                visible: root.isTimed && root.isOpen && (root.isReview || root.always)
+                visible: root.isTimed && root.isOpen && !root.isPart && (root.isReview || root.always)
                 Layout.fillWidth: true
                 spacing: 0
                 KeywordOption {

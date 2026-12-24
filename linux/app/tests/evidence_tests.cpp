@@ -376,6 +376,44 @@ private slots:
         }
     }
 
+    /** The log knows the time of the action before the report does. The review waits and shows no other item. */
+    void theReviewStaysAtAPointThatBecomesTime() {
+        m_server.addedTime = {row("12:00", "12:00", "website / Reply", 0, {{"point", true}, {"threadId", "thread-9"}})};
+        openReview();
+        evaluate("Session.date = '2026-01-05'; Api.changed()");
+        QTRY_VERIFY(evaluate("view.queue.some(entry => entry.point) && view.isConfirmed").toBool());
+        evaluate("view.moveOn(); view.shown = 'point2026-01-05T12:00:00Z'");
+        const QJsonObject item = row("12:00", "12:09", "website / Reply", 540, {{"threadId", "thread-9"}});
+        m_server.addedTime = {item};
+        m_server.newItem = QJsonDocument(item).toJson(QJsonDocument::Compact) + ",";
+        m_server.heldPath = evaluate("Session.range('/api/clients/report', Session.date, Session.date, { unmatchedLimit: 100 })").toString();
+        evaluate("Api.changed()");
+        QTRY_COMPARE(m_server.held.size(), 1);
+        QTRY_COMPARE(evaluate("view.bar.dayWork.points.length").toInt(), 0);
+        QTest::qWait(60);
+        QCOMPARE(evaluate("view.entry?.detail ?? ''").toString(), "website / Reply");
+        m_server.heldPath.clear();
+        m_server.release();
+        QTRY_COMPARE(evaluate("view.entry.times?.length ?? 0").toInt(), 1);
+        QCOMPARE(evaluate("view.entry.detail").toString(), "website / Reply");
+    }
+
+    void aDayWithOnlyAQuestionAboutInputIsReviewedToo() {
+        const QString day = evaluate("Format.addDays(Session.today, -3)").toString();
+        m_server.isAssigned = true;
+        m_server.untouched = {{"id", 5}, {"date", day}, {"from", day + "T10:05:00Z"}, {"to", day + "T10:45:00Z"}, {"seconds", 2400}, {"answer", QJsonValue()}, {"review", true}, {"app", "zoom"}, {"detail", "globex call"}, {"client", "Globex"}, {"project", QJsonValue()}};
+        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "today"));
+        evaluate("reviewOpenDays()");
+        QTRY_COMPARE(evaluate("page + ' ' + Session.date").toString(), "review " + day);
+        evaluate("Session.date = Session.today; Api.changed()");
+        QTRY_VERIFY(evaluate("view.queue.length > 0").toBool());
+        while (!evaluate("view.isDone").toBool())
+            press(Qt::Key_S);
+        QTRY_VERIFY(evaluate("view.nextText").toString().endsWith(", 40m without input"));
+        m_server.isAssigned = false;
+        evaluate("view.passed = []");
+    }
+
     void aRangeKeepsTheTimeOfOthersApart() {
         const QJsonObject range{{"heading", "07:00 – 08:00"}, {"app", ""}, {"detail", ""}, {"from", "2026-01-05T07:00:00Z"}, {"to", "2026-01-05T08:00:00Z"}, {"once", true}, {"newClient", "Globex"}};
         const QJsonArray apart{QJsonObject{{"client", "Globex"}, {"from", "2026-01-05T07:00:00Z"}, {"project", QJsonValue()}, {"to", "2026-01-05T07:40:00Z"}}};
@@ -415,12 +453,25 @@ private slots:
         m_server.rangePreview = free;
     }
 
-    void theMissingExtensionHasOneStep() {
+    void theExtensionIsLoadedFromItsFolder() {
         QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "settings"));
         evaluate("view.section = 'System'");
-        QTRY_VERIFY(shownTexts().contains("Browser extension not connected"));
-        const QString help = evaluate("Apps.extensionStep().help").toString();
-        QVERIFY(shownTexts().contains(help) && help.contains("/extension"));
+        QTRY_VERIFY(shownTexts().contains("Browser extension not connected") && shownTexts().contains("How to"));
+        const QString folder = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/personale/extension";
+        QVERIFY(folder.startsWith(m_config.path()) && QDir().mkpath(folder + "/dist"));
+        QVERIFY(QFile(folder + "/dist/background.js").open(QIODevice::WriteOnly) && QFile::copy(m_config.filePath("xdg-open"), m_config.filePath("brave")));
+        evaluate("Session.tick()");
+        QTRY_VERIFY(shownTexts().contains("Open extensions page") && shownTexts().contains("Copy folder"));
+        evaluate("Apps.extensionStep().actions[1].run()");
+        QCOMPARE(QGuiApplication::clipboard()->text(), folder);
+        takeCommands();
+        evaluate("Apps.extensionStep().actions[0].run()");
+        if (evaluate("chooser.visible").toBool())
+            choose("Brave");
+        QTRY_VERIFY(takeCommands().contains("brave "));
+        QCOMPARE(QGuiApplication::clipboard()->text(), "chrome://extensions");
+        QVERIFY(QDir(folder).removeRecursively() && QFile::remove(m_config.filePath("brave")));
+        evaluate("Session.tick()");
     }
 };
 

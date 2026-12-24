@@ -160,8 +160,41 @@ class RealServerTest(unittest.TestCase):
     def test_a_rule_edit(self):
         self.undo("clients", "/ Tab Tab Tab Return x F5 F5 Return")
 
+    def test_the_rule_of_a_log_row_is_deleted_and_comes_back(self):
+        delete = "/ c o n t r a c t Return M " + "Down " * 4 + "Return"
+        self.undo("activity", delete)
+        self.check("activity", delete + " F5", lambda before, after: "Globex" not in after[0] and after[2] == [("Acme", "acme", "")])
+
+    def test_the_parts_of_an_item_have_one_undo(self):
+        self.in_t3_code(30, "website / Fix cart", "thread-1", length=9)
+        self.in_t3_code(45, "website / Fix cart", "thread-1", length=7)
+        self.undo("review", "P 1 2")
+        self.check("review", "P 1 2 F5", lambda before, after: after[0]["Acme"] == before[0]["Acme"] + 540 and after[0]["Globex"] == before[0]["Globex"] + 420 and after[2] == before[2])
+
+    def test_a_rule_is_offered_on_the_third_day_until_it_is_refused(self):
+        def work(day):
+            stamp = lambda at: (datetime.datetime.combine(day, datetime.time(0, at)).astimezone(datetime.timezone.utc)).strftime("%Y-%m-%dT%H:%M:%SZ")
+            self.request("POST", "/api/events", {"appName": "foot", "bundleId": "foot", "windowTitle": "zsh", "enrichedContext": "website: ~/website", "timestamp": stamp(30)})
+            self.request("POST", "/api/events/close", {"timestamp": stamp(50)})
+            return [{"from": stamp(30), "to": stamp(50), "client": "Acme"}]
+
+        for back in (1, 2):
+            self.request("PUT", "/api/clients/blocks", work(TODAY - datetime.timedelta(days=back)))
+        blocks = work(TODAY)
+        rules = lambda: [(rule["client"], rule["keyword"], rule["scope"]) for rule in self.get("/api/clients/rules") if rule.get("scope")]
+        self.press("review", "1 F5 F5 Ctrl+A F5 Return F5")
+        self.assertEqual(rules(), [("Acme", "website", "project")])
+        saved = next(rule["id"] for rule in self.get("/api/clients/rules") if rule.get("scope"))
+        self.request("DELETE", f"/api/clients/rules/{saved}", None)
+        refusal = {"client": "Acme", "keyword": "website", "scope": "project", "refused": True}
+        self.request("PUT", "/api/clients/rules/offer/refused", refusal)
+        self.addCleanup(self.request, "PUT", "/api/clients/rules/offer/refused", refusal | {"refused": False})
+        self.request("PUT", "/api/clients/blocks", [block | {"client": None} for block in blocks])
+        self.press("review", "1 F5 F5 Ctrl+A F5 Return F5")
+        self.assertEqual(rules(), [])
+
     def test_a_client_name(self):
-        self.undo("clients", "/ Tab Tab Return n e w Return")
+        self.undo("clients", "1 " + "Tab " * 9 + "Return n e w Return")
 
     def test_not_client_work(self):
         self.undo("today", "J 0")
@@ -189,7 +222,7 @@ class RealServerTest(unittest.TestCase):
 
     def test_excluded_time_counts_nowhere_until_it_is_restored(self):
         total = lambda: self.get(f"/api/clients/report?from={TODAY}&to={TODAY}")["totalSeconds"]
-        exclude = "/ c o n t r a c t Return M " + "Down " * 3 + "Return F5 p r i v a t e Return"
+        exclude = "/ c o n t r a c t Return M " + "Down " * 5 + "Return F5 p r i v a t e Return"
         restore = "/ e x c l u d e d Return Return"
         before, recorded = self.state(), total()
         self.undo("activity", exclude)

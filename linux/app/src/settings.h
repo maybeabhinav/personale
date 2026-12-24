@@ -32,6 +32,7 @@ class Settings : public QObject {
     Q_PROPERTY(bool focusHintSeen READ focusHintSeen WRITE setFocusHintSeen NOTIFY changed)
     Q_PROPERTY(int workSeen READ workSeen WRITE setWorkSeen NOTIFY changed)
     Q_PROPERTY(bool setupDone READ setupDone WRITE setSetupDone NOTIFY changed)
+    Q_PROPERTY(bool setupStarted READ setupStarted WRITE setSetupStarted NOTIFY changed)
     Q_PROPERTY(bool byClient READ byClient WRITE setByClient NOTIFY changed)
     Q_PROPERTY(int askAfterMinutes READ askAfterMinutes WRITE setAskAfterMinutes NOTIFY trackerSettingsChanged)
     Q_PROPERTY(QString appearance READ appearance WRITE setAppearance NOTIFY changed)
@@ -66,6 +67,8 @@ public:
     bool focusHintSeen() const { return m_values.value("focusHintSeen").toBool(); }
     int workSeen() const { return m_values.value("workSeen").toInt(); }
     bool setupDone() const { return m_values.value("setupDone").toBool(); }
+    /** The first client is there, so the setup goes on after a restart. */
+    bool setupStarted() const { return m_values.value("setupStarted").toBool(); }
     bool byClient() const { return m_values.value("byClient", true).toBool(); }
     int askAfterMinutes() const { return number("askAfterMinutes", 0, 0, 60); }
     /** "dark", "light" or "desktop". A new installation follows the desktop. An older file has only the switch for desktop colors. */
@@ -100,6 +103,7 @@ public:
     void setFocusHintSeen(bool value) { set("focusHintSeen", value); }
     void setWorkSeen(int value) { set("workSeen", value); }
     void setSetupDone(bool value) { set("setupDone", value); }
+    void setSetupStarted(bool value) { set("setupStarted", value); }
     void setByClient(bool value) { set("byClient", value); }
     void setAskAfterMinutes(int value) { set("askAfterMinutes", value); }
     void setAppearance(const QString &value) { set("appearance", value); }

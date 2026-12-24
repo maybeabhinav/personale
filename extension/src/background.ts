@@ -1,4 +1,4 @@
-import { PendingBrowserEvent, ExtensionSettings, DEFAULT_SETTINGS } from "./types.js";
+import { type PendingBrowserEvent, type ExtensionSettings, DEFAULT_SETTINGS } from "./types.js";
 
 // ── Settings ──
 

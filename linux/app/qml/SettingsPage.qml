@@ -54,7 +54,6 @@ Page {
     Query {
         id: browsers
         snapshot: false
-        live: false
         path: "/api/events/browsers"
     }
     Query {
@@ -391,10 +390,13 @@ Page {
                         label: isMissing ? "Browser extension not connected" : "Browser extension"
                         help: step ? step.help : browsers.ready ? browsers.data.map(browser => browser.browser + ", last page " + Qt.formatDateTime(new Date(browser.lastAt), "d MMM, HH:mm")).join("  ·  ") : browsers.error ? "This could not be checked. " + browsers.error : "Checking…"
                         also: "chrome brave firefox websites"
-                        AppButton {
-                            visible: !!extension.step
-                            text: extension.step?.action ?? ""
-                            onClicked: extension.step.run()
+                        Repeater {
+                            model: extension.step?.actions ?? []
+                            AppButton {
+                                required property var modelData
+                                text: modelData.text
+                                onClicked: modelData.run()
+                            }
                         }
                     }
                     SwitchRow {

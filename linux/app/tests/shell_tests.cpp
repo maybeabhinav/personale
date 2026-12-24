@@ -497,7 +497,11 @@ private slots:
         row("today", "J J Shift+K", "list.marks.items.length === 2");
         row("review", "S", "view.passed.length === 1");
         row("review", "J K", "view.passed.length === 0");
+        row("review", "P", "view.parts.length > 1");
+        row("review", "P P", "view.opened === null && view.hasStarted");
+        row("review", "P Esc", "page === 'review' && view.opened === null");
         row("review", "Esc", "page === 'today'");
+        row("clients", "1", "list.client === Session.quickClients[0]");
         row("rules", "Esc", "page === 'clients'");
         row("categories", "Esc", "page === 'settings'");
         row("insights", "PgDown", "view.contentY > 0");
@@ -526,7 +530,7 @@ private slots:
         const bool acts = QTest::qWaitFor([&] { return evaluate(effect).toBool(); }, 2000);
         evaluate("for (const popup of [chooser, assignDialog, breakDialog, shortcuts, menu]) if (popup.visible) popup.made.close()");
         evaluate("sidebar.forceActiveFocus(); Session.date = Session.today");
-        evaluate("list?.marks?.clear(); list?.leave?.(); if (page === 'insights' || page === 'clients') view.anchor = ''; if (view.passed) view.passed = []");
+        evaluate("list?.marks?.clear(); list?.leave?.(); if (page === 'insights' || page === 'clients') view.anchor = ''; if (page === 'clients') list.client = ''; if (view.passed) { view.opened = null; view.passed = []; view.shown = '' }");
         QTest::qWait(60);
         QVERIFY2(acts, qPrintable(effect));
     }

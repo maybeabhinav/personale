@@ -12,11 +12,11 @@ Dialog {
         },
         {
             title: "Assign",
-            keys: [["J K", "Move in the list, also ↓ and ↑"], ["Enter", "Take the suggestion, or assign"], ["1 – 9", "To client 1 to 9"], ["0", "Not client work"], ["A", "Always, with a rule"], ["C", "Choose a client"], ["G", "Change the category"], ["M", Settings.billing ? "Menu of the row, also in Billing" : "Menu of the row"], ["X", "Select several rows, also Ctrl click"], ["Shift J K", "Select the next rows"]]
+            keys: [["J K", "Move in the list, also ↓ and ↑"], ["Enter", "Take the suggestion, or assign"], ["1 – 9", "To client 1 to 9, in Clients open it"], ["0", "Not client work"], ["A", "Always, with a rule"], ["Ctrl A", "Look at the rule that a message offers"], ["C", "Choose a client"], ["G", "Change the category"], ["M", Settings.billing ? "Menu of the row, also in Billing" : "Menu of the row"], ["X", "Select several rows, also Ctrl click"], ["Shift J K", "Select the next rows"]]
         },
         {
             title: "Time",
-            keys: [["N", "Add time"], ["R", "Review the day"], ["S", "Skip in the review, also J"], ["K", "Back to the skipped item"], ["Enter 0", "Time without input: I was there, or a break"], ["Shift Enter", "Accept all suggestions"], ["Ctrl Enter", "Start or end a focus session"], ["Ctrl Shift Enter", "Work for a client, or stop"]]
+            keys: [["N", "Add time"], ["R", "Review the day"], ["S", "Skip in the review, also J"], ["K", "Back to the skipped item"], ["P", "Parts of an item in the review"], ["Enter 0", "Time without input: I was there, or a break"], ["Shift Enter", "Accept all suggestions"], ["Ctrl Enter", "Start or end a focus session"], ["Ctrl Shift Enter", "Work for a client, or stop"]]
         },
         {
             title: "Timeline",

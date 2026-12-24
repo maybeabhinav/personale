@@ -13,22 +13,37 @@ Page {
     isBlank: !day.ready
     readonly property string problem: day.error
     readonly property var queue: !day.ready ? [] : day.open.filter(entry => !passed.includes(day.keyOf(entry)))
-    readonly property var entry: queue.find(entry => day.keyOf(entry) === shown)
+    /** While its parts are open, the item stays in view until each of them has a client. */
+    readonly property var entry: opened?.item ?? queue.find(entry => day.keyOf(entry) === shown) ?? (day.awaits(shown) ? lastEntry : undefined)
+    property var lastEntry: null
     readonly property string entryKey: entry ? day.keyOf(entry) : ""
-    readonly property bool isThrough: day.ready && queue.length === 0
+    readonly property bool isThrough: day.ready && queue.length === 0 && !entry
     /** The end is shown only when every change is saved and the server's answers hold it. */
     readonly property int shownNext: wide ? 10 : 5
     readonly property bool isDone: isThrough && day.isSettled
     readonly property bool isItem: !!entry && !entry.away && !entry.visits && !entry.point && !entry.untouched
+    readonly property bool hasParts: isItem && entry.times?.length > 1
+    /** The item with its parts from the moment they were opened. All that is given to them has one undo. */
+    property var opened: null
+    property int partIndex: 0
+    readonly property var parts: [].concat(...(opened?.parts ?? []).map(part => day.log.filter(row => !row.away && Date.parse(row.from) <= Date.parse(part.from) && Date.parse(row.to) > Date.parse(part.from)).map(row => Object.assign({}, row, {
+                from: part.from,
+                to: part.to,
+                seconds: part.seconds,
+                bundle: opened.bundle
+            }))))
+    readonly property var part: parts[partIndex] ?? null
     readonly property int unsettled: day.open.length - queue.length
     readonly property var suggestions: queue.filter(entry => entry.times?.length && !entry.visits && Rules.offerOf(entry))
     readonly property alias bar: assignBar
     readonly property QtObject list: QtObject {
-        readonly property var current: root.isItem ? root.entry : null
-        readonly property string currentGroup: root.entry?.visits ? "visits" : !root.isDone || !days.ready && !days.error ? "" : root.nextDay ? "next" : delivered.canWrite ? "delivered" : ""
-        readonly property Item currentRow: heading
+        readonly property var current: root.isItem ? root.part ?? root.entry : null
+        readonly property string currentGroup: root.entry?.visits ? "visits" : !root.isDone || [days, untouchedDays].some(query => !query.ready && !query.error) ? "" : root.nextDay ? "next" : delivered.canWrite ? "delivered" : ""
+        readonly property Item currentRow: root.part ? partRows.itemAt(root.partIndex) : heading
         function step(count) {
-            if (count > 0 && root.isDone && delivered.canWrite)
+            if (root.opened)
+                root.showPart(Math.max(0, Math.min(root.parts.length - 1, root.partIndex + count)))
+            else if (count > 0 && root.isDone && delivered.canWrite)
                 delivered.write(0)
             else if (count > 0)
                 root.skip()
@@ -38,7 +53,7 @@ Page {
     }
 
     readonly property var nextDay: {
-        const open = Session.openDays(days.data ?? []).filter(day => day.date !== Session.date && !visited.includes(day.date))
+        const open = Session.openDays(days.data ?? [], untouchedDays.data ?? []).filter(day => day.date !== Session.date && !visited.includes(day.date))
         return open.find(day => day.date < Session.date) ?? open[0] ?? null
     }
     readonly property string nextText: {
@@ -46,19 +61,26 @@ Page {
             return ""
         const isNear = nextDay.date > Format.addDays(Session.today, -7)
         const name = nextDay.date === Session.today ? "today" : Qt.formatDate(Format.parse(nextDay.date), isNear ? "dddd" : "ddd d MMM")
-        return "Next day to review: " + name + ", " + Format.duration(nextDay.seconds)
+        return "Next day to review: " + name + ", " + nextDay.text
     }
 
     onQueueChanged: Qt.callLater(keepShown)
     onIsConfirmedChanged: Qt.callLater(keepShown)
 
-    onEntryKeyChanged: visitRows.visible = false
+    onEntryKeyChanged: {
+        visitRows.visible = false
+        lastEntry = entry
+    }
+    onPartsChanged: if (opened && parts.every(part => part.client))
+        Qt.callLater(closeParts)
 
     /** The first item of the last known data is only a proposal, until the server answers or the owner acts. */
     function keepShown() {
+        if (opened)
+            return
         const isProposal = !hasStarted && passed.length === 0 && !assignBar.always
         hasStarted = hasStarted || isConfirmed
-        if (isProposal || !queue.some(entry => day.keyOf(entry) === shown)) {
+        if (isProposal || !day.awaits(shown) && !queue.some(entry => day.keyOf(entry) === shown)) {
             const measured = queue.find(entry => entry.times?.some(time => "point" + time.from === shown))
             shown = queue.length ? day.keyOf(measured ?? queue[0]) : ""
         }
@@ -68,24 +90,60 @@ Page {
         visited = []
 
     function back() {
-        Session.show("today")
+        if (opened)
+            closeParts()
+        else
+            Session.show("today")
     }
 
-    /** The next item is there for the next key. */
+    /** The next item, or the next part without a client, is there for the next key. */
     function moveOn() {
         hasStarted = true
+        const isOpen = (part, at) => !part.client && at !== partIndex
+        const next = parts.findIndex((part, at) => isOpen(part, at) && at > partIndex)
+        if (opened)
+            showPart(next >= 0 ? next : Math.max(0, parts.findIndex(isOpen)))
         keepShown()
+    }
+
+    function toggleParts() {
+        if (opened) {
+            closeParts()
+            return
+        }
+        hasStarted = true
+        partIndex = 0
+        opened = {
+            item: entry,
+            parts: day.openLog.filter(row => day.keyOf(row) === entryKey),
+            bundle: {
+                given: {},
+                undo: null
+            }
+        }
+    }
+
+    function closeParts() {
+        opened = null
+        keepShown()
+    }
+
+    function showPart(at) {
+        partIndex = at
+        reveal(partRows.itemAt(at))
     }
 
     /** Another item first. The others keep their order. */
     function look(entry) {
         hasStarted = true
+        opened = null
         shown = day.keyOf(entry)
     }
 
     function acceptAll() {
         if (suggestions.length < 2)
             return
+        opened = null
         if (!shows(acceptButton))
             reveal(acceptButton)
         else
@@ -96,10 +154,12 @@ Page {
     function skip() {
         if (entry)
             passed = [...passed, entryKey]
+        opened = null
         keepShown()
     }
 
     function unskip() {
+        opened = null
         shown = passed[passed.length - 1] ?? shown
         passed = passed.slice(0, -1)
     }
@@ -126,6 +186,7 @@ Page {
         target: Session
         function onDateChanged() {
             root.passed = []
+            root.opened = null
             root.shown = ""
             root.hasStarted = false
             Qt.callLater(root.keepShown)
@@ -148,7 +209,13 @@ Page {
         id: days
         live: false
         snapshot: false
-        path: root.isDone ? Session.recentDaysPath() : ""
+        path: root.isDone ? Session.recentPath("/api/clients/days") : ""
+    }
+    Query {
+        id: untouchedDays
+        live: false
+        snapshot: false
+        path: root.isDone ? Session.recentPath("/api/clients/no-input") : ""
     }
 
     header: PageHeader {
@@ -170,7 +237,7 @@ Page {
             byClient: true
             log: day.log
             isLanes: false
-            marked: !root.entry ? [] : root.entry.away || root.entry.point || root.entry.untouched ? [root.entry] : root.entry.times
+            marked: !root.entry ? [] : root.part ? [root.part] : root.entry.away || root.entry.point || root.entry.untouched ? [root.entry] : root.entry.times
             onPicked: time => Session.momentRequested(Session.date, time)
             onOpened: (from, to) => Session.stretchRequested(Session.date, from, to)
         }
@@ -195,6 +262,16 @@ Page {
                     Layout.fillWidth: true
                     text: root.queue.length + " to go" + (day.openSeconds ? "  ·  " + Format.duration(day.openSeconds) + " unassigned" : "")
                     color: Theme.muted
+                }
+                AppButton {
+                    visible: root.hasParts
+                    keys: "P"
+                    text: "Parts"
+                    hint: "Give each part to its own client"
+                    variant: "quiet"
+                    compact: true
+                    checked: !!root.opened
+                    onClicked: root.toggleParts()
                 }
                 AppButton {
                     keys: "S"
@@ -240,10 +317,40 @@ Page {
             AssignBar {
                 id: assignBar
                 isReview: true
-                entry: root.entry
+                isPart: !!root.part
+                entry: root.part ?? root.entry
                 dayWork: day
                 onGiven: root.moveOn()
                 onOpened: root.openGroup("visits")
+            }
+            ColumnLayout {
+                visible: !!root.opened
+                Layout.fillWidth: true
+                spacing: 0
+                Repeater {
+                    id: partRows
+                    model: Rows {
+                        keys: ["from"]
+                        items: root.parts
+                    }
+                    RowButton {
+                        id: partRow
+                        required property var modelData
+                        required property int index
+                        checked: index === root.partIndex
+                        Accessible.name: [partLine.name, partLine.detail, partLine.trailing].join(", ")
+                        onClicked: root.partIndex = index
+                        contentItem: DayLine {
+                            id: partLine
+                            readonly property string client: partRow.modelData.client ?? ""
+                            name: Entries.timesOf(partRow.modelData)
+                            detail: client ? Session.fullName(client, partRow.modelData.project) : Format.sentence(Entries.nearTo(partRow.modelData, day.log))
+                            seconds: partRow.modelData.seconds
+                            swatch: client ? Session.clientColor(client) : Theme.strongBorder
+                            isSplit: Session.sharesColor(client)
+                        }
+                    }
+                }
             }
             ColumnLayout {
                 id: visitRows

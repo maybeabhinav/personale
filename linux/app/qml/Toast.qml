@@ -8,6 +8,8 @@ T.Popup {
     property string message
     property bool isError: false
     property var undo
+    /** A rule that the change on screen suggests: its text, "accept" and "refuse". */
+    property var offer: null
     property var history: []
     property var steps: []
     property int shown: 0
@@ -42,6 +44,7 @@ T.Popup {
     function show(text, undoAction, error) {
         message = text
         undo = undoAction
+        offer = null
         if (undoAction)
             history = [...history,
                 {
@@ -53,6 +56,18 @@ T.Popup {
         isError = error ?? false
         open()
         timer.restart()
+    }
+
+    function suggest(undoAction, wanted) {
+        if (!visible || undo !== undoAction)
+            return
+        offer = wanted
+        timer.restart()
+    }
+
+    function answer(act) {
+        hide()
+        act()
     }
 
     /** Each press takes its own step. Steps that need the server run one after the other. */
@@ -98,48 +113,78 @@ T.Popup {
     function hide() {
         close()
         undo = undefined
+        offer = null
     }
 
     Timer {
         id: timer
-        interval: toast.isError ? 10000 : 6000
+        interval: toast.isError || toast.offer ? 10000 : 6000
         onTriggered: toast.hide()
     }
     contentItem: Loader {
         id: row
         active: toast.visible || Session.hasStarted
-        sourceComponent: RowLayout {
-            spacing: Theme.gap
+        sourceComponent: ColumnLayout {
+            spacing: Theme.tight
             HoverHandler {
                 onHoveredChanged: hovered ? timer.stop() : timer.restart()
             }
-            Icon {
-                visible: toast.isError
-                name: "triangle-alert"
-                color: Theme.destructive
-            }
-            Label {
+            RowLayout {
                 Layout.fillWidth: true
-                Layout.maximumWidth: Math.ceil(implicitWidth)
-                wrapMode: Text.WordWrap
-                maximumLineCount: 4
-                text: toast.message
+                spacing: Theme.gap
+                Icon {
+                    visible: toast.isError
+                    name: "triangle-alert"
+                    color: Theme.destructive
+                }
+                Label {
+                    Layout.fillWidth: true
+                    wrapMode: Text.WordWrap
+                    maximumLineCount: 4
+                    text: toast.message
+                }
+                AppButton {
+                    visible: toast.undo !== undefined
+                    text: "Undo"
+                    variant: "quiet"
+                    hintKeys: "Ctrl Z"
+                    compact: true
+                    onClicked: toast.undoLast()
+                }
+                AppButton {
+                    glyph: "x"
+                    variant: "quiet"
+                    hint: "Close"
+                    focusPolicy: Qt.NoFocus
+                    compact: true
+                    onClicked: toast.hide()
+                }
             }
-            AppButton {
-                visible: toast.undo !== undefined
-                text: "Undo"
-                variant: "quiet"
-                hintKeys: "Ctrl Z"
-                compact: true
-                onClicked: toast.undoLast()
-            }
-            AppButton {
-                glyph: "x"
-                variant: "quiet"
-                hint: "Close"
-                focusPolicy: Qt.NoFocus
-                compact: true
-                onClicked: toast.hide()
+            RowLayout {
+                visible: !!toast.offer
+                Layout.fillWidth: true
+                spacing: Theme.snug
+                Label {
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    maximumLineCount: 3
+                    text: toast.offer?.text ?? ""
+                    color: Theme.soft
+                }
+                AppButton {
+                    keys: "Ctrl A"
+                    text: "Always…"
+                    hint: "A rule for this work. Shows what it covers first"
+                    compact: true
+                    onClicked: toast.answer(toast.offer.accept)
+                }
+                AppButton {
+                    text: "No"
+                    hint: "Do not offer this rule again"
+                    variant: "quiet"
+                    compact: true
+                    onClicked: toast.answer(toast.offer.refuse)
+                }
             }
         }
     }

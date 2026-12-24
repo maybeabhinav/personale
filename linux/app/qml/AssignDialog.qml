@@ -29,7 +29,7 @@ Dialog {
     readonly property bool hasEvidence: choices.some(choice => choice.scope)
     heading: editing ? "Edit rule" : item.heading || (isGeneral ? "New client rule" : Session.nameOf(item))
     detail: isGeneral ? "" : Session.appName(item) + (item.seconds ? "  ·  " + Format.duration(item.seconds) : "") + (item.client ? "  ·  Now " + Session.label(item.client) : "")
-    readonly property var ruleNow: editing ? undefined : Session.clientRules.find(rule => rule.id === (item.ruleId ?? item.reason?.ruleId))
+    readonly property var ruleNow: editing ? undefined : Rules.ruleOf(item)
     readonly property bool followsThread: ruleNow?.scope !== "thread" && (item.scope ?? item.reason?.kind) === "thread"
     readonly property string appLimit: item.domain || item.bundleId || item.app || ""
 
@@ -60,8 +60,7 @@ Dialog {
         problem = ""
         open()
         clientField.start()
-        if (item.app || item.detail || item.isPlace)
-            loadPreview()
+        loadPreview()
     }
 
     function edit(saved) {

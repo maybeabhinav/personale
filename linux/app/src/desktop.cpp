@@ -397,9 +397,19 @@ QString Desktop::savePdf(const QString &name, const QString &html) {
 }
 
 QVariantMap Desktop::extension() const {
-    const QString folder = QDir::cleanPath(EXTENSION_FOLDER);
-    const bool exists = QFileInfo::exists(folder + "/manifest.json");
-    return {{"folder", exists ? folder : QString()}, {"isBuilt", exists && QFileInfo::exists(folder + "/dist/background.js")}};
+    const QString folder = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/personale/extension";
+    QVariantList browsers;
+    for (const auto &[name, programs] : std::initializer_list<std::pair<const char *, QStringList>>{{"Brave", {"brave", "brave-browser", "brave-origin"}}, {"Chrome", {"google-chrome-stable", "google-chrome"}}, {"Chromium", {"chromium"}}, {"Edge", {"microsoft-edge-stable"}}}) {
+        const auto program = std::ranges::find_if(programs, [](const QString &name) { return !QStandardPaths::findExecutable(name).isEmpty(); });
+        if (program != programs.cend())
+            browsers << QVariantMap{{"name", name}, {"program", *program}};
+    }
+    return {{"folder", QFileInfo::exists(folder + "/dist/background.js") ? folder : QString()}, {"browsers", browsers}};
+}
+
+void Desktop::launch(const QString &program) {
+    if (!QProcess::startDetached(program, {}))
+        emit failed(tr("Could not start %1").arg(program));
 }
 
 void Desktop::copy(const QString &text) { QGuiApplication::clipboard()->setText(text); }

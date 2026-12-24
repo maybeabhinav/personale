@@ -1,11 +1,10 @@
 import QtQuick
 
-/** The rules of one client. A click opens the rule. */
+/** The rules of the open client. A click opens the rule. */
 Flow {
     id: root
     required property string client
     required property var rules
-    property bool canAdd: false
     spacing: Theme.snug
     Label {
         visible: root.rules.length === 0
@@ -29,7 +28,6 @@ Flow {
         }
     }
     AppButton {
-        visible: root.canAdd
         text: "Add rule"
         glyph: "plus"
         variant: "quiet"

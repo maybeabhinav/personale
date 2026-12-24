@@ -359,10 +359,13 @@ private slots:
     void firstClientsShowTheTimeTheyMatchBeforeTheyAreSaved() {
         evaluate("Settings.billing = true");
         const QJsonArray rules = std::exchange(m_server.rules, {});
+        m_server.names = {QJsonObject{{"name", "umbrella"}, {"why", "folder ~/clients/umbrella"}, {"days", 2}, {"seconds", 7200}}};
         QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "today"));
         serverChanged();
         QTRY_VERIFY(evaluate("Session.hasNoRules && Session.clientsReady").toBool());
         QTRY_VERIFY(evaluate("(() => { const find = item => { if (item.visible && item.placeholderText === 'Acme, Globex') return item; for (const child of item.children) { const found = find(child); if (found) return found } return null }; const field = find(view); field?.forceActiveFocus(); return !!field })()").toBool());
+        QTRY_VERIFY(shownTexts().contains("umbrella"));
+        QVERIFY(shownTexts().indexOf("Who do you work for?") < shownTexts().indexOf("Recording runs"));
         for (const char letter : QByteArray("acme"))
             QTest::keyClick(m_window, letter);
         press(Qt::Key_Return);
@@ -380,11 +383,63 @@ private slots:
         QCOMPARE(m_server.writes[1].path, "/api/clients/profiles");
         QCOMPARE(bodyOf(m_server.writes[1])["client"].toString() + ' ' + QString::number(bodyOf(m_server.writes[1])["rate"].toDouble()), "acme 95");
         QCOMPARE(evaluate("Settings.business").toString(), "Jane Doe");
-        QTRY_VERIFY(!shownTexts().contains("GET STARTED") && !shownTexts().contains("Get started"));
-        evaluate("Settings.business = ''; Settings.billing = false");
+        QTRY_VERIFY(shownTexts().contains("You work for acme") && shownTexts().contains("Browser extension, optional"));
+        m_server.browsers = {QJsonObject{{"browser", "brave"}, {"lastAt", "2026-01-05T09:00:00Z"}}};
+        m_server.push();
+        QTRY_VERIFY(shownTexts().contains("Browser extension connected"));
+        QVERIFY(evaluate("Settings.setupStarted && !Settings.setupDone").toBool());
+        evaluate("Settings.askAfterMinutes = 15");
+        QTRY_VERIFY(evaluate("Settings.setupDone").toBool() && !shownTexts().contains("Get started"));
+        evaluate("Settings.business = ''; Settings.billing = false; Settings.askAfterMinutes = 0; Settings.setupStarted = false");
+        m_server.browsers = {};
+        m_server.names = {};
         m_server.rules = rules;
         serverChanged();
         evaluate("Settings.clientOrder = []");
+    }
+
+    /** The first item has two parts. Both are given and corrected, and one undo takes all of it back. */
+    void thePartsOfAnItemGetTheirOwnClientsWithOneUndo() {
+        evaluate("Settings.clientOrder = ['Globex', 'Acme']");
+        m_server.rules << QJsonObject{{"id", 12}, {"client", "Acme"}, {"keyword", "acme"}};
+        serverChanged();
+        openReview();
+        QTRY_COMPARE(evaluate("Session.quickClients.length").toInt(), 2);
+        const QString first = evaluate("view.entryKey").toString();
+        press(Qt::Key_P);
+        QCOMPARE(evaluate("view.parts.length").toInt(), 2);
+        QTest::qWait(60);
+        QVERIFY(!shownTexts().filter("(40m) to").isEmpty());
+        press(Qt::Key_A);
+        QVERIFY(!evaluate("view.bar.always").toBool());
+        const auto given = [this](int write) {
+            const QJsonValue block = QJsonDocument::fromJson(m_server.writes[write].body)[0];
+            return block["from"].toString().mid(11, 5) + " " + block["client"].toString();
+        };
+        m_server.isSlow = true;
+        press(Qt::Key_1);
+        QCOMPARE(evaluate("view.partIndex + ' ' + view.parts[0].client").toString(), "1 Globex");
+        press(Qt::Key_K);
+        press(Qt::Key_2);
+        press(Qt::Key_0);
+        QTRY_VERIFY(evaluate("view.opened === null").toBool());
+        QVERIFY(evaluate("view.entryKey").toString() != first);
+        QCOMPARE(evaluate("toast.message").toString(), QString::fromUtf8("50m in 2 parts of “Q3 plan - Studio Northwind - 3 new items” today: Acme and Not client work"));
+        m_server.release();
+        QTRY_COMPARE(m_server.writes.size(), 3);
+        QCOMPARE(QStringList({given(0), given(1), given(2)}), QStringList({"07:00 Globex", "07:00 Acme", "07:50 Internal"}));
+        press(Qt::Key_Z, Qt::ControlModifier);
+        QTRY_COMPARE(m_server.writes.size(), 6);
+        QVERIFY(m_server.writes.last().body.contains("07:00") && !m_server.writes.last().body.contains("Acme"));
+        QCOMPARE(evaluate("view.entryKey").toString(), first);
+        QCOMPARE(evaluate("view.entry.times.length").toInt(), 2);
+        QTRY_VERIFY(evaluate("!view.bar.isPart && !!view.bar.rule").toBool());
+        press(Qt::Key_P);
+        press(Qt::Key_Escape);
+        QTRY_VERIFY(evaluate("page === 'review' && !!view.bar.rule").toBool());
+        m_server.rules.removeLast();
+        evaluate("Settings.clientOrder = []; toast.history = []");
+        serverChanged();
     }
 
     void whatWasDeliveredGoesToTheLineOfItsDay() {

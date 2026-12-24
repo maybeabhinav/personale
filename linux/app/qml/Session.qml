@@ -20,7 +20,6 @@ Item {
     readonly property var untitled: (trackingQuery.data ?? []).filter(rule => !rule.trackTitles)
     readonly property bool hasNoRules: rulesQuery.data?.length === 0
     readonly property bool hasRulesAnswer: rulesQuery.ready
-    readonly property string rulesProblem: rulesQuery.error
     readonly property var clientRules: rulesQuery.data ?? []
     readonly property var categoryNames: (categoriesQuery.data ?? []).map(category => category.name)
     readonly property var focusCategories: (categoriesQuery.data ?? []).filter(category => category.focus).map(category => category.name)
@@ -46,6 +45,8 @@ Item {
 
     signal toast(string message, var undo)
     signal problemFound(string message)
+    /** A rule that can follow from the change with this undo. */
+    signal offered(var undo, var offer)
     /** The change of this undo was not saved, so there is nothing to undo. */
     signal takenOff(var undo)
     signal assignRequested(var item)
@@ -185,13 +186,24 @@ Item {
         return time < start ? Format.addDays(date, -1) : date
     }
 
-    function recentDaysPath() {
-        return range("/api/clients/days", Format.addDays(today, -14), today)
+    function recentPath(path) {
+        return range(path, Format.addDays(today, -14), today)
     }
 
-    /** Days with at least a minute of unassigned time, the newest first. */
-    function openDays(days) {
-        return days.filter(day => !day.client && day.seconds >= 60).sort((a, b) => a.date < b.date ? 1 : -1)
+    /** Days with at least a minute of unassigned time or with an open question about time without input, the newest first. */
+    function openDays(days, untouched) {
+        const open = {}
+        for (const day of days.filter(day => !day.client && day.seconds >= 60))
+            open[day.date] = {
+                date: day.date,
+                text: Format.duration(day.seconds)
+            }
+        for (const time of untouched.filter(time => time.review))
+            open[time.date] = open[time.date] ?? {
+                date: time.date,
+                text: Format.duration(time.seconds) + " without input"
+            }
+        return Object.values(open).sort((a, b) => a.date < b.date ? 1 : -1)
     }
 
     function lastYear() {
@@ -366,7 +378,7 @@ Item {
         problemFound((count > 1 ? count + " changes are not saved: " : "Not saved: " + what + ". ") + reason + ". " + (answer.unsure ? "Look at the day first. Enter on the item tries again." : count > 1 ? "The items are back in the list. Enter on each tries again." : "It is back in the list. Enter on it tries again."))
     }
 
-    readonly property var subjects: [["/api/clients/rules/preview", "The time of a rule could not be calculated"], ["/api/clients/rules", "The rule was not changed"], ["/api/clients/blocks", "The time was not assigned"], ["/api/clients/places", "The place was not changed"], ["/api/clients/work", "The work for a client was not changed"], ["/api/clients/entries", "The added time was not changed"], ["/api/clients/exclusions", "The excluded time was not changed"], ["/api/clients/no-input", "The time without input was not changed"], ["/api/clients/breaks", "The break was not changed"], ["/api/clients/name", "The name was not changed"], ["/api/clients/profiles", "The client was not saved"], ["/api/clients/timesheet", "The description was not saved"], ["/api/categories", "The category was not changed"], ["/api/tracking-rules", "The privacy setting was not changed"], ["/api/pomodoro", "The focus session was not changed"], ["/api/reviews", "The session was not saved"], ["/api/insights/narrative", "The summary was not written"], ["/api/clients/search", "The search did not work"], ["/api/backup", "The backup was not made"], ["/api/invoices", "The invoice was not changed"]]
+    readonly property var subjects: [["/api/clients/rules/preview", "The time of a rule could not be calculated"], ["/api/clients/rules/offer", "The answer was not saved"], ["/api/clients/rules", "The rule was not changed"], ["/api/clients/blocks", "The time was not assigned"], ["/api/clients/places", "The place was not changed"], ["/api/clients/work", "The work for a client was not changed"], ["/api/clients/entries", "The added time was not changed"], ["/api/clients/exclusions", "The excluded time was not changed"], ["/api/clients/no-input", "The time without input was not changed"], ["/api/clients/breaks", "The break was not changed"], ["/api/clients/name", "The name was not changed"], ["/api/clients/profiles", "The client was not saved"], ["/api/clients/timesheet", "The description was not saved"], ["/api/categories", "The category was not changed"], ["/api/tracking-rules", "The privacy setting was not changed"], ["/api/pomodoro", "The focus session was not changed"], ["/api/reviews", "The session was not saved"], ["/api/insights/narrative", "The summary was not written"], ["/api/clients/search", "The search did not work"], ["/api/backup", "The backup was not made"], ["/api/invoices", "The invoice was not changed"]]
 
     function failureText(path, isWrite, answer) {
         if (answer.lost)

@@ -127,6 +127,12 @@ Item {
         })
     }
 
+    /** The log has the time of this action already, and the report does not. */
+    function awaits(key) {
+        const isIt = entry => "point" + entry.from === key
+        return known.length < limit && openLog.some(isIt) && !known.some(item => item.times.some(isIt))
+    }
+
     function keyOf(entry) {
         return entry.visits ? "visits" : entry.away ? "away" + entry.from : entry.point ? "point" + entry.from : entry.untouched ? "untouched" + entry.id : Rules.itemKey(entry)
     }

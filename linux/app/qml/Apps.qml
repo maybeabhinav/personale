@@ -61,31 +61,47 @@ QtObject {
         return Session.untitled.some(rule => rule.appName.toLowerCase() === name && (rule.source === "browser") === !!item.domain)
     }
 
-    /** The one step that connects the browser, with the text that a button copies. */
+    /** What connects the browser, with its buttons. A browser lets no other program open the page of its extensions, so its address is copied. */
     function extensionStep() {
         const {
             folder,
-            isBuilt
+            browsers
         } = Desktop.extension()
         if (!folder)
             return {
-                help: "It is in the folder “extension” of the source of Personale.",
-                action: "How to",
-                run: () => Desktop.openUrl("https://github.com/maybeabhinav/personale#browser-extension")
+                help: "“personale install” builds it. That needs Node.js 22.13 or newer.",
+                actions: [
+                    {
+                        text: "How to",
+                        run: () => Desktop.openUrl("https://github.com/maybeabhinav/personale#browser-extension")
+                    }
+                ]
             }
-        const command = "cd '" + folder + "' && npm install && npx tsc"
-        const copy = (text, message) => {
-            Desktop.copy(text)
-            Session.toast(message, undefined)
+        const open = browser => {
+            Desktop.copy("chrome://extensions")
+            Desktop.launch(browser.program)
+            Session.toast("Press Ctrl V and Enter in the new tab of " + browser.name + ". The address is copied", undefined)
         }
-        return isBuilt ? {
-            help: "Open brave://extensions or chrome://extensions, turn on Developer mode, press “Load unpacked” and choose " + folder,
-            action: "Copy path",
-            run: () => copy(folder, "Path copied")
-        } : {
-            help: "It must be built once before the browser can load it. Run in a terminal: " + command,
-            action: "Copy command",
-            run: () => copy(command, "Command copied")
+        const choose = () => Session.choiceRequested("Open the extensions page in", browsers.map(browser => ({
+                        label: browser.name,
+                        value: () => open(browser)
+                    })))
+        return {
+            help: "On the extensions page turn on Developer mode, press “Load unpacked” and choose " + folder,
+            actions: [...(browsers.length ? [
+                        {
+                            text: "Open extensions page",
+                            run: () => browsers.length === 1 ? open(browsers[0]) : choose()
+                        }
+                    ] : []),
+                {
+                    text: "Copy folder",
+                    run: () => {
+                        Desktop.copy(folder)
+                        Session.toast("Folder copied", undefined)
+                    }
+                }
+            ]
         }
     }
 

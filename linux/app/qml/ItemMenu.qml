@@ -11,6 +11,8 @@ T.Popup {
     readonly property bool canExclude: Apps.canExclude(item)
     readonly property bool isExcluded: !!item.excluded
     readonly property bool isBilled: Session.isBilled(item)
+    readonly property var rule: Rules.ruleOf(item)
+    readonly property string ruleText: rule ? (rule.scope ? "for " : "") + Rules.textOf(rule) : ""
     padding: Theme.snug
     width: 300
     height: column.implicitHeight + 2 * padding
@@ -91,12 +93,17 @@ T.Popup {
             onClicked: root.run(() => Session.entryOpened(root.item))
         }
         MenuRow {
-            visible: !!rule
+            visible: !!root.rule
+            glyph: "pencil"
+            text: "Edit rule " + root.ruleText
+            onClicked: root.run(() => Session.ruleOpened(root.rule))
+        }
+        MenuRow {
+            visible: !!root.rule
             glyph: "trash-2"
             isDanger: true
-            readonly property var rule: Session.clientRules.find(rule => rule.id === root.item.ruleId)
-            text: "Delete rule " + (rule ? (rule.scope ? "for " : "") + Rules.textOf(rule) : "")
-            onClicked: root.run(() => Rules.deleteRule(rule))
+            text: "Delete rule " + root.ruleText
+            onClicked: root.run(() => Rules.deleteRule(root.rule))
         }
         MenuRow {
             visible: root.isExcluded

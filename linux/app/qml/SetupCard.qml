@@ -5,12 +5,24 @@ Card {
     id: root
     required property bool hasTime
     property var items: []
+    /** Names of folders, repositories and projects first, then words that several apps or websites have. */
     readonly property var suggestions: {
+        const known = places.data ?? []
+        const taken = [...names, ...known.map(place => place.name)].map(name => name.toLowerCase())
+        return [...known.filter(place => !names.some(name => name.toLowerCase() === place.name.toLowerCase())).map(place => ({
+                        name: place.name,
+                        why: Format.sentence(place.why) + ", " + Format.duration(place.seconds) + " on " + Format.plural(place.days, "day", "days")
+                    })), ...commonWords().filter(word => !taken.includes(word)).map(word => ({
+                        name: word,
+                        why: "A word in your titles"
+                    }))].slice(0, 6)
+    }
+    function commonWords() {
         const places = {}
         for (const item of items.filter(item => !["Media", "Entertainment", "Gaming", "Utilities"].includes(item.category)))
             for (const word of Session.title(item).toLowerCase().match(/[a-z][a-z0-9-]{3,}/g) ?? [])
                 places[word] = new Set([...(places[word] ?? []), item.domain || item.app])
-        return Object.keys(places).filter(word => places[word].size > 1 && !names.some(name => name.toLowerCase() === word)).sort((a, b) => places[b].size - places[a].size).slice(0, 6)
+        return Object.keys(places).filter(word => places[word].size > 1).sort((a, b) => places[b].size - places[a].size)
     }
     readonly property var names: namesField.text.split(",").map(name => name.trim()).filter(name => name.length >= 2 && Session.clientNamed(name) !== Session.internalClient)
     property var figures: ({})
@@ -49,48 +61,63 @@ Card {
 
     readonly property var extension: visible && Session.clock ? Apps.extensionStep() : {
         help: "",
-        action: ""
+        actions: []
     }
-    readonly property var steps: [
+    readonly property var steps: [...(Session.hasNoRules ? [] : [
+                {
+                    done: true,
+                    title: "You work for " + Format.list(Session.clients)
+                }
+            ]),
         {
             done: Api.online && Tracking.hasReported && (Desktop.trackerRunning || !Desktop.installed),
             title: "Recording runs",
             help: "The tracker notes which window you use. Nothing leaves this computer.",
-            action: Desktop.installed && !Desktop.trackerRunning ? "Start" : "",
-            run: () => Desktop.startTracker()
+            actions: Desktop.installed && !Desktop.trackerRunning ? [
+                {
+                    text: "Start",
+                    run: () => Desktop.startTracker()
+                }
+            ] : []
         },
         {
             done: root.hasTime,
             title: "First window recorded",
-            help: "Use any app for a minute. It then appears here.",
-            action: ""
+            help: "Use any app for a minute. It then appears here."
         },
         {
             done: (browsers.data ?? []).length > 0,
-            title: browsers.ready && browsers.data.length === 0 ? "Browser extension not connected" : "Browser extension",
-            help: "Optional, it tells websites apart by address. " + extension.help,
-            action: extension.action,
-            run: extension.run
+            title: (browsers.data ?? []).length > 0 ? "Browser extension connected" : "Browser extension, optional",
+            help: "It tells websites apart by address. " + extension.help,
+            actions: extension.actions
         },
         {
             done: Settings.askAfterMinutes > 0,
             title: "Ask about breaks, optional",
             help: "After 15 minutes away, one notification asks if it was work, for example a call.",
-            action: "Turn on",
-            run: () => Settings.askAfterMinutes = 15
+            actions: [
+                {
+                    text: "Turn on",
+                    run: () => Settings.askAfterMinutes = 15
+                }
+            ]
         }
     ]
 
     /** The clients that were added just now. Their rates are asked once. */
     property var added: []
     readonly property bool asksRates: Settings.billing && added.length > 0 && !Session.hasNoRules
-    readonly property bool isDone: !Session.hasNoRules && hasTime && !asksRates
+    readonly property bool isDone: !Session.hasNoRules && !asksRates && steps.every(step => step.done)
+    onIsDoneChanged: Qt.callLater(() => Settings.setupDone = Settings.setupDone || isDone)
+    /** After the first client the card comes back at the next start, until its steps are done. */
+    readonly property bool hasNoClient: Session.hasNoRules
+    onHasNoClientChanged: if (!hasNoClient)
+        Settings.setupStarted = true
 
     title: "Get started"
     onVisibleChanged: if (!visible)
         namesField.focus = false
     actions: AppButton {
-        visible: !Session.hasNoRules
         glyph: "x"
         variant: "quiet"
         hint: "Do not show this again"
@@ -102,52 +129,30 @@ Card {
     Query {
         id: browsers
         snapshot: false
-        live: false
         path: root.visible ? "/api/events/browsers" : ""
     }
-
-    Repeater {
-        model: root.asksRates ? [] : root.steps
-        RowLayout {
-            id: step
-            required property var modelData
-            Layout.fillWidth: true
-            spacing: Theme.gap
-            Icon {
-                name: step.modelData.done ? "circle-check" : "square"
-                color: step.modelData.done ? Theme.success : Theme.muted
-            }
-            ColumnLayout {
-                Layout.fillWidth: true
-                spacing: 0
-                Label {
-                    Layout.fillWidth: true
-                    text: step.modelData.title
-                }
-                Label {
-                    visible: !step.modelData.done
-                    Layout.fillWidth: true
-                    wrapMode: Text.WordWrap
-                    text: step.modelData.help
-                    color: Theme.muted
-                    font.pixelSize: Theme.small
-                }
-            }
-            AppButton {
-                visible: !step.modelData.done && step.modelData.action !== ""
-                text: step.modelData.action
-                onClicked: step.modelData.run()
-            }
-        }
+    Query {
+        id: places
+        snapshot: false
+        path: root.visible && Session.hasNoRules ? Session.range("/api/clients/names/suggestions", Session.lastMonth().from, Session.today) : ""
     }
+
     ColumnLayout {
         visible: Session.hasNoRules
         Layout.fillWidth: true
+        Layout.bottomMargin: Theme.snug
         spacing: Theme.snug
         Label {
             Layout.fillWidth: true
+            text: "Who do you work for?"
+            font.pixelSize: Theme.heading
+            font.weight: Theme.strong
+        }
+        Label {
+            Layout.fillWidth: true
             wrapMode: Text.WordWrap
-            text: "Who do you work for? Time with these words in a title or address then counts for that client."
+            text: "Time with this name in a title, folder or address then counts for the client."
+            color: Theme.muted
         }
         RowLayout {
             Layout.fillWidth: true
@@ -189,10 +194,56 @@ Card {
             Repeater {
                 model: root.suggestions
                 AppButton {
-                    required property string modelData
-                    text: modelData
+                    required property var modelData
+                    text: modelData.name
+                    hint: modelData.why
                     compact: true
-                    onClicked: namesField.text = [...root.names, modelData].join(", ")
+                    onClicked: namesField.text = [...root.names, modelData.name].join(", ")
+                }
+            }
+        }
+    }
+    Repeater {
+        model: root.asksRates ? [] : root.steps
+        RowLayout {
+            id: step
+            required property var modelData
+            Layout.fillWidth: true
+            spacing: Theme.gap
+            Icon {
+                Layout.alignment: Qt.AlignTop
+                name: step.modelData.done ? "circle-check" : "square"
+                color: step.modelData.done ? Theme.success : Theme.muted
+            }
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 0
+                Label {
+                    Layout.fillWidth: true
+                    text: step.modelData.title
+                }
+                Label {
+                    visible: !step.modelData.done
+                    Layout.fillWidth: true
+                    wrapMode: Text.WordWrap
+                    text: step.modelData.help ?? ""
+                    color: Theme.muted
+                    font.pixelSize: Theme.small
+                }
+                Flow {
+                    visible: !step.modelData.done && step.modelData.actions?.length > 0
+                    Layout.fillWidth: true
+                    Layout.topMargin: Theme.tight
+                    spacing: Theme.snug
+                    Repeater {
+                        model: step.modelData.actions ?? []
+                        AppButton {
+                            required property var modelData
+                            text: modelData.text
+                            compact: true
+                            onClicked: modelData.run()
+                        }
+                    }
                 }
             }
         }

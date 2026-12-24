@@ -18,7 +18,7 @@ A local-first productivity tracker for macOS and Linux. It records which applica
 ./personale up        # start Postgres + backend + the macOS app or the Linux tracker
 ./personale app       # open the app window (builds and installs it if stale)
 ./personale status    # see what's running
-./personale install   # autostart backend + app at login (optional)
+./personale install   # autostart backend + app at login, and the browser extension on Linux (optional)
 ./personale restore ~/personale-backups/<file>   # load a backup, the old database is kept
 ```
 
@@ -26,7 +26,7 @@ Run `./personale help` for the full subcommand list.
 
 ### Linux
 
-The same commands work on Linux with Hyprland. You need Docker, Java 25 and Python 3. `./personale install` creates systemd user services. The server saves a backup to `~/personale-backups` every day and keeps the last 14, with a copy of the app settings.
+The same commands work on Linux with Hyprland. You need Docker, Java 25 and Python 3. `./personale install` creates systemd user services and builds the browser extension, which needs Node.js 22.13 or newer. The server saves a backup to `~/personale-backups` every day and keeps the last 14, with a copy of the app settings.
 
 The tracker follows the Hyprland event socket and stops counting after 3 minutes without input. Change that in the app settings. Other compositors need a window reader like `Hyprland` in `linux/personale_tracker.py`.
 
@@ -128,14 +128,18 @@ Keywords match whole words, and the longest match wins. Of two rules with the sa
 
 Breaks down browser time by website (e.g. GitHub = Code, YouTube = Media) instead of just "Chrome."
 
+On Linux `./personale install` and the first `./personale app` build it into `~/.local/share/personale/extension`. This needs Node.js 22.13 or newer, but no `npm install` and no network. Without Node.js everything else is installed, and a message says what is missing. After an update run `./personale install` again and reload the extension in the browser.
+
+On macOS, or for another folder, build it yourself:
+
 ```bash
-cd extension && npm install && npx tsc
+node extension/build.mjs ~/personale-extension
 ```
 
-Then load in Chrome/Brave:
-1. Go to `chrome://extensions` (or `brave://extensions`)
+Then load it in Brave, Chrome, Chromium or Edge. In the Linux app, "Get started" and Settings, System have a button for the page and one for the folder.
+1. Go to `chrome://extensions`
 2. Enable **Developer mode**
-3. Click **Load unpacked** → select the `extension/` folder
+3. Click **Load unpacked** → select the folder. It is hidden in the file dialog, so paste its path with `Ctrl+L`
 4. The extension options page lets you configure the server URL and excluded domains
 
 ## Settings

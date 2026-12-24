@@ -290,7 +290,6 @@ Page {
                     Layout.fillWidth: true
                     client: work.client
                     rules: Session.clientRules.filter(rule => rule.client === work.client && (work.project === undefined || (rule.project ?? "") === work.project))
-                    canAdd: true
                 }
             ]
         }

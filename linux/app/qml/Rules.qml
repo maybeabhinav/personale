@@ -99,14 +99,19 @@ QtObject {
         Session.toast(Format.sentence(textOf(rule, item)) + " counts for " + Session.fullName(rule.client, rule.project) + (seconds ? "  ·  " + Format.duration(seconds) + " in 12 months" : ""), undo)
     }
 
-    function forgetRule(rule, done) {
+    /** A rule that was deleted and came back has another id, so an undo finds it by its words. */
+    function onSaved(rule, done, act) {
         Api.ask("GET", "/api/clients/rules", undefined, (ok, rules) => {
             const saved = ok ? rules.find(other => sameRule(other, rule)) : undefined
             if (saved)
-                Api.send("DELETE", "/api/clients/rules/" + saved.id, undefined, done)
+                act("/api/clients/rules/" + saved.id)
             else
                 done(ok)
         })
+    }
+
+    function forgetRule(rule, done) {
+        onSaved(rule, done, path => Api.send("DELETE", path, undefined, done))
     }
 
     function forgetRules(rules, done) {
@@ -117,11 +122,10 @@ QtObject {
     }
 
     function replaceRule(old, rule, done) {
-        const path = "/api/clients/rules/" + old.id
-        Api.send("PUT", path, rule, (ok, data) => {
+        Api.send("PUT", "/api/clients/rules/" + old.id, rule, (ok, data) => {
             Session.reply(done, ok, data)
             if (ok)
-                Session.toast("Rule saved", done => Api.send("PUT", path, bodyOf(old), done))
+                Session.toast("Rule saved", done => onSaved(rule, done, path => Api.send("PUT", path, bodyOf(old), done)))
         })
     }
 
@@ -135,6 +139,11 @@ QtObject {
             if (ok)
                 Session.toast("“" + name + "” is " + (shared ? "shared. It never names a client by itself" : "not shared"), done => put(before.shared, done))
         })
+    }
+
+    /** The rule that gave a row its client. */
+    function ruleOf(item) {
+        return Session.clientRules.find(rule => rule.id === (item.ruleId ?? item.reason?.ruleId))
     }
 
     function deleteRule(rule, done) {
@@ -358,10 +367,84 @@ QtObject {
         })
     }
 
-    /** Gives exact time on the day on screen and makes no rule. */
+    /** Gives exact time on the day on screen and makes no rule. The parts of one item have one message and one undo. */
     function assignBlocks(items, client, done, project, left) {
-        const message = covered(items) + (client === Session.internalClient ? " is not client work" : " counts for " + Session.fullName(client, project)) + (left ? ". " + Format.plural(left, "billed row was", "billed rows were") + " left out" : "")
-        give([].concat(...items.map(item => movesOf(item, client, project))), message, covered(items) + (client === Session.internalClient ? " as not client work" : " for " + Session.fullName(client, project)), done)
+        const [isWork, bundle] = [client !== Session.internalClient, items[0].bundle]
+        if (bundle)
+            bundle.given[items[0].from] = {
+                name: Session.fullName(client, project),
+                seconds: items[0].seconds
+            }
+        const message = partsText(items[0]) || covered(items) + (isWork ? " counts for " + Session.fullName(client, project) : " is not client work") + (left ? ". " + Format.plural(left, "billed row was", "billed rows were") + " left out" : "")
+        const change = give([].concat(...items.map(item => movesOf(item, client, project))), message, covered(items) + (isWork ? " for " + Session.fullName(client, project) : " as not client work"), (ok, reason, answer) => {
+            done?.(ok, reason, answer)
+            if (ok)
+                askOffer(change, items)
+        }, bundle)
+    }
+
+    function partsText(item) {
+        const parts = Object.values(item.bundle?.given ?? {})
+        return parts.length < 2 ? "" : Format.duration(parts.reduce((sum, part) => sum + part.seconds, 0)) + " in " + parts.length + " parts of “" + Session.nameOf(item) + "” " + Session.dayName() + ": " + Format.list([...new Set(parts.map(part => part.name))])
+    }
+
+    function blocksOf(moves) {
+        return [].concat(...moves.map(move => move.times.map(time => ({
+                        client: move.client,
+                        project: move.project,
+                        from: time.from,
+                        to: time.to
+                    }))))
+    }
+
+    /** The server knows if the same work went to this client by hand on several days. After fast keys only the last one asks. */
+    function askOffer(change, items) {
+        const isLast = () => !change.isTakenBack && Given.changes[Given.changes.length - 1] === change
+        if (isLast())
+            Api.ask("POST", "/api/clients/rules/offer", {
+                dayStartHour: Settings.dayStartHour,
+                blocks: blocksOf(change.moves)
+            }, (ok, offer) => {
+                if (ok && offer && isLast())
+                    showOffer(change, offer, items.length === 1 && items[0].app ? items[0] : {
+                        app: "",
+                        detail: ""
+                    })
+            }, true)
+    }
+
+    function showOffer(change, offer, item) {
+        const rule = offer.rule
+        const isWork = rule.client !== Session.internalClient
+        Session.offered(change.undo, {
+            text: (offer.days === 3 ? "Third day" : offer.days + " days") + (isWork ? " for " + Session.fullName(rule.client, rule.project) : " as not client work") + ": " + offer.why,
+            accept: () => Session.assignRequested(Object.assign({}, item, {
+                    from: undefined,
+                    to: undefined,
+                    times: undefined,
+                    keyword: rule.keyword,
+                    scope: rule.scope,
+                    threadId: rule.scope === "thread" ? rule.keyword : item.threadId,
+                    newClient: rule.client,
+                    newProject: rule.project,
+                    choice: rule,
+                    once: false
+                })),
+            refuse: () => refuseOffer(rule)
+        })
+    }
+
+    function refuseOffer(rule) {
+        const put = (refused, done) => Api.send("PUT", "/api/clients/rules/offer/refused", {
+                client: rule.client,
+                keyword: rule.keyword,
+                scope: rule.scope,
+                refused: refused
+            }, done)
+        put(true, ok => {
+            if (ok)
+                Session.toast("A rule for " + textOf(rule) + " is not offered again", done => put(false, done))
+        })
     }
 
     /** Each item goes to its own client. One undo takes all of it back. */
@@ -378,13 +461,8 @@ QtObject {
         return Format.duration(items.reduce((sum, item) => sum + item.seconds, 0)) + " in " + Format.plural(items.length, "item", "items")
     }
 
-    function give(moves, message, what, done) {
-        const blocks = [].concat(...moves.map(move => move.times.map(time => ({
-                        client: move.client,
-                        project: move.project,
-                        from: time.from,
-                        to: time.to
-                    }))))
+    function give(moves, message, what, done, bundle) {
+        const blocks = blocksOf(moves)
         const ranges = blocks.map(block => ({
                     from: block.from,
                     to: block.to
@@ -407,12 +485,31 @@ QtObject {
         }
         const change = Given.put(moves, send, (ok, answer) => {
             if (!ok && !change.isTakenBack) {
-                Session.takenOff(undo)
+                if (bundle)
+                    delete bundle.given[moves[0].times[0].from]
+                else
+                    Session.takenOff(undo)
                 Session.notSaved(what, answer)
             }
             Session.reply(done, ok, answer)
         })
-        Session.toast(message, undo)
+        change.undo = bundle ? undoOf(bundle, undo) : undo
+        Session.toast(message, change.undo)
+        return change
+    }
+
+    /** The undo of a part also takes back the parts before it. */
+    function undoOf(bundle, undo) {
+        const earlier = bundle.undo
+        if (earlier)
+            Session.takenOff(earlier)
+        bundle.undo = done => {
+            bundle.given = {}
+            bundle.undo = null
+            undo(earlier ? (ok, answer) => ok || done(false, answer) : done)
+            earlier?.(done)
+        }
+        return bundle.undo
     }
 
     function refuseBilled(item) {
