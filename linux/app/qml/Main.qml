@@ -6,6 +6,7 @@ T.ApplicationWindow {
     id: win
     property string page: "today"
     property bool leaving: false
+    property bool quitting: false
     readonly property var pages: ["today", "activity", "clients", "focus", "insights", "settings", "categories", "review"]
     readonly property bool typing: activeFocusItem instanceof TextInput || activeFocusItem instanceof TextEdit || chooser.visible || assignDialog.visible || breakDialog.visible || timesheet.visible || profile.visible || shortcuts.visible || menu.visible
     readonly property T.Control control: activeFocusItem as T.Control
@@ -259,6 +260,8 @@ T.ApplicationWindow {
     onFocusedChanged: if (focused && view?.holds?.(focused))
         view.reveal(focused)
     onClosing: close => {
+        if (quitting)
+            return
         close.accepted = false
         sidebar.forceActiveFocus()
         if (!FocusTimer.active) {
@@ -269,18 +272,23 @@ T.ApplicationWindow {
         Desktop.notify("Focus continues", "Personale closes when the session ends.")
     }
 
+    function quit() {
+        quitting = true
+        Qt.quit()
+    }
+
     function leave() {
         sidebar.forceActiveFocus()
         leaving = true
         if (Api.writes === 0)
-            Qt.quit()
+            quit()
         else
             hide()
     }
     Timer {
         interval: 3000
         running: win.leaving
-        onTriggered: Qt.quit()
+        onTriggered: win.quit()
     }
 
     Connections {
@@ -381,7 +389,7 @@ T.ApplicationWindow {
         }
         function onWritesChanged() {
             if (win.leaving && Api.writes === 0)
-                Qt.quit()
+                win.quit()
         }
     }
     Connections {
