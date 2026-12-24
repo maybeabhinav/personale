@@ -98,6 +98,30 @@ class CaptureTest(unittest.TestCase):
         self.assertEqual([(kind, p.get("enrichedContext")) for kind, p in self.sent],
                          [("events", "acme-shop: ~/code/acme-shop"), ("title", "~/notes"), ("title", None)])
 
+    def test_a_locked_screen_is_no_work_from_the_lock_until_it_is_open_again(self):
+        idle = SimpleNamespace(PRESENCE=1, INPUT=2, has_input=True, changes=lambda: [(2, False)])
+        presence = pt.Presence(self.tracker, idle, None)
+        for now in range(1000, 2001, 10):
+            presence.lock(now, 1300 <= now < 1900)
+            if now == 1890:
+                presence.update(now)
+            self.tracker.tick(now, ("player", "video"))
+        self.assertEqual([(kind, p.get("endedAt") or p["timestamp"]) for kind, p in self.sent if kind != "close" or "bundleId" in p],
+                         [("events", pt.iso(1000)), ("events", pt.iso(1250)), ("close", pt.iso(1290)), ("idle", pt.iso(1900)), ("events", pt.iso(1900))])
+
+    def test_a_new_tracker_says_when_the_last_one_was_alive(self):
+        self.tracker.tick(1000, ("editor", "acme"))
+        self.tracker.tick(1010, ("editor", "acme"))
+        with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(pt.last_alive(f"{folder}/alive"), {})
+            pt.note_alive(self.tracker.worked_until(), f"{folder}/alive")
+            self.assertEqual(pt.last_alive(f"{folder}/alive"), {"aliveAt": pt.iso(1010)})
+            Path(folder, "alive").write_text("1970-01-")
+            self.assertEqual(pt.last_alive(f"{folder}/alive"), {})
+        self.tracker.idled(1010)
+        self.tracker.remote(1200, [(1100, "work / acme"), (1150, "work / acme")])
+        self.assertEqual(self.tracker.worked_until(), 1150)
+
 
 class Answers:
     """A server for one kind of answer. None never answers."""
@@ -254,6 +278,23 @@ class FolderTest(unittest.TestCase):
         self.shell("acme/x/acme/api")
         self.assertEqual(self.folder("zsh"), "acme: ~/acme/x/acme")
 
+    def test_a_worktree_belongs_to_its_repository(self):
+        git = f"{self.home}/code/acme-shop/.git"
+        os.makedirs(f"{git}/worktrees/footer")
+        Path(git, "worktrees/footer/commondir").write_text("../..\n")
+        self.shell("worktrees/acme-shop-footer/api")
+        Path(self.home, "worktrees/acme-shop-footer/.git").write_text(f"gitdir: {git}/worktrees/footer\n")
+        self.assertEqual(self.folder("zsh"), "acme-shop: ~/code/acme-shop")
+        Path(self.home, "worktrees/acme-shop-footer/.git").write_text("gitdir: ../../gone\n")
+        self.assertEqual(self.folder("zsh"), "acme-shop-footer: ~/worktrees/acme-shop-footer/api")
+
+    def test_tmux_has_the_folder_of_the_pane_that_this_client_shows(self):
+        answer = mock.patch.object(pt.subprocess, "run", return_value=SimpleNamespace(stdout="70 /home/x/other\n71 /home/x/acme shop\n72 \n"))
+        with answer:
+            self.assertEqual([pt.tmux_folder(client) for client in (71, 72, 73)], ["/home/x/acme shop", None, None])
+        with mock.patch.object(pt.subprocess, "run", side_effect=FileNotFoundError):
+            self.assertIsNone(pt.tmux_folder(71))
+
     def test_other_programs_are_not_read(self):
         self.shell("code/acme-shop")
         with mock.patch.object(pt, "TERMINALS", {"foot"}), mock.patch.object(pt, "child_processes", side_effect=AssertionError):
@@ -261,7 +302,7 @@ class FolderTest(unittest.TestCase):
 
 
 class WindowTest(unittest.TestCase):
-    def window(self, reply, name=".socket.sock"):
+    def window(self, reply, name=".socket.sock", ask=pt.Hyprland.active_window):
         with tempfile.TemporaryDirectory() as folder, mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": folder, "HYPRLAND_INSTANCE_SIGNATURE": "old"}):
             for instance in ("old", "new"):
                 os.makedirs(f"{folder}/hypr/{instance}")
@@ -278,7 +319,7 @@ class WindowTest(unittest.TestCase):
                         peer.sendall(reply)
 
                 threading.Thread(target=answer, daemon=True).start()
-                return pt.Hyprland().active_window()
+                return ask(pt.Hyprland())
 
     def test_a_crashed_compositor_leaves_a_dead_socket_behind(self):
         self.assertEqual(self.window(b'{"class": "foot", "title": "notes, a\\nb"}')[:2], ("foot", "notes, a\nb"))
@@ -286,6 +327,10 @@ class WindowTest(unittest.TestCase):
     def test_no_window_has_no_time_and_a_window_without_a_class_has(self):
         self.assertIsNone(self.window(b"{}"))
         self.assertEqual(self.window(b'{"address": "0x1", "class": "", "initialClass": "", "title": "Setup"}')[:2], ("unknown", "Setup"))
+
+    def test_the_lock_is_only_what_the_compositor_says(self):
+        for reply, is_locked in ((b'{"locked": true}', True), (b'{"locked": false}', False), (b"unknown request", False)):
+            self.assertEqual(self.window(reply, ask=pt.Hyprland.is_locked), is_locked)
 
     def test_a_title_that_is_not_valid_text_still_counts(self):
         self.assertEqual(self.window(b'{"class": "foot", "title": "caf\xe9"}')[0], "foot")

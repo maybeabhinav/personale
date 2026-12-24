@@ -58,6 +58,9 @@ public interface AppSessionRepository extends CrudRepository<AppSession, Long> {
     @Query("SELECT MIN(started_at) FROM app_sessions WHERE started_at > :start")
     Optional<Instant> findNextStart(@Param("start") Instant start);
 
+    @Query("SELECT MIN(started_at) FROM app_sessions WHERE started_at > :start AND ended_at IS DISTINCT FROM started_at")
+    Optional<Instant> findNextTime(@Param("start") Instant start);
+
     @Query("""
         SELECT enriched_context FROM app_sessions WHERE enriched_context IS NOT NULL
         UNION SELECT enriched_context FROM title_events WHERE enriched_context IS NOT NULL

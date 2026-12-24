@@ -330,8 +330,42 @@ class T3CodeTest(unittest.TestCase):
                 message("opened", "1970-01-01T00:35:00.500Z", "user", "web")
                 message("opened", "1970-01-01T00:36:00.000Z", "agent", "server")
                 db.commit()
-            self.assertEqual(t3code.T3Code(path).actions_since(1900), [(2000.0, "work / opened"), (2100.5, "work / opened")])
+            self.assertEqual(t3code.T3Code(path).actions_since(1900), [(2000.0, "work / opened", "opened"), (2100.5, "work / opened", "opened")])
             self.assertEqual(t3code.T3Code(Path(folder) / "missing").actions_since(0), [])
+            self.assertEqual(t3code.T3Code(Path(folder) / "missing").thread_of("work / opened", 0), None)
+
+    def test_agents_that_run_alone_add_no_time_and_the_thread_of_a_window_is_known(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "state.sqlite"
+            with closing(sqlite3.connect(path)) as db:
+                db.executescript("""
+                    CREATE TABLE projection_projects (project_id TEXT, title TEXT);
+                    CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT, payload_json TEXT);
+                    CREATE TABLE orchestration_v2_projection_messages
+                        (thread_id TEXT, role TEXT, created_at TEXT, updated_at TEXT, payload_json TEXT);
+                    INSERT INTO projection_projects VALUES ('p', 'work');
+                """)
+                for thread, title in (("t1", "footer"), ("t2", "twin"), ("t3", "twin")):
+                    db.execute("INSERT INTO orchestration_v2_projection_threads VALUES (?, ?)",
+                               (thread, json.dumps({"projectId": "p", "title": title, "createdAt": "1970-01-01T00:10:00Z"})))
+                for at in range(1600, 6000, 60):
+                    by, source = ("user", "mobile") if at == 1600 else ("agent", "mcp")
+                    time = pt.iso(at)
+                    db.execute("INSERT INTO orchestration_v2_projection_messages VALUES ('t1', 'user', ?, ?, ?)",
+                               (time, time, json.dumps({"createdBy": by, "creationSource": source})))
+                db.commit()
+            source = t3code.T3Code(path)
+            sent = []
+            tracker = pt.Tracker(lambda path, payload: sent.append((path.rsplit("/", 1)[-1], payload)))
+            presence = pt.Presence(tracker, SimpleNamespace(PRESENCE=1, INPUT=2, has_input=True, changes=lambda: [(1, True), (2, True)]), source)
+            tracker.tick(1000, presence.with_thread(1000, ("com.t3tools.T3Code", "work / footer", None)))
+            presence.update(1000 + pt.IDLE_SECONDS)
+            for now in range(1200, 6000, 10):
+                presence.check_remote(now)
+            remote = [(kind, p["timestamp"], p.get("threadId")) for kind, p in sent if "t3code-remote" in p.get("bundleId", "")]
+            self.assertEqual(remote, [("events", pt.iso(1600), "t1"), ("close", pt.iso(1600), None)])
+            self.assertEqual(sent[0][1]["threadId"], "t1")
+            self.assertIsNone(source.thread_of("work / twin", 0))
 
 
 if __name__ == "__main__":

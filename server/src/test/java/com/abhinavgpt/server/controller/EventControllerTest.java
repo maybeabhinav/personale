@@ -108,7 +108,7 @@ class EventControllerTest {
                     """))
             .andExpect(status().isOk());
 
-        verify(eventService).closeActiveSession(Instant.parse("2026-03-07T10:30:00Z"), null, null);
+        verify(eventService).closeActiveSession(Instant.parse("2026-03-07T10:30:00Z"), null, null, null);
     }
 
     @Test
@@ -123,7 +123,7 @@ class EventControllerTest {
         verify(eventService).closeActiveSession(
             Instant.parse("2026-03-07T10:30:00Z"),
             "com.apple.Safari",
-            Instant.parse("2026-03-07T10:00:00Z"));
+            Instant.parse("2026-03-07T10:00:00Z"), null);
     }
 
     @Test

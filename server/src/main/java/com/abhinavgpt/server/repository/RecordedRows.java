@@ -22,6 +22,7 @@ final class RecordedRows {
                 instant(row, "started_at"));
             session.setId(row.getLong("id"));
             session.setEnrichedContext(row.getString("enriched_context"));
+            session.setThreadId(row.getString("thread_id"));
             session.setKind(row.getString("kind"));
             session.setEndedAt(instant(row, "ended_at"));
             session.setMaxSeconds(row.getObject("max_seconds", Integer.class));
@@ -43,7 +44,7 @@ final class RecordedRows {
         @Override
         public TitleEvent mapRow(ResultSet row, int number) throws SQLException {
             return new TitleEvent(row.getLong("id"), row.getString("bundle_id"), row.getString("title"),
-                row.getString("enriched_context"), instant(row, "timestamp"));
+                row.getString("enriched_context"), row.getString("thread_id"), instant(row, "timestamp"));
         }
     }
 

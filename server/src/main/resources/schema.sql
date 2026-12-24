@@ -16,6 +16,7 @@ ALTER TABLE app_sessions ADD COLUMN IF NOT EXISTS enriched_context TEXT;
 ALTER TABLE app_sessions ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'active';
 ALTER TABLE app_sessions ADD COLUMN IF NOT EXISTS max_seconds INT;
 ALTER TABLE app_sessions ADD COLUMN IF NOT EXISTS end_guessed BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE app_sessions ADD COLUMN IF NOT EXISTS thread_id TEXT;
 
 CREATE UNIQUE INDEX IF NOT EXISTS idx_single_active ON app_sessions ((true)) WHERE (ended_at IS NULL);
 CREATE INDEX IF NOT EXISTS idx_sessions_active ON app_sessions (started_at) WHERE (ended_at IS NULL);
@@ -312,6 +313,13 @@ CREATE TABLE IF NOT EXISTS client_rules (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_client_rules_keyword_app
     ON client_rules (lower(keyword), lower(coalesce(app, '')));
+ALTER TABLE client_rules ADD COLUMN IF NOT EXISTS scope TEXT;
+ALTER TABLE client_rules ADD COLUMN IF NOT EXISTS label TEXT;
+
+CREATE TABLE IF NOT EXISTS client_places (
+    name        TEXT PRIMARY KEY,
+    shared      BOOLEAN NOT NULL
+);
 
 CREATE TABLE IF NOT EXISTS client_blocks (
     id          BIGSERIAL PRIMARY KEY,
@@ -431,6 +439,7 @@ CREATE TABLE IF NOT EXISTS title_events (
     timestamp   TIMESTAMPTZ NOT NULL
 );
 ALTER TABLE title_events ADD COLUMN IF NOT EXISTS enriched_context TEXT;
+ALTER TABLE title_events ADD COLUMN IF NOT EXISTS thread_id TEXT;
 CREATE INDEX IF NOT EXISTS idx_title_events_timestamp ON title_events (timestamp, id);
 
 -- Browser navigation events (enriches "Browsing" app sessions with per-site detail)

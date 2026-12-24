@@ -27,6 +27,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -44,38 +45,46 @@ public class ActivityTimeService {
     private static final Duration LONGEST_SESSION = Duration.ofHours(4);
     private static final Pattern LEADING_NOISE = Pattern.compile("^(?:[^\\p{L}\\p{N}(]+|\\(\\d+\\+?\\)\\s*)+");
 
+    private static final String REMOTE_ID = "t3code-remote";
+    /** The browser reports its page at once, the tracker sees the window at its next look. */
+    private static final Duration LONGEST_LOOK = Duration.ofSeconds(2);
     private static final Duration LONGEST_ACTIVITY = Duration.ofHours(12);
 
     public record BilledKey(String client, String project) {}
 
-    public record Activity(String appName, String bundleId, String title, String context,
+    public record Activity(String appName, String bundleId, String title, String context, String threadId,
                            String domain, String pageTitle, String url,
                            String client, String project, Set<BilledKey> billed) {
 
         static Activity of(AppSession s) {
-            return new Activity(s.getAppName(), s.getBundleId(), s.getWindowTitle(), s.getEnrichedContext(),
+            return new Activity(s.getAppName(), s.getBundleId(), s.getWindowTitle(), s.getEnrichedContext(), s.getThreadId(),
                 null, null, null, null, null, Set.of());
         }
 
-        Activity withTitle(String newTitle, String newContext) {
-            String page = pageTitle == null ? "" : LEADING_NOISE.matcher(pageTitle).replaceFirst("").strip();
-            boolean samePage = !page.isEmpty() && newTitle != null && newTitle.contains(page);
-            return samePage
-                ? new Activity(appName, bundleId, newTitle, newContext, domain, pageTitle, url, client, project, billed)
-                : new Activity(appName, bundleId, newTitle, newContext, null, null, null, client, project, billed);
+        static Activity of(TitleEvent e) {
+            return new Activity(e.bundleId(), e.bundleId(), e.title(), null, e.threadId(), null, null, null, null, null, Set.of());
         }
 
+        /** The website stays until the browser extension reports another page. */
+        Activity withTitle(String newTitle, String newContext, String newThread) {
+            String page = pageTitle == null ? "" : LEADING_NOISE.matcher(pageTitle).replaceFirst("").strip();
+            boolean samePage = !page.isEmpty() && newTitle != null && newTitle.contains(page);
+            return new Activity(appName, bundleId, newTitle, newContext, newThread, domain, samePage ? pageTitle : null, url, client, project, billed);
+        }
+
+        /** An event without a website says that the browser shows a page that it does not report. */
         Activity withPage(BrowserEvent e) {
-            return new Activity(appName, bundleId, null, null, e.getDomain(), e.getTitle(), e.getUrl(), client, project, billed);
+            if (e.getDomain().isEmpty()) return new Activity(appName, bundleId, title, context, threadId, null, null, null, client, project, billed);
+            return new Activity(appName, bundleId, null, null, null, e.getDomain(), e.getTitle(), e.getUrl(), client, project, billed);
         }
 
         Activity ownedBy(ClientBlock block) {
-            return new Activity(appName, bundleId, title, context, domain, pageTitle, url,
+            return new Activity(appName, bundleId, title, context, threadId, domain, pageTitle, url,
                 block == null ? null : block.client(), block == null ? null : block.project(), billed);
         }
 
         Activity billedFor(Set<BilledKey> clients) {
-            return new Activity(appName, bundleId, title, context, domain, pageTitle, url, client, project, clients);
+            return new Activity(appName, bundleId, title, context, threadId, domain, pageTitle, url, client, project, clients);
         }
 
         boolean isOpenFor(ClientRule rule) {
@@ -94,9 +103,22 @@ public class ActivityTimeService {
             return textWith(context);
         }
 
+        String textWithoutContext() {
+            return textWith(null);
+        }
+
         private String textWith(String place) {
-            return Stream.of(appName, title, place, domain, pageTitle, url)
-                .filter(Objects::nonNull).collect(Collectors.joining("\n"));
+            return lines(appName, title, place, domain, pageTitle, url);
+        }
+
+        /** The text without addresses, whose letters can stand together by chance. */
+        String names() {
+            ProjectFolder folder = folder();
+            return lines(appName, title, pageTitle, folder == null ? null : folder.repository());
+        }
+
+        private static String lines(String... parts) {
+            return Stream.of(parts).filter(Objects::nonNull).collect(Collectors.joining("\n"));
         }
 
         List<String> apps() {
@@ -107,9 +129,19 @@ public class ActivityTimeService {
             return ProjectFolder.of(context);
         }
 
-        Optional<ClientRule> ownerBy(ClientMatcher matcher) {
+        /** The project of a T3 Code window, whose title is `project / thread`. */
+        String threadProject() {
+            if (title == null || bundleId == null || !bundleId.toLowerCase(Locale.ROOT).contains("t3code")) return null;
+            int end = title.indexOf(" / ");
+            return end <= 0 || title.startsWith("No project / ") ? null : title.substring(0, end);
+        }
+
+        /** The folded name is the project of the thread, or the end of the path of the folder. */
+        boolean isIn(String place) {
             ProjectFolder folder = folder();
-            return matcher.match(folder == null ? text() : textWith(null), folder, apps()).filter(this::isOpenFor);
+            if (folder != null) return folder.isAt(place);
+            String own = threadProject();
+            return own != null && ClientMatcher.fold(own).equals(place);
         }
 
         String detail() {
@@ -274,17 +306,21 @@ public class ActivityTimeService {
 
     private Recorded load(List<AppSession> daySessions, Instant start, Instant end) {
         Instant eventsFrom = start.minus(LONGEST_SESSION);
-        return new Recorded(daySessions.stream().sorted(Comparator.comparing(AppSession::getStartedAt)).toList(),
+        return new Recorded(withoutOverlaps(daySessions, start, sessions),
             pages.findByStartedAtBetween(eventsFrom, end), titles.findInWindow(eventsFrom, end),
             blocks.findOverlapping(start, end), billing.periodsDuring(start, end), exclusions.findOverlapping(start, end));
     }
 
     public List<Span> spans(Recorded recorded, Instant start, Instant end, Instant now) {
         List<Span> spans = new ArrayList<>();
+        AppSession before = null;
+        Activity activity = null;
         for (AppSession session : recorded.sessions()) {
             if ("idle".equals(session.getKind())) continue;
             Instant to = SessionMergeService.effectiveEnd(session, end, now);
-            Activity activity = Activity.of(session);
+            activity = goesOn(before, session) ? activity.withTitle(session.getWindowTitle(), session.getEnrichedContext(), session.getThreadId()).ownedBy(null)
+                : Activity.of(session);
+            before = session;
             Instant at = session.getStartedAt();
             for (Change change : changesDuring(session, at, to, recorded)) {
                 add(spans, activity, session.getId(), latest(at, start), change.at());
@@ -294,6 +330,54 @@ public class ActivityTimeService {
             add(spans, activity, session.getId(), latest(at, start), to);
         }
         return markBilled(countedSpans(spans, recorded.exclusions()), recorded.billed());
+    }
+
+    /** A window ends when the next one or a break begins, whatever is stored, so no minute counts twice. */
+    static List<AppSession> withoutOverlaps(List<AppSession> stored, Instant start, AppSessionRepository sessions) {
+        List<AppSession> sorted = stored.stream().filter(session -> !isOverBefore(session, start, sessions))
+            .sorted(Comparator.comparing(AppSession::getStartedAt)).collect(Collectors.toCollection(ArrayList::new));
+        Instant next = Instant.MAX;
+        for (int i = sorted.size() - 1; i >= 0; i--) {
+            AppSession session = sorted.get(i);
+            if (session.getStartedAt().equals(session.getEndedAt())) continue;
+            boolean isOver = session.getEndedAt() == null ? next == Instant.MAX : !session.getEndedAt().isAfter(next);
+            if (!isOver && !"idle".equals(session.getKind())) sorted.set(i, session.during(session.getStartedAt(), next));
+            next = session.getStartedAt();
+        }
+        return sorted;
+    }
+
+    private static boolean isOverBefore(AppSession session, Instant start, AppSessionRepository sessions) {
+        return !"idle".equals(session.getKind()) && session.getStartedAt().isBefore(start)
+            && sessions.findNextTime(session.getStartedAt()).filter(next -> !next.isAfter(start)).isPresent();
+    }
+
+    /** Single actions on another device, at one moment without a length, that no recorded or excluded time covers. */
+    List<Span> points(LocalDate date, ZoneId zone, Instant now, int dayStartHour) {
+        return perDay("points", List.of(date), zone, now, dayStartHour, (day, recorded, start, end) -> recorded.sessions().stream()
+            .filter(session -> REMOTE_ID.equals(session.getBundleId()) && session.getStartedAt().equals(session.getEndedAt())
+                && !session.getStartedAt().isBefore(start) && session.getStartedAt().isBefore(end))
+            .filter(session -> isUncovered(session.getStartedAt(), recorded))
+            .map(session -> new Span(ownerAt(session, recorded.blocks()), session.getId(), session.getStartedAt(), session.getStartedAt()))
+            .toList()).get(date);
+    }
+
+    private static boolean isUncovered(Instant at, Recorded recorded) {
+        return recorded.exclusions().stream().noneMatch(exclusion -> !exclusion.startedAt().isAfter(at) && exclusion.endedAt().isAfter(at))
+            && recorded.sessions().stream().noneMatch(session -> !"idle".equals(session.getKind()) && !session.getStartedAt().equals(session.getEndedAt())
+                && !session.getStartedAt().isAfter(at) && (session.getEndedAt() == null || !session.getEndedAt().isBefore(at)));
+    }
+
+    private static Activity ownerAt(AppSession session, List<ClientBlock> blocks) {
+        Instant at = session.getStartedAt();
+        return blocks.stream().filter(block -> !block.startedAt().isAfter(at) && block.endedAt().isAfter(at)).findFirst()
+            .map(block -> Activity.of(session).ownedBy(block)).orElse(Activity.of(session));
+    }
+
+    /** The tracker reports the same window again every few minutes. */
+    private static boolean goesOn(AppSession before, AppSession session) {
+        return before != null && session.getStartedAt().equals(before.getEndedAt()) && Objects.equals(session.getBundleId(), before.getBundleId())
+            && Objects.equals(session.getAppName(), before.getAppName());
     }
 
     private static List<Span> countedSpans(List<Span> spans, List<Exclusion> exclusions) {
@@ -391,12 +475,12 @@ public class ActivityTimeService {
         }
         for (TitleEvent e : between(recorded.titles(), TitleEvent::timestamp, from, to)) {
             if (Objects.equals(e.bundleId(), session.getBundleId())) {
-                changes.add(new Change(e.timestamp(), a -> a.withTitle(e.title(), e.enrichedContext())));
+                changes.add(new Change(e.timestamp(), a -> a.withTitle(e.title(), e.enrichedContext(), e.threadId())));
             }
         }
         if (categories.isBrowserBundle(session.getBundleId())) {
-            for (BrowserEvent e : between(recorded.pages(), BrowserEvent::getTimestamp, from, to)) {
-                changes.add(new Change(e.getTimestamp(), a -> a.withPage(e)));
+            for (BrowserEvent e : between(recorded.pages(), BrowserEvent::getTimestamp, from.minus(LONGEST_LOOK), to)) {
+                changes.add(new Change(latest(e.getTimestamp(), from), a -> a.withPage(e)));
             }
         }
         changes.sort(Comparator.comparing(Change::at));

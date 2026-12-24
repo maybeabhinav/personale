@@ -207,8 +207,8 @@ public class EntryService {
     private List<TimeRange> gaps(EntryRequest request, List<AppSession> known, Instant now) {
         List<TimeRange> gaps = new ArrayList<>();
         Instant at = request.from();
-        for (AppSession session : known) {
-            if ("idle".equals(session.getKind())) continue;
+        for (AppSession session : ActivityTimeService.withoutOverlaps(known, request.from(), sessions)) {
+            if ("idle".equals(session.getKind()) || session.getStartedAt().equals(session.getEndedAt())) continue;
             if (session.getStartedAt().isAfter(at)) gaps.add(new TimeRange(at, session.getStartedAt()));
             Instant end = session.getEndedAt() == null ? now : session.getEndedAt();
             if (end.isAfter(at)) at = end;

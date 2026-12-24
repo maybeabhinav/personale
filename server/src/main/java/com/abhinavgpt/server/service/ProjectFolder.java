@@ -33,6 +33,15 @@ record ProjectFolder(String repository, String root, String path) {
         return (repository != null || !COMMON.contains(name)) && ClientMatcher.containsWord(name, keyword);
     }
 
+    /** The name is the end of the path of the project. */
+    boolean isAt(String name) {
+        return ("/" + ClientMatcher.fold(root)).endsWith("/" + name);
+    }
+
+    static boolean isCommon(String name) {
+        return COMMON.contains(name.substring(name.lastIndexOf('/') + 1));
+    }
+
     /** The keyword is a word of any folder of the path, or a part of the path. */
     boolean isInside(String keyword) {
         String folded = ClientMatcher.fold(path);

@@ -61,7 +61,7 @@ public class StatsService {
         Instant endOfDay = date.plusDays(1).atStartOfDay(zone).plusHours(shift).toInstant();
         List<Exclusion> exclusions = activities.exclusions(startOfDay, endOfDay);
         List<AppSession> recorded = sessionRepo.findSessionsOverlapping(startOfDay, endOfDay);
-        return new DayContext(date, startOfDay, endOfDay, exclusions, ActivityTimeService.counted(recorded, exclusions),
+        return new DayContext(date, startOfDay, endOfDay, exclusions, ActivityTimeService.counted(ActivityTimeService.withoutOverlaps(recorded, startOfDay, sessionRepo), exclusions),
             activities.countedPages(browserEventRepo.findByTimestampBetween(startOfDay, endOfDay), recorded, exclusions));
     }
 
@@ -180,7 +180,7 @@ public class StatsService {
 
         if (categoryResolver.isBrowserBundle(s.getBundleId()) && !browserEvents.isEmpty()) {
             List<BrowserEvent> during = DomainTimeService.eventsInWindow(effStart, effEnd, browserEvents);
-            if (!during.isEmpty()) {
+            if (!during.isEmpty() && !during.getLast().getDomain().isEmpty()) {
                 BrowserEvent latest = during.getLast();
                 detail = latest.getDomain()
                     + (latest.getTitle() != null ? " — " + latest.getTitle() : "");

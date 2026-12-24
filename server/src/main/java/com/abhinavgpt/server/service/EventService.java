@@ -39,7 +39,8 @@ public class EventService {
     /** A session without a longest time comes from a tracker that sends nothing while a window stays in front. */
     private static final Duration MAX_ACTIVE_SESSION = Duration.ofHours(4);
     private static final Duration YOUNG_SESSION = Duration.ofMinutes(15);
-    /** The length of a session whose end nobody knows, so a crash adds at most this time. */
+    private static final Duration SHORTEST_MAX = Duration.ofMinutes(5);
+    /** The longest guess for a tracker that reports a window only once. */
     private static final Duration UNKNOWN_END = Duration.ofMinutes(5);
     private static final long DEDUPE_WINDOW_SECONDS = 2;
     private static final long MIN_AWAY_SECONDS = 60;
@@ -48,13 +49,22 @@ public class EventService {
     /** Null until the first event after a server start. */
     private volatile Instant lastEventAt;
 
-    private static Instant cappedEnd(AppSession session, Instant proposedEnd) {
+    private Instant cappedEnd(AppSession session, Instant proposedEnd) {
         if (proposedEnd.isBefore(session.getStartedAt())) return session.getStartedAt();
-        return isTooLong(session, proposedEnd) ? unknownEnd(session) : proposedEnd;
+        return isTooLong(session, proposedEnd) ? lastSeen(session, proposedEnd, null) : proposedEnd;
     }
 
-    private static Instant unknownEnd(AppSession session) {
-        return session.getStartedAt().plus(UNKNOWN_END);
+    /** The last sign of life of the tracker in this session: its start, a new title, or what the tracker noted before it crashed. */
+    private Instant lastSeen(AppSession session, Instant until, Instant aliveAt) {
+        Instant start = session.getStartedAt();
+        if (session.getMaxSeconds() == null) return ClientBlockService.earliest(until, start.plus(UNKNOWN_END));
+        Instant title = titleEvents.findLast(session.getBundleId(), start, until).orElse(start);
+        return aliveAt == null || aliveAt.isAfter(until) ? title : ClientBlockService.latest(title, aliveAt);
+    }
+
+    /** Nothing goes on after the next recorded event. */
+    private Instant beforeNext(AppSession session, Instant end) {
+        return repository.findNextStart(session.getStartedAt()).filter(end::isAfter).orElse(end);
     }
 
     private static boolean isTooLong(AppSession session, Instant end) {
@@ -80,7 +90,7 @@ public class EventService {
     public void closeOrphanedSessions() {
         Instant now = Instant.now();
         repository.readActiveSession().filter(orphan -> orphan.getMaxSeconds() != null ? isTooLong(orphan, now)
-            : Duration.between(orphan.getStartedAt(), now).compareTo(YOUNG_SESSION) >= 0).ifPresent(this::guessEnd);
+            : Duration.between(orphan.getStartedAt(), now).compareTo(YOUNG_SESSION) >= 0).ifPresent(orphan -> guessEnd(orphan, now));
     }
 
     /** Ends a session whose tracker crashed or sleeps. */
@@ -89,21 +99,22 @@ public class EventService {
     public void capStaleActiveSessions() {
         Instant now = Instant.now();
         if (lastEventAt != null && lastEventAt.isAfter(now.minus(Duration.ofMinutes(1)))) return;
-        repository.findActiveSession().filter(active -> active.getEndedAt() == null && isTooLong(active, now)).ifPresent(this::guessEnd);
+        repository.findActiveSession().filter(active -> active.getEndedAt() == null && isTooLong(active, now)).ifPresent(active -> guessEnd(active, now));
     }
 
-    /** What the Linux tracker sends later about this session is exact and wins. */
-    private void guessEnd(AppSession session) {
-        session.setEndedAt(unknownEnd(session));
-        session.setEndGuessed(session.getMaxSeconds() != null);
+    /** What the tracker sends later about this session wins. */
+    private void guessEnd(AppSession session, Instant now) {
+        session.setEndedAt(beforeNext(session, lastSeen(session, now, null)));
+        session.setEndGuessed(true);
         repository.save(session);
         log.warn("The end of {} (started {}) is not known, ended at {}", session.getAppName(), session.getStartedAt(), session.getEndedAt());
     }
 
-    /** Time that was added after a guessed end stays as it is. */
+    /** A tracker that reports a window only once cannot say that a guess was too short. */
     private void end(AppSession session, Instant proposedEnd) {
         Instant end = cappedEnd(session, proposedEnd);
-        session.setEndedAt(session.isEndGuessed() ? repository.findNextStart(session.getStartedAt()).filter(end::isAfter).orElse(end) : end);
+        if (session.isEndGuessed() && session.getMaxSeconds() == null) end = ClientBlockService.earliest(end, session.getEndedAt());
+        session.setEndedAt(beforeNext(session, end));
         session.setEndGuessed(false);
         repository.save(session);
     }
@@ -113,7 +124,7 @@ public class EventService {
      * It names the session that it closes. A close without a name for a tracked session comes from a tracker that has just started after a crash.
      */
     @Transactional
-    public void closeActiveSession(Instant closedAt, String bundleId, Instant sessionStartedAt) {
+    public void closeActiveSession(Instant closedAt, String bundleId, Instant sessionStartedAt, Instant aliveAt) {
         repository.findActiveSession().ifPresent(active -> {
             boolean isNamed = bundleId != null && sessionStartedAt != null;
             if (isNamed && !(bundleId.equals(active.getBundleId()) && sessionStartedAt.equals(active.getStartedAt()))) {
@@ -125,8 +136,8 @@ public class EventService {
                 if (sessionStartedAt == null) return;
                 repository.findTrackedBetween(closedAt, active.getStartedAt()).forEach(earlier -> end(earlier, closedAt));
             }
-            boolean isUnknown = !isNamed && active.getMaxSeconds() != null && closedAt.isAfter(unknownEnd(active));
-            end(active, isUnknown ? unknownEnd(active) : closedAt);
+            boolean isUnknown = !isNamed && active.getMaxSeconds() != null;
+            end(active, isUnknown ? lastSeen(active, closedAt, aliveAt) : closedAt);
             log.info("Closed active session: {} at {}", active.getAppName(), active.getEndedAt());
         });
     }
@@ -134,6 +145,8 @@ public class EventService {
     /** Only the parts that no away time covers yet. Away time that became offline work is still the same away time. */
     @Transactional
     public void recordIdleBlock(Instant start, Instant end) {
+        repository.findActiveSession().filter(session -> session.isEndGuessed() && session.getStartedAt().isBefore(start) && session.getEndedAt().isAfter(start))
+            .ifPresent(session -> end(session, start));
         Instant at = start;
         for (AppSession known : repository.findSessionsOverlapping(start, end)) {
             if (!BreakService.isBreak(known) || known.getEndedAt() == null) continue;
@@ -154,7 +167,7 @@ public class EventService {
         }
         Instant at = Instant.parse(event.timestamp());
         if (titlePolicy.hidesApp(event.appName(), event.bundleId())) return;
-        titleEvents.save(new TitleEvent(null, event.bundleId(), event.windowTitle(), event.enrichedContext(), at));
+        titleEvents.save(new TitleEvent(null, event.bundleId(), event.windowTitle(), event.enrichedContext(), event.threadId(), at));
     }
 
     /** The same event sent twice counts once. */
@@ -169,13 +182,12 @@ public class EventService {
             boolean sameBundleId = event.bundleId() != null && event.bundleId().equals(active.getBundleId());
             boolean tooClose = Math.abs(Duration.between(active.getStartedAt(), eventTime).getSeconds()) <= DEDUPE_WINDOW_SECONDS;
             if (sameBundleId && tooClose) return active;
-            end(active, eventTime);
+            boolean isLate = eventTime.isBefore(active.getStartedAt());
+            if (isLate && active.getEndedAt() == null) return saveLate(event, eventTime);
+            if (!isLate) end(active, eventTime);
         }
 
-        boolean hideTitle = titlePolicy.hidesApp(event.appName(), event.bundleId());
-        AppSession session = new AppSession(event.appName(), event.bundleId(), hideTitle ? null : event.windowTitle(), eventTime);
-        session.setEnrichedContext(hideTitle ? null : event.enrichedContext());
-        session.setMaxSeconds(event.maxSeconds());
+        AppSession session = sessionOf(event, eventTime);
         try {
             return repository.save(session);
         } catch (DuplicateKeyException e) {
@@ -185,10 +197,26 @@ public class EventService {
         }
     }
 
+    /** An event from before the newest session ends where the next one begins. */
+    private AppSession saveLate(AppSwitchEvent event, Instant eventTime) {
+        AppSession session = sessionOf(event, eventTime);
+        end(session, repository.findNextStart(eventTime).orElse(eventTime));
+        return session;
+    }
+
+    private AppSession sessionOf(AppSwitchEvent event, Instant eventTime) {
+        boolean hideTitle = titlePolicy.hidesApp(event.appName(), event.bundleId());
+        AppSession session = new AppSession(event.appName(), event.bundleId(), hideTitle ? null : event.windowTitle(), eventTime);
+        session.setEnrichedContext(hideTitle ? null : event.enrichedContext());
+        session.setThreadId(hideTitle ? null : event.threadId());
+        session.setMaxSeconds(event.maxSeconds());
+        return session;
+    }
+
     private static void checkLongest(Integer maxSeconds) {
-        if (maxSeconds != null && (maxSeconds < UNKNOWN_END.toSeconds() || maxSeconds > MAX_ACTIVE_SESSION.toSeconds())) {
+        if (maxSeconds != null && (maxSeconds < SHORTEST_MAX.toSeconds() || maxSeconds > MAX_ACTIVE_SESSION.toSeconds())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                "maxSeconds must be " + UNKNOWN_END.toSeconds() + " to " + MAX_ACTIVE_SESSION.toSeconds());
+                "maxSeconds must be " + SHORTEST_MAX.toSeconds() + " to " + MAX_ACTIVE_SESSION.toSeconds());
         }
     }
 }

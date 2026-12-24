@@ -181,9 +181,7 @@ function scheduleRetry(): void {
 
 // ── Tab Tracking ──
 
-let lastDomain: string | null = null;
-let lastEventTime = 0;
-const DEBOUNCE_MS = 1000;
+let lastPage: string | null = null;
 
 /**
  * Tracks whether the *browser app itself* currently has macOS focus.
@@ -197,7 +195,23 @@ let browserHasOSFocus = true;
 
 chrome.windows.onFocusChanged.addListener((windowId) => {
   browserHasOSFocus = windowId !== chrome.windows.WINDOW_ID_NONE;
+  lastPage = null;
+  if (browserHasOSFocus) captureActiveTab(windowId);
 });
+
+async function captureActiveTab(windowId: number): Promise<void> {
+  try {
+    const [tab] = await chrome.tabs.query({ active: true, windowId });
+    if (tab) await handleTabChange(tab);
+  } catch { return; }
+}
+
+/** A page that is not reported ends the time of the page before, and names nothing. */
+function pageOf(tab: chrome.tabs.Tab): { domain: string; title: string; url: string } {
+  const domain = extractDomain(tab.url ?? "");
+  if (!domain || isExcluded(domain)) return { domain: "", title: "", url: "" };
+  return { domain, title: tab.title ?? "", url: truncateUrl(tab.url ?? "") };
+}
 
 async function handleTabChange(tab: chrome.tabs.Tab): Promise<void> {
   if (!settings.enabled) return;
@@ -212,20 +226,12 @@ async function handleTabChange(tab: chrome.tabs.Tab): Promise<void> {
     if (!win.focused) return;
   } catch { return; }
 
-  const domain = extractDomain(tab.url);
-  if (!domain) return;
-  if (isExcluded(domain)) return;
-
-  const now = Date.now();
-  if (domain === lastDomain && now - lastEventTime < DEBOUNCE_MS) return;
-
-  lastDomain = domain;
-  lastEventTime = now;
+  const page = pageOf(tab);
+  if (JSON.stringify(page) === lastPage) return;
+  lastPage = JSON.stringify(page);
 
   const event: Omit<PendingBrowserEvent, "id"> = {
-    domain,
-    title: tab.title ?? "",
-    url: truncateUrl(tab.url),
+    ...page,
     timestamp: new Date().toISOString(),
     browser: detectBrowser(),
     synced: 0,

@@ -10,7 +10,10 @@ public record ActivitySpan(String time, Instant from, Instant to, boolean away, 
                            @JsonUnwrapped Entry entry, @JsonUnwrapped Exclusion exclusion,
                            @JsonInclude(JsonInclude.Include.NON_NULL) Boolean billed,
                            @JsonInclude(JsonInclude.Include.NON_NULL) String folder,
-                           @JsonInclude(JsonInclude.Include.NON_NULL) Suggestion suggestion) {
+                           @JsonInclude(JsonInclude.Include.NON_NULL) Suggestion suggestion,
+                           @JsonUnwrapped Evidence evidence,
+                           @JsonInclude(JsonInclude.Include.NON_NULL) CurrentWork.Reason reason,
+                           @JsonInclude(JsonInclude.Include.NON_NULL) Boolean point) {
 
     /** The whole added time that this row is a part of. */
     @JsonInclude(JsonInclude.Include.NON_NULL)

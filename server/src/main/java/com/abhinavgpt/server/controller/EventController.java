@@ -47,7 +47,8 @@ public class EventController {
         Instant closedAt = Instant.parse(request.timestamp());
         Instant sessionStartedAt = request.sessionStartedAt() != null
             ? Instant.parse(request.sessionStartedAt()) : null;
-        eventService.closeActiveSession(closedAt, request.bundleId(), sessionStartedAt);
+        Instant aliveAt = request.aliveAt() != null ? Instant.parse(request.aliveAt()) : null;
+        eventService.closeActiveSession(closedAt, request.bundleId(), sessionStartedAt, aliveAt);
         eventService.heard();
         return ResponseEntity.ok().build();
     }

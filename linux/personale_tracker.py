@@ -29,6 +29,7 @@ import t3code
 BASE_URL = os.environ.get("PERSONALE_BASE_URL", f"http://localhost:{os.environ.get('PERSONALE_PORT', '8696')}")
 PENDING_PATH = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "personale/unsent.jsonl")
 LOCK_PATH = os.path.join(os.path.dirname(PENDING_PATH), "tracker.lock")
+ALIVE_PATH = os.path.join(os.path.dirname(PENDING_PATH), "alive")
 REMINDED_PATH = os.path.join(os.path.dirname(PENDING_PATH), "reminded")
 SETTINGS_PATH = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "personale/settings.json")
 
@@ -89,13 +90,14 @@ HEARTBEAT_SECONDS = 4 * 60
 LONGEST_SILENCE_SECONDS = 5 * 60
 FOLDER_SECONDS = 0.5
 LOCAL_ACTION_SECONDS = 5
+ALIVE_SECONDS = 30
 MAX_PENDING_EVENTS = 20_000
 MAX_EVENTS_PER_FLUSH = 200
 MAX_PROCESSES = 100
 TERMINALS = frozenset(("foot", "kitty", "alacritty", "ghostty", "wezterm-gui", "konsole", "gnome-terminal-", "kgx", "ptyxis", "ptyxis-agent",
                        "xterm", "urxvt", "st", "tilix", "terminator", "xfce4-terminal", "rio", "warp", "contour"))
 EDITORS = frozenset(("code", "code-oss", "codium", "cursor", "windsurf", "zed", "zed-editor", "sublime_text", "emacs", "gvim", "neovide"))
-MULTIPLEXERS = ("tmux", "zellij", "screen")
+MULTIPLEXERS = ("zellij", "screen")
 
 REVERSE_DNS = re.compile(r"^(?:com|org|net|io|dev|app)\.(?:[^.]+\.)*?([^.]+)(?:\.(?i:desktop|client|app))?$")
 WEB_APP = re.compile(r"^(?:brave|chrome|chromium|msedge)-(.+?)__")
@@ -258,9 +260,9 @@ class Tracker:
         self.send("/api/events", {**self.describe(now), "maxSeconds": LONGEST_SILENCE_SECONDS + remote_gap})
 
     def describe(self, now):
-        window_class, title, *folder = self.window
+        window_class, title, folder, thread, *_ = *self.window, None, None
         event = {"appName": app_name(window_class), "bundleId": window_class, "windowTitle": title, "timestamp": iso(now)}
-        return {**event, "enrichedContext": folder[0]} if any(folder) else event
+        return event | ({"enrichedContext": folder} if folder else {}) | ({"threadId": thread} if thread else {})
 
     def close(self, at):
         if self.window is None:
@@ -294,17 +296,17 @@ class Tracker:
         self.unseen_seconds = 0
 
     def remote(self, now, actions):
-        for at, title in actions:
+        for at, title, *thread in actions:
             if at <= max(self.idle_since, self.remote_at or 0) or at > now:
                 continue
             self.end_remote_after_gap(at)
-            window = (t3code.WINDOW_CLASS, title)
+            window = (t3code.WINDOW_CLASS, title, None, *thread)
             if self.window is None:
                 self.away_until(at)
                 self.open(at, window)
             elif at - self.started_at > HEARTBEAT_SECONDS:
                 self.open(at, window)
-            elif title != self.window[1]:
+            elif window != self.window:
                 self.retitle(at, window)
             self.remote_at = at
             self.unseen_seconds = 0
@@ -319,6 +321,10 @@ class Tracker:
             self.close(self.remote_at)
             self.idle_since = self.remote_at
         self.remote_at = None
+
+    def worked_until(self):
+        """Where the open session ends if nothing more comes from this tracker."""
+        return None if self.window is None else self.remote_at or self.last_tick
 
     def stop(self, now):
         self.end_remote()
@@ -467,13 +473,38 @@ def repository(folder):
     return None
 
 
+def main_repository(root):
+    """The repository of a linked worktree. The .git file of a worktree names a folder that names the repository."""
+    try:
+        with open(os.path.join(root, ".git"), encoding="utf-8") as file:
+            git = os.path.join(root, file.read().removeprefix("gitdir:").strip())
+        with open(os.path.join(git, "commondir"), encoding="utf-8") as file:
+            common = os.path.normpath(os.path.join(git, file.read().strip()))
+    except (OSError, ValueError):
+        return root
+    return os.path.dirname(common) if os.path.basename(common) == ".git" else root
+
+
 def describe_folder(folder):
     """The name of a repository is in its path once, so that the server knows where the repository starts."""
     root = repository(folder)
+    if root is not None and main_repository(root) != root:
+        folder = root = main_repository(root)
     if root is None:
         return None if short_path(folder) in ("~", "/") else short_path(folder)
     name = os.path.basename(root)
     return f"{name}: {short_path(root if folder.split('/').count(name) > 1 else folder)}"
+
+
+def tmux_folder(client):
+    """The folder of the pane that a tmux client shows. A tmux with its own socket does not answer, so its folder is not known."""
+    try:
+        clients = subprocess.run(["tmux", "list-clients", "-F", "#{client_pid} #{pane_current_path}"], capture_output=True, text=True,
+                                 errors="replace", timeout=FOLDER_SECONDS).stdout.splitlines()
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    folders = [folder for pid, _, folder in (line.partition(" ") for line in clients) if pid == str(client)]
+    return folders[0] if len(folders) == 1 and folders[0].startswith("/") else None
 
 
 class Folders:
@@ -524,11 +555,18 @@ class Folders:
             for child in child_processes(waiting.popleft()):
                 session, terminal, foreground = terminal_state(child)
                 if session == child and terminal:
-                    is_unknown = process_name(foreground).startswith(MULTIPLEXERS)
-                    folders.add(None if is_unknown else working_folder(foreground) or working_folder(child))
+                    folders.add(Folders.shell_folder(child, foreground))
                 else:
                     waiting.append(child)
         return set()
+
+
+    @staticmethod
+    def shell_folder(shell, foreground):
+        program = process_name(foreground)
+        if program.startswith("tmux"):
+            return tmux_folder(foreground)
+        return None if program.startswith(MULTIPLEXERS) else working_folder(foreground) or working_folder(shell)
 
 
 class Hyprland:
@@ -571,14 +609,24 @@ class Hyprland:
             return True
         return any(line.startswith(self.WINDOW_EVENTS) for line in data.split(b"\n"))
 
-    def active_window(self):
+    def ask(self, question):
         connection = self.connect(".socket.sock")
         if connection is None:
             return None
         with connection:
-            connection.sendall(b"j/activewindow")
+            connection.sendall(question)
             reply = b"".join(iter(lambda: connection.recv(65536), b""))
-        window = json.loads(reply.decode(errors="replace"), strict=False)
+        return json.loads(reply.decode(errors="replace"), strict=False)
+
+    def is_locked(self):
+        """An old Hyprland does not know the question."""
+        try:
+            return (self.ask(b"j/locked") or {}).get("locked") is True
+        except (OSError, ValueError, AttributeError):
+            return False
+
+    def active_window(self):
+        window = self.ask(b"j/activewindow")
         if not window:
             return None
         name = window.get("class") or window.get("initialClass") or process_name(window.get("pid")) or "unknown"
@@ -677,6 +725,7 @@ class Presence:
         self.idle = idle
         self.remote = remote
         self.no_input_since = None
+        self.is_locked = False
         self.next_remote_check = 0
         self.last_error = None
 
@@ -689,7 +738,21 @@ class Presence:
                     self.tracker.idled(now - IDLE_SECONDS)
             elif source == self.idle.INPUT or not self.idle.has_input:
                 self.no_input_since = None
-                self.tracker.resumed(now)
+                if not self.is_locked:
+                    self.tracker.resumed(now)
+
+    def lock(self, now, is_locked):
+        """Nobody works on a locked screen, also when a video keeps it on. The password is no work."""
+        was_locked, self.is_locked = self.is_locked, is_locked
+        if is_locked:
+            self.tracker.idled(now)
+        elif was_locked and self.no_input_since is None:
+            self.tracker.resumed(now)
+
+    def with_thread(self, now, window):
+        if window is None or "t3code" not in window[0].casefold():
+            return window
+        return *window, self.remote.thread_of(window[1], now)
 
     def reload(self):
         idle_seconds = IDLE_SECONDS
@@ -736,6 +799,26 @@ def only_tracker(path=LOCK_PATH):
     return lock
 
 
+def note_alive(moment, path=ALIVE_PATH):
+    """After a crash the last session ends at this time."""
+    try:
+        with open(path + ".new", "w", encoding="utf-8") as file:
+            file.write(iso(moment))
+        os.replace(path + ".new", path)
+    except OSError as error:
+        print(f"cannot note the time: {error}", file=sys.stderr, flush=True)
+
+
+def last_alive(path=ALIVE_PATH):
+    try:
+        with open(path, encoding="utf-8") as file:
+            text = file.read()
+        datetime.datetime.fromisoformat(text)
+        return {"aliveAt": text}
+    except (OSError, ValueError):
+        return {}
+
+
 def deliver(outbox, reminder, is_present):
     """Runs beside the main loop, so a slow server never delays what the tracker sees."""
     while True:
@@ -752,7 +835,7 @@ def main():
     signal.signal(signal.SIGINT, stop)
     lock = only_tracker()
     outbox = Outbox(BASE_URL, PENDING_PATH)
-    outbox.add("/api/events/close", {"timestamp": iso(time.time())})
+    outbox.add("/api/events/close", {"timestamp": iso(time.time()), **last_alive()})
     tracker = Tracker(outbox.add, ask_about)
     reminder = Reminder(outbox.open_seconds, path=REMINDED_PATH)
     desktop = Hyprland()
@@ -764,6 +847,7 @@ def main():
     try:
         checked_at = 0
         check_at = 0
+        noted_at = 0
         while True:
             if presence.no_input_since is None and settings_version() != settings_seen:
                 settings_seen = settings_version()
@@ -778,12 +862,16 @@ def main():
                 check_at = min(check_at, checked_at + MIN_CHECK_SECONDS)
             if time.monotonic() < check_at:
                 continue
+            presence.lock(time.time(), desktop.is_locked())
             presence.check_remote(time.time())
             try:
-                window = desktop.active_window() if tracker.idle_since is None else None
+                window = presence.with_thread(time.time(), desktop.active_window()) if tracker.idle_since is None else None
             except (OSError, ValueError):
                 window = tracker.window
             tracker.tick(time.time(), window)
+            if tracker.window is not None and time.monotonic() - noted_at > ALIVE_SECONDS:
+                note_alive(tracker.worked_until())
+                noted_at = time.monotonic()
             outbox.wake.set()
             if not sender.is_alive():
                 raise RuntimeError("sending has stopped")

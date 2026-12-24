@@ -2,6 +2,7 @@ package com.abhinavgpt.server.service;
 
 import com.abhinavgpt.server.dto.ActivitySpan;
 import com.abhinavgpt.server.dto.AppUsageEntry;
+import com.abhinavgpt.server.dto.BlockPreview;
 import com.abhinavgpt.server.dto.ClientActivity;
 import com.abhinavgpt.server.dto.ClientBlockRequest;
 import com.abhinavgpt.server.dto.ClientDay;
@@ -12,7 +13,8 @@ import com.abhinavgpt.server.dto.ClientRulePreview;
 import com.abhinavgpt.server.dto.ClientRulePreviewRequest;
 import com.abhinavgpt.server.dto.ClientRuleRequest;
 import com.abhinavgpt.server.dto.CurrentWork.Reason;
-import com.abhinavgpt.server.dto.Suggestion;
+import com.abhinavgpt.server.dto.Evidence;
+import com.abhinavgpt.server.dto.Evidence.Choice;
 import com.abhinavgpt.server.entity.ClientRule;
 import com.abhinavgpt.server.repository.ClientRuleRepository;
 import com.abhinavgpt.server.repository.EntryBreakRepository;
@@ -33,6 +35,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -53,9 +56,9 @@ public class ClientReportService {
     private record Client(String name, String project) {}
 
     /** The rule or the exact time that gives what is recorded now to a client, if any. */
-    record Current(Activity activity, ClientActivity row, String folder, Instant since, Optional<Reason> reason) {}
+    record Current(Activity activity, ClientActivity row, String folder, Evidence evidence, Instant since, Optional<Reason> reason) {}
 
-    private record Unmatched(String app, String bundleId, String domain, String detail, String category, String root) {}
+    private record Unmatched(String app, String bundleId, String domain, String detail, String category, String root, String threadId) {}
 
     private record LogRow(Span span, long millis) {}
 
@@ -72,9 +75,12 @@ public class ClientReportService {
     private final EntryBreakRepository entryBreaks;
     private final ClientSuggestions suggestions;
     private final FolderNames folders;
+    private final ClientPlaces places;
 
     ClientReportService(ActivityTimeService activities, ClientRuleRepository rules, ExclusionService exclusions, ClientOwners owners,
-                        EntryBreakRepository entryBreaks, ClientSuggestions suggestions, FolderNames folders) {
+                        EntryBreakRepository entryBreaks, ClientSuggestions suggestions, FolderNames folders,
+                        ClientPlaces places) {
+        this.places = places;
         this.folders = folders;
         this.suggestions = suggestions;
         this.entryBreaks = entryBreaks;
@@ -86,7 +92,7 @@ public class ClientReportService {
 
     public ClientReportResponse report(LocalDate from, LocalDate to, ZoneId zone, Instant now,
                                        int dayStartHour, int unmatchedLimit) {
-        Function<Activity, Optional<ClientRule>> ownerOf = owners.now();
+        Owners ownerOf = owners.now();
         Map<Client, Long> matched = new HashMap<>();
         Map<Unmatched, Long> unmatched = new HashMap<>();
         Map<Unmatched, LocalDate> lastDates = new HashMap<>();
@@ -97,7 +103,7 @@ public class ClientReportService {
                 rule -> matched.merge(new Client(rule.client(), rule.project()), ms, Long::sum),
                 () -> {
                     Unmatched row = new Unmatched(activity.appName(), activity.bundleId(), activity.domain(),
-                        activity.detail(), activities.categoryOf(activity), ProjectFolder.rootOf(activity.folder()));
+                        activity.detail(), activities.categoryOf(activity), ProjectFolder.rootOf(activity.folder()), activity.threadId());
                     unmatched.merge(row, ms, Long::sum);
                     lastDates.put(row, date);
                     samples.put(row, activity);
@@ -106,7 +112,7 @@ public class ClientReportService {
         long unmatchedMillis = sum(unmatched);
         long totalMillis = sum(matched) + unmatchedMillis;
         LocalDate last = lastRecorded(days, to);
-        Function<Activity, Suggestion> suggestion = suggestions.until(last, days.get(last), zone, now, dayStartHour, ownerOf);
+        ClientSuggestions.Answers known = suggestions.until(last, days.get(last), zone, now, dayStartHour, ownerOf);
         return new ClientReportResponse(from.toString(), to.toString(), totalMillis / 1000,
             largestFirst(matched)
                 .map(e -> new ClientTime(e.getKey().name(), e.getKey().project(), e.getValue() / 1000,
@@ -116,8 +122,19 @@ public class ClientReportService {
             largestFirst(unmatched).limit(unmatchedLimit)
                 .map(e -> new UnmatchedActivity(e.getKey().app(), e.getKey().bundleId(), e.getKey().domain(),
                     e.getKey().detail(), e.getKey().category(), lastDates.get(e.getKey()).toString(), e.getValue() / 1000,
-                    folders.of(samples.get(e.getKey()).folder()), suggestion.apply(samples.get(e.getKey()))))
+                    folders.of(samples.get(e.getKey()).folder()), known.suggestionFor(samples.get(e.getKey())),
+                    evidenceFor(samples.get(e.getKey()), known, ownerOf)))
                 .toList());
+    }
+
+    /** For time that has no client yet. */
+    private static Evidence evidenceFor(Activity activity, ClientSuggestions.Answers known, Owners ownerOf) {
+        return new Evidence(known.placeOf(activity), activity.threadId(), choicesFor(activity, ownerOf));
+    }
+
+    private static List<Choice> choicesFor(Activity activity, Owners ownerOf) {
+        List<Choice> choices = ownerOf.choices(activity);
+        return choices.isEmpty() ? null : choices;
     }
 
     private static LocalDate lastRecorded(Map<LocalDate, Map<Activity, Long>> days, LocalDate to) {
@@ -143,14 +160,14 @@ public class ClientReportService {
         for (ClientActivity a : found) {
             rows.merge(Arrays.asList(a.app(), a.domain(), a.detail(), a.client()), a, (one, other) -> new ClientActivity(one.app(), one.bundleId(),
                 one.domain(), one.detail(), one.category(), one.client(), one.project(), one.ruleId(), one.keyword(),
-                one.lastDate().compareTo(other.lastDate()) > 0 ? one.lastDate() : other.lastDate(), one.billed(), one.seconds() + other.seconds()));
+                one.lastDate().compareTo(other.lastDate()) > 0 ? one.lastDate() : other.lastDate(), one.billed(), one.seconds() + other.seconds(), one.scope()));
         }
         return rows.values().stream().sorted(Comparator.comparingLong(ClientActivity::seconds).reversed()).limit(limit).toList();
     }
 
     private List<ClientActivity> largest(LocalDate from, LocalDate to, ZoneId zone, Instant now, int dayStartHour, int limit,
                                          BiPredicate<Activity, Optional<ClientRule>> wanted) {
-        Function<Activity, Optional<ClientRule>> ownerOf = owners.now();
+        Owners ownerOf = owners.now();
         Map<ClientActivity, Long> millis = new HashMap<>();
         Map<ClientActivity, LocalDate> lastDates = new HashMap<>();
         Map<Activity, Optional<ClientActivity>> rows = new HashMap<>();
@@ -164,12 +181,12 @@ public class ClientReportService {
         return largestFirst(millis).limit(limit).map(e -> {
             ClientActivity a = e.getKey();
             return new ClientActivity(a.app(), a.bundleId(), a.domain(), a.detail(), a.category(), a.client(),
-                a.project(), a.ruleId(), a.keyword(), lastDates.get(a).toString(), a.billed(), e.getValue() / 1000);
+                a.project(), a.ruleId(), a.keyword(), lastDates.get(a).toString(), a.billed(), e.getValue() / 1000, a.scope());
         }).toList();
     }
 
     public List<ClientDay> days(LocalDate from, LocalDate to, ZoneId zone, Instant now, int dayStartHour) {
-        Function<Activity, Optional<ClientRule>> ownerOf = owners.now();
+        Owners ownerOf = owners.now();
         return activities.millisPerDay(from, to, zone, now, dayStartHour).entrySet().stream().flatMap(day -> {
             Map<Client, Long> millis = new HashMap<>();
             day.getValue().forEach((activity, ms) -> millis.merge(
@@ -183,11 +200,11 @@ public class ClientReportService {
     Optional<Current> current(Instant now) {
         List<Span> spans = activities.untilNow(now);
         if (spans.isEmpty()) return Optional.empty();
-        Function<Activity, Optional<ClientRule>> ownerOf = owners.now();
+        Owners ownerOf = owners.now();
         Activity activity = spans.getLast().activity();
         Optional<ClientRule> owner = ownerOf.apply(activity);
-        return Optional.of(new Current(activity, rowOf(activity, owner), folders.of(activity.folder()), sinceWhen(spans, ownerOf), owner.map(rule -> rule.id() == null
-            ? Reason.of(Reason.Kind.block) : new Reason(Reason.Kind.rule, rule.keyword(), rule.id()))));
+        return Optional.of(new Current(activity, rowOf(activity, owner), folders.of(activity.folder()),
+            new Evidence(null, activity.threadId(), choicesFor(activity, ownerOf)), sinceWhen(spans, ownerOf), owner.map(Reason::of)));
     }
 
     private static Instant sinceWhen(List<Span> spans, Function<Activity, Optional<ClientRule>> ownerOf) {
@@ -205,7 +222,8 @@ public class ClientReportService {
             activities.categoryOf(activity), owner.map(ClientRule::client).orElse(null),
             owner.map(ClientRule::project).orElse(null), owner.map(ClientRule::id).orElse(null),
             owner.map(ClientRule::keyword).orElse(null), null,
-            owner.filter(rule -> activity.isBilled(rule.client(), rule.project())).isPresent(), 0);
+            owner.filter(rule -> activity.isBilled(rule.client(), rule.project())).isPresent(), 0,
+            owner.map(ClientRule::scope).orElse(null));
     }
 
     private void eachDay(LocalDate from, LocalDate to, ZoneId zone, Instant now, int dayStartHour, EachActivity each) {
@@ -214,7 +232,7 @@ public class ClientReportService {
     }
 
     public List<ActivitySpan> log(LocalDate date, ZoneId zone, Instant now, int dayStartHour) {
-        Function<Activity, Optional<ClientRule>> ownerOf = owners.now();
+        Owners ownerOf = owners.now();
         List<LogRow> joined = new ArrayList<>();
         List<Span> spans = activities.spansPerDay(List.of(date), zone, now, dayStartHour).get(date);
         for (Span span : spans) {
@@ -228,23 +246,26 @@ public class ClientReportService {
         DateTimeFormatter time = DateTimeFormatter.ofPattern("HH:mm:ss").withZone(zone);
         Map<Long, EntryBreakRepository.Entry> entries = entryBreaks.findEntries(joined.stream().map(LogRow::span)
             .filter(span -> span.activity() != null && isOffline(span.activity())).map(Span::sessionId).distinct().toList());
-        Function<Activity, Suggestion> suggestion = suggestions.until(date, dayOf(spans, date, zone, now, dayStartHour), zone, now, dayStartHour, ownerOf);
+        ClientSuggestions.Answers known = suggestions.until(date, dayOf(spans, date, zone, now, dayStartHour), zone, now, dayStartHour, ownerOf);
+        activities.points(date, zone, now, dayStartHour).forEach(point -> joined.add(new LogRow(point, 0)));
         List<ActivitySpan> log = joined.stream().map(row -> {
             Span span = row.span();
             Activity a = span.activity();
             long seconds = row.millis() / 1000;
-            if (a == null) return new ActivitySpan(time.format(span.from()), span.from(), span.to(), true, null, null, null, null, null, null, null, false, span.sessionId(), seconds, null, null, null, null, null);
+            if (a == null) return new ActivitySpan(time.format(span.from()), span.from(), span.to(), true, null, null, null, null, null, null, null, false, span.sessionId(), seconds, null, null, null, null, null, null, null, null);
             Optional<ClientRule> owner = ownerOf.apply(a);
             return new ActivitySpan(time.format(span.from()), span.from(), span.to(), false, a.appName(), a.bundleId(), a.domain(), a.detail(),
                 activities.categoryOf(a), owner.map(ClientRule::client).orElse(null), owner.map(ClientRule::project).orElse(null), a.client() != null,
                 isOffline(a) ? span.sessionId() : null, seconds, isOffline(a) ? entryOf(span, entries.get(span.sessionId())) : null, null,
-                a.isBilled() ? true : null, folders.of(a.folder()), owner.isPresent() ? null : suggestion.apply(a));
+                a.isBilled() ? true : null, folders.of(a.folder()), owner.isPresent() ? null : known.suggestionFor(a),
+                owner.isPresent() ? new Evidence(null, a.threadId(), null) : evidenceFor(a, known, ownerOf), owner.map(Reason::of).orElse(null),
+                span.from().equals(span.to()) ? true : null);
         }).toList();
         Stream<ActivitySpan> excluded = exclusions.during(ActivityTimeService.startOf(date, zone, dayStartHour),
                 ActivityTimeService.startOf(date.plusDays(1), zone, dayStartHour), now).stream()
             .map(stretch -> new ActivitySpan(time.format(stretch.from()), stretch.from(), stretch.to(), false, null, null, null, stretch.whole().reason(),
                 null, null, null, false, null, stretch.seconds(), null,
-                new ActivitySpan.Exclusion(true, stretch.whole().id(), stretch.whole().startedAt(), stretch.whole().endedAt()), null, null, null));
+                new ActivitySpan.Exclusion(true, stretch.whole().id(), stretch.whole().startedAt(), stretch.whole().endedAt()), null, null, null, null, null, null));
         return Stream.concat(log.stream(), excluded).sorted(Comparator.comparing(ActivitySpan::from)).toList();
     }
 
@@ -270,7 +291,7 @@ public class ClientReportService {
         return Objects.equals(a.bundleId(), b.bundleId()) && Objects.equals(a.appName(), b.appName())
             && Objects.equals(a.detail(), b.detail()) && Objects.equals(a.client(), b.client()) && Objects.equals(a.project(), b.project())
             && a.isBilled() == b.isBilled() && !isOffline(a) && ProjectFolder.isSame(a.folder(), b.folder())
-            && (a.folder() == null || clientOf(a, ownerOf).equals(clientOf(b, ownerOf)));
+            && Objects.equals(a.threadId(), b.threadId()) && (a.folder() == null || clientOf(a, ownerOf).equals(clientOf(b, ownerOf)));
     }
 
     private static Optional<Client> clientOf(Activity activity, Function<Activity, Optional<ClientRule>> ownerOf) {
@@ -297,54 +318,98 @@ public class ClientReportService {
                 "send from, to and 1 to " + MAX_PREVIEW_RULES + " rules with a client and a keyword");
         }
         List<ClientRule> saved = rules.findAllSorted();
-        ClientMatcher before = new ClientMatcher(saved);
+        Owners before = owners.now();
         Map<Activity, Long> millis = new HashMap<>();
         Map<Activity, Set<LocalDate>> dates = new HashMap<>();
-        eachDay(request.from(), request.to(), zone, now, Math.clamp(request.dayStartHour(), 0, 23), (date, activity, ms) -> {
+        int shift = Math.clamp(request.dayStartHour(), 0, 23);
+        eachDay(request.from(), request.to(), zone, now, shift, (date, activity, ms) -> {
             millis.merge(activity, ms, Long::sum);
             dates.computeIfAbsent(activity, key -> new HashSet<>()).add(date);
         });
-        Map<Activity, Optional<ClientRule>> owners = new HashMap<>();
-        millis.keySet().forEach(a -> owners.put(a, ownerOf(a, before)));
-        return request.rules().stream().map(rule -> preview(rule, request.replaces(), saved, millis, dates, owners)).toList();
+        return request.rules().stream().map(rule -> preview(rule, request.replaces(), saved, millis, dates, before,
+            ClientRule.PROJECT.equals(rule.scope()) ? places.shared(rule.keyword(), request.to(), zone, now, shift) : null)).toList();
     }
 
-    private ClientRulePreview preview(ClientRuleRequest request, Long replaces, List<ClientRule> saved,
-                                             Map<Activity, Long> millis, Map<Activity, Set<LocalDate>> dates,
-                                             Map<Activity, Optional<ClientRule>> owners) {
-        ClientRule candidate = new ClientRule(Long.MAX_VALUE, request.client().strip(), request.project(),
-            request.keyword().strip(), request.app(), null);
-        ClientMatcher after = new ClientMatcher(Stream.concat(
+    private ClientRulePreview preview(ClientRuleRequest request, Long replaces, List<ClientRule> saved, Map<Activity, Long> millis,
+                                      Map<Activity, Set<LocalDate>> dates, Owners before, ClientRulePreview.Shared shared) {
+        ClientRule candidate = new ClientRule(Long.MAX_VALUE, ClientNames.clean(request.client()), request.project(),
+            request.keyword().strip(), request.app(), null, request.scope(), null);
+        Owners after = owners.by(Stream.concat(
             saved.stream().filter(rule -> !isReplacedBy(rule, candidate) && !rule.id().equals(replaces)), Stream.of(candidate)).toList());
         long gained = 0;
         long matched = 0;
         long lost = 0;
+        long tied = 0;
         Map<String, Long> moved = new HashMap<>();
         Set<LocalDate> days = new HashSet<>();
-        Map<String, Long> places = new HashMap<>();
+        Map<String, Long> folderTimes = new HashMap<>();
+        Set<Choice> rivals = new LinkedHashSet<>();
         for (var entry : millis.entrySet()) {
             Activity activity = entry.getKey();
             if (activity.client() != null) continue;
-            Optional<ClientRule> owner = owners.get(activity);
-            Optional<ClientRule> next = activity.ownerBy(after);
+            Optional<ClientRule> owner = before.apply(activity);
+            Optional<ClientRule> next = after.apply(activity);
             if (owner.isPresent() && next.isEmpty()) lost += entry.getValue();
-            if (next.filter(candidate::equals).isEmpty()) continue;
+            List<Choice> choices = after.choices(activity);
+            if (choices.stream().anyMatch(choice -> choice.ruleId().equals(candidate.id()))) {
+                tied += entry.getValue();
+                choices.stream().filter(choice -> !choice.ruleId().equals(candidate.id())).forEach(rivals::add);
+            }
+            if (next.filter(rule -> candidate.id().equals(rule.id())).isEmpty()) continue;
             matched += entry.getValue();
             days.addAll(dates.get(activity));
-            if (activity.folder() != null) places.merge(folders.of(activity.folder()), entry.getValue(), Long::sum);
+            if (activity.folder() != null) folderTimes.merge(folders.of(activity.folder()), entry.getValue(), Long::sum);
             boolean isSameClient = owner.isPresent() && owner.get().client().equalsIgnoreCase(candidate.client());
-            if (isSameClient && Objects.equals(owner.get().project(), candidate.project())) continue;
+            if (isSameClient && Objects.equals(owner.get().project(), next.get().project())) continue;
             gained += entry.getValue();
             if (!isSameClient) owner.ifPresent(rule -> moved.merge(rule.client(), entry.getValue(), Long::sum));
         }
         return new ClientRulePreview(request.keyword(), gained / 1000, sum(moved) / 1000,
             largestFirst(moved).map(Map.Entry::getKey).toList(), matched / 1000, lost / 1000, days.size(),
-            largestFirst(places).map(Map.Entry::getKey).toList());
+            largestFirst(folderTimes).map(Map.Entry::getKey).toList(),
+            rivals.isEmpty() ? null : new ClientRulePreview.Tie(tied / 1000, List.copyOf(rivals)), shared);
+    }
+
+    /** What another client has in this range now, by a rule, a project, a thread or an exact time. */
+    public BlockPreview previewBlock(ClientBlockRequest request) {
+        ClientBlockService.check(request);
+        Owners ownerOf = owners.now();
+        long millis = 0;
+        List<BlockPreview.Conflict> conflicts = new ArrayList<>();
+        for (Span span : activities.spans(activities.load(request.from(), request.to()), request.from(), request.to(), request.to())) {
+            millis += Duration.between(span.from(), span.to()).toMillis();
+            Optional<ClientRule> owner = request.client() == null ? Optional.empty()
+                : ownerOf.apply(span.activity()).filter(rule -> !rule.client().equalsIgnoreCase(ClientNames.clean(request.client())));
+            if (owner.isPresent()) addConflict(conflicts, span, owner.get());
+        }
+        return new BlockPreview(millis / 1000, conflicts, without(conflicts, request));
+    }
+
+    private static void addConflict(List<BlockPreview.Conflict> conflicts, Span span, ClientRule owner) {
+        BlockPreview.Conflict last = conflicts.isEmpty() ? null : conflicts.getLast();
+        Reason reason = Reason.of(owner);
+        boolean continues = last != null && last.to().equals(span.from()) && last.client().equals(owner.client())
+            && Objects.equals(last.project(), owner.project()) && last.reason().equals(reason);
+        if (continues) conflicts.removeLast();
+        Instant from = continues ? last.from() : span.from();
+        conflicts.add(new BlockPreview.Conflict(from, span.to(), owner.client(), owner.project(), continues ? last.app() : span.activity().appName(),
+            continues ? last.detail() : span.activity().detail(), Duration.between(from, span.to()).toSeconds(), reason));
+    }
+
+    private static List<ClientBlockRequest> without(List<BlockPreview.Conflict> conflicts, ClientBlockRequest whole) {
+        List<ClientBlockRequest> parts = new ArrayList<>();
+        Instant at = whole.from();
+        for (BlockPreview.Conflict conflict : conflicts) {
+            if (at.isBefore(conflict.from())) parts.add(new ClientBlockRequest(at, conflict.from(), whole.client(), whole.project()));
+            at = conflict.to();
+        }
+        if (at.isBefore(whole.to())) parts.add(new ClientBlockRequest(at, whole.to(), whole.client(), whole.project()));
+        return parts;
     }
 
     /** The parts of a time that no client has and that no billed period of this client closes. */
     public List<ClientBlockRequest> openRanges(Instant from, Instant to, String client, String project) {
-        Function<Activity, Optional<ClientRule>> ownerOf = owners.now();
+        Owners ownerOf = owners.now();
         List<ClientBlockRequest> open = new ArrayList<>();
         for (Span span : activities.spans(activities.load(from, to), from, to, to)) {
             if (ownerOf.apply(span.activity()).isPresent() || span.activity().isBilled(ClientNames.clean(client), project)) continue;
@@ -359,12 +424,6 @@ public class ClientReportService {
     private static boolean isReplacedBy(ClientRule rule, ClientRule candidate) {
         return rule.keyword().equalsIgnoreCase(candidate.keyword())
             && Objects.requireNonNullElse(rule.app(), "").equalsIgnoreCase(Objects.requireNonNullElse(candidate.app(), ""));
-    }
-
-    static Optional<ClientRule> ownerOf(Activity activity, ClientMatcher matcher) {
-        return activity.client() != null
-            ? Optional.of(new ClientRule(null, activity.client(), activity.project(), null, null, null))
-            : activity.ownerBy(matcher);
     }
 
     private static long sum(Map<?, Long> millis) {

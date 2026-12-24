@@ -37,7 +37,7 @@ public class ClosedDayCache {
     /** Two years, so that a year can be compared with the year before. */
     private static final int MAX_DAYS_PER_KIND = 750;
     private static final int DAYS_PER_READ = 31;
-    private static final Set<String> WITHOUT_THRESHOLDS = Set.of("activities", "spans", "range");
+    private static final Set<String> WITHOUT_THRESHOLDS = Set.of("activities", "spans", "points", "range");
     private static final Set<Class<?>> TIMED = Set.of(
         AppSession.class, BrowserEvent.class, TitleEvent.class, ClientBlock.class,
         BilledPeriod.class, Exclusion.class);

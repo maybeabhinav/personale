@@ -409,19 +409,35 @@ class ClientReportIntegrationTest {
     }
 
     @Test
-    void browserTimeFollowsThePageAndForgetsItWhenTheTitleMovesOn() throws Exception {
+    void browserTimeFollowsTheSiteUntilAPageThatIsNotReported() throws Exception {
         send("/api/clients/rules", """
             [{"client":"Acme","keyword":"acme.com"}]
             """).andExpect(status().isOk());
         open("google-chrome", "New Tab", at(10, 0));
         page("acme.com", "Pricing", at(10, 10));
         title("google-chrome", "Pricing - Chrome", at(10, 11));
+        title("google-chrome", "(2) New message - Chrome", at(10, 20));
+        page("", "", at(10, 30));
         title("google-chrome", "My bank - Chrome", at(10, 30));
         close(at(11, 0));
 
         report()
             .andExpect(jsonPath("$.clients[0].seconds").value(1200))
             .andExpect(jsonPath("$.unmatchedSeconds").value(2400));
+    }
+
+    @Test
+    void thePageStaysWhenTheSameWindowIsReportedAgain() throws Exception {
+        send("/api/clients/rules", """
+            [{"client":"Acme","keyword":"acme.com"}]
+            """).andExpect(status().isOk());
+        page("acme.com", "Pricing", Instant.parse(at(10, 0)).minusMillis(900).toString());
+        open("google-chrome", "Pricing - Chrome", at(10, 0));
+        open("google-chrome", "Pricing - Chrome", at(10, 4));
+        open("editor", "notes", at(10, 8));
+        open("google-chrome", "New Tab", at(10, 10));
+        close(at(10, 20));
+        report().andExpect(jsonPath("$.clients[0].seconds").value(480)).andExpect(jsonPath("$.unmatchedSeconds").value(720));
     }
 
     @Test

@@ -26,7 +26,7 @@ public class BrowserEventService {
 
     @Transactional
     public BrowserEvent saveBrowserEvent(BrowserEventRequest request) {
-        if (request.domain() == null || request.domain().isBlank()) {
+        if (request.domain() == null) {
             throw new IllegalArgumentException("domain is required");
         }
         if (request.timestamp() == null || request.timestamp().isBlank()) {
@@ -38,7 +38,7 @@ public class BrowserEventService {
 
         boolean hideTitle = titlePolicy.hidesWebsite(request.domain());
         BrowserEvent event = new BrowserEvent(
-            request.domain(),
+            request.domain().strip(),
             hideTitle ? null : request.title(),
             hideTitle ? null : request.url(),
             request.browser(),

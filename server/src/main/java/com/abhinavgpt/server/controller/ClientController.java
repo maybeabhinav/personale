@@ -2,18 +2,22 @@ package com.abhinavgpt.server.controller;
 
 import com.abhinavgpt.server.dto.ActivitySpan;
 import com.abhinavgpt.server.dto.AppUsageEntry;
+import com.abhinavgpt.server.dto.BlockPreview;
 import com.abhinavgpt.server.dto.BreakRequest;
 import com.abhinavgpt.server.dto.ClientActivity;
 import com.abhinavgpt.server.dto.ClientBlockRequest;
 import com.abhinavgpt.server.dto.ClientDay;
+import com.abhinavgpt.server.dto.ClientPlace;
 import com.abhinavgpt.server.dto.ClientRenameRequest;
 import com.abhinavgpt.server.dto.ClientReportResponse;
 import com.abhinavgpt.server.dto.ClientRulePreview;
 import com.abhinavgpt.server.dto.ClientRulePreviewRequest;
 import com.abhinavgpt.server.dto.ClientRuleRequest;
+import com.abhinavgpt.server.dto.PlaceMark;
 import com.abhinavgpt.server.entity.ClientRule;
 import com.abhinavgpt.server.service.BreakService;
 import com.abhinavgpt.server.service.ClientBlockService;
+import com.abhinavgpt.server.service.ClientPlaces;
 import com.abhinavgpt.server.service.ClientReportService;
 import com.abhinavgpt.server.service.ClientRuleService;
 import org.springframework.http.HttpStatus;
@@ -41,9 +45,11 @@ public class ClientController {
     private final ClientReportService reports;
     private final BreakService breaks;
     private final ClientBlockService blocks;
+    private final ClientPlaces places;
 
     public ClientController(ClientRuleService rules, ClientReportService reports, BreakService breaks,
-                            ClientBlockService blocks) {
+                            ClientBlockService blocks, ClientPlaces places) {
+        this.places = places;
         this.rules = rules;
         this.reports = reports;
         this.breaks = breaks;
@@ -74,6 +80,19 @@ public class ClientController {
     @PostMapping("/rules/preview")
     public List<ClientRulePreview> previewRules(@RequestBody ClientRulePreviewRequest request) {
         return reports.preview(request, ZoneId.systemDefault(), Instant.now());
+    }
+
+    @GetMapping("/places")
+    public List<ClientPlace> places(
+            @RequestParam LocalDate from,
+            @RequestParam LocalDate to,
+            @RequestParam(defaultValue = "0") int dayStartHour) {
+        return places.list(from, to, ZoneId.systemDefault(), Instant.now(), Math.clamp(dayStartHour, 0, 23));
+    }
+
+    @PutMapping("/places")
+    public PlaceMark markPlace(@RequestBody PlaceMark mark) {
+        return places.mark(mark);
     }
 
     @GetMapping("/apps")
@@ -118,6 +137,11 @@ public class ClientController {
     @PutMapping("/blocks")
     public List<ClientBlockRequest> assignBlocks(@RequestBody List<ClientBlockRequest> requests) {
         return blocks.assign(requests);
+    }
+
+    @PostMapping("/blocks/preview")
+    public BlockPreview previewBlock(@RequestBody ClientBlockRequest request) {
+        return reports.previewBlock(request);
     }
 
     @PutMapping("/name")

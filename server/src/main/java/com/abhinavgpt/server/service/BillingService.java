@@ -7,7 +7,6 @@ import com.abhinavgpt.server.entity.ClientBlock;
 import com.abhinavgpt.server.entity.ClientRule;
 import com.abhinavgpt.server.repository.BilledPeriodRepository;
 import com.abhinavgpt.server.repository.ClientBlockRepository;
-import com.abhinavgpt.server.repository.ClientRuleRepository;
 import com.abhinavgpt.server.repository.InvoiceRepository;
 import com.abhinavgpt.server.repository.ProjectRateRepository;
 import com.abhinavgpt.server.service.ActivityTimeService.Span;
@@ -31,21 +30,21 @@ public class BillingService {
 
     private final BilledPeriodRepository billed;
     private final ClientBlockRepository blocks;
-    private final ClientRuleRepository rules;
+    private final ClientOwners owners;
     private final ActivityTimeService activities;
     private final ClientProfileService profiles;
     private final ProjectRateRepository projectRates;
     private final InvoiceRepository invoices;
 
-    public BillingService(BilledPeriodRepository billed, ClientBlockRepository blocks, ClientRuleRepository rules,
-                          ActivityTimeService activities, ClientProfileService profiles, ProjectRateRepository projectRates,
-                          InvoiceRepository invoices) {
+    BillingService(BilledPeriodRepository billed, ClientBlockRepository blocks, ClientOwners owners,
+                   ActivityTimeService activities, ClientProfileService profiles, ProjectRateRepository projectRates,
+                   InvoiceRepository invoices) {
         this.invoices = invoices;
         this.profiles = profiles;
         this.projectRates = projectRates;
         this.billed = billed;
         this.blocks = blocks;
-        this.rules = rules;
+        this.owners = owners;
         this.activities = activities;
     }
 
@@ -73,12 +72,12 @@ public class BillingService {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "a part of this period is already billed");
         }
 
-        ClientMatcher matcher = new ClientMatcher(rules.findAllSorted());
+        Owners ownerOf = owners.now();
         List<ClientBlock> matched = new ArrayList<>();
         long millis = 0;
         for (LocalDate date = request.from(); !date.isAfter(request.to()); date = date.plusDays(1)) {
             for (Span span : activities.spans(date, zone, now, shift)) {
-                Optional<ClientRule> owner = ClientReportService.ownerOf(span.activity(), matcher)
+                Optional<ClientRule> owner = ownerOf.apply(span.activity())
                     .filter(rule -> rule.client().equals(request.client())
                         && (request.project() == null || request.project().equals(Objects.requireNonNullElse(rule.project(), ""))));
                 if (owner.isEmpty()) continue;

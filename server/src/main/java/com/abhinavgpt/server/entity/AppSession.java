@@ -19,6 +19,7 @@ public class AppSession {
     private Instant endedAt;
     private Integer maxSeconds;
     private boolean endGuessed;
+    private String threadId;
 
     public AppSession() {}
 
@@ -43,6 +44,7 @@ public class AppSession {
         part.kind = kind;
         part.endedAt = to;
         part.maxSeconds = maxSeconds;
+        part.threadId = threadId;
         return part;
     }
 
@@ -60,6 +62,9 @@ public class AppSession {
 
     public String getEnrichedContext() { return enrichedContext; }
     public void setEnrichedContext(String enrichedContext) { this.enrichedContext = enrichedContext; }
+
+    public String getThreadId() { return threadId; }
+    public void setThreadId(String threadId) { this.threadId = threadId; }
 
     public String getKind() { return kind; }
     public void setKind(String kind) { this.kind = kind; }

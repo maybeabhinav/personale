@@ -14,11 +14,11 @@ class ClientMatcherTest {
     }
 
     private static String match(String text, String app, ClientRule... rules) {
-        return new ClientMatcher(List.of(rules)).match(text, null, List.of(app)).map(ClientRule::client).orElse(null);
+        return new ClientMatcher(List.of(rules)).match(text, null, List.of(app)).stream().map(ClientRule::client).reduce((a, b) -> a + " or " + b).orElse(null);
     }
 
     private static String matchIn(String context, String title, ClientRule... rules) {
-        return new ClientMatcher(List.of(rules)).match("foot\n" + title, ProjectFolder.of(context), List.of("foot")).map(ClientRule::client).orElse(null);
+        return new ClientMatcher(List.of(rules)).match("foot\n" + title, ProjectFolder.of(context), List.of("foot")).stream().map(ClientRule::client).findFirst().orElse(null);
     }
 
     @Test
@@ -44,6 +44,32 @@ class ClientMatcherTest {
         assertThat(match("acme", "app.slack.com", broad, scoped)).isEqualTo("Acme Chat");
         assertThat(match("acme", "Browser", broad, scoped)).isEqualTo("Acme");
         assertThat(match("acme", "notslack.com", scoped)).isNull();
+    }
+
+    @Test
+    void twoClientsThatMatchEquallyWellAreBothNamed() {
+        ClientRule acme = rule(1, "Acme", "acme", null);
+        ClientRule labs = rule(2, "Acme", "labs", null);
+        ClientRule umbra = rule(3, "Umbra", "umbra", null);
+        ClientRule hooli = rule(4, "Hooli", "hooli", null);
+        assertThat(match("umbra and hooli", "Browser", umbra, hooli)).isEqualTo("Umbra or Hooli");
+        assertThat(match("acme labs", "Browser", acme, labs)).isEqualTo("Acme");
+        assertThat(match("acme for umbra", "Browser", acme, umbra)).isEqualTo("Umbra");
+        assertThat(match("umbra and hooli", "Slack", umbra, rule(5, "Hooli", "hooli", "slack"))).isEqualTo("Hooli");
+    }
+
+    @Test
+    void aPartOfACamelCaseNameIsAWord() {
+        ClientMatcher matcher = new ClientMatcher(List.of(rule(1, "Internal", "telegram", null)));
+        assertThat(matcher.matchParts("TelegramDesktop", List.of("TelegramDesktop"))).hasSize(1);
+        assertThat(matcher.matchParts("telegramdesktop", List.of("telegramdesktop"))).isEmpty();
+    }
+
+    @Test
+    void oneWrongLetterIsAlmostTheWord() {
+        ClientMatcher matcher = new ClientMatcher(List.of(rule(1, "Umbrella", "umbrella", null), rule(2, "Acme", "acme", null), rule(3, "Hill Shop", "hill shop", null)));
+        for (String title : List.of("Umbrela report", "umbrellas", "Umbrello", "hil-shop")) assertThat(matcher.almost(title)).as(title).hasSize(1);
+        for (String title : List.of("Umbra", "acne", "umbrelo", "shop hill")) assertThat(matcher.almost(title)).as(title).isEmpty();
     }
 
     @Test

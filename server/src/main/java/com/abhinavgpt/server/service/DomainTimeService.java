@@ -64,7 +64,7 @@ public class DomainTimeService {
             Instant s = event.getTimestamp();
             Instant e = (i + 1 < relevant.size()) ? relevant.get(i + 1).getTimestamp() : end;
             long seconds = Math.max(0, Duration.between(s, e).getSeconds());
-            if (seconds == 0) continue;
+            if (seconds == 0 || event.getDomain().isEmpty()) continue;
             String cat = categoryResolver.categoryForDomain(event.getDomain());
             byCategory.merge(cat, seconds, Long::sum);
         }
@@ -85,7 +85,7 @@ public class DomainTimeService {
             Instant s = event.getTimestamp();
             Instant e = (i + 1 < relevant.size()) ? relevant.get(i + 1).getTimestamp() : end;
             long seconds = Math.max(0, Duration.between(s, e).getSeconds());
-            if (seconds == 0) continue;
+            if (seconds == 0 || event.getDomain().isEmpty()) continue;
             perDomain.merge(event.getDomain(), seconds, Long::sum);
         }
         return perDomain;

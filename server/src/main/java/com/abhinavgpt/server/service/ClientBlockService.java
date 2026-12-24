@@ -157,7 +157,7 @@ public class ClientBlockService {
         if (from.isBefore(to)) blocks.save(new ClientBlock(null, from, to, client, project, null));
     }
 
-    private static void check(ClientBlockRequest request) {
+    static void check(ClientBlockRequest request) {
         if (request.from() == null || request.to() == null || !request.from().isBefore(request.to())
             || Duration.between(request.from(), request.to()).compareTo(LONGEST) > 0) {
             throw badRequest("a block needs a start before its end and at most " + LONGEST.toHours() + " hours");

@@ -2,6 +2,7 @@ package com.abhinavgpt.server;
 
 import com.abhinavgpt.server.repository.BilledPeriodRepository;
 import com.abhinavgpt.server.service.BillingSwitch;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -36,6 +37,11 @@ class BillingSwitchIntegrationTest extends ApiIntegrationTest {
         add("Call", "Acme", null, time(11, 30), time(12, 0));
         exclusion = value(call(200, "POST", "/api/clients/exclusions", range("from", 10, 50, "to", 11, 0)), "$.id");
         call(200, "POST", "/api/clients/billed", BILL);
+    }
+
+    @AfterEach
+    void leaveNothing() throws Exception {
+        clear();
     }
 
     @Test

@@ -50,11 +50,12 @@ public class ClientWorkService {
         Optional<ClientWork> running = running();
         Optional<ClientReportService.Current> current = reports.current(now);
         ClientActivity row = current.map(ClientReportService.Current::row)
-            .orElse(new ClientActivity(null, null, null, null, null, null, null, null, null, null, false, 0));
+            .orElse(new ClientActivity(null, null, null, null, null, null, null, null, null, null, false, 0, null));
         Reason reason = current.flatMap(c -> c.reason().or(() -> focus.active().map(PomodoroSessionResponse::client)
                 .filter(client -> !c.activity().isBilled(client, null)).map(client -> Reason.of(Reason.Kind.focus)))
             .or(() -> running.filter(w -> !c.activity().isBilled(w.client(), w.project())).map(w -> Reason.of(Reason.Kind.work)))).orElse(null);
-        return new CurrentWork(row, current.map(ClientReportService.Current::folder).orElse(null), reason, current.map(ClientReportService.Current::since).orElse(null), lastEventAt, running.orElse(null));
+        return new CurrentWork(row, current.map(ClientReportService.Current::folder).orElse(null),
+            current.map(ClientReportService.Current::evidence).orElse(null), reason, current.map(ClientReportService.Current::since).orElse(null), lastEventAt, running.orElse(null));
     }
 
     @Transactional

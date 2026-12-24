@@ -1,5 +1,7 @@
 package com.abhinavgpt.server;
 
+import com.abhinavgpt.server.entity.AppSession;
+import com.abhinavgpt.server.repository.AppSessionRepository;
 import com.abhinavgpt.server.service.EventService;
 import com.jayway.jsonpath.JsonPath;
 import org.junit.jupiter.api.BeforeEach;
@@ -37,6 +39,7 @@ class CaptureIntegrationTest {
     @Autowired private MockMvc mockMvc;
     @Autowired private JdbcClient database;
     @Autowired private EventService events;
+    @Autowired private AppSessionRepository sessions;
 
     @BeforeEach
     void setUp() {
@@ -90,21 +93,69 @@ class CaptureIntegrationTest {
         openFor(900, "editor", at(10, 0));
         openFor(900, "editor", at(11, 0));
         closeOf("editor", at(11, 0), at(11, 10));
-        assertThat(totalSeconds()).isEqualTo(300 + 600);
+        assertThat(totalSeconds()).isEqualTo(600);
     }
 
-    /** The power failed at 10:01 and the tracker is back at 10:14. The second case is work on another device, which can be silent for longer. */
+    /** The tracker is back at 10:14 and noted before the crash that it was alive at 10:03. Without a note the last new title counts. */
     @Test
-    void aCrashAddsAtMostFiveMinutes() throws Exception {
+    void aCrashEndsTheSessionWhenTheTrackerWasLastSeen() throws Exception {
         openFor(300, "editor", at(10, 0));
-        openFor(300, "editor", at(10, 14));
-        closeOf("editor", at(10, 14), at(10, 15));
-        assertThat(totalSeconds()).isEqualTo(300 + 60);
+        titleIn("editor", "y", null, at(10, 2));
+        closeAfterCrash(at(10, 14), at(10, 3));
+        assertThat(totalSeconds()).isEqualTo(180);
         openFor(900, "t3code-remote", at(12, 0));
+        titleIn("t3code-remote", "y", null, at(12, 2));
         close(at(12, 14));
-        openFor(300, "editor", at(12, 14));
-        closeOf("editor", at(12, 14), at(12, 15));
-        assertThat(totalSeconds()).isEqualTo(2 * (300 + 60));
+        assertThat(totalSeconds()).isEqualTo(180 + 120);
+        openFor(900, "editor", at(13, 0));
+        events.closeOrphanedSessions();
+        closeAfterCrash(at(14, 0), at(13, 9));
+        assertThat(totalSeconds()).as("the note is newer than the guess of the server").isEqualTo(300 + 540);
+    }
+
+    /** The server ended the session at a guess. Later it gets what the tracker had kept: another window, or a break. */
+    @Test
+    void aGuessedEndGivesWayToEveryLaterEvent() throws Exception {
+        for (String late : List.of("window", "break", "window before a newer one")) {
+            setUp();
+            open("editor", at(10, 0));
+            events.closeOrphanedSessions();
+            assertThat(totalSeconds()).as("the guess").isEqualTo(300);
+            if (late.endsWith("newer one")) open("chat", at(10, 4));
+            if (late.equals("break")) idle(at(10, 1), at(10, 20));
+            else open("browser", at(10, 1));
+            if (late.equals("window")) close(at(10, 2));
+            if (late.endsWith("newer one")) close(at(10, 5));
+            assertThat(totalSeconds()).as(late).isEqualTo(late.equals("window") ? 120 : late.equals("break") ? 60 : 300);
+            assertThat(countedTwice()).isZero();
+        }
+    }
+
+    @Test
+    void storedOverlapsCountOnceInEveryAnswer() throws Exception {
+        store("editor", at(10, 0), at(10, 30));
+        store("browser", at(10, 10), at(10, 20));
+        store("Away", at(10, 40), at(11, 0));
+        store("chat", at(10, 35), at(10, 45));
+        assertThat(totalSeconds()).isEqualTo((10 + 10 + 5) * 60);
+        assertThat(JsonPath.<Integer>read(get("/api/stats/day?date=2026-03-07"), "$.totalTrackedSeconds")).isEqualTo(25 * 60);
+        assertThat(countedTwice()).isZero();
+        send("POST", "/api/clients/entries", "{\"title\":\"Call\",\"from\":\"%s\",\"to\":\"%s\"}".formatted(at(10, 21), at(10, 30)));
+        assertThat(totalSeconds()).isEqualTo(34 * 60);
+    }
+
+    private void store(String app, String from, String to) {
+        AppSession session = new AppSession(app, app, "x", Instant.parse(from));
+        session.setEndedAt(Instant.parse(to));
+        sessions.save(app.equals("Away") ? AppSession.idleBlock(session.getStartedAt(), session.getEndedAt()) : session);
+    }
+
+    private long countedTwice() throws Exception {
+        List<String> from = JsonPath.read(get(LOG), "$[?(@.away == false)].from");
+        List<String> to = JsonPath.read(get(LOG), "$[?(@.away == false)].to");
+        long millis = 0;
+        for (int i = 1; i < from.size(); i++) millis += Math.max(0, Duration.between(Instant.parse(from.get(i)), Instant.parse(to.get(i - 1))).toMillis());
+        return millis;
     }
 
     /** Sleep at 10:09 or at 10:01. The server wakes up first and ends the session at a guess. */
@@ -113,8 +164,9 @@ class CaptureIntegrationTest {
         for (int minute : new int[]{9, 1}) {
             setUp();
             openFor(900, "editor", at(10, 0));
+            titleIn("editor", "y", null, at(10, 1));
             events.closeOrphanedSessions();
-            assertThat(totalSeconds()).isEqualTo(300);
+            assertThat(totalSeconds()).isEqualTo(60);
             closeOf("editor", at(10, 0), at(10, minute));
             idle(at(10, minute), at(18, 0));
             assertThat(totalSeconds()).isEqualTo(minute * 60);
@@ -138,9 +190,10 @@ class CaptureIntegrationTest {
     @Test
     void aDeadSessionEndsBeforeTheFirstRead() throws Exception {
         openFor(300, "editor", at(10, 0));
+        titleIn("editor", "y", null, at(10, 2));
         events.closeOrphanedSessions();
         assertThat(JsonPath.<Boolean>read(get("/api/tracking/state"), "$.openSession")).isFalse();
-        assertThat(totalSeconds()).isEqualTo(300);
+        assertThat(totalSeconds()).isEqualTo(120);
     }
 
     @Test
@@ -372,6 +425,10 @@ class CaptureIntegrationTest {
 
     private void close(String time) throws Exception {
         send("POST", "/api/events/close", "{\"timestamp\":\"%s\"}".formatted(time));
+    }
+
+    private void closeAfterCrash(String time, String aliveAt) throws Exception {
+        send("POST", "/api/events/close", "{\"timestamp\":\"%s\",\"aliveAt\":\"%s\"}".formatted(time, aliveAt));
     }
 
     private void closeOf(String app, String startedAt, String time) throws Exception {

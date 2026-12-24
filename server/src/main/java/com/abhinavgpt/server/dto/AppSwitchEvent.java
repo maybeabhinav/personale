@@ -7,5 +7,6 @@ public record AppSwitchEvent(
     String windowTitle,
     String enrichedContext,
     String timestamp,
-    Integer maxSeconds
+    Integer maxSeconds,
+    String threadId
 ) {}

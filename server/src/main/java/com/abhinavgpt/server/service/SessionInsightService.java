@@ -185,7 +185,7 @@ public class SessionInsightService {
 
     private String buildActivitySummary(Instant start, Instant end) {
         List<Exclusion> exclusions = activities.exclusions(start, end);
-        List<AppSession> sessions = ActivityTimeService.counted(appSessionRepo.findSessionsOverlapping(start, end), exclusions);
+        List<AppSession> sessions = ActivityTimeService.counted(ActivityTimeService.withoutOverlaps(appSessionRepo.findSessionsOverlapping(start, end), start, appSessionRepo), exclusions);
         Map<String, long[]> perApp = new HashMap<>();       // [seconds, count]
         Map<String, String> titles = new HashMap<>();
         // Per-app set of distinct enriched-context strings (e.g. "repo: personale,
@@ -220,6 +220,7 @@ public class SessionInsightService {
         // reading/viewing (e.g. AO3 fic name) not just the bare domain.
         Map<String, Map<String, Long>> titlesPerDomain = new HashMap<>();
         for (BrowserEvent e : events) {
+            if (e.getDomain().isEmpty()) continue;
             perDomain.merge(e.getDomain(), 1L, Long::sum);
             if (e.getTitle() != null && !e.getTitle().isBlank()) {
                 titlesPerDomain

@@ -19,11 +19,12 @@ public interface ClientRuleRepository extends CrudRepository<ClientRule, Long> {
 
     @Modifying
     @Query("""
-        INSERT INTO client_rules (client, project, keyword, app)
-        VALUES (:client, :project, :keyword, :app)
+        INSERT INTO client_rules (client, project, keyword, app, scope, label)
+        VALUES (:client, :project, :keyword, :app, :scope, :label)
         ON CONFLICT (lower(keyword), lower(coalesce(app, '')))
-        DO UPDATE SET client = excluded.client, project = excluded.project
+        DO UPDATE SET client = excluded.client, project = excluded.project, scope = excluded.scope, label = excluded.label
         """)
     void upsert(@Param("client") String client, @Param("project") String project,
-                @Param("keyword") String keyword, @Param("app") String app);
+                @Param("keyword") String keyword, @Param("app") String app,
+                @Param("scope") String scope, @Param("label") String label);
 }
