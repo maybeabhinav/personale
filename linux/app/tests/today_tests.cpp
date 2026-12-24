@@ -239,6 +239,17 @@ private slots:
         evaluate("Session.date = Session.today; Api.changed()");
     }
 
+    void aReminderOpensTheReviewOfItsDay() {
+        const auto open = [this](const char *name) {
+            QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, name));
+            return evaluate("page + ' ' + (Session.date === Session.today ? 'today' : Session.date)").toString();
+        };
+        QCOMPARE(open("review:2026-01-05"), "review 2026-01-05");
+        QCOMPARE(open("review"), "review today");
+        QCOMPARE(open("review:2026-02-31"), "review today");
+        QCOMPARE(open("review:"), "review today");
+    }
+
     void theSelectionFollowsItsItemWhenNewTimeArrives() {
         QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "today"));
         QTRY_COMPARE(evaluate("list?.rows?.length ?? 0").toInt(), 2);
@@ -283,7 +294,7 @@ private slots:
         press(Qt::Key_S);
         QVERIFY(evaluate("item === null && !!list.currentBreak").toBool());
         press(Qt::Key_S);
-        QVERIFY(evaluate("view.isDone && view.unsettled === 3").toBool());
+        QTRY_VERIFY(evaluate("view.isDone && view.unsettled === 3").toBool());
         QTest::qWait(60);
         QCOMPARE(shownTexts().filter("Finished").size(), 0);
         QVERIFY(shownTexts().contains("1h 00m with no client"));

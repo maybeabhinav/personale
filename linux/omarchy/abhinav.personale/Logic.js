@@ -14,6 +14,13 @@ function readJson(text) {
   try { return JSON.parse(text) } catch (error) { return null }
 }
 
+/** Null for a request that was stopped before its end. The body is empty if it did not succeed, and the status is 0 without a server. */
+function readAnswer(text) {
+  const at = text.lastIndexOf("\n")
+  const status = Number(text.slice(at + 1))
+  return at < 0 || !/^\d{3}$/.test(text.slice(at + 1)) ? null : { status: status, body: status === 200 ? text.slice(0, at) : "" }
+}
+
 function readReport(text) {
   const data = readJson(text)
   const valid = Array.isArray(data?.clients) && Array.isArray(data.unmatched)
@@ -136,7 +143,7 @@ function barText(view, t) {
   if (["paused", "stopped", "silent", "error"].includes(view.kind)) return stateName(view.kind, view.until, t)
   if (["unreachable", "starting"].includes(view.kind)) return ""
   if (view.focus) return secondsLeft(view.focus, view.now) > 0 ? clock(secondsLeft(view.focus, view.now)) : t("focusEnded")
-  return view.work ? oneLine(view.work.client, 24) : duration(view.todaySeconds, t)
+  return view.work ? oneLine(view.work.client, 24) : view.todaySeconds === undefined ? "" : duration(view.todaySeconds, t)
 }
 
 function readUnits(text) {

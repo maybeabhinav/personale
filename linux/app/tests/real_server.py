@@ -110,11 +110,12 @@ class RealServerTest(unittest.TestCase):
         config.mkdir(exist_ok=True)
         settings = {"dayStartHour": 0, "clientOrder": ["Acme", "Globex"], "billing": page == "billing"}
         (config / "settings.json").write_text(json.dumps(settings), encoding="utf-8")
-        blocked = pathlib.Path(self.folder.name, "systemctl")
-        blocked.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
-        blocked.chmod(0o755)
+        for name in ("systemctl", "systemd-run", "xdg-open", "notify-send", "wl-copy"):
+            blocked = pathlib.Path(self.folder.name, name)
+            blocked.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+            blocked.chmod(0o755)
         environment = {key: value for key, value in os.environ.items() if key != "HYPRLAND_INSTANCE_SIGNATURE"}
-        environment |= {"HOME": self.folder.name, "XDG_CONFIG_HOME": self.folder.name,
+        environment |= {"HOME": self.folder.name, "DBUS_SESSION_BUS_ADDRESS": "disabled:", "XDG_CONFIG_HOME": self.folder.name,
                         "XDG_CACHE_HOME": f"{self.folder.name}/.cache", "PERSONALE_BASE_URL": self.url, "QT_QPA_PLATFORM": "offscreen", "QT_FORCE_STDERR_LOGGING": "1",
                         "PATH": f"{self.folder.name}:{os.environ['PATH']}", "OMARCHY_LOOK_KEYS": keys,
                         "OMARCHY_LOOK_SCREENSHOT": str(pathlib.Path(self.folder.name, "page.png"))}

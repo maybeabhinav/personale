@@ -137,7 +137,7 @@ Rectangle {
             quiet: true
             text: !root.wide ? "" : FocusTimer.active ? "End focus" : "Focus " + Settings.focusMinutes + " min"
             hint: (FocusTimer.active ? "End the focus session" : "Start a focus session of " + Settings.focusMinutes + " minutes") + "  Ctrl+Enter"
-            enabled: Api.online
+            enabled: Api.online && FocusTimer.isKnown
             onClicked: FocusTimer.toggle()
         }
     }

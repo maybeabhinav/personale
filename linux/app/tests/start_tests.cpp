@@ -194,6 +194,26 @@ private slots:
         QCOMPARE(m_server.reads, QStringList());
     }
 
+    void anAnswerThatArrivesWhileThePageIsHiddenConfirmsIt() {
+        const auto open = [this](const char *page) { QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, page)); };
+        open("review");
+        open("today");
+        evaluate("Session.date = '2026-01-07'");
+        QTRY_VERIFY(evaluate("view.isConfirmed ?? !view.isBlank").toBool());
+        QTest::qWait(60);
+        evaluate("Api.changed()");
+        open("review");
+        evaluate("Session.date = '2026-01-07'");
+        QVERIFY(!evaluate("view.isConfirmed").toBool());
+        open("today");
+        evaluate("Session.date = '2026-01-07'");
+        QTest::qWait(100);
+        evaluate("Session.show('review')");
+        QVERIFY(evaluate("view.isConfirmed").toBool());
+        evaluate("Session.date = Session.today");
+        open("today");
+    }
+
     void theSnapshotIsPrivateAndBelongsToOneServerAndVersion() {
         const QString path = QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + "/snapshot";
         const QString server = evaluate("Api.baseUrl").toString();
@@ -226,6 +246,7 @@ private slots:
         Snapshot snapshot;
         snapshot.save(server, {{"/api/clients/rules", {R"([{"id":1,"client":"Saved","keyword":"saved"}])", at}},
             {report, {R"({"totalSeconds":60,"clients":[],"unmatchedSeconds":60,"unmatched":[]})", at}},
+            {evaluate("Session.day('/api/clients/log')").toString(), {"[]", at}},
             {"/api/pomodoro/active", {R"({"id":7,"status":"running","startedAt":"2026-01-05T09:00:00Z","targetSeconds":1500})", at}}});
         QVERIFY(!snapshot.load(server).isEmpty());
         evaluate("Settings.serverUrl = 'http://127.0.0.1:1'");

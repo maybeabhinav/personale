@@ -62,7 +62,7 @@ Page {
                 Label {
                     width: root.ringSize * 0.73
                     horizontalAlignment: Text.AlignHCenter
-                    text: FocusTimer.active ? [FocusTimer.running.goal, FocusTimer.running.client].filter(part => part).join(", ") : "Ready"
+                    text: FocusTimer.active ? [FocusTimer.running.goal, FocusTimer.running.client].filter(part => part).join(", ") : FocusTimer.isKnown ? "Ready" : FocusTimer.problem ? "Could not check for a running session" : "Checking…"
                     color: Theme.muted
                 }
             }
@@ -104,7 +104,7 @@ Page {
                 text: "Start focus"
                 glyph: "play"
                 primary: true
-                enabled: Api.online
+                enabled: Api.online && FocusTimer.isKnown
                 onClicked: root.start()
             }
             ColumnLayout {

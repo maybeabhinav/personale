@@ -5,18 +5,39 @@ Item {
     id: root
     readonly property var running: query.data ?? null
     readonly property bool active: running !== null
+    readonly property bool isKnown: query.confirmed
+    readonly property string problem: query.error
     readonly property real target: running?.targetSeconds ?? 1
     readonly property real endsAt: active ? Date.parse(running.startedAt) + target * 1000 : 0
     property real now: Date.now()
     readonly property real remaining: Math.max(0, (endsAt - now) / 1000)
     readonly property real progress: active ? 1 - remaining / target : 0
     property bool isWatched: true
+    /** The window is in use, so the end is shown there and not on the desktop. */
+    property bool hasFocus: false
+    /** An end that is older is history and no news. */
+    readonly property int newsMs: 120000
+    /** A session belongs to the server that showed it. */
+    property int visit: 0
     property bool ending: false
     property bool starting: false
     property var known: null
     property int settled: 0
     property real nextTry: 0
     signal finished
+
+    Connections {
+        target: Api
+        function onBaseUrlChanged() {
+            const wasActive = root.known !== null
+            root.visit++
+            root.known = null
+            root.settled = 0
+            root.ending = false
+            if (wasActive)
+                root.finished()
+        }
+    }
 
     Query {
         id: query
@@ -43,6 +64,8 @@ Item {
         triggeredOnStart: true
         onTriggered: {
             root.now = Date.now()
+            if (root.now - root.endsAt > root.newsMs)
+                root.finished()
             if (root.remaining > 0 || root.now < root.nextTry)
                 return
             root.nextTry = root.now + 5000
@@ -59,29 +82,48 @@ Item {
         }
     }
 
-    function ask(date, done) {
+    function ask(date, done, failed) {
         Api.ask("GET", "/api/pomodoro" + Format.query({
             date: date,
             dayStartHour: Settings.dayStartHour
         }), undefined, (ok, sessions) => {
             if (ok)
                 done(sessions)
+            else
+                failed?.()
         }, true)
     }
 
     function settle(session) {
         settled = session.id
+        const origin = visit
+        const close = () => {
+            if (!active)
+                finished()
+        }
         ask(Session.dayOf(session.startedAt), sessions => {
+            if (origin !== visit)
+                return
             const ended = sessions.find(other => other.id === session.id)
-            if (ended?.status === "completed" && ended.durationSeconds >= ended.targetSeconds)
-                Desktop.notify("Focus session finished", ended.goal)
             if (ended?.given.length)
                 Api.changed()
             if (ended)
-                showResult(ended)
-            if (!active)
-                finished()
+                announce(ended)
+            close()
+        }, () => {
+            if (origin === visit)
+                close()
         })
+    }
+
+    function announce(ended) {
+        const isNews = ended.status === "completed" && ended.durationSeconds >= ended.targetSeconds && !active && Date.now() - Date.parse(ended.endedAt) <= newsMs
+        const [title, text] = ["Focus session finished", Math.floor(ended.durationSeconds / 60) + " min recorded."]
+        if (isNews && !hasFocus)
+            Desktop.notify(title, text)
+        else if (isNews && ended.given.length === 0)
+            Session.toast(title + ". " + text, undefined)
+        showResult(ended)
     }
 
     /** Sessions that ended while nobody saw the app, from this date until today. */
@@ -122,11 +164,16 @@ Item {
         if (!running || ending)
             return
         ending = true
-        const id = running.id
+        const [session, id, origin] = [running, running.id, visit]
         Api.send("POST", "/api/pomodoro/" + id + "/end?discard=" + discard, undefined, (ok, saved) => {
-            ending = false
-            if (!ok)
+            if (origin !== visit)
                 return
+            ending = false
+            if (!ok) {
+                if (running?.id !== id)
+                    settle(session)
+                return
+            }
             settled = id
             showResult(saved)
             finished()

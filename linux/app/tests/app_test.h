@@ -41,7 +41,19 @@ public:
     QStringList reads;
     QString heldPath;
     QList<std::function<void()>> held;
+    /** Every answer waits until release(). */
+    bool isSlow = false;
+    /** The writes with this text in their body get a server error, or no answer at all. */
+    QByteArray brokenWrite;
+    QByteArray lostWrite;
+    /** A day of this many items of 10 minutes that keeps what the app gives. */
+    int itemCount = 0;
+    QMap<QString, QJsonValue> owners;
     QDateTime focusStartedAt;
+    /** Without a value a session ends now. */
+    QDateTime focusEndedAt;
+    /** Reads of this path get a server error. */
+    QString brokenRead;
     int focusId = 7;
     QJsonArray focusSessions;
     QJsonObject work;
@@ -77,9 +89,11 @@ public:
     int unwrittenDays = 0;
     QJsonArray rules{QJsonObject{{"id", 1}, {"client", "Globex"}, {"keyword", "globex"}}};
 
+    QDateTime endOfFocus() const { return focusEndedAt.isValid() ? focusEndedAt : QDateTime::currentDateTimeUtc(); }
+
     QJsonObject focusSession(const char *status) const {
         return {{"id", focusId}, {"goal", "Write"}, {"status", status}, {"client", "Globex"}, {"startedAt", focusStartedAt.toString(Qt::ISODateWithMs)}, {"targetSeconds", 1500},
-            {"durationSeconds", focusStartedAt.secsTo(QDateTime::currentDateTimeUtc())}, {"given", QLatin1String(status) == "completed" ? given : QJsonArray()}};
+            {"durationSeconds", focusStartedAt.secsTo(endOfFocus())}, {"endedAt", QLatin1String(status) == "running" ? QJsonValue() : QJsonValue(endOfFocus().toString(Qt::ISODateWithMs))}, {"given", QLatin1String(status) == "completed" ? given : QJsonArray()}};
     }
 
     static QJsonArray ranges(int count) {
@@ -98,7 +112,52 @@ public:
         });
     }
 
+    void release() {
+        isSlow = false;
+        for (const auto &send : std::exchange(held, {}))
+            send();
+    }
+
+    static QString startOf(int item) { return QDateTime(QDate(2026, 1, 5), QTime(7, 0), QTimeZone::UTC).addSecs(item * 600).toString(Qt::ISODate); }
+
 private:
+    QJsonArray items(bool isLog) const {
+        QJsonArray rows;
+        for (int at = 0; at < itemCount; ++at) {
+            const QString from = startOf(at), name = QString("item %1").arg(at + 1);
+            const QJsonValue client = owners.value(from);
+            if (isLog || !client.isString())
+                rows << QJsonObject{{"time", from.mid(11, 8)}, {"from", from}, {"to", startOf(at + 1)}, {"away", false}, {"app", "zed"}, {"bundleId", "zed"}, {"domain", QJsonValue()},
+                    {"detail", name}, {"category", "Code"}, {"client", client.isString() ? client : QJsonValue()}, {"assigned", client.isString()}, {"seconds", 600}};
+        }
+        return rows;
+    }
+
+    QByteArray give(const QJsonArray &blocks) {
+        QJsonArray replaced;
+        for (const QJsonValue &block : blocks) {
+            const QString from = block["from"].toString();
+            if (owners.contains(from))
+                replaced << QJsonObject{{"from", from}, {"to", block["to"]}, {"client", owners[from]}};
+            if (block["client"].isString())
+                owners[from] = block["client"];
+            else
+                owners.remove(from);
+        }
+        return QJsonDocument(replaced).toJson();
+    }
+
+    QByteArray itemReport() const {
+        QMap<QString, int> sums;
+        for (const QJsonValue &client : owners)
+            sums[client.toString()] += 600;
+        QJsonArray clients;
+        for (auto sum = sums.cbegin(); sum != sums.cend(); ++sum)
+            clients << QJsonObject{{"client", sum.key()}, {"project", QJsonValue()}, {"seconds", sum.value()}};
+        const QJsonArray open = items(false);
+        return QJsonDocument(QJsonObject{{"totalSeconds", itemCount * 600}, {"clients", clients}, {"unmatchedSeconds", open.size() * 600}, {"unmatched", open}}).toJson();
+    }
+
     void read(QTcpSocket *socket) {
         QByteArray data = socket->property("data").toByteArray() + socket->readAll();
         const int head = data.indexOf("\r\n\r\n");
@@ -111,13 +170,22 @@ private:
         socket->setProperty("data", QByteArray());
         const QList<QByteArray> line = data.left(data.indexOf("\r\n")).split(' ');
         const Request request{line[0], line[1], data.mid(head + 4, size)};
-        const QByteArray body = broken ? QByteArray(R"({"message":"the database is not available"})") : answer(request);
+        const bool isWrite = request.method != "GET";
+        if (isWrite && !lostWrite.isEmpty() && request.body.contains(lostWrite)) {
+            writes << request;
+            socket->abort();
+            return;
+        }
+        const bool isBroken = broken || !isWrite && !brokenRead.isEmpty() && request.path.startsWith(brokenRead) || isWrite && !brokenWrite.isEmpty() && request.body.contains(brokenWrite);
+        if (isBroken && !broken)
+            writes << request;
+        const QByteArray body = isBroken && !broken ? QByteArray(R"({"status":500,"message":"Internal error"})") : broken ? QByteArray(R"({"message":"the database is not available"})") : answer(request);
         const bool isRefused = request.method != "GET" && !refusedPath.isEmpty() && request.path.startsWith(refusedPath);
-        const QByteArray reply = QByteArray(broken ? "HTTP/1.1 500 Error" : isRefused ? "HTTP/1.1 409 Conflict" : "HTTP/1.1 200 OK") + "\r\nContent-Type: application/json\r\nContent-Length: "
+        const QByteArray reply = QByteArray(isBroken ? "HTTP/1.1 500 Error" : isRefused ? "HTTP/1.1 409 Conflict" : "HTTP/1.1 200 OK") + "\r\nContent-Type: application/json\r\nContent-Length: "
                                  + QByteArray::number(body.size()) + "\r\n\r\n" + body;
         if (request.method == "GET")
             reads << request.path;
-        if (request.method == "GET" && request.path == heldPath)
+        if (isSlow || request.method == "GET" && request.path == heldPath)
             held << [socket = QPointer(socket), reply] { if (socket) socket->write(reply); };
         else
             socket->write(reply);
@@ -154,6 +222,12 @@ private:
             }
             return QJsonDocument(answers).toJson();
         }
+        if (itemCount && path == "/api/clients/blocks")
+            return give(QJsonDocument::fromJson(request.body).array());
+        if (itemCount && path == "/api/clients/report")
+            return itemReport();
+        if (itemCount && path == "/api/clients/log")
+            return QJsonDocument(items(true)).toJson();
         if (path == "/api/clients/report" && isAssigned)
             return R"({"totalSeconds":7200,"clients":[{"client":"Globex","project":null,"seconds":7200,"percent":100}],"unmatchedSeconds":0,"unmatched":[]})";
         if (path == "/api/clients/report")
@@ -529,12 +603,12 @@ protected:
             QVERIFY(range["client"].isUndefined() && !range["from"].toString().isEmpty());
     }
 
-private slots:
+protected slots:
     void initTestCase() {
         qputenv("XDG_CONFIG_HOME", m_config.path().toUtf8());
         qputenv("XDG_CACHE_HOME", m_config.filePath("cache").toUtf8());
         qputenv("PERSONALE_BASE_URL", "http://127.0.0.1:" + QByteArray::number(m_server.serverPort()));
-        for (const char *name : {"systemctl", "systemd-run"}) {
+        for (const char *name : {"systemctl", "systemd-run", "xdg-open", "notify-send", "wl-copy"}) {
             QFile program(m_config.filePath(name));
             QVERIFY(program.open(QIODevice::WriteOnly) && program.write("#!/bin/sh\necho \"$(basename \"$0\") $*\" >> \"$(dirname \"$0\")/commands\"\n[ \"$2\" != show ] || cat \"$(dirname \"$0\")/units\" 2>/dev/null\n[ ! -e \"$0.broken\" ] || { echo \"no user bus\" >&2; exit 1; }\n") > 0);
             program.setPermissions(QFile::ReadOwner | QFile::ExeOwner);

@@ -9,7 +9,9 @@ T.Popup {
     property bool isError: false
     property var undo
     property var history: []
-    property bool undoing: false
+    property var steps: []
+    property int shown: 0
+    readonly property bool undoing: steps.length > 0
     property real sidebar: 0
     property bool isRaised: false
     readonly property real start: isRaised ? 0 : sidebar
@@ -18,7 +20,7 @@ T.Popup {
     x: Math.round((parent.width + start - width) / 2)
     y: isRaised ? 12 : parent.height - height - 4
     width: Math.min(row.implicitWidth + 28, parent.width - start - 40)
-    height: 40
+    height: Math.max(40, row.implicitHeight + 16)
     leftPadding: 14
     rightPadding: 14
     closePolicy: T.Popup.NoAutoClose
@@ -49,6 +51,7 @@ T.Popup {
         if (undoAction)
             history = [...history,
                 {
+                    at: ++shown,
                     message: text,
                     action: undoAction
                 }
@@ -58,24 +61,39 @@ T.Popup {
         timer.restart()
     }
 
+    /** Each press takes its own step. Steps that need the server run one after the other. */
     function undoLast() {
         if (history.length === 0) {
             show("Nothing to undo", undefined)
             return
         }
-        if (undoing)
-            return
-        const last = history[history.length - 1]
-        undoing = true
-        last.action((ok, answer, raw) => {
+        steps = [...steps, history[history.length - 1]]
+        history = history.slice(0, -1)
+        if (steps.length === 1)
+            runStep()
+    }
+
+    /** An undo of an assignment says yes at once, and no later if the server refuses it. */
+    function runStep() {
+        const step = steps[0]
+        step.action((ok, answer, raw) => {
             const data = raw ?? answer
-            undoing = false
-            const isFinal = !ok && data?.status >= 400 && data.status < 500
-            if (!ok && !isFinal)
+            const isRefused = data?.status >= 400 && data.status < 500
+            if (!ok && !isRefused)
+                history = [...history, step].sort((a, b) => a.at - b.at)
+            show(ok ? "Undone: " + step.message : "Not undone. " + (data?.message ? Session.reasonOf(data.message, data) : step.message) + (ok || isRefused ? "" : " Press Ctrl+Z to try again."), undefined, !ok)
+            if (steps[0] !== step)
                 return
-            history = history.filter(entry => entry !== last)
-            show(ok ? "Undone: " + last.message : "Not undone. " + Session.reasonOf(data.message || last.message, data), undefined, !ok)
+            steps = steps.slice(1)
+            if (steps.length)
+                runStep()
         })
+    }
+
+    function drop(undoAction) {
+        history = history.filter(entry => entry.action !== undoAction)
+        if (undo === undoAction)
+            hide()
     }
 
     function forget() {
@@ -107,6 +125,8 @@ T.Popup {
         Label {
             Layout.fillWidth: true
             Layout.maximumWidth: Math.ceil(implicitWidth)
+            wrapMode: Text.WordWrap
+            maximumLineCount: 4
             text: toast.message
         }
         AppButton {

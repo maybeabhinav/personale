@@ -43,7 +43,10 @@ public:
     Q_INVOKABLE void restartTracker() { systemctl({"restart", trackerUnit}); }
     Q_INVOKABLE void stopTracker(int minutes = 0);
     Q_INVOKABLE void startBackend() { systemctl({"restart", backendUnit}); }
+    /** One silent card. The desktop decides if and how long it is shown. */
     Q_INVOKABLE void notify(const QString &title, const QString &body);
+    /** Closes the card if it is still open. */
+    Q_INVOKABLE void withdraw();
     Q_INVOKABLE void openUrl(const QString &url);
     Q_INVOKABLE void copy(const QString &text);
     Q_INVOKABLE QString saveText(const QString &name, const QString &text);
@@ -58,8 +61,10 @@ signals:
     void servicesChanged();
     void colorsChanged();
     void failed(const QString &message);
+    void notified(const QString &title, const QString &body);
 
 private:
+    void closeCard(uint card);
     static constexpr auto trackerUnit = "personale-tracker.service";
     static constexpr auto resumeUnit = "personale-resume";
     static constexpr auto resumeTimer = "personale-resume.timer";
@@ -79,6 +84,8 @@ private:
     State m_tracker, m_resume;
     bool m_known = false;
     int m_busy = 0;
+    uint m_card = 0;
+    bool m_isCardWanted = false;
     bool m_indexed = false;
     QVariantMap m_colors;
     QFileSystemWatcher m_themes;

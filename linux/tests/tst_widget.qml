@@ -40,6 +40,14 @@ TestCase {
     compare(bar({ kind: "unreachable" }), "")
   }
 
+  function test_a_stopped_request_says_nothing_about_the_server() {
+    compare(Logic.readAnswer(""), null)
+    compare(Logic.readAnswer("{}\n[1"), null)
+    compare(Logic.readAnswer("\n000"), { status: 0, body: "" })
+    compare(Logic.readAnswer('{"message":"Internal error"}\n500'), { status: 500, body: "" })
+    compare(Logic.readAnswer("{}\n200"), { status: 200, body: "{}" })
+  }
+
   function test_paused_wins_over_focus_and_work() {
     const focus = Logic.readFocus(runningSession)
     compare(bar({ kind: "paused", focus: focus, now: focus.endsAt - 1000, work: { client: "Acme" } }), "Paused")
@@ -47,6 +55,7 @@ TestCase {
     compare(bar({ kind: "stopped", focus: focus, now: 0 }), "Tracker stopped")
     compare(bar({ kind: "silent", work: { client: "Acme" } }), "Tracker silent")
     compare(bar({ kind: "error" }), "Server error")
+    compare(bar({ todaySeconds: undefined }), "")
     compare(bar({ kind: "starting" }) + Logic.stateName("starting", "", t), "")
   }
 

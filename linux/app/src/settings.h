@@ -29,6 +29,7 @@ class Settings : public QObject {
     Q_PROPERTY(QVariantMap answered READ answered WRITE setAnswered NOTIFY changed)
     Q_PROPERTY(int focusSeen READ focusSeen WRITE setFocusSeen NOTIFY changed)
     Q_PROPERTY(QString focusCheckedOn READ focusCheckedOn WRITE setFocusCheckedOn NOTIFY changed)
+    Q_PROPERTY(bool focusHintSeen READ focusHintSeen WRITE setFocusHintSeen NOTIFY changed)
     Q_PROPERTY(int workSeen READ workSeen WRITE setWorkSeen NOTIFY changed)
     Q_PROPERTY(bool setupDone READ setupDone WRITE setSetupDone NOTIFY changed)
     Q_PROPERTY(bool byClient READ byClient WRITE setByClient NOTIFY changed)
@@ -62,6 +63,7 @@ public:
     QVariantMap answered() const { return m_values.value("answered").toMap(); }
     int focusSeen() const { return m_values.value("focusSeen").toInt(); }
     QString focusCheckedOn() const { return m_values.value("focusCheckedOn").toString(); }
+    bool focusHintSeen() const { return m_values.value("focusHintSeen").toBool(); }
     int workSeen() const { return m_values.value("workSeen").toInt(); }
     bool setupDone() const { return m_values.value("setupDone").toBool(); }
     bool byClient() const { return m_values.value("byClient", true).toBool(); }
@@ -94,6 +96,7 @@ public:
     void setAnswered(const QVariantMap &value) { set("answered", value); }
     void setFocusSeen(int value) { set("focusSeen", value); }
     void setFocusCheckedOn(const QString &value) { set("focusCheckedOn", value); }
+    void setFocusHintSeen(bool value) { set("focusHintSeen", value); }
     void setWorkSeen(int value) { set("workSeen", value); }
     void setSetupDone(bool value) { set("setupDone", value); }
     void setByClient(bool value) { set("byClient", value); }

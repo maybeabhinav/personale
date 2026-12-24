@@ -24,6 +24,7 @@ class Api : public QObject {
     QML_ELEMENT
     QML_SINGLETON
     Q_PROPERTY(bool online READ online NOTIFY onlineChanged)
+    Q_PROPERTY(bool answered READ answered NOTIFY onlineChanged)
     Q_PROPERTY(int writes READ writes NOTIFY writesChanged)
     Q_PROPERTY(QString baseUrl READ baseUrl WRITE setBaseUrl NOTIFY baseUrlChanged)
     Q_PROPERTY(double snapshotTime READ snapshotTime NOTIFY snapshotTimeChanged)
@@ -33,16 +34,22 @@ public:
     static Api *instance();
 
     bool online() const { return m_online; }
+    /** False until the server has answered or failed for the first time. */
+    bool answered() const { return m_answered; }
+    /** The writes that wait or are on their way. */
     int writes() const { return m_writes; }
     QString baseUrl() const { return m_baseUrl; }
     void setBaseUrl(const QString &url);
     double snapshotTime() const;
 
+    /** Writes leave one at a time, in this order. A write that is sent from a callback goes before the ones that wait. */
     Q_INVOKABLE void send(const QString &method, const QString &path, const QVariant &body = {},
                           const QJSValue &callback = {}, bool quiet = false);
     Q_INVOKABLE void ask(const QString &method, const QString &path, const QVariant &body, const QJSValue &callback,
                          bool quiet = false);
     Q_INVOKABLE void changed();
+    /** Counts the known changes. An answer holds all changes up to its own number. */
+    Q_INVOKABLE int revision() const { return m_revision; }
     Q_INVOKABLE void refresh();
     Q_INVOKABLE void refreshLive();
 
@@ -52,6 +59,7 @@ public:
         QDateTime at;
         bool fresh = false;
         bool fromSnapshot = false;
+        int revision = 0;
     };
     const Entry *cached(const QString &path);
     void fetch(const QString &path);
@@ -63,13 +71,28 @@ signals:
     void writesChanged();
     void baseUrlChanged();
     void snapshotTimeChanged();
-    /** The answer is empty when the server did not answer. */
-    void failed(const QString &message, const QVariant &answer);
+    /** The answer has a status only when the server answered, and always a message that can be shown. */
+    void failed(const QString &path, bool isWrite, const QVariant &answer);
 
 private:
     explicit Api(QObject *parent);
-    void exchange(const QString &method, const QString &path, const QVariant &body, const QJSValue &callback,
-                  bool isWrite, bool quiet = false);
+    struct Message {
+        QString method, path;
+        QByteArray body;
+        QJSValue callback;
+        bool quiet;
+    };
+    struct Answer {
+        bool ok, isReached;
+        QVariant data;
+    };
+    static Message message(const QString &method, const QString &path, const QVariant &body, const QJSValue &callback, bool quiet);
+    QNetworkReply *post(const Message &message);
+    Answer read(QNetworkReply *reply);
+    void finish(const Message &message, const Answer &answer, bool isWrite);
+    void sendNext();
+    void settle(const Message &message, const Answer &answer);
+    void forgetAnswers();
     QNetworkRequest request(const QString &path) const;
     void setOnline(bool online);
     void probe();
@@ -93,7 +116,14 @@ private:
     bool m_unsaved = false;
     QTimer m_patience;
     bool m_online = true;
+    bool m_answered = false;
+    QList<Message> m_queue;
+    bool m_sending = false;
+    /** The place in the queue for a write from a callback, or -1 outside of one. */
+    qsizetype m_next = -1;
+    bool m_unread = false;
     int m_writes = 0;
+    int m_revision = 0;
 };
 
 class Query : public QObject, public QQmlParserStatus {
@@ -104,6 +134,7 @@ class Query : public QObject, public QQmlParserStatus {
     Q_PROPERTY(QVariant data READ data NOTIFY dataChanged)
     Q_PROPERTY(bool ready READ ready NOTIFY dataChanged)
     Q_PROPERTY(QString error READ error NOTIFY errorChanged)
+    Q_PROPERTY(int revision READ revision NOTIFY revisionChanged)
     Q_PROPERTY(bool confirmed READ confirmed NOTIFY confirmedChanged)
     Q_PROPERTY(bool live MEMBER live)
     Q_PROPERTY(bool snapshot MEMBER snapshot)
@@ -120,17 +151,20 @@ public:
     QVariant data() const { return m_data; }
     bool ready() const { return m_data.isValid(); }
     QString error() const { return m_error; }
+    int revision() const { return m_revision; }
     /** False while the data is the last known one and the server has not answered for this path. */
     bool confirmed() const { return m_confirmed; }
 
     bool isShown() const;
     void sync();
+    void restart();
     void update(const QString &error);
     void forgetError() { setError({}); }
 
 signals:
     void pathChanged();
     void dataChanged();
+    void revisionChanged();
     void errorChanged();
     void confirmedChanged();
 
@@ -150,6 +184,7 @@ private:
     QString m_path;
     QString m_syncedPath;
     QByteArray m_raw;
+    int m_revision = 0;
     QVariant m_data;
     QString m_error;
 };

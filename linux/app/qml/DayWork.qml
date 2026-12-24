@@ -5,11 +5,13 @@ Item {
     readonly property int limit: 100
     readonly property int shortestItem: 120
     readonly property int shortestBreak: 600
-    readonly property var report: reportQuery.data
+    readonly property var report: Given.onReport(reportQuery.data, Session.date, reportQuery.revision)
     readonly property bool ready: reportQuery.ready && logQuery.ready
     readonly property bool confirmed: reportQuery.confirmed && logQuery.confirmed
+    /** Every change of this day is saved, and the answers on screen hold it. */
+    readonly property bool isSettled: ready && confirmed && !error && !Given.isWaiting(Session.date, Math.min(reportQuery.revision, logQuery.revision))
     readonly property string error: reportQuery.error || logQuery.error
-    readonly property var log: (logQuery.data ?? []).filter(entry => !entry.excluded)
+    readonly property var log: Given.onLog(logQuery.data ?? [], logQuery.revision).filter(entry => !entry.excluded)
     readonly property var openLog: log.filter(entry => !entry.away && !entry.client)
     readonly property var times: {
         const times = {}
@@ -35,6 +37,7 @@ Item {
         return {
             visits: true,
             count: small.length,
+            entries: small,
             seconds: openSeconds - sum(items),
             times: small.map(entry => ({
                         from: entry.from,

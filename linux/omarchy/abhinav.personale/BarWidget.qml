@@ -20,7 +20,8 @@ BarWidget {
   /** Undefined until the first answer. */
   property var online: undefined
   property string range: "today"
-  property real todaySeconds: 0
+  /** Undefined until the first report. */
+  property var todaySeconds: undefined
   property var current: undefined
   property real todayOpen: 0
   readonly property string trackerUnit: "personale-tracker.service"
@@ -47,7 +48,7 @@ BarWidget {
   property string emptyStop: ""
   property var names: null
   property var profiles: null
-  readonly property var clientChoices: Logic.clientChoices(report.clients, names, profiles)
+  readonly property var clientChoices: Logic.clientChoices(report?.clients ?? [], names, profiles)
   readonly property int focusMinutes: Math.max(5, Math.min(180, Number.isInteger(sharedSettings.focusMinutes) ? sharedSettings.focusMinutes : 25))
   property var focusSession: null
   property real now: Date.now()
@@ -61,9 +62,12 @@ BarWidget {
     : kind === "silent" && !Logic.hasReported(trackingState) ? strings.t("silentEver")
     : kind === "silent" ? strings.t("silentFor").arg(duration(trackingState?.trackerSilentSeconds ?? 0))
     : kind === "recording" ? [strings.t("recordingApp").arg(oneLine(current.domain || current.app)), Logic.reasonText(current, translate)].filter(part => part).join("  ·  ") : ""
-  property var report: ({ totalSeconds: 0, clients: [], unmatchedSeconds: 0, unmatched: [] })
+  /** The answer for the chosen range, or null until it is there. */
+  property var report: null
+  property bool isReportBroken: false
 
   readonly property var rows: {
+    if (!report) return []
     const work = report.clients.filter(c => c.client !== "Internal")
     const rest = report.clients.filter(c => c.client === "Internal").reduce((sum, c) => sum + c.seconds, 0)
     const list = work.slice(0, maxRows).map(c => ({
@@ -107,17 +111,20 @@ BarWidget {
     load(todayRequest, "today")
     if (popupOpen && range !== "today") load(rangeRequest, range)
     if (popupOpen) ask(lastWorkRequest, "/api/clients/work/last")
-    ask(currentRequest, "/api/clients/current")
+    askWithStatus(currentRequest, "/api/clients/current")
     ask(stateRequest, "/api/tracking/state")
     ask(focusRequest, "/api/pomodoro/active")
     run(trackerRequest, ["systemctl", "--user", "show", trackerUnit, resumeUnit + ".timer",
       "-p", "Id,LoadState,ActiveState,TimersCalendar"])
   }
 
-  function load(request, name) { ask(request, reportUrl(name)) }
+  function load(request, name) { askWithStatus(request, reportUrl(name)) }
 
-  function ask(request, path) {
-    run(request, ["curl", "-sf", "-m", "20", "--max-filesize", "1000000", "--proto", "=http,https", "--", baseUrl + path])
+  /** The status is the last line. A request that a new one replaced has none, and says nothing about the server. */
+  function askWithStatus(request, path) { ask(request, path, ["-w", "\n%{http_code}"]) }
+
+  function ask(request, path, options) {
+    run(request, ["curl", "-s"].concat(options ?? ["-f"], ["-m", "20", "--max-filesize", "1000000", "--proto", "=http,https", "--", baseUrl + path]))
   }
 
   function run(request, command) {
@@ -193,7 +200,11 @@ BarWidget {
     ask(namesRequest, "/api/clients/names")
     ask(profilesRequest, "/api/clients/profiles")
   }
-  onRangeChanged: refresh()
+  onRangeChanged: {
+    report = null
+    isReportBroken = false
+    refresh()
+  }
 
   FileView {
     path: (Quickshell.env("XDG_CONFIG_HOME") || Quickshell.env("HOME") + "/.config") + "/personale/settings.json"
@@ -221,9 +232,12 @@ BarWidget {
     id: todayRequest
     stdout: StdioCollector {
       onStreamFinished: {
-        const data = Logic.readReport(text)
-        root.online = data !== null
-        if (!data) root.current = undefined
+        const answer = Logic.readAnswer(text)
+        if (!answer) return
+        const data = Logic.readReport(answer.body)
+        root.online = answer.status > 0
+        if (!root.online) root.current = undefined
+        if (root.range === "today") root.isReportBroken = root.online && !data
         if (data) root.todaySeconds = data.totalSeconds
         if (data) root.todayOpen = data.unmatchedSeconds
         if (data && root.range === "today") root.report = data
@@ -235,15 +249,23 @@ BarWidget {
     id: rangeRequest
     stdout: StdioCollector {
       onStreamFinished: {
-        const data = Logic.readReport(text)
-        if (data && root.range !== "today") root.report = data
+        const answer = Logic.readAnswer(text)
+        if (!answer || root.range === "today") return
+        const data = Logic.readReport(answer.body)
+        root.isReportBroken = !data
+        if (data) root.report = data
       }
     }
   }
 
   Process {
     id: currentRequest
-    stdout: StdioCollector { onStreamFinished: root.current = Logic.readJson(text) ?? (root.online === false ? undefined : null) }
+    stdout: StdioCollector {
+      onStreamFinished: {
+        const answer = Logic.readAnswer(text)
+        if (answer) root.current = Logic.readJson(answer.body) ?? (answer.status > 0 ? null : undefined)
+      }
+    }
   }
 
   Process {
@@ -399,7 +421,7 @@ BarWidget {
 
         Label {
           id: total
-          text: root.duration(root.report.totalSeconds)
+          text: root.report ? root.duration(root.report.totalSeconds) : "–"
           font.pixelSize: Style.font.displayLarge
           font.bold: true
         }
@@ -519,11 +541,12 @@ BarWidget {
       }
 
       Label {
-        visible: root.online === false || !!root.online && root.rows.length === 0
+        visible: root.online === false || root.isReportBroken || root.rows.length === 0
         width: parent.width
         wrapMode: Text.WordWrap
         opacity: 0.7
-        text: root.online ? strings.t("empty") : strings.t("unreachable") + "\n" + strings.t("offlineHint")
+        text: root.online === false ? strings.t("unreachable") + "\n" + strings.t("offlineHint")
+          : root.isReportBroken ? strings.t("loadFailed") : root.report ? strings.t("empty") : strings.t("checking")
       }
 
       Column {
@@ -562,7 +585,7 @@ BarWidget {
                 anchors.right: parent.right
                 width: Style.space(34)
                 horizontalAlignment: Text.AlignRight
-                text: strings.t("percent").arg(Commons.I18n.formatNumber(Math.round(100 * row.modelData.seconds / Math.max(1, root.report.totalSeconds)), 0))
+                text: strings.t("percent").arg(Commons.I18n.formatNumber(Math.round(100 * row.modelData.seconds / Math.max(1, root.report?.totalSeconds ?? 0)), 0))
                 opacity: 0.6
               }
             }
@@ -589,14 +612,14 @@ BarWidget {
 
       Column {
         id: largest
-        visible: root.report.unmatched.length > 0
+        visible: root.report?.unmatched.length > 0
         width: parent.width
         spacing: Style.space(6)
 
         PanelSectionHeader { text: strings.t("largest"); foreground: Commons.Color.popups.text }
 
         Repeater {
-          model: root.report.unmatched
+          model: root.report?.unmatched ?? []
 
           Item {
             id: item

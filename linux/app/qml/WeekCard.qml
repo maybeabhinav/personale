@@ -14,7 +14,7 @@ Card {
 
     visible: isShown
     title: isNow ? "This week" : "Week of " + Format.shortDate(from)
-    hint: Format.duration(days.reduce((sum, day) => sum + day.clientSeconds, 0)) + " client time"
+    hint: !weekQuery.ready ? "" : Format.duration(days.reduce((sum, day) => sum + day.clientSeconds, 0)) + " client time"
     spacing: 2
 
     function pathOf(date) {
@@ -24,7 +24,7 @@ Card {
     }
 
     function dayOn(date) {
-        const parts = (query.data ?? []).filter(part => part.date === date && part.client !== Session.internalClient)
+        const parts = (weekQuery.data ?? []).filter(part => part.date === date && part.client !== Session.internalClient)
         const sum = parts => parts.reduce((sum, part) => sum + part.seconds, 0)
         const work = parts.filter(part => part.client)
         return {
@@ -39,15 +39,19 @@ Card {
     }
 
     Query {
-        id: query
+        id: weekQuery
         live: Session.date === Session.today
         path: root.isShown ? root.pathOf(Session.date) : ""
     }
 
+    Placeholder {
+        query: weekQuery
+        rows: 7
+    }
     Repeater {
         model: Rows {
             keys: ["date"]
-            items: root.days
+            items: weekQuery.ready ? root.days : []
         }
         RowButton {
             id: day

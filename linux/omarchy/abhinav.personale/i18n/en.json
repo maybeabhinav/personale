@@ -56,5 +56,7 @@
   "undo": "Undo",
   "openToday": "No client today",
   "review": "Review",
-  "failed": "That did not work. Open the app and try again."
+  "checking": "Checking…",
+  "loadFailed": "The server could not load this. Your recorded time is safe.",
+  "failed": "That did not work. Look in the app if it was saved, then try again."
 }

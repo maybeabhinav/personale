@@ -230,7 +230,7 @@ T.Popup {
             Label {
                 anchors.centerIn: parent
                 visible: list.count === 0
-                text: "No match"
+                text: root.search && field.text.trim() !== root.searched ? "Searching…" : "No match"
                 color: Theme.muted
             }
         }

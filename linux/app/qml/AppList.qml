@@ -5,6 +5,8 @@ Card {
     id: root
     required property var apps
     required property real total
+    /** The query of these apps. */
+    property Query query: null
     property bool showsAll: false
     readonly property var rows: showsAll ? apps : apps.slice(0, 8)
     title: "Apps and websites"
@@ -23,6 +25,10 @@ Card {
             onPicked: Session.menuRequested(modelData)
             onActivated: Session.menuRequested(modelData)
         }
+    }
+    Placeholder {
+        query: root.query
+        rows: 6
     }
     AppButton {
         visible: root.apps.length > 8

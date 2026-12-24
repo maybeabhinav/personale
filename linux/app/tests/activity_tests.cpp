@@ -225,6 +225,7 @@ private slots:
         const QJsonValue block = QJsonDocument::fromJson(m_server.writes[0].body)[0];
         QCOMPARE(block["client"].toString() + "/" + block["project"].toString(), "Globex/Shop");
         QTRY_VERIFY(evaluate("toast.message").toString().endsWith(QString::fromUtf8("counts for Globex · Shop")));
+        QTRY_VERIFY(!evaluate("item.client").toBool());
         press(Qt::Key_1);
         QTRY_COMPARE(m_server.writes.size(), 2);
         QVERIFY(QJsonDocument::fromJson(m_server.writes[1].body)[0]["project"].isNull());
@@ -513,7 +514,7 @@ private slots:
         press(Qt::Key_X);
         QCOMPARE(evaluate("activeFocusItem.text").toString(), "Cart fixx");
         press(Qt::Key_Return);
-        QTRY_COMPARE(evaluate("toast.message").toString(), "Globex is locked");
+        QTRY_COMPARE(evaluate("toast.message").toString(), "The session was not saved. Globex is locked");
         QCOMPARE(evaluate("activeFocusItem.text").toString(), "Cart fix");
         m_server.refusedPath.clear();
         evaluate("view.selected = ''; Session.date = Session.today");

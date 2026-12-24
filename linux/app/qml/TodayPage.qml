@@ -11,8 +11,8 @@ Page {
     readonly property real total: day.totalSeconds
     readonly property bool isEmpty: report !== undefined && total === 0
     readonly property alias list: work
-    isBlank: !report
-    readonly property string problem: day.error || appsQuery.error || sessionsQuery.error
+    isBlank: !day.ready
+    readonly property string problem: day.error || appsQuery.error
 
     function step(direction) {
         Session.stepDate(direction, 1)
@@ -31,7 +31,7 @@ Page {
         required property real seconds
         spacing: 2
         Label {
-            text: Format.duration(figure.seconds)
+            text: day.ready ? Format.duration(figure.seconds) : "–"
             font.pixelSize: Theme.title
             font.weight: Font.DemiBold
             color: figure.seconds > 0 ? Theme.text : Theme.muted
@@ -49,11 +49,6 @@ Page {
         id: appsQuery
         live: root.isToday
         path: root.byClient ? "" : Session.range("/api/clients/apps", Session.date, Session.date)
-    }
-    Query {
-        id: sessionsQuery
-        live: root.isToday
-        path: root.byClient ? "" : Session.day("/api/stats/sessions")
     }
 
     header: PageHeader {
@@ -78,7 +73,7 @@ Page {
             ColumnLayout {
                 spacing: 2
                 Label {
-                    text: Format.duration(root.total)
+                    text: day.ready ? Format.duration(root.total) : "–"
                     font.pixelSize: Theme.display
                     font.weight: Font.DemiBold
                     font.letterSpacing: -0.6
@@ -112,12 +107,13 @@ Page {
             }
             AppButton {
                 readonly property bool isOpen: day.open.length > 0
-                visible: day.ready && !Session.hasNoRules
+                visible: !Session.hasNoRules
+                enabled: isOpen || day.isSettled
                 Layout.fillWidth: root.width <= 760
                 Layout.alignment: Qt.AlignBottom
                 keys: isOpen ? "R" : ""
-                text: !isOpen ? "Nothing to review" : "Review " + (day.openSeconds ? Format.duration(day.openSeconds) + "  ·  " + Format.plural(day.open.length, "item", "items") : day.openText)
-                glyph: isOpen ? "" : "circle-check"
+                text: !isOpen ? (day.isSettled ? "Nothing to review" : Api.writes ? "Saving…" : "Checking…") : "Review " + (day.openSeconds ? Format.duration(day.openSeconds) + "  ·  " + Format.plural(day.open.length, "item", "items") : day.openText)
+                glyph: isOpen || !day.isSettled ? "" : "circle-check"
                 primary: isOpen
                 quiet: !isOpen
                 hint: isOpen ? day.openText : "See the day and write what you delivered  R"
@@ -126,9 +122,9 @@ Page {
         }
         DayTimeline {
             Layout.fillWidth: true
-            sessions: sessionsQuery.data ?? []
             log: day.log
-            onPicked: block => block.color ? Session.momentRequested(Session.date, block.lastTime) : Session.activityRequested(block.startTime)
+            onPicked: time => Session.momentRequested(Session.date, time)
+            onOpened: (from, to) => Session.stretchRequested(Session.date, from, to)
         }
         Label {
             visible: root.isToday && !!Work.running
@@ -197,6 +193,7 @@ Page {
                     visible: !Session.hasNoRules
                 }
                 apps: root.apps
+                query: appsQuery
                 total: root.total
             }
             WeekCard {
@@ -212,6 +209,7 @@ Page {
             report: root.report
             items: day.known
             shortest: day.shortestItem
+            isSettled: day.isSettled
             limit: 8
             isOneDay: true
             page: root

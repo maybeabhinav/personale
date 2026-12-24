@@ -129,7 +129,7 @@ Dialog {
         Api.ask(body ? "POST" : "GET", body ? "/api/clients/statement" : sheet.path, body, (ok, answer) => {
             if (current !== visit || !isWanted())
                 return
-            problem = ok ? "" : answer?.message ?? "The server did not answer. Nothing was saved."
+            problem = ok ? "" : answer.message
             if (!ok)
                 return
             takeStatement(answer)
@@ -263,7 +263,7 @@ Dialog {
                 problem = ok ? "" : message
                 made = ok ? invoice : null
             } else if (!ok)
-                Api.failed("Invoice " + number + " is not saved. " + message, undefined)
+                Session.problemFound("Invoice " + number + " is not saved. " + message)
             if (ok)
                 Billing.saveInvoicePage(invoice, path => {
                     if (current === visit)

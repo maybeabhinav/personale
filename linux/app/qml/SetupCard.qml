@@ -38,7 +38,7 @@ Card {
 
     readonly property var steps: [
         {
-            done: Api.online && Tracking.hasReported && (Desktop.trackerRunning || !Desktop.installed),
+            done: Api.online && Tracking.hasAnswer && Tracking.hasReported && (Desktop.trackerRunning || !Desktop.installed),
             title: "Recording runs",
             help: "The tracker notes which window you use. Nothing leaves this computer.",
             action: Desktop.installed && !Desktop.trackerRunning ? "Start" : "",

@@ -17,6 +17,15 @@ Item {
     /** Null when the tracker has never sent anything. */
     readonly property var silence: query.data?.trackerSilentSeconds
     readonly property bool hasReported: silence !== null
+    readonly property bool hasAnswer: query.ready
+    /** Words for the wait only when it is long enough to see. */
+    property bool isSlow: false
+    Timer {
+        running: root.kind === "starting" && !root.isSlow
+        interval: 600
+        onTriggered: root.isSlow = true
+    }
+    onKindChanged: isSlow = false
     readonly property bool isQuiet: Desktop.trackerRunning && (!hasReported || silence > longestSilence)
     /** After a pause or a sleep the last report is old. The tracker gets this time to send the next one. */
     property int patience: 15000
@@ -38,15 +47,16 @@ Item {
             return "paused"
         if (isSilent)
             return "silent"
-        if (Work.error)
+        if (Work.error || query.error)
             return "error"
-        if (!Desktop.known || !current)
+        if (!Desktop.known || !current || !current.app && !hasAnswer)
             return "starting"
         return current.app ? "recording" : hasReported ? "away" : "waiting"
     }
     readonly property bool isRecording: kind === "recording"
     readonly property string until: Desktop.resumesAt > 0 ? Format.timeOf(Desktop.resumesAt) : ""
     readonly property string name: ({
+            starting: isSlow ? "Checking…" : "",
             unreachable: "Server not reachable",
             stopped: "Tracker stopped",
             paused: until ? "Paused until " + until : "Paused",

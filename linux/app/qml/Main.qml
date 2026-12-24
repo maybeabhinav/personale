@@ -33,16 +33,19 @@ T.ApplicationWindow {
             Session.show("clients")
     }
 
+    /** A page, or "break:" with the start of a break, or "review:" with a day. */
     function open(name) {
         const start = Date.parse(name.startsWith("break:") ? name.slice(6) : "")
-        if (name === "review") {
+        const isReview = /^review(:|$)/.test(name)
+        if (isReview) {
+            const day = Format.readDate(name.slice(7))
             Session.tick()
-            Session.date = Session.today
+            Session.date = day && day < Session.today ? day : Session.today
         }
         if (start)
             openBreak(new Date(start))
-        else if (pages.includes(name))
-            Session.show(name)
+        else if (isReview || pages.includes(name))
+            Session.show(isReview ? "review" : name)
         show()
         requestActivate()
     }
@@ -376,12 +379,16 @@ T.ApplicationWindow {
         const wanted = page
         Session.show(pages.includes(page) ? page : "today")
         page = Session.page
-        if (wanted.startsWith("break:"))
+        if (/^(break|review):/.test(wanted))
             open(wanted)
         Qt.callLater(() => win.focusPage())
     }
-    onActiveChanged: if (active && Date.now() - refreshedAt > 1000)
-        refresh()
+    onActiveChanged: {
+        if (active)
+            Desktop.withdraw()
+        if (active && Date.now() - refreshedAt > 1000)
+            refresh()
+    }
     onActiveFocusItemChanged: {
         const isText = activeFocusItem instanceof TextInput || activeFocusItem instanceof TextEdit
         if (isText && view?.holds?.(activeFocusItem))
@@ -399,7 +406,21 @@ T.ApplicationWindow {
             return
         }
         hide()
-        Desktop.notify("Focus continues", "Personale closes when the session ends.")
+        Api.ask("GET", "/api/pomodoro/active", undefined, (ok, session) => {
+            if (!ok || visible)
+                return
+            if (!session)
+                leave()
+            else if (!Settings.focusHintSeen)
+                explainHiding()
+        }, true)
+    }
+
+    /** Once per installation. If that cannot be saved, it is not said. */
+    function explainHiding() {
+        Settings.focusHintSeen = true
+        if (Settings.focusHintSeen)
+            Desktop.notify("Focus continues", "Personale closes when the session ends.")
     }
 
     function leave() {
@@ -410,7 +431,9 @@ T.ApplicationWindow {
         else
             hide()
     }
+    /** Each write that ends gives the next one the same time. */
     Timer {
+        id: patience
         interval: 3000
         running: win.leaving
         onTriggered: Qt.quit()
@@ -430,6 +453,12 @@ T.ApplicationWindow {
         }
         function onToast(message, undo) {
             toast.show(message, undo)
+        }
+        function onProblemFound(message) {
+            toast.show(message, undefined, true)
+        }
+        function onTakenOff(undo) {
+            toast.drop(undo)
         }
         function onAssignRequested(item) {
             win.openAssign(item)
@@ -530,11 +559,17 @@ T.ApplicationWindow {
             win.view.showAll()
             win.view.goTo(time)
         }
+        function onStretchRequested(date, from, to) {
+            Session.date = date
+            Session.show("activity")
+            win.view.showAll()
+            win.view.goToStretch(from, to)
+        }
     }
     Connections {
         target: Api
-        function onFailed(message, answer) {
-            toast.show(Session.reasonOf(message, answer), undefined, true)
+        function onFailed(path, isWrite, answer) {
+            toast.show(Session.failureText(path, isWrite, answer), undefined, true)
         }
         function onBaseUrlChanged() {
             toast.forget()
@@ -542,6 +577,8 @@ T.ApplicationWindow {
         function onWritesChanged() {
             if (win.leaving && Api.writes === 0)
                 Qt.quit()
+            else if (win.leaving)
+                patience.restart()
         }
     }
     Connections {
@@ -561,6 +598,11 @@ T.ApplicationWindow {
         property: "isWatched"
         value: win.visible
     }
+    Binding {
+        target: FocusTimer
+        property: "hasFocus"
+        value: win.active
+    }
     Connections {
         target: FocusTimer
         function onFinished() {
@@ -572,7 +614,7 @@ T.ApplicationWindow {
     Timer {
         interval: win.active ? 20000 : 60000
         repeat: true
-        running: win.visible
+        running: win.visible || FocusTimer.active
         onTriggered: {
             Session.tick()
             Settings.reload()
@@ -834,19 +876,12 @@ T.ApplicationWindow {
                         }
                     }
                 }
-                Label {
-                    readonly property bool isWaiting: !!win.view?.isBlank && !unreachable.visible
-                    anchors.centerIn: parent
-                    visible: false
-                    text: "Loading…"
-                    color: Theme.muted
-                    onIsWaitingChanged: if (!isWaiting)
-                        visible = false
-                    Timer {
-                        running: parent.isWaiting
-                        interval: 600
-                        onTriggered: parent.visible = true
-                    }
+                Placeholder {
+                    isWaiting: !!win.view?.isBlank && !unreachable.visible
+                    x: Math.round((parent.width - width) / 2)
+                    y: 100
+                    width: Math.min(parent.width - 2 * Theme.margin, Theme.narrowPage)
+                    rows: 6
                 }
                 EmptyState {
                     id: unreachable
@@ -855,7 +890,7 @@ T.ApplicationWindow {
                     anchors.topMargin: 96
                     visible: !!win.view?.isBlank && (!Api.online || !!win.view.problem)
                     title: Api.online ? "The server could not load this page" : "Your time cannot be shown yet"
-                    detail: Api.online ? win.view?.problem ?? "" : "This page loads by itself when the server answers."
+                    detail: Api.online ? (win.view?.problem ?? "") + (/[.!?]$/.test(win.view?.problem ?? "") ? "" : ".") + " Your recorded time is safe. Try again, or restart the server if this stays." : "The server does not answer. Your recorded time is safe. This page loads by itself when the server is back."
                     action: Api.online ? "Try again" : ""
                     onTriggered: Api.refresh()
                 }

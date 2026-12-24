@@ -13,7 +13,8 @@ Item {
     readonly property var reviews: reviewsQuery.data ?? []
     readonly property var review: session ? reviewOf(session) : undefined
     readonly property bool filtering: filter.text !== ""
-    readonly property var entries: joined(logQuery.data ?? [])
+    readonly property var recorded: Given.onLog(logQuery.data ?? [], logQuery.revision)
+    readonly property var entries: joined(recorded)
     readonly property var searchable: filtering ? entries.map(entry => ({
                 entry: entry,
                 text: [entry.away ? "Away" : entry.excluded ? "Excluded" : Session.appName(entry), entry.app, entry.detail, entry.folder, Session.label(entry.client)].join(" ").toLowerCase()
@@ -26,7 +27,7 @@ Item {
         const end = session ? Date.parse(session.endedAt) : Infinity
         const named = searchable ? searchable.filter(row => words.every(word => row.text.includes(word))).map(row => row.entry) : entries
         const found = named.filter(entry => !(onlyOpen && (entry.away || entry.excluded || entry.client)) && (!session || Date.parse(entry.to) > start && Date.parse(entry.from) < end))
-        const shown = session ? found.map(entry => clamped(entry, start, end)) : found
+        const shown = session ? found.map(entry => Given.part(entry, start, end)) : found
         return shown.reverse()
     }
     property bool onlyOpen: false
@@ -61,17 +62,7 @@ Item {
         if (!row || row.away || row.excluded || row.group)
             return row?.entries ?? (row ? [row] : [])
         const title = Session.title(row)
-        return (logQuery.data ?? []).filter(entry => !entry.away && !entry.excluded && entry.app === row.app && entry.domain === row.domain && entry.folder === row.folder && Session.title(entry) === title)
-    }
-
-    function clamped(entry, start, end) {
-        const from = Math.max(start, Date.parse(entry.from))
-        const to = Math.min(end, Date.parse(entry.to))
-        return Object.assign({}, entry, {
-            from: new Date(from).toISOString(),
-            to: new Date(to).toISOString(),
-            seconds: Math.min(entry.seconds, (to - from) / 1000)
-        })
+        return recorded.filter(entry => !entry.away && !entry.excluded && entry.app === row.app && entry.domain === row.domain && entry.folder === row.folder && Session.title(entry) === title)
     }
 
     function joined(entries) {
@@ -132,7 +123,7 @@ Item {
         const day = Format.parse(Session.date)
         const moment = hour => new Date(day.getFullYear(), day.getMonth(), day.getDate(), Settings.dayStartHour, Math.round(hour * 60)).toISOString()
         const [start, end] = [moment(from), moment(to)]
-        const inside = (logQuery.data ?? []).filter(entry => !entry.away && !entry.excluded && Date.parse(entry.to) > Date.parse(start) && Date.parse(entry.from) < Date.parse(end))
+        const inside = recorded.filter(entry => !entry.away && !entry.excluded && Date.parse(entry.to) > Date.parse(start) && Date.parse(entry.from) < Date.parse(end))
         if (inside.length === 0)
             Session.rangeAdded(start, end)
         else
@@ -154,7 +145,7 @@ Item {
     }
 
     function clientsOf(entryId) {
-        return [...new Set((logQuery.data ?? []).filter(entry => entry.entryId === entryId).map(entry => entry.client ?? ""))]
+        return [...new Set(recorded.filter(entry => entry.entryId === entryId).map(entry => entry.client ?? ""))]
     }
 
     function reviewOf(session) {
@@ -224,8 +215,46 @@ Item {
         logList.positionViewAtIndex(logList.currentIndex, ListView.Center)
     }
 
-    onLogChanged: if (wantedTime && log.length)
-        Qt.callLater(selectWanted)
+    onLogChanged: {
+        if (wantedTime && log.length)
+            Qt.callLater(selectWanted)
+        if (wantedStretch && log.length)
+            Qt.callLater(showWantedStretch)
+    }
+
+    property var wantedStretch: null
+
+    function goToStretch(from, to) {
+        logList.leave()
+        wantedStretch = [from, to]
+        if (logQuery.ready)
+            showWantedStretch()
+    }
+
+    function showWantedStretch() {
+        if (!wantedStretch)
+            return
+        const [from, to] = wantedStretch
+        wantedStretch = null
+        timeline.zoomTo(from, to)
+        showParts(from, to)
+    }
+
+    /** Shows the visits of a stretch in the log and selects none of them. */
+    function showParts(from, to) {
+        showAll()
+        logList.leave()
+        const isInside = entry => {
+            const span = timeline.spanOf(entry.from, entry.to)
+            return span.end > from && span.start < to
+        }
+        const shown = Object.assign({}, opened)
+        for (const entry of log)
+            if (entry.group && isInside(entry))
+                shown[entry.group] = true
+        opened = shown
+        logList.positionViewAtIndex(log.findIndex(isInside), ListView.Beginning)
+    }
 
     function enterList() {
         root.forceActiveFocus()
@@ -355,16 +384,16 @@ Item {
                 id: timeline
                 Layout.fillWidth: true
                 barHeight: root.height > 560 ? 60 : 44
-                sessions: root.sessions
-                log: logQuery.data ?? []
-                selected: root.selected
+                log: root.recorded
                 marked: logList.marks.items.length ? logList.marks.items : root.occurrencesOf(root.row)
-                chosenStart: root.row ? hourOf(root.row.from) : -1
-                chosenEnd: root.row ? spanOf(root.row.from, root.row.to).end : -1
+                readonly property var chosen: root.row ? spanOf(root.row.from, root.row.to) : root.session ? spanOf(root.session.startedAt, root.session.endedAt) : null
+                chosenStart: chosen?.start ?? -1
+                chosenEnd: chosen?.end ?? -1
                 isChosen: logList.marks.items.length === 0
                 draggable: true
                 onDragged: (from, to) => root.assignRange(from, to)
-                onPicked: (block, time) => block.from ? root.goTo(time) : root.select(block.startTime)
+                onPicked: time => root.goTo(time)
+                onOpened: (from, to) => hours > 1 ? zoomTo(from, to) : root.showParts(from, to)
             }
         }
 
@@ -474,7 +503,7 @@ Item {
                         readonly property bool isGroup: !!modelData.group
                         readonly property bool isQuiet: isAway || isExcluded
                         readonly property string kind: isAway ? "Away" : isExcluded ? "Excluded" : isGroup ? modelData.count + " short visits" : Session.appName(modelData)
-                        readonly property string suggestion: isQuiet || isGroup ? "" : Rules.suggested(modelData)
+                        readonly property string suggestion: isQuiet || isGroup || modelData.client ? "" : Rules.suggested(modelData)
                         readonly property string owner: suggestion ? suggestion + "?" : Session.fullName(modelData.client, modelData.project)
                         readonly property var item: isQuiet || isGroup ? null : modelData
                         width: ListView.view.width
@@ -586,7 +615,7 @@ Item {
                             }
                             Swatch {
                                 visible: root.width > 480 && entry.owner !== ""
-                                readonly property color tint: Session.clientColor(entry.modelData.client ?? entry.modelData.suggestion?.client)
+                                readonly property color tint: Session.clientColor(entry.modelData.client ?? Rules.offerOf(entry.modelData)?.client)
                                 color: entry.suggestion ? "transparent" : tint
                                 border.width: entry.suggestion ? 1 : 0
                                 border.color: tint

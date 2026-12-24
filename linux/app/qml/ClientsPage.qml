@@ -222,9 +222,10 @@ Page {
         EmptyState {
             minimumHeight: 240
             glyph: "briefcase"
-            title: Session.clients.length ? "Nothing recorded in this period" : "No clients yet"
-            detail: Session.clients.length ? "" : "Add a client. Time with its name in a title or address can then count for it."
-            action: Session.clients.length ? "" : "Add client"
+            readonly property bool hasNoClients: Session.clientsReady && Session.clients.length === 0
+            title: hasNoClients ? "No clients yet" : "Nothing recorded in this period"
+            detail: !hasNoClients ? "" : "Add a client. Time with its name in a title or address can then count for it."
+            action: hasNoClients ? "Add client" : ""
             onTriggered: Session.profileRequested("")
         }
     }
@@ -394,7 +395,7 @@ Page {
                         Layout.alignment: Qt.AlignTop
                         Layout.topMargin: 6
                         Layout.fillWidth: true
-                        text: "Only time set by hand"
+                        text: Session.hasRulesAnswer ? "Only time set by hand" : "–"
                         color: Theme.muted
                     }
                     Flow {

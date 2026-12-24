@@ -4,6 +4,8 @@
 #include <QDateTime>
 #include <QDBusConnection>
 #include <QDBusMessage>
+#include <QDBusPendingCallWatcher>
+#include <QDBusPendingReply>
 #include <QDBusPendingCall>
 #include <QDesktopServices>
 #include <QDir>
@@ -261,10 +263,38 @@ void Desktop::startTracker() {
     systemctl({"start", trackerUnit}, [this] { systemctl({"stop", resumeTimers}); });
 }
 
+static QDBusMessage notificationCall(const char *method) {
+    return QDBusMessage::createMethodCall("org.freedesktop.Notifications", "/org/freedesktop/Notifications", "org.freedesktop.Notifications", method);
+}
+
 void Desktop::notify(const QString &title, const QString &body) {
-    QDBusMessage message = QDBusMessage::createMethodCall("org.freedesktop.Notifications",
-        "/org/freedesktop/Notifications", "org.freedesktop.Notifications", "Notify");
-    message.setArguments({"Personale", 0u, "personale", title, body, QStringList{}, QVariantMap{}, -1});
+    emit notified(title, body);
+    m_isCardWanted = true;
+    const QVariantMap hints{{"desktop-entry", "personale"}, {"urgency", QVariant::fromValue<uchar>(0)}, {"suppress-sound", true}};
+    QDBusMessage message = notificationCall("Notify");
+    message.setArguments({"Personale", m_card, "personale", title, body, QStringList{}, hints, -1});
+    auto *answer = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(message), this);
+    connect(answer, &QDBusPendingCallWatcher::finished, this, [this, answer] {
+        answer->deleteLater();
+        const QDBusPendingReply<uint> card = *answer;
+        if (card.isError())
+            return;
+        if (m_isCardWanted)
+            m_card = card.value();
+        else
+            closeCard(card.value());
+    });
+}
+
+void Desktop::withdraw() {
+    m_isCardWanted = false;
+    if (const uint card = std::exchange(m_card, 0))
+        closeCard(card);
+}
+
+void Desktop::closeCard(uint card) {
+    QDBusMessage message = notificationCall("CloseNotification");
+    message.setArguments({card});
     QDBusConnection::sessionBus().send(message);
 }
 

@@ -25,7 +25,7 @@ Dialog {
                 return
             if (ok && !Session.isBilled(answer))
                 seconds = answer.seconds
-            problem.text = !ok ? Session.reasonOf(answer?.message ?? "The server did not answer", answer) : Session.isBilled(answer) ? Session.billedText : answer.seconds > 0 ? "" : "No time is recorded here"
+            problem.text = !ok ? Session.reasonOf(answer.message, answer) : Session.isBilled(answer) ? Session.billedText : answer.seconds > 0 ? "" : "No time is recorded here"
         }, true)
     }
 

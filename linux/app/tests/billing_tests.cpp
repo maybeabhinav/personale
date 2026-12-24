@@ -225,6 +225,8 @@ private slots:
         QTRY_COMPARE(m_server.writes.size(), 2);
         QCOMPARE(m_server.writes[1].path, "/api/clients/billed");
         QCOMPARE(QJsonDocument::fromJson(m_server.writes[1].body).object()["rate"].toDouble(), 95.0);
+        QTRY_COMPARE(evaluate("Api.writes").toInt(), 0);
+        QTest::qWait(60);
         evaluate("timesheet.get().close()");
         QTRY_VERIFY(!evaluate("timesheet.visible").toBool());
     }
@@ -443,7 +445,7 @@ private slots:
         const int history = evaluate("toast.history.length").toInt();
         evaluate("Billing.invoiceOptions({ id: 3, number: '2026-07', client: 'Globex', canceled: true, restorable: true })[1].value()");
         QTRY_COMPARE(m_server.writes.size(), 1);
-        QTRY_COMPARE(evaluate("toast.message").toString(), "Globex is locked");
+        QTRY_COMPARE(evaluate("toast.message").toString(), "The invoice was not changed. Globex is locked");
         QCOMPARE(evaluate("toast.history.length").toInt(), history);
         m_server.refusedPath.clear();
     }

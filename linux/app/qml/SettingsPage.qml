@@ -255,7 +255,7 @@ Page {
         title: "Data and backup"
         SettingRow {
             label: "Backup"
-            help: !backup.data ? "" : (backup.data.lastAt ? "Last " + Qt.formatDateTime(new Date(backup.data.lastAt), "d MMM, HH:mm") : "No backup yet") + (backup.data.count ? ", " + Format.plural(backup.data.count, "copy", "copies") : "") + (backup.data.daily ? ", daily" : "")
+            help: !backup.data ? (backup.error ? "This could not be checked. " + backup.error : "") : (backup.data.lastAt ? "Last " + Qt.formatDateTime(new Date(backup.data.lastAt), "d MMM, HH:mm") : "No backup yet") + (backup.data.count ? ", " + Format.plural(backup.data.count, "copy", "copies") : "") + (backup.data.daily ? ", daily" : "")
             AppButton {
                 visible: (backup.data?.files ?? backup.data?.count ?? 0) > 0
                 text: "Open folder"
@@ -268,17 +268,19 @@ Page {
                 enabled: Api.online && !root.backingUp
                 onClicked: {
                     root.backingUp = true
-                    Api.send("POST", "/api/backup", undefined, (ok, status) => {
+                    Api.ask("POST", "/api/backup", undefined, (ok, status) => {
                         root.backingUp = false
-                        if (ok)
-                            Session.toast("Backed up to " + status.folder, undefined)
+                        if (!ok)
+                            return
+                        Api.changed()
+                        Session.toast("Backed up to " + status.folder, undefined)
                     })
                 }
             }
         }
         SettingRow {
             label: "Browser extension"
-            help: (browsers.data ?? []).length ? browsers.data.map(browser => browser.browser + ", last page " + Qt.formatDateTime(new Date(browser.lastAt), "d MMM, HH:mm")).join("  ·  ") : "Not connected. It tells websites apart by address."
+            help: !browsers.ready ? (browsers.error ? "This could not be checked. " + browsers.error : "") : browsers.data.length ? browsers.data.map(browser => browser.browser + ", last page " + Qt.formatDateTime(new Date(browser.lastAt), "d MMM, HH:mm")).join("  ·  ") : "Not connected. It tells websites apart by address."
             AppButton {
                 text: "How to"
                 onClicked: Desktop.openUrl("https://github.com/maybeabhinav/personale#browser-extension")
@@ -337,8 +339,8 @@ Page {
             help: editing ? "Your activity is read from this address. The server has no login, so use only a machine you trust. The tracker keeps its own address." : Api.baseUrl
             Label {
                 visible: !server.editing
-                text: Api.online ? "Connected" : "Not reachable"
-                color: Api.online ? Theme.success : Theme.destructive
+                text: !Api.answered ? "Checking…" : Api.online ? "Connected" : "Not reachable"
+                color: !Api.answered ? Theme.muted : Api.online ? Theme.success : Theme.destructive
             }
             AppButton {
                 visible: !server.editing

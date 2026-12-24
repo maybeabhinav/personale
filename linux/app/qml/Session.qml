@@ -19,6 +19,7 @@ Item {
 
     readonly property var untitled: (trackingQuery.data ?? []).filter(rule => !rule.trackTitles)
     readonly property bool hasNoRules: rulesQuery.ready && clientRules.length === 0
+    readonly property bool hasRulesAnswer: rulesQuery.ready
     readonly property var clientRules: rulesQuery.data ?? []
     readonly property var categoryNames: (categoriesQuery.data ?? []).map(category => category.name)
     readonly property var focusCategories: (categoriesQuery.data ?? []).filter(category => category.focus).map(category => category.name)
@@ -45,6 +46,9 @@ Item {
     readonly property bool clientsReady: rulesQuery.ready && monthQuery.ready && namesQuery.ready
 
     signal toast(string message, var undo)
+    signal problemFound(string message)
+    /** The change of this undo was not saved, so there is nothing to undo. */
+    signal takenOff(var undo)
     signal assignRequested(var item)
     signal clientRequested(var item)
     signal workRequested
@@ -60,6 +64,8 @@ Item {
     signal clientRenamed(string from, string to)
     signal activityRequested(string start)
     signal momentRequested(string date, string time)
+    /** The part of a day between two hours, counted from the start of the day. */
+    signal stretchRequested(string date, real from, real to)
     signal timeRequested
     signal rangeAdded(string from, string to)
     signal exclusionRequested(var range)
@@ -114,7 +120,7 @@ Item {
         running: Api.online
         onTriggered: Api.ask("GET", session.range("/api/clients/report", session.lastYear().from, session.today, {
             unmatchedLimit: 0
-        }), undefined, () => {})
+        }), undefined, undefined, true)
     }
 
     onTodayChanged: if (followToday)
@@ -311,7 +317,31 @@ Item {
     }
 
     function reply(done, ok, data) {
-        done?.(ok, reasonOf(data?.message ?? "The server did not answer. Nothing was saved.", data), data)
+        done?.(ok, ok ? "" : outcomeOf(data), data)
+    }
+
+    /** What happened to the data and what to do. The server's own words already say what is wrong. */
+    function outcomeOf(answer) {
+        const reason = reasonOf(answer.message, answer)
+        const sentence = /[.!?]$/.test(reason) ? reason : reason + "."
+        return answer.unsure ? sentence + " Look if it was saved before you try again." : answer.status >= 400 && answer.status < 500 ? reason : sentence + " Nothing was saved. Try again."
+    }
+
+    /** An assignment that failed is back in its list, with the client as the first choice. */
+    function notSaved(what, answer) {
+        const count = Given.problems.length
+        const reason = reasonOf(answer.message, answer).replace(/\.$/, "")
+        problemFound((count > 1 ? count + " changes are not saved: " : "Not saved: " + what + ". ") + reason + ". " + (answer.unsure ? "Look at the day first. Enter on the item tries again." : count > 1 ? "The items are back in the list. Enter on each tries again." : "It is back in the list. Enter on it tries again."))
+    }
+
+    readonly property var subjects: [["/api/clients/rules/preview", "The time of a rule could not be calculated"], ["/api/clients/rules", "The rule was not changed"], ["/api/clients/blocks", "The time was not given"], ["/api/clients/work", "The work for a client was not changed"], ["/api/clients/entries", "The added time was not changed"], ["/api/clients/exclusions", "The excluded time was not changed"], ["/api/clients/breaks", "The break was not changed"], ["/api/clients/name", "The name was not changed"], ["/api/clients/profiles", "The client was not saved"], ["/api/clients/timesheet", "The description was not saved"], ["/api/categories", "The category was not changed"], ["/api/tracking-rules", "The privacy setting was not changed"], ["/api/pomodoro", "The focus session was not changed"], ["/api/reviews", "The session was not saved"], ["/api/insights/narrative", "The summary was not written"], ["/api/clients/search", "The search did not work"], ["/api/backup", "The backup was not made"], ["/api/invoices", "The invoice was not changed"]]
+
+    function failureText(path, isWrite, answer) {
+        const what = subjects.find(([start]) => path.startsWith(start))?.[1] ?? (isWrite ? "Nothing was saved" : "This could not be loaded")
+        const reason = reasonOf(answer.message, answer)
+        if (reason === billedText)
+            return reason
+        return what + ". " + reason + (answer.unsure && isWrite ? " Look if it was saved before you try again." : answer.status >= 400 && answer.status < 500 ? "" : (/[.!?]$/.test(reason) ? "" : ".") + " Try again.")
     }
 
     function renameClient(from, to, done) {
@@ -360,6 +390,10 @@ Item {
 
     function writeSession(key, path) {
         writingSession = key
-        Api.send("POST", path, undefined, () => writingSession = "")
+        Api.ask("POST", path, undefined, ok => {
+            writingSession = ""
+            if (ok)
+                Api.changed()
+        })
     }
 }

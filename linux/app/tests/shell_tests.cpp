@@ -337,6 +337,7 @@ private slots:
         const int before = evaluate("toast.history.length").toInt();
         press(Qt::Key_1);
         QTRY_COMPARE(evaluate("toast.history.length").toInt(), before + 1);
+        QTRY_COMPARE(m_server.writes.size(), 1);
         m_server.refusedPath = "/api/clients/blocks";
         press(Qt::Key_Z, Qt::ControlModifier);
         QTRY_COMPARE(evaluate("toast.message").toString(), "Not undone. Globex is locked");

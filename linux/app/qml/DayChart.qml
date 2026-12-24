@@ -116,7 +116,13 @@ ColumnLayout {
         live: root.live
         path: root.by === "categories" && root.from ? Session.range("/api/stats/range", root.from, root.to) : ""
     }
+    Placeholder {
+        query: root.by === "clients" ? clientDays : root.by === "categories" ? categoryDays : null
+        rows: 4
+        Layout.fillHeight: true
+    }
     DayBars {
+        visible: root.isReady
         Layout.fillWidth: true
         Layout.fillHeight: true
         bars: root.bars

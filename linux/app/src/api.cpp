@@ -8,6 +8,7 @@
 #include <QNetworkRequest>
 #include <QQmlEngine>
 #include <QQuickItem>
+#include <QRegularExpression>
 
 namespace {
 
@@ -18,13 +19,39 @@ constexpr int longestRetryMs = 10000;
 constexpr int readTimeoutMs = 15000;
 constexpr int writeTimeoutMs = 180000;
 
-QString errorText(QNetworkReply *reply, const QByteArray &body) {
-    const QString message = QJsonDocument::fromJson(body).object().value("message").toString();
-    return message.isEmpty() ? reply->errorString() : message;
+int statusOf(QNetworkReply *reply) { return reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt(); }
+
+/** The text of an exception is for a programmer and says nothing to the owner. */
+bool isSentence(const QString &text) {
+    static const QRegularExpression technical(R"(internal (server )?error|exception|sql|no (message|static)|parse error|[\[\]{}`]|\b(org|java|com)\.)",
+                                              QRegularExpression::CaseInsensitiveOption);
+    return !text.isEmpty() && text.size() <= 200 && !technical.match(text).hasMatch();
+}
+
+QString errorText(QNetworkReply *reply, const QVariantMap &answer) {
+    if (const QString text = answer["message"].toString(); isSentence(text))
+        return text;
+    if (const int status = statusOf(reply))
+        return status >= 500 ? "The server had an error." : QString("The server refused this (%1).").arg(status);
+    switch (reply->error()) {
+    case QNetworkReply::OperationCanceledError:
+    case QNetworkReply::TimeoutError:
+        return "The server took too long to answer.";
+    case QNetworkReply::ConnectionRefusedError:
+    case QNetworkReply::HostNotFoundError:
+        return "The server cannot be reached.";
+    default:
+        return "The connection to the server broke.";
+    }
+}
+
+/** Without an answer nobody knows what the server did, unless the request never reached it. */
+bool isUnsure(QNetworkReply *reply) {
+    return !statusOf(reply) && reply->error() != QNetworkReply::ConnectionRefusedError && reply->error() != QNetworkReply::HostNotFoundError;
 }
 
 bool isUnreachable(QNetworkReply *reply) {
-    return !reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).isValid();
+    return statusOf(reply) == 0;
 }
 
 /** The outermost loader. A page can hold cards that have a loader of their own. */
@@ -71,18 +98,20 @@ void Api::setBaseUrl(const QString &url) {
     if (clean == m_baseUrl)
         return;
     m_baseUrl = clean;
+    m_answered = false;
     dropReads();
     m_save.stop();
     m_unsaved = false;
     m_cache.clear();
     const Snapshot::Answers saved = m_snapshot.load(clean);
     for (auto answer = saved.cbegin(); answer != saved.cend(); ++answer)
-        m_cache.insert(answer.key(), {answer->raw, {}, answer->at, false, true});
+        m_cache.insert(answer.key(), {answer->raw, {}, answer->at, false, true, m_revision});
     emit baseUrlChanged();
+    emit onlineChanged();
     const auto queries = m_queries;
     for (Query *query : queries)
         if (m_queries.contains(query))
-            query->sync();
+            query->restart();
 }
 
 double Api::snapshotTime() const {
@@ -141,7 +170,7 @@ void Api::receive(const QString &path, QNetworkReply *reply) {
     const QByteArray body = reply->readAll();
     setOnline(!isUnreachable(reply));
     if (reply->error() != QNetworkReply::NoError) {
-        deliver(path, errorText(reply, body));
+        deliver(path, errorText(reply, QJsonDocument::fromJson(body).toVariant().toMap()));
         return;
     }
     Entry &entry = m_cache[path];
@@ -149,7 +178,7 @@ void Api::receive(const QString &path, QNetworkReply *reply) {
     if (changed || !entry.at.isValid())
         m_save.start();
     m_unsaved = true;
-    entry = {body, changed ? QVariant() : entry.data, QDateTime::currentDateTime(), true, false};
+    entry = {body, changed ? QVariant() : entry.data, QDateTime::currentDateTime(), true, false, m_revision};
     emit snapshotTimeChanged();
     deliver(path, {});
     if (m_cache.size() > maxCacheEntries)
@@ -159,7 +188,8 @@ void Api::receive(const QString &path, QNetworkReply *reply) {
 void Api::dropReads() {
     const auto reads = std::exchange(m_reads, {});
     for (QNetworkReply *reply : reads)
-        reply->abort();
+        if (reply->error() == QNetworkReply::NoError)
+            reply->abort();
 }
 
 void Api::save() {
@@ -228,8 +258,12 @@ void Api::setOnline(bool online) {
         m_retry.start(m_wait);
         m_wait = std::min(2 * m_wait, longestRetryMs);
     }
-    if (online == m_online)
+    const bool isFirst = !std::exchange(m_answered, true);
+    if (online == m_online) {
+        if (isFirst)
+            emit onlineChanged();
         return;
+    }
     m_online = online;
     if (online)
         for (Query *query : std::as_const(m_queries))
@@ -240,15 +274,65 @@ void Api::setOnline(bool online) {
         refresh();
 }
 
+Api::Message Api::message(const QString &method, const QString &path, const QVariant &body, const QJSValue &callback, bool quiet) {
+    const QVariant value = body.metaType() == QMetaType::fromType<QJSValue>() ? body.value<QJSValue>().toVariant() : body;
+    return {method, path, value.isValid() ? QJsonDocument::fromVariant(value).toJson(QJsonDocument::Compact) : QByteArray(), callback, quiet};
+}
+
 void Api::send(const QString &method, const QString &path, const QVariant &body, const QJSValue &callback, bool quiet) {
-    exchange(method, path, body, callback, true, quiet);
+    m_queue.insert(m_next < 0 ? m_queue.size() : m_next++, message(method, path, body, callback, quiet));
+    ++m_writes;
+    emit writesChanged();
+    if (m_next < 0)
+        sendNext();
 }
 
 void Api::ask(const QString &method, const QString &path, const QVariant &body, const QJSValue &callback, bool quiet) {
-    exchange(method, path, body, callback, false, quiet);
+    const Message question = message(method, path, body, callback, quiet);
+    QNetworkReply *reply = post(question);
+    connect(reply, &QNetworkReply::finished, this, [this, reply, question] { finish(question, read(reply), false); });
+}
+
+void Api::sendNext() {
+    if (m_sending)
+        return;
+    if (m_queue.isEmpty()) {
+        if (std::exchange(m_unread, false))
+            refresh();
+        return;
+    }
+    m_sending = true;
+    const Message write = m_queue.takeFirst();
+    QNetworkReply *reply = post(write);
+    connect(reply, &QNetworkReply::finished, this, [this, reply, write] {
+        const Answer answer = read(reply);
+        m_sending = false;
+        settle(write, answer);
+        while (!answer.isReached && !m_queue.isEmpty())
+            settle(m_queue.takeFirst(), answer);
+        sendNext();
+    });
+}
+
+void Api::settle(const Message &write, const Answer &answer) {
+    if (answer.ok) {
+        forgetAnswers();
+        m_unread = true;
+    }
+    m_next = 0;
+    finish(write, answer, true);
+    m_next = -1;
+    --m_writes;
+    emit writesChanged();
 }
 
 void Api::changed() {
+    forgetAnswers();
+    refresh();
+}
+
+void Api::forgetAnswers() {
+    ++m_revision;
     dropReads();
     for (Entry &entry : m_cache) {
         entry.fresh = false;
@@ -256,44 +340,37 @@ void Api::changed() {
     }
     m_unsaved = false;
     m_snapshot.remove();
-    refresh();
 }
 
-void Api::exchange(const QString &method, const QString &path, const QVariant &body, const QJSValue &callback,
-                   bool isWrite, bool quiet) {
-    QNetworkRequest message = request(path);
-    message.setTransferTimeout(writeTimeoutMs);
-    message.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
-    QVariant value = body;
-    if (value.metaType() == QMetaType::fromType<QJSValue>())
-        value = value.value<QJSValue>().toVariant();
-    const QByteArray json = value.isValid() ? QJsonDocument::fromVariant(value).toJson(QJsonDocument::Compact)
-                                            : QByteArray();
-    QNetworkReply *reply = m_network.sendCustomRequest(message, method.toUtf8(), json);
-    if (isWrite) {
-        ++m_writes;
-        emit writesChanged();
-    }
-    connect(reply, &QNetworkReply::finished, this, [this, reply, callback, isWrite, quiet] {
-        reply->deleteLater();
-        const QByteArray answer = reply->readAll();
-        const bool ok = reply->error() == QNetworkReply::NoError;
-        setOnline(!isUnreachable(reply));
-        if (ok && isWrite) {
-            changed();
-        } else if (!ok && !quiet) {
-            emit failed(errorText(reply, answer), QJsonDocument::fromJson(answer).toVariant());
-        }
-        if (callback.isCallable()) {
-            QJSEngine *engine = qjsEngine(this);
-            const QVariant data = QJsonDocument::fromJson(answer).toVariant();
-            callback.call({ok, engine ? engine->toScriptValue(data) : QJSValue()});
-        }
-        if (isWrite) {
-            --m_writes;
-            emit writesChanged();
-        }
-    });
+QNetworkReply *Api::post(const Message &message) {
+    QNetworkRequest head = request(message.path);
+    head.setTransferTimeout(writeTimeoutMs);
+    head.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
+    return m_network.sendCustomRequest(head, message.method.toUtf8(), message.body);
+}
+
+Api::Answer Api::read(QNetworkReply *reply) {
+    reply->deleteLater();
+    const bool ok = reply->error() == QNetworkReply::NoError;
+    const QVariant data = QJsonDocument::fromJson(reply->readAll()).toVariant();
+    setOnline(!isUnreachable(reply));
+    if (ok)
+        return {ok, true, data};
+    QVariantMap problem = data.toMap();
+    problem["message"] = errorText(reply, problem);
+    if (const int status = statusOf(reply))
+        problem["status"] = status;
+    problem["unsure"] = isUnsure(reply);
+    return {ok, !isUnreachable(reply), problem};
+}
+
+void Api::finish(const Message &message, const Answer &answer, bool isWrite) {
+    if (!answer.ok && !message.quiet)
+        emit failed(message.path, isWrite, answer.data);
+    if (!message.callback.isCallable())
+        return;
+    QJSEngine *engine = qjsEngine(this);
+    message.callback.call({answer.ok, engine ? engine->toScriptValue(answer.data) : QJSValue()});
 }
 
 Query::Query(QObject *parent) : QObject(parent), m_api(Api::instance()) { m_api->subscribe(this); }
@@ -321,6 +398,12 @@ void Query::setPath(const QString &path) {
     sync();
 }
 
+/** The data of another server is not the last known data of this one. */
+void Query::restart() {
+    m_syncedPath.clear();
+    sync();
+}
+
 void Query::sync() {
     if (!isShown())
         return;
@@ -336,7 +419,7 @@ void Query::sync() {
         m_data = {};
         emit dataChanged();
     }
-    if (moved) {
+    if (moved || isFresh) {
         setError({});
         setConfirmed(isFresh);
     }
@@ -353,11 +436,15 @@ void Query::update(const QString &error) {
 }
 
 void Query::show(const Api::Entry &entry) {
-    if (entry.raw == m_raw && m_data.isValid())
-        return;
-    m_raw = entry.raw;
-    m_data = entry.data;
-    emit dataChanged();
+    const bool isNew = entry.raw != m_raw || !m_data.isValid();
+    const bool isLater = std::exchange(m_revision, entry.revision) != entry.revision;
+    if (isNew) {
+        m_raw = entry.raw;
+        m_data = entry.data;
+        emit dataChanged();
+    }
+    if (isLater)
+        emit revisionChanged();
 }
 
 void Query::setConfirmed(bool confirmed) {

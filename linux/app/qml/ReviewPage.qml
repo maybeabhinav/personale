@@ -17,14 +17,16 @@ Page {
     readonly property var queue: !day.ready ? [] : day.open.filter(entry => !passed.includes(day.keyOf(entry)))
     readonly property var entry: queue.find(entry => day.keyOf(entry) === shown)
     readonly property string entryKey: entry ? day.keyOf(entry) : ""
-    readonly property bool isDone: day.ready && queue.length === 0
+    readonly property bool isThrough: day.ready && queue.length === 0
+    /** The end is shown only when every change is saved and the server's answers hold it. */
+    readonly property bool isDone: isThrough && day.isSettled
     readonly property bool isItem: !!entry && !entry.away && !entry.visits
     readonly property int unsettled: day.open.length - queue.length
-    readonly property var suggested: !isItem ? null : entry.suggestion ?? (place.client ? {
+    readonly property var suggested: !isItem ? null : Rules.offerOf(entry) ?? (place.client ? {
             client: place.client
         } : null)
     readonly property bool hasKey: !!suggested && !suggested.project
-    readonly property var suggestions: queue.filter(entry => entry.suggestion && entry.times?.length)
+    readonly property var suggestions: queue.filter(entry => entry.times?.length && !entry.visits && Rules.offerOf(entry))
     readonly property string scope: !isItem ? "" : always ? "always" + (rule ? ", " + Format.duration(rule.seconds) : "") : Format.duration(entry.seconds) + " " + Session.dayName()
     readonly property QtObject list: QtObject {
         readonly property var current: root.isItem ? root.entry : null
@@ -57,7 +59,7 @@ Page {
     onIsConfirmedChanged: Qt.callLater(keepShown)
 
     onEntryKeyChanged: {
-        always = false
+        always = !!Given.failureOf(entry)?.isRule
         visitRows.visible = false
         loadRule()
     }
@@ -102,14 +104,19 @@ Page {
         Session.show("today")
     }
 
+    /** The next item is there for the next key. The figures of a rule are old while another rule is on its way. */
     function pick(client, item, project) {
-        if (Api.writes > 0)
-            return
         const target = item ?? entry
         if (always)
-            Rules.assignAlways(target, client, day.keyOf(target) === entryKey ? rule : null, project)
+            Rules.assignAlways(target, client, day.keyOf(target) === entryKey && !Given.isRuleWaiting ? rule : null, project)
         else
             Rules.assignClient(target, client, project)
+        moveOn()
+    }
+
+    function moveOn() {
+        hasStarted = true
+        keepShown()
     }
 
     function accept() {
@@ -120,12 +127,13 @@ Page {
     }
 
     function acceptAll() {
-        if (suggestions.length < 2 || Api.writes > 0)
+        if (suggestions.length < 2)
             return
         if (!shows(acceptButton))
             reveal(acceptButton)
         else
             Rules.takeAll(suggestions)
+        moveOn()
     }
 
     function toggleScope() {
@@ -144,11 +152,15 @@ Page {
     }
 
     function finish() {
-        if (entry?.visits && Api.writes === 0)
-            Rules.assignBlocks([entry], Session.internalClient)
-        if (!entry?.away)
-            return
         const [date, key] = [Session.date, entryKey]
+        if (entry?.visits)
+            Rules.assignBlocks([entry], Session.internalClient)
+        else if (entry?.away)
+            answerBreak(date, key)
+        moveOn()
+    }
+
+    function answerBreak(date, key) {
         Entries.answer(key)
         Session.toast("It was a break", done => {
             Entries.takeBack(date, key)
@@ -225,6 +237,15 @@ Page {
         }
     }
 
+    Connections {
+        target: Given
+        function onReturned(item) {
+            const back = root.queue.find(entry => day.keyOf(entry) === Rules.itemKey(item))
+            if (back)
+                root.shown = day.keyOf(back)
+        }
+    }
+
     DayWork {
         id: day
     }
@@ -254,7 +275,8 @@ Page {
             byClient: true
             log: day.log
             marked: !root.entry ? [] : root.entry.away ? [root.entry] : root.entry.times
-            onPicked: block => Session.momentRequested(Session.date, block.lastTime)
+            onPicked: time => Session.momentRequested(Session.date, time)
+            onOpened: (from, to) => Session.stretchRequested(Session.date, from, to)
         }
     }
 
@@ -448,6 +470,16 @@ Page {
         }
     }
 
+    Card {
+        visible: root.isThrough && !root.isDone
+        Layout.fillWidth: true
+        Label {
+            Layout.fillWidth: true
+            wrapMode: Text.WordWrap
+            text: Api.writes > 0 ? "Saving " + Format.plural(Api.writes, "change", "changes") + "…" : day.error ? "The end of the review needs an answer of the server. " + day.error : "Checking the day…"
+            color: Theme.soft
+        }
+    }
     Card {
         visible: root.isDone && day.totalSeconds > 0
         Layout.fillWidth: true

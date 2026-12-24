@@ -13,6 +13,8 @@ Card {
     property var items: report?.unmatched ?? []
     property int shortest: 60
     property bool showsSmall: false
+    /** False while a change is on its way or the server has not answered. */
+    property bool isSettled: true
     property int index: 0
     property string chosen
 
@@ -90,6 +92,14 @@ Card {
     onFromChanged: marks.clear()
     onToChanged: marks.clear()
     Connections {
+        target: Given
+        function onReturned(item) {
+            const at = root.rows.findIndex(row => root.keyOf(row) === Rules.itemKey(item))
+            if (at >= 0)
+                root.select(at)
+        }
+    }
+    Connections {
         target: root.page
         function onVisibleChanged() {
             root.marks.clear()
@@ -151,7 +161,7 @@ Card {
             heading: Session.nameOf(modelData)
             subheading: Session.appName(modelData) + (modelData.keyword ? "  ·  “" + modelData.keyword + "”" + (modelData.project ? " → " + modelData.project : "") : Session.isBilled(modelData) ? "  ·  billed" : root.client ? "  ·  set by hand" : suggestion ? "  ·  " + suggestion : "")
             readonly property string suggestion: Rules.evidence(modelData)
-            verb: root.isByHand(modelData) ? "Show" : root.client ? "Change" : suggestion && modelData.times?.length ? "Give to " + modelData.suggestion.client : "Assign"
+            verb: root.isByHand(modelData) ? "Show" : root.client ? "Change" : suggestion && modelData.times?.length ? "Give to " + Rules.offerOf(modelData).client : "Assign"
             tint: Theme.muted
             assignable: true
             current: root.index === index
@@ -176,9 +186,13 @@ Card {
         onClicked: root.showsSmall = true
     }
     EmptyState {
-        visible: title !== "" && root.rows.length === 0 && root.hidden.length === 0
-        glyph: root.client || !root.report?.totalSeconds ? "" : "circle-check"
-        title: root.client ? (matched.ready ? "Nothing recorded" : "") : !root.report ? "" : root.report.totalSeconds ? "All time has a client" : "Nothing recorded"
+        readonly property bool isComplete: !root.client && root.report?.totalSeconds > 0
+        visible: (root.client ? matched.ready : !!root.report) && root.rows.length === 0 && root.hidden.length === 0
+        glyph: isComplete && root.isSettled ? "circle-check" : ""
+        title: !isComplete ? "Nothing recorded" : root.isSettled ? "All time has a client" : Api.writes ? "Saving…" : "Checking…"
+    }
+    Placeholder {
+        query: root.client ? matched : null
     }
     MarkBar {
         Layout.topMargin: 8

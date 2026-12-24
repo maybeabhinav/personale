@@ -26,26 +26,35 @@ QtObject {
         return rule.keyword.toLowerCase() === other.keyword.toLowerCase() && (rule.app ?? "").toLowerCase() === (other.app ?? "").toLowerCase()
     }
 
-    function saveRule(rule, seconds, done) {
+    /** The item shows its new client at once, before the server has read the rule. */
+    function saveRule(rule, seconds, done, item) {
         const replaced = Session.clientRules.find(saved => sameRule(saved, rule))
-        Api.send("POST", "/api/clients/rules", [rule], (ok, data) => {
-            Session.reply(done, ok, data)
-            if (!ok)
-                return
-            Session.toast("“" + rule.keyword + "” counts for " + Session.fullName(rule.client, rule.project) + (seconds ? "  ·  " + Format.duration(seconds) + " in 12 months" : ""), done => {
-                if (replaced)
-                    Api.send("POST", "/api/clients/rules", [
-                        {
-                            client: replaced.client,
-                            project: replaced.project,
-                            keyword: replaced.keyword,
-                            app: replaced.app
-                        }
-                    ], done)
-                else
-                    forgetRule(rule, done)
-            })
-        })
+        const moves = item ? movesOf(item, rule.client, rule.project) : []
+        const undoRule = done => {
+            if (change.revision < 0)
+                done(true)
+            else if (replaced)
+                Api.send("POST", "/api/clients/rules", [
+                    {
+                        client: replaced.client,
+                        project: replaced.project,
+                        keyword: replaced.keyword,
+                        app: replaced.app
+                    }
+                ], done)
+            else
+                forgetRule(rule, done)
+        }
+        const undo = done => {
+            change.isTakenBack = true
+            Given.put(moves.map(reversed), finish => Given.afterwards(change, () => undoRule(finish)), done, "undo")
+        }
+        const change = Given.put(moves, finish => Api.send("POST", "/api/clients/rules", [rule], finish), (ok, answer) => {
+            if (!ok && !change.isTakenBack)
+                Session.takenOff(undo)
+            Session.reply(done, ok, answer)
+        }, "rule")
+        Session.toast("“" + rule.keyword + "” counts for " + Session.fullName(rule.client, rule.project) + (seconds ? "  ·  " + Format.duration(seconds) + " in 12 months" : ""), undo)
     }
 
     function forgetRule(rule, done) {
@@ -143,13 +152,19 @@ QtObject {
         return keyword === item.folder ? "everything in “" + keyword + "”" : "“" + keyword + "”"
     }
 
+    /** The client that Enter gives: the choice that was not saved, or else the suggestion of the server. */
+    function offerOf(item) {
+        return Given.failureOf(item) ?? (item?.client ? null : item?.suggestion ?? null)
+    }
+
     function suggested(item) {
-        const found = item?.client ? null : item?.suggestion
+        const found = offerOf(item)
         return found ? Session.fullName(found.client, found.project) : ""
     }
 
     function evidence(item) {
-        return suggested(item) ? suggested(item) + ", as on " + Format.plural(item.suggestion.days, "day", "days") + ": " + item.suggestion.why : ""
+        const offer = offerOf(item)
+        return !offer ? "" : offer.problem ? "Not saved for " + suggested(item) + ". " + offer.problem : suggested(item) + ", as on " + Format.plural(offer.days, "day", "days") + ": " + offer.why
     }
 
     function narrowWords(item) {
@@ -175,7 +190,7 @@ QtObject {
                 putBlocks(blocks.slice(mostBlocks), done, replaced)
             else
                 done(ok, ok ? replaced : answer, replaced)
-        })
+        }, true)
     }
 
     function assignBlock(from, to, client, project, done) {
@@ -210,41 +225,98 @@ QtObject {
         ]
     }
 
+    /** The short visits of a day are one item with many owners of its time. */
+    function movesOf(item, client, project) {
+        const owner = {
+            client: client,
+            project: project || null,
+            assigned: true,
+            ruleId: null,
+            keyword: null,
+            suggestion: null
+        }
+        return (item.entries ?? [item]).map(entry => ({
+                    item: entry,
+                    times: rangesOf(entry),
+                    client: client,
+                    project: project || null,
+                    owner: owner,
+                    before: entry
+                }))
+    }
+
+    function reversed(move) {
+        const before = move.before
+        return Object.assign({}, move, {
+            client: before.client ?? null,
+            project: before.project ?? null,
+            before: move,
+            owner: {
+                client: before.client ?? null,
+                project: before.project ?? null,
+                assigned: !!before.assigned,
+                ruleId: before.ruleId ?? null,
+                keyword: before.keyword ?? null,
+                suggestion: before.suggestion ?? null
+            }
+        })
+    }
+
     /** Gives exact time on the day on screen and makes no rule. */
     function assignBlocks(items, client, done, project, left) {
         const message = covered(items) + (client === Session.internalClient ? " is not client work" : " counts for " + Session.fullName(client, project)) + (left ? ". " + Format.plural(left, "billed row was", "billed rows were") + " left out" : "")
-        give([].concat(...items.map(rangesOf)).map(range => Object.assign({
-                client: client,
-                project: project || null
-            }, range)), message, done)
+        give([].concat(...items.map(item => movesOf(item, client, project))), message, covered(items) + (client === Session.internalClient ? " as not client work" : " for " + Session.fullName(client, project)), done)
     }
 
-    /** Each item goes to its own suggested client. One undo takes all of it back. */
+    /** Each item goes to its own client. One undo takes all of it back. */
     function takeAll(items) {
-        const names = [...new Set(items.map(suggested))]
-        const blocks = [].concat(...items.map(item => rangesOf(item).map(range => Object.assign({
-                    client: item.suggestion.client,
-                    project: item.suggestion.project ?? null
-                }, range))))
-        give(blocks, totalOf(items) + " " + Session.dayName() + " counts for " + names.join(", "))
+        const names = [...new Set(items.map(suggested))].join(", ")
+        const what = totalOf(items) + " " + Session.dayName()
+        give([].concat(...items.map(item => {
+            const offer = offerOf(item)
+            return movesOf(item, offer.client, offer.project)
+        })), what + " counts for " + names, what + " for " + names)
     }
 
     function totalOf(items) {
         return Format.duration(items.reduce((sum, item) => sum + item.seconds, 0)) + " in " + Format.plural(items.length, "item", "items")
     }
 
-    function give(blocks, message, done) {
+    function give(moves, message, what, done) {
+        const blocks = [].concat(...moves.map(move => move.times.map(time => ({
+                            client: move.client,
+                            project: move.project,
+                            from: time.from,
+                            to: time.to
+                        }))))
         const ranges = blocks.map(block => ({
                     from: block.from,
                     to: block.to
                 }))
-        putBlocks(blocks, (ok, answer, replaced) => {
-            Session.reply(done, ok, answer)
-            if (ok)
-                Session.toast(message, done => putBlocks([...ranges, ...replaced], (ok, answer) => done(ok, answer)))
-            else if (ranges.length > mostBlocks)
-                putBlocks([...ranges, ...replaced], () => {})
+        let replaced = []
+        const send = finish => putBlocks(blocks, (ok, answer, known) => {
+            replaced = known
+            if (!ok && blocks.length > mostBlocks)
+                putBlocks([...ranges, ...replaced], () => finish(ok, answer))
+            else
+                finish(ok, answer)
         })
+        const undo = done => {
+            change.isTakenBack = true
+            Given.put(moves.map(reversed), finish => Given.afterwards(change, () => change.revision < 0 ? finish(true) : putBlocks([...ranges, ...replaced], finish)), (ok, answer) => {
+                if (!ok)
+                    done(false, answer)
+            }, "undo")
+            done(true)
+        }
+        const change = Given.put(moves, send, (ok, answer) => {
+            if (!ok && !change.isTakenBack) {
+                Session.takenOff(undo)
+                Session.notSaved(what, answer)
+            }
+            Session.reply(done, ok, answer)
+        })
+        Session.toast(message, undo)
     }
 
     function clearBlocks(ranges, done) {
@@ -288,8 +360,9 @@ QtObject {
 
     /** Enter on a row: its suggested client for the shown time, or else the choice of a client. */
     function settle(item) {
-        if (suggested(item))
-            assignClient(item, item.suggestion.client, item.suggestion.project ?? "")
+        const offer = offerOf(item)
+        if (offer)
+            assignClient(item, offer.client, offer.project ?? "")
         else
             Session.assignRequested(item)
     }
@@ -305,9 +378,14 @@ QtObject {
         if (items.length === 0) {
             if (!refuseBilled(wanted[0]))
                 marks.clear()
-        } else if (isTimed(items[0]))
-            assignBlocks(items, client, done, project, left)
-        else
+        } else if (isTimed(items[0])) {
+            const keys = marks.keys
+            assignBlocks(items, client, ok => {
+                if (!ok)
+                    marks.keys = Object.assign({}, keys, marks.keys)
+            }, project, left)
+            marks.clear()
+        } else
             assignRules(items, client, done, project)
     }
 
@@ -318,7 +396,7 @@ QtObject {
                 client: client,
                 project: project || null,
                 keyword: shown.keyword
-            }, shown.seconds)
+            }, shown.seconds, undefined, item)
         else
             Session.assignRequested(Object.assign({}, item, {
                 newClient: client,

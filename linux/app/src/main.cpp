@@ -89,6 +89,9 @@ void saveScreenshot(QQmlApplicationEngine &engine, const QString &path) {
 int main(int argc, char *argv[]) {
     QElapsedTimer clock;
     clock.start();
+    const QString screenshot = qEnvironmentVariable("OMARCHY_LOOK_SCREENSHOT");
+    if (!screenshot.isEmpty())
+        qputenv("DBUS_SESSION_BUS_ADDRESS", "disabled:");
     QGuiApplication app(argc, argv);
     app.setApplicationName("personale-app");
     app.setApplicationDisplayName("Personale");
@@ -101,10 +104,9 @@ int main(int argc, char *argv[]) {
         QIcon::setThemeName("hicolor");
     app.setWindowIcon(QIcon::fromTheme("personale", QIcon(":/Personale/share/personale.svg")));
 
-    const QString screenshot = qEnvironmentVariable("OMARCHY_LOOK_SCREENSHOT");
     const QString page = app.arguments().value(1);
     if (page == "-h" || page == "--help") {
-        QTextStream(stdout) << "Usage: personale-app [today|activity|clients|billing|focus|insights|settings|categories|review]\n";
+        QTextStream(stdout) << "Usage: personale-app [today|activity|clients|billing|focus|insights|settings|categories|review|review:YYYY-MM-DD]\n";
         return 0;
     }
 
