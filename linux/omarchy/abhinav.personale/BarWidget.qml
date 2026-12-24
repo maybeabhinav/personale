@@ -20,10 +20,24 @@ BarWidget {
   property string range: "today"
   property real todaySeconds: 0
   property var current: null
+  property real todayOpen: 0
+  readonly property string trackerUnit: "personale-tracker.service"
+  property bool installed: false
+  property bool paused: false
+  property real resumesAt: 0
+  property bool choosingPause: false
+  property var steps: []
+  property bool failed: false
+  readonly property int focusMinutes: Math.max(5, Math.min(180, Number.isInteger(sharedSettings.focusMinutes) ? sharedSettings.focusMinutes : 25))
+  property int focusId: 0
   property real focusEndsAt: 0
   property real now: Date.now()
   readonly property real focusLeft: Math.max(0, Math.ceil((focusEndsAt - now) / 1000))
-  readonly property string barText: focusLeft > 0 ? (focusLeft >= 3600 ? Math.floor(focusLeft / 3600) + ":" + String(Math.floor(focusLeft / 60) % 60).padStart(2, "0") : Math.floor(focusLeft / 60)) + ":" + String(focusLeft % 60).padStart(2, "0") : duration(todaySeconds)
+  readonly property string glyph: paused ? "󰏤" : "󰔟"
+  readonly property string barText: paused ? strings.t("paused") : focusLeft > 0 ? clock(focusLeft) : duration(todaySeconds)
+  readonly property string pauseDetail: resumesAt > 0 ? strings.t("resumesAt").arg(timeOf(resumesAt)) : strings.t("notRecorded")
+  readonly property string currentClient: !current ? "" : !current.app ? strings.t("away")
+    : current.client === "Internal" ? strings.t("notClient") : oneLine(current.client || strings.t("noClient"))
   property var report: ({ totalSeconds: 0, clients: [], unmatchedSeconds: 0, unmatched: [] })
 
   readonly property var rows: {
@@ -52,6 +66,14 @@ BarWidget {
                          : strings.t("minutes").arg(rest)
   }
 
+  function clock(seconds) {
+    const hours = Math.floor(seconds / 3600)
+    const minutes = Math.floor(seconds / 60) % 60
+    return (hours > 0 ? hours + ":" + String(minutes).padStart(2, "0") : minutes) + ":" + String(seconds % 60).padStart(2, "0")
+  }
+
+  function timeOf(instant) { return new Date(instant).toLocaleTimeString(Qt.locale(Commons.I18n.formatLocale), "HH:mm") }
+
   function firstDay(name) {
     const day = new Date(Date.now() - dayStartHour * 3600000)
     if (name === "week") day.setDate(day.getDate() - (day.getDay() + 6) % 7)
@@ -69,14 +91,82 @@ BarWidget {
     if (popupOpen && range !== "today") load(rangeRequest, range)
     if (popupOpen) ask(currentRequest, "/api/clients/current")
     ask(focusRequest, "/api/pomodoro?date=" + firstDay("today") + "&dayStartHour=" + dayStartHour)
+    run(trackerRequest, ["systemctl", "--user", "show", trackerUnit, "run-*.timer", "--timestamp=unix",
+      "-p", "Id,LoadState,ActiveState,ActiveEnterTimestamp,Description,TimersMonotonic"])
   }
 
   function load(request, name) { ask(request, reportUrl(name)) }
 
   function ask(request, path) {
+    run(request, ["curl", "-sf", "-m", "20", "--max-filesize", "1000000", "--proto", "=http,https", "--", baseUrl + path])
+  }
+
+  function run(request, command) {
     request.running = false
-    request.command = ["curl", "-sf", "-m", "20", "--max-filesize", "1000000", "--proto", "=http,https", "--", baseUrl + path]
+    request.command = command
     request.running = true
+  }
+
+  function act(commands) {
+    if (command.running) return
+    choosingPause = false
+    failed = false
+    steps = commands
+    nextStep()
+  }
+
+  function nextStep() {
+    const next = steps[0]
+    steps = steps.slice(1)
+    run(command, next)
+  }
+
+  function post(path, body) {
+    act([["curl", "-sf", "-m", "180", "-o", "/dev/null", "--proto", "=http,https", "-H", "Content-Type: application/json",
+      "--data", body, "--", baseUrl + path]])
+  }
+
+  function pause(minutes) {
+    const stop = ["systemctl", "--user", "stop", trackerUnit]
+    const resume = ["systemd-run", "--user", "--collect", "--on-active=" + minutes + "min", "systemctl", "--user", "start", trackerUnit]
+    act(minutes > 0 ? [stop, resume] : [stop])
+  }
+
+  function resume() { act([["systemctl", "--user", "start", trackerUnit]]) }
+
+  function toggleFocus() {
+    if (focusId > 0) post("/api/pomodoro/" + focusId + "/end?discard=false", "")
+    else post("/api/pomodoro/start", JSON.stringify({ goal: "", targetSeconds: focusMinutes * 60, client: null }))
+  }
+
+  function openApp(page) {
+    popupOpen = false
+    Quickshell.execDetached(["personale-app"].concat(page))
+  }
+
+  function readUnits(text) {
+    return text.trim().split("\n\n").map(block => block.split("\n").reduce((unit, line) => {
+      const at = line.indexOf("=")
+      unit[line.slice(0, at)] = line.slice(at + 1)
+      return unit
+    }, {}))
+  }
+
+  function resumeTime(timer) {
+    const started = /^@(\d+)/.exec(timer.ActiveEnterTimestamp)
+    const delay = /OnActiveUSec=(?:(\d+)h ?)?(?:(\d+)min)? ;/.exec(timer.TimersMonotonic)
+    return started && delay ? (Number(started[1]) + Number(delay[1] ?? 0) * 3600 + Number(delay[2] ?? 0) * 60) * 1000 : 0
+  }
+
+  function readTracker(text) {
+    const units = readUnits(text)
+    const tracker = units.find(unit => unit.Id === trackerUnit)
+    if (!tracker) return
+    const resumes = units.filter(unit => unit.ActiveState === "active" && unit.Description?.endsWith(" start " + trackerUnit))
+      .map(resumeTime).filter(time => time > Date.now())
+    installed = tracker.LoadState === "loaded"
+    paused = installed && tracker.ActiveState !== "active"
+    resumesAt = paused && resumes.length > 0 ? Math.min(...resumes) : 0
   }
 
   function json(text) {
@@ -95,7 +185,11 @@ BarWidget {
     }
   }
 
-  onPopupOpenChanged: if (popupOpen) refresh()
+  onPopupOpenChanged: {
+    choosingPause = false
+    failed = false
+    if (popupOpen) refresh()
+  }
   onRangeChanged: refresh()
 
   FileView {
@@ -125,6 +219,7 @@ BarWidget {
         const data = root.parse(text)
         root.online = data !== null
         if (data) root.todaySeconds = data.totalSeconds
+        if (data) root.todayOpen = data.unmatchedSeconds
         if (data && root.range === "today") root.report = data
       }
     }
@@ -152,8 +247,23 @@ BarWidget {
         const sessions = root.json(text)
         const running = Array.isArray(sessions) ? sessions.find(session => session.status === "running") : null
         root.now = Date.now()
+        root.focusId = Number.isInteger(running?.id) ? running.id : 0
         root.focusEndsAt = running ? Date.parse(running.startedAt) + running.targetSeconds * 1000 : 0
       }
+    }
+  }
+
+  Process {
+    id: trackerRequest
+    stdout: StdioCollector { onStreamFinished: root.readTracker(text) }
+  }
+
+  Process {
+    id: command
+    onExited: code => {
+      root.failed = code !== 0
+      if (!root.failed && root.steps.length > 0) root.nextStep()
+      else root.refresh()
     }
   }
 
@@ -168,9 +278,9 @@ BarWidget {
     id: button
     anchors.fill: parent
     bar: root.bar
-    text: root.online && !root.vertical ? "󰔟 " + root.barText : "󰔟"
-    dimmed: !root.online
-    tooltipText: root.online ? strings.t("tooltip") : strings.t("offline")
+    text: (root.online || root.paused) && !root.vertical ? root.glyph + " " + root.barText : root.glyph
+    dimmed: !root.online && !root.paused
+    tooltipText: root.paused ? strings.t("trackingPaused") + "\n" + root.pauseDetail : root.online ? strings.t("tooltip") : strings.t("offline")
     onPressed: root.popupOpen = !root.popupOpen
   }
 
@@ -180,6 +290,46 @@ BarWidget {
     font.family: Style.font.family
     font.pixelSize: Style.font.body
     elide: Text.ElideRight
+  }
+
+  component ActionRow: Item {
+    id: line
+    property string title: ""
+    property string detail: ""
+    property string action: ""
+    property bool busy: false
+    signal acted
+    width: parent.width
+    height: Math.max(words.implicitHeight, act.visible ? act.implicitHeight : 0)
+
+    Column {
+      id: words
+      anchors {
+        left: parent.left
+        right: act.visible ? act.left : parent.right
+        rightMargin: Style.space(10)
+        verticalCenter: parent.verticalCenter
+      }
+      Label { width: parent.width; text: line.title; font.bold: true }
+      Label {
+        visible: text !== ""
+        width: parent.width
+        text: line.detail
+        font.pixelSize: Style.font.bodySmall
+        opacity: 0.6
+      }
+    }
+    Button {
+      id: act
+      visible: line.action !== ""
+      anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+      text: line.action
+      bordered: true
+      enabled: !line.busy
+      foreground: Commons.Color.popups.text
+      fontSize: Style.font.bodySmall
+      onClicked: line.acted()
+    }
   }
 
   PopupCard {
@@ -216,10 +366,7 @@ BarWidget {
           text: strings.t("open")
           bordered: true
           foreground: Commons.Color.popups.text
-          onClicked: {
-            root.popupOpen = false
-            Quickshell.execDetached(["personale-app"])
-          }
+          onClicked: root.openApp([])
         }
       }
 
@@ -233,12 +380,56 @@ BarWidget {
         onChanged: value => root.range = value
       }
 
-      Label {
-        visible: root.online && !!root.current?.app
+      ActionRow {
+        visible: root.online || root.paused
+        title: root.paused ? strings.t("trackingPaused") : root.currentClient
+        detail: root.paused ? root.pauseDetail : root.current?.app ? root.oneLine(root.current.domain || root.current.app) : ""
+        action: !root.installed ? "" : root.paused ? strings.t("resume") : root.choosingPause ? strings.t("cancel") : strings.t("pause")
+        busy: command.running
+        onActed: root.paused ? root.resume() : root.choosingPause = !root.choosingPause
+      }
+
+      Flow {
+        visible: root.choosingPause && root.online && !root.paused
         width: parent.width
-        opacity: 0.8
-        text: strings.t("now").arg(root.oneLine(root.current?.domain || root.current?.app || ""))
-          .arg(root.current?.client === "Internal" ? strings.t("notClient") : root.oneLine(root.current?.client || strings.t("noClient")))
+        spacing: Style.space(6)
+
+        Repeater {
+          model: [0, 15, 60, 180]
+
+          Button {
+            required property int modelData
+            text: strings.t("pause" + modelData)
+            bordered: true
+            foreground: Commons.Color.popups.text
+            fontSize: Style.font.bodySmall
+            onClicked: root.pause(modelData)
+          }
+        }
+      }
+
+      ActionRow {
+        visible: root.online
+        title: strings.t("focus")
+        detail: root.focusId > 0 ? strings.t("focusLeft").arg(root.clock(root.focusLeft)) : ""
+        action: root.focusId > 0 ? strings.t("endFocus") : strings.t("startFocus").arg(root.focusMinutes)
+        busy: command.running
+        onActed: root.toggleFocus()
+      }
+
+      ActionRow {
+        visible: root.online && root.todayOpen > 0
+        title: strings.t("openToday")
+        detail: root.duration(root.todayOpen)
+        action: strings.t("review")
+        onActed: root.openApp(["review"])
+      }
+
+      Label {
+        visible: root.failed
+        width: parent.width
+        wrapMode: Text.WordWrap
+        text: strings.t("failed")
       }
 
       Label {
@@ -328,10 +519,7 @@ BarWidget {
             height: what.implicitHeight
 
             TapHandler {
-              onTapped: {
-                root.popupOpen = false
-                Quickshell.execDetached(["personale-app", "review"])
-              }
+              onTapped: root.openApp(["review"])
             }
             HoverHandler { cursorShape: Qt.PointingHandCursor }
 
