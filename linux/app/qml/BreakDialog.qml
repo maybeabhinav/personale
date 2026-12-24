@@ -7,23 +7,31 @@ Dialog {
     property var entry: ({})
     property bool saving: false
     property bool isPartlyTaken: false
+    /** The time that a length button leaves alone: the end while the time ends now, or else the start. */
+    property bool keepsEnd: false
+    /** The free time that "Whole gap" fills. */
+    property var gap: null
+    readonly property var range: {
+        const date = isFree && entry.from ? Format.readDate(dateField.text.trim()) : ""
+        return !isFree ? typedRange() : date ? rangeOn(date) : {}
+    }
 
     readonly property bool editing: !!entry.entryId
     readonly property bool isFree: editing || !entry.breakId
     readonly property string client: clientField.client
     readonly property string ending: {
-        const date = isFree && entry.from ? Format.readDate(dateField.text.trim()) : ""
-        const range = !isFree ? typedRange() : date ? rangeOn(date) : {}
-        if (!range.from || !range.to)
+        const seconds = (Date.parse(range.to) - Date.parse(range.from)) / 1000
+        if (!(seconds > 0))
             return ""
         const [first, last] = [range.from, range.to].map(instant => Format.iso(new Date(instant)))
-        if (first !== last)
-            return "Ends on " + Format.shortDate(last) + " at " + timeOf(range.to) + ", " + Format.duration((Date.parse(range.to) - Date.parse(range.from)) / 1000)
-        return Format.readDuration(toField.text) ? "Ends at " + timeOf(range.to) : ""
+        const end = first !== last ? "Ends on " + Format.shortDate(last) + " at " + timeOf(range.to) + ", " : Format.readDuration(toField.text) ? "Ends at " + timeOf(range.to) + ", " : ""
+        return end + Format.duration(seconds)
     }
 
     function show(entry) {
         root.entry = entry
+        keepsEnd = false
+        gap = null
         what.text = entry.detail ?? ""
         clientField.fill(entry.client, entry.project)
         showTimes()
@@ -72,14 +80,49 @@ Dialog {
             from: new Date(end - 1800000).toISOString(),
             to: end.toISOString()
         })
-        const [proposed, times] = [entry, typedTimes()]
+        keepsEnd = true
+        const [proposed, typed] = [entry, typedText()]
         Api.ask("GET", Session.day("/api/clients/log"), undefined, (ok, log) => {
-            const gap = ok ? Entries.latestGap(log, isToday ? now : null) : null
-            if (!gap || !visible || entry !== proposed || typedTimes() !== times)
-                return
-            entry = gap
-            showTimes()
+            const found = ok ? Entries.latestGap(log, isToday ? now : null) : null
+            if (found && visible && entry === proposed && typedText() === typed)
+                propose(found)
         })
+    }
+
+    function propose(found) {
+        entry = found
+        gap = {
+            from: found.since ?? found.from,
+            to: found.to
+        }
+        keepsEnd = !!found.since
+        showTimes()
+    }
+
+    function fits(minutes) {
+        return !gap || Date.parse(gap.to) - Date.parse(gap.from) > minutes * 60000
+    }
+
+    function setTimes(from, to) {
+        entry = Object.assign({}, entry, {
+            from: from,
+            to: to
+        })
+        showTimes()
+        problem = ""
+    }
+
+    /** Keeps the one end that is right. An unclear time stays for the owner to correct. */
+    function setLength(minutes) {
+        const [from, to] = [Date.parse(range.from), Date.parse(range.to)]
+        if (keepsEnd && to)
+            setTimes(new Date(to - minutes * 60000).toISOString(), range.to)
+        else if (from)
+            setTimes(range.from, new Date(from + minutes * 60000).toISOString())
+    }
+
+    function typedText() {
+        return [what.text, clientField.client, projectField.text, typedTimes()].join("\n")
     }
 
     function typedTimes() {
@@ -237,6 +280,7 @@ Dialog {
             id: fromField
             implicitWidth: 70
             Accessible.name: "From"
+            onTextEdited: root.keepsEnd = false
             onAccepted: root.save()
         }
         Label {
@@ -247,6 +291,7 @@ Dialog {
             id: toField
             implicitWidth: 70
             Accessible.name: "To"
+            onTextEdited: root.keepsEnd = !Format.readDuration(text)
             onAccepted: root.save()
         }
     }
@@ -255,6 +300,27 @@ Dialog {
         Layout.fillWidth: true
         text: root.ending
         color: Theme.muted
+    }
+    Flow {
+        visible: root.isFree && !root.editing
+        Layout.fillWidth: true
+        spacing: Theme.snug
+        Repeater {
+            model: [[15, "15m"], [30, "30m"], [60, "1h"]].filter(([minutes]) => root.fits(minutes))
+            AppButton {
+                required property var modelData
+                text: modelData[1]
+                compact: true
+                onClicked: root.setLength(modelData[0])
+            }
+        }
+        AppButton {
+            visible: root.gap !== null
+            text: "Whole gap"
+            hint: root.gap ? Entries.timesOf(root.gap) + ", " + Format.duration((Date.parse(root.gap.to) - Date.parse(root.gap.from)) / 1000) : ""
+            compact: true
+            onClicked: root.setTimes(root.gap.from, root.gap.to)
+        }
     }
     Label {
         visible: (root.entry.clients ?? []).length > 1

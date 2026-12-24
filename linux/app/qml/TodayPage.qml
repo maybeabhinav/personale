@@ -19,7 +19,7 @@ Page {
         entry: work.selected
         marks: work.marks
         dayWork: day
-        nearby: Entries.placeOf(work.current, day.log).client
+        nearby: Entries.nearTo(work.current, day.log)
     }
     isBlank: !day.ready
     readonly property string problem: day.error || appsQuery.error
@@ -147,11 +147,19 @@ Page {
         sourceComponent: OverdueLine {}
     }
 
-    SetupCard {
-        visible: root.isToday && Session.clientsReady && !Settings.setupDone && !isDone
+    Loader {
+        readonly property bool isOpen: root.isToday && Session.clientsReady && !Settings.setupDone
+        readonly property bool isNeeded: isOpen && (Session.hasNoRules || root.total === 0 && Session.recordedSeconds === 0)
+        property bool isUsed: false
+        onIsNeededChanged: if (isNeeded)
+            isUsed = true
+        active: isUsed
+        visible: isOpen && !!item && !(item as SetupCard).isDone
         Layout.fillWidth: true
-        hasTime: root.total > 0 || Session.hasTime
-        items: root.report?.unmatched ?? []
+        sourceComponent: SetupCard {
+            hasTime: root.total > 0 || Session.recordedSeconds > 0
+            items: root.report?.unmatched ?? []
+        }
     }
 
     Card {
@@ -197,12 +205,15 @@ Page {
                 to: Session.date
                 onClicked: assignBar.hold()
             }
-            AppList {
-                visible: !root.byClient
+            Loader {
+                active: !root.byClient
+                visible: active
                 Layout.fillWidth: true
-                apps: root.apps
-                query: appsQuery
-                total: root.total
+                sourceComponent: AppList {
+                    apps: root.apps
+                    query: appsQuery
+                    total: root.total
+                }
             }
         }
         ColumnLayout {
@@ -224,7 +235,7 @@ Page {
             }
             WeekCard {
                 Layout.fillWidth: true
-                isShown: !root.isBlank && root.wide && !Session.hasNoRules
+                isShown: Session.isDrawn && !root.isBlank && root.wide && !Session.hasNoRules
             }
         }
     }

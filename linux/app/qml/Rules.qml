@@ -210,6 +210,12 @@ QtObject {
         return Given.failureOf(item) ?? (item?.client ? null : item?.suggestion ?? null)
     }
 
+    /** A rule for all time needs evidence of the server, or it is the rule that was not saved. */
+    function ruleOfferOf(item) {
+        const failure = Given.failureOf(item)
+        return failure?.isRule ? failure : item?.client ? null : item?.suggestion ?? null
+    }
+
     function suggested(item) {
         const found = offerOf(item)
         return found ? Session.fullName(found.client, found.project) : ""
@@ -397,13 +403,6 @@ QtObject {
             Session.reply(done, ok, answer)
         })
         Session.toast(message, undo)
-    }
-
-    function clearBlocks(ranges, done) {
-        putBlocks(ranges.map(range => ({
-                    from: range.from,
-                    to: range.to
-                })), (ok, answer) => done(ok, answer))
     }
 
     function refuseBilled(item) {

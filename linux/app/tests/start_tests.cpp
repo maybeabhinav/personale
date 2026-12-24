@@ -1,4 +1,5 @@
 #include "app_test.h"
+#include "desktop.h"
 
 class StartTests : public AppTest {
     Q_OBJECT
@@ -7,8 +8,37 @@ private slots:
     void eachPathIsRequestedOnceAtStart() {
         QTRY_VERIFY(evaluate("Session.clientsReady && !view.isBlank").toBool());
         QTest::qWait(200);
-        QVERIFY(m_server.reads.size() > 10);
+        QTRY_VERIFY(m_server.reads.contains("/api/tracking/state"));
+        QTest::qWait(400);
+        const qsizetype later = m_server.reads.indexOf(QRegularExpression("/api/(categories|clients/projects|clients/billed|tracking-rules|tracking/state|settings/billing|.*unmatchedLimit=0)$"));
+        QVERIFY2(later > 0 && later <= 8, qPrintable(m_server.reads.join('\n')));
+        QVERIFY(m_server.reads.filter("/api/clients/apps").isEmpty());
+        QVERIFY(m_server.reads.filter("from=" + evaluate("Session.lastYear().from").toString()).isEmpty());
+        QCOMPARE(m_server.billingSwitch, QStringList());
         QCOMPARE(m_server.reads.size(), QSet<QString>(m_server.reads.cbegin(), m_server.reads.cend()).size());
+    }
+
+    void appsArriveFromALateIndexAndAreKnownAtTheNextStart() {
+        const QString folder = QStandardPaths::writableLocation(QStandardPaths::ApplicationsLocation);
+        QVERIFY(folder.startsWith(m_config.path()) && QDir().mkpath(folder));
+        QFile file(folder + "/dev.acme.Notes.desktop");
+        QVERIFY(file.open(QIODevice::WriteOnly) && file.write("[Desktop Entry]\nName=Acme Notes\nIcon=" + m_config.filePath("systemctl").toUtf8() + "\nCategories=Office;\n") > 0);
+        file.close();
+        const QVariantMap known{{"name", "Acme Notes"}, {"icon", m_config.filePath("systemctl")}, {"category", "Writing"}};
+        {
+            Desktop desktop;
+            QSignalSpy changed(&desktop, &Desktop::applicationsChanged);
+            QCOMPARE(desktop.app("dev.acme.Notes", "", 0)["icon"].toString(), QString());
+            QTRY_VERIFY(changed.size() == 1 && desktop.known());
+            QCOMPARE(desktop.app("dev.acme.Notes", "", 1), known);
+        }
+        Desktop next;
+        QSignalSpy changed(&next, &Desktop::applicationsChanged);
+        QCOMPARE(next.app("dev.acme.Notes", "", 0), known);
+        QTest::qWait(300);
+        QTRY_VERIFY(next.known());
+        QCOMPARE(changed.size(), 0);
+        QVERIFY(file.remove());
     }
 
     void everyPageLoadsWithoutWarnings_data() {

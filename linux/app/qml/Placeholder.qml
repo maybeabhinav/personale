@@ -30,7 +30,7 @@ ColumnLayout {
         color: Theme.soft
     }
     Repeater {
-        model: root.problem ? 0 : root.rows
+        model: !root.isWaiting || root.problem ? 0 : root.rows
         Item {
             id: row
             required property int index

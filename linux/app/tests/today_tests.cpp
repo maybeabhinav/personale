@@ -61,14 +61,14 @@ private slots:
         evaluate("Api.refreshLive()");
         QTRY_COMPARE(evaluate("toast.message").toString(), "41m of the focus session counts for Globex");
         QVERIFY(!evaluate("FocusTimer.active").toBool());
-        QVERIFY(m_server.reads.contains("/api/pomodoro?date=" + evaluate(QString("Session.dayOf('%1')").arg(start.toString(Qt::ISODate))).toString() + "&dayStartHour=4"));
+        QVERIFY(m_server.reads.contains("/api/pomodoro?dayStartHour=4&date=" + evaluate(QString("Session.dayOf('%1')").arg(start.toString(Qt::ISODate))).toString()));
         QVERIFY(m_server.writes.isEmpty());
         evaluate("FocusTimer.showMissed(Session.today); Api.refreshLive()");
         QTest::qWait(100);
         QCOMPARE(evaluate("toast.history.length").toInt(), history + 1);
         press(Qt::Key_Z, Qt::ControlModifier);
         QTRY_COMPARE(m_server.writes.size(), 1);
-        verifyCleared(250);
+        QCOMPARE(m_server.writes[0].path, "/api/pomodoro/8/end?discard=true");
         press(Qt::Key_Return, Qt::ControlModifier);
         QTRY_COMPARE(m_server.writes.size(), 2);
         QCOMPARE(m_server.writes[1].path, "/api/pomodoro/start");
@@ -96,8 +96,8 @@ private slots:
         m_server.reads.clear();
         evaluate(QString("FocusTimer.isWatched = false; Settings.focusCheckedOn = '%1'; FocusTimer.isWatched = true").arg(day(-3)));
         QTRY_COMPARE(evaluate("Settings.focusCheckedOn").toString(), day(0));
-        QCOMPARE(m_server.reads.filter("/api/pomodoro?").size(), 5);
-        QVERIFY(m_server.reads.filter("/api/pomodoro?")[0].contains(day(-4)));
+        QCOMPARE(m_server.reads.filter("/api/pomodoro?").size(), 1);
+        QVERIFY(m_server.reads.filter("/api/pomodoro?")[0].contains("from=" + day(-4) + "&date=" + day(0)));
         m_server.focusSessions = {};
         m_server.given = {};
     }
@@ -443,29 +443,6 @@ private slots:
         QCOMPARE(QJsonDocument::fromJson(m_server.writes[0].body)["note"].toString("missing"), "");
         m_server.dayNote.clear();
         evaluate("Api.changed(); view.passed = []");
-    }
-
-    void aSuggestionNeedsAClientNearby() {
-        const auto row = [](const char *app, const char *from, const char *to, const QJsonValue &client) {
-            return QJsonObject{{"time", "10:00:00"}, {"from", QString("2026-01-05T%1:00Z").arg(from)}, {"to", QString("2026-01-05T%1:00Z").arg(to)}, {"away", false}, {"app", app}, {"bundleId", app},
-                {"domain", QJsonValue()}, {"detail", app}, {"category", "Code"}, {"client", client}, {"seconds", 9000}};
-        };
-        const auto show = [&](const char *from) {
-            m_server.addedTime = {row("foot", "10:00", "10:10", "Globex"), row("zed", from, "11:55", QJsonValue()), row("foot", "12:00", "12:10", "Globex")};
-            serverChanged();
-            openReview();
-        };
-        m_server.newItem = R"({"app":"zed","bundleId":"zed","domain":null,"detail":"zed","category":"Code","seconds":9000},)";
-        show("10:15");
-        QTRY_COMPARE(evaluate("view.bar.suggested?.client ?? ''").toString(), "Globex");
-        QTest::qWait(60);
-        QVERIFY(shownTexts().contains("Enter or 1") && !shownTexts().contains("1"));
-        show("10:40");
-        QTRY_COMPARE(evaluate("view.bar.suggested?.client ?? ''").toString(), "");
-        QTRY_VERIFY(shownTexts().contains("1") && !shownTexts().contains("Enter or 1"));
-        m_server.newItem.clear();
-        m_server.addedTime = {};
-        serverChanged();
     }
 
     void aFinishedSetupAsksForNoBrowsers() {

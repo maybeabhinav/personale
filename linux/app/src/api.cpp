@@ -428,11 +428,29 @@ void Api::sendNext() {
     connect(reply, &QNetworkReply::finished, this, [this, reply, write] {
         const Answer answer = read(reply);
         m_sending = false;
-        settle(write, answer);
-        while (!answer.isReached && !m_queue.isEmpty())
-            settle(m_queue.takeFirst(), answer);
+        if (answer.isReached || m_queue.isEmpty())
+            settle(write, answer);
+        else
+            giveUp(write, answer);
         sendNext();
     });
+}
+
+/** Nobody knows what happened to the write that was sent. The ones that waited were never sent. All of them have one message. */
+void Api::giveUp(Message write, Answer answer) {
+    QVariantMap problem = answer.data.toMap();
+    problem["lost"] = m_queue.size() + 1;
+    problem["wasSent"] = problem["unsure"];
+    answer.data = problem;
+    bool isTold = !write.quiet;
+    settle(write, answer);
+    problem["unsure"] = false;
+    answer.data = problem;
+    while (!m_queue.isEmpty()) {
+        write = m_queue.takeFirst();
+        write.quiet = write.quiet || std::exchange(isTold, isTold || !write.quiet);
+        settle(write, answer);
+    }
 }
 
 void Api::settle(const Message &write, const Answer &answer) {
@@ -509,7 +527,12 @@ void Query::componentComplete() {
     sync();
 }
 
-bool Query::isShown() const { return m_complete && (!m_host || m_host->isVisible()); }
+bool Query::isShown() const { return m_complete && !m_waits && (!m_host || m_host->isVisible()); }
+
+void Query::setWaits(bool waits) {
+    m_waits = waits;
+    sync();
+}
 
 void Query::setPath(const QString &path) {
     if (path == m_path)
@@ -526,6 +549,9 @@ void Query::restart() {
 }
 
 void Query::sync() {
+    if (m_complete && m_waits && snapshot)
+        if (const Api::Entry *entry = m_api->cached(m_path))
+            show(*entry);
     if (!isShown())
         return;
     const bool moved = m_path != m_syncedPath;

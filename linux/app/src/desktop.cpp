@@ -1,6 +1,7 @@
 #include "desktop.h"
 
 #include <QClipboard>
+#include <QDataStream>
 #include <QDateTime>
 #include <QDBusConnection>
 #include <QDBusMessage>
@@ -52,11 +53,6 @@ QString categoryFor(const QStringList &desktopCategories) {
     return {};
 }
 
-QString knownIcon(const QString &name) {
-    const bool exists = QFileInfo(name).isAbsolute() ? QFileInfo::exists(name) : QIcon::hasThemeIcon(name);
-    return exists ? name : QString();
-}
-
 QHash<QString, QString> desktopEntry(const QString &path) {
     QHash<QString, QString> entry;
     QFile file(path);
@@ -73,7 +69,10 @@ QHash<QString, QString> desktopEntry(const QString &path) {
     return entry;
 }
 
-const QRegularExpression webApp("^(?:brave|chrome|chromium|msedge)-((.+?)__.*)$", QRegularExpression::CaseInsensitiveOption);
+QRegularExpressionMatch webApp(const QString &id) {
+    thread_local const QRegularExpression pattern("^(?:brave|chrome|chromium|msedge)-((.+?)__.*)$");
+    return pattern.match(id);
+}
 
 /** Moves a table without a heading, such as the sums, to the next page if a page would cut it. */
 void keepTablesWhole(QTextDocument &document) {
@@ -405,10 +404,10 @@ QVariantMap Desktop::extension() const {
 
 void Desktop::copy(const QString &text) { QGuiApplication::clipboard()->setText(text); }
 
-void Desktop::indexApplications() {
+Desktop::Applications Desktop::readApplications() {
     QStringList folders = QStandardPaths::standardLocations(QStandardPaths::ApplicationsLocation);
     std::reverse(folders.begin(), folders.end());
-    QHash<QString, QVariantMap> byWindowClass, byName;
+    Applications byFile, byWindowClass, byName;
     for (const QString &folder : std::as_const(folders)) {
         QDirIterator files(folder, {"*.desktop"}, QDir::Files, QDirIterator::Subdirectories);
         while (files.hasNext()) {
@@ -417,13 +416,13 @@ void Desktop::indexApplications() {
             if (entry.value("Name").isEmpty())
                 continue;
             const QVariantMap app{{"name", entry.value("Name")},
-                                  {"icon", knownIcon(entry.value("Icon"))},
+                                  {"icon", entry.value("Icon")},
                                   {"category", categoryFor(entry.value("Categories").split(';', Qt::SkipEmptyParts))}};
             byName.insert(entry.value("Name").toLower(), app);
-            m_applications.insert(QFileInfo(path).completeBaseName().toLower(), app);
-            if (const QString id = entry.value("StartupWMClass"); !id.isEmpty()) {
-                byWindowClass.insert(id.toLower(), app);
-                if (const auto web = webApp.match(id.toLower()); web.hasMatch()) {
+            byFile.insert(QFileInfo(path).completeBaseName().toLower(), app);
+            if (const QString id = entry.value("StartupWMClass").toLower(); !id.isEmpty()) {
+                byWindowClass.insert(id, app);
+                if (const auto web = webApp(id); web.hasMatch()) {
                     byWindowClass.insert(web.captured(1), app);
                     byWindowClass.insert(web.captured(2), app);
                 }
@@ -431,19 +430,59 @@ void Desktop::indexApplications() {
         }
     }
     byName.insert(byWindowClass);
-    byName.insert(m_applications);
-    m_applications = byName;
+    byName.insert(byFile);
+    return byName;
 }
 
-QVariantMap Desktop::app(const QString &id, const QString &name) {
-    if (!m_indexed)
+/** The list of the last start is there at once. A thread reads the files of the desktop, and only a list that differs counts. */
+void Desktop::indexApplications() {
+    const QString path = QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + "/applications";
+    QFile saved(path);
+    if (saved.open(QIODevice::ReadOnly)) {
+        QDataStream stream(&saved);
+        stream >> m_applications;
+        if (stream.status() != QDataStream::Ok)
+            m_applications.clear();
+    }
+    m_disk.start([this, path, known = m_applications] {
+        const Applications found = readApplications();
+        if (found == known)
+            return;
+        QDir().mkpath(QFileInfo(path).absolutePath());
+        QSaveFile file(path);
+        if (file.open(QIODevice::WriteOnly)) {
+            QDataStream stream(&file);
+            stream << found;
+            file.commit();
+        }
+        QMetaObject::invokeMethod(this, [this, found] {
+            m_applications = found;
+            ++m_revision;
+            emit applicationsChanged();
+        });
+    });
+}
+
+/** Icon themes belong to the main thread, so only the icons that are shown are looked up, here. */
+QString Desktop::knownIcon(const QString &name) {
+    const auto known = m_icons.constFind(name);
+    if (known != m_icons.constEnd())
+        return *known;
+    const bool exists = QFileInfo(name).isAbsolute() ? QFileInfo::exists(name) : QIcon::hasThemeIcon(name);
+    return *m_icons.insert(name, exists ? name : QString());
+}
+
+QVariantMap Desktop::app(const QString &id, const QString &name, int) {
+    if (!std::exchange(m_indexed, true))
         indexApplications();
-    m_indexed = true;
-    const auto web = webApp.match(id.toLower());
+    const auto web = webApp(id.toLower());
     for (const QString &key : {id.toLower(), web.captured(1), web.captured(2), name.toLower()}) {
         const auto it = m_applications.constFind(key);
-        if (!key.isEmpty() && it != m_applications.constEnd())
-            return *it;
+        if (key.isEmpty() || it == m_applications.constEnd())
+            continue;
+        QVariantMap app = *it;
+        app["icon"] = knownIcon(app["icon"].toString());
+        return app;
     }
     return {{"name", readable(name)}, {"icon", ""}, {"category", ""}};
 }

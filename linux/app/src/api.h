@@ -102,6 +102,7 @@ private:
     void finish(const Message &message, const Answer &answer, bool isWrite);
     void sendNext();
     void settle(const Message &message, const Answer &answer);
+    void giveUp(Message write, Answer answer);
     void forgetAnswers();
     QNetworkRequest request(const QString &path) const;
     void setOnline(bool online);
@@ -166,6 +167,7 @@ class Query : public QObject, public QQmlParserStatus {
     Q_PROPERTY(bool confirmed READ confirmed NOTIFY confirmedChanged)
     Q_PROPERTY(bool live MEMBER live)
     Q_PROPERTY(bool snapshot MEMBER snapshot)
+    Q_PROPERTY(bool waits MEMBER m_waits WRITE setWaits)
 
 public:
     bool live = true;
@@ -182,6 +184,8 @@ public:
     int revision() const { return m_revision; }
     /** False while the data is the last known one and the server has not answered for this path. */
     bool confirmed() const { return m_confirmed; }
+    /** Shows only the last known data until it may ask. */
+    void setWaits(bool waits);
 
     bool isShown() const;
     void sync();
@@ -208,6 +212,7 @@ private:
     QPointer<Api> m_api;
     QPointer<QQuickItem> m_host;
     bool m_complete = false;
+    bool m_waits = false;
     bool m_confirmed = false;
     QString m_path;
     QString m_syncedPath;

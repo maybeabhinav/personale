@@ -59,6 +59,49 @@ private slots:
         warnings.clear();
     }
 
+    /** The longest part is between two visits for Globex, and the other part follows one for Acme. */
+    void aNeighbourNeverGetsTheTimeWithEnter() {
+        const QJsonObject item = row("10:00", "10:20", "website / Fix cart", 1200, thread(false));
+        const QJsonObject globex{{"client", "Globex"}}, acme{{"client", "Acme"}};
+        m_server.addedTime = {row("09:50", "10:00", "api", 600, globex), item, row("10:20", "10:30", "api", 600, globex), row("10:50", "11:00", "call", 600, acme),
+            row("11:00", "11:10", "website / Fix cart", 600, thread(false))};
+        QJsonObject open = item;
+        open["seconds"] = 1800;
+        m_server.newItem = QJsonDocument(open).toJson(QJsonDocument::Compact) + ",";
+        for (const char *page : {"today", "activity", "review"}) {
+            const bool isReview = page == QByteArray("review");
+            QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, page));
+            evaluate("Session.date = '2026-01-05'; Api.changed()");
+            QTRY_VERIFY(evaluate("!view.isBlank && Api.writes === 0").toBool());
+            QTest::qWait(100);
+            if (isReview)
+                evaluate("view.shown = Rules.itemKey(view.queue.find(entry => entry.app === 'T3 Code'))");
+            else if (page == QByteArray("activity"))
+                evaluate("list.select(view.log.findIndex(row => row.from === '2026-01-05T10:00:00Z'))");
+            else
+                press(Qt::Key_J);
+            QTRY_COMPARE(evaluate("item?.app ?? ''").toString(), "T3 Code");
+            QTest::qWait(80);
+            QVERIFY2(evaluate("view.bar.suggested === null").toBool(), page);
+            QVERIFY2(!shownTexts().filter("ext to Globex").isEmpty(), page);
+            for (const bool always : {false, true}) {
+                if (always) {
+                    press(Qt::Key_A);
+                    QTRY_VERIFY(evaluate("view.bar.always && !!view.bar.rule").toBool());
+                    QTest::qWait(60);
+                    const QStringList caps = evaluate("(() => { const found = []; const walk = item => { if (!item.visible) return; if (typeof item.text === 'string' && !item.children.some(child => child.visible && child.text === item.text)) found.push(item.text); for (const child of item.children) walk(child) }; walk(view.bar); return found })()").toStringList();
+                    QCOMPARE(caps.count("A"), 1);
+                    QVERIFY2(caps.filter(QString::fromUtf8("Always…")).isEmpty(), page);
+                }
+                press(Qt::Key_Return);
+                QTRY_VERIFY(evaluate("assignDialog.visible").toBool());
+                QTest::qWait(60);
+                QCOMPARE(m_server.writes.size(), 0);
+                closeDialog();
+            }
+        }
+    }
+
     void aProjectShowsItsFiguresBeforeItIsGivenToAClient() {
         m_server.projectFigures = {{"seconds", 5400}, {"days", 4}};
         addItem(thread(false));

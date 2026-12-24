@@ -24,7 +24,7 @@ Page {
     readonly property var suggested: apps.filter(app => app.category === "Other" && guess(app))
 
     function guess(app) {
-        const category = app.domain ? "" : Desktop.app(app.bundleId ?? "", app.app).category
+        const category = app.domain ? "" : Desktop.app(app.bundleId ?? "", app.app, Desktop.applications).category
         return Session.categoryNames.includes(category) ? category : ""
     }
 
@@ -144,7 +144,7 @@ Page {
                         Layout.preferredHeight: Theme.tallRowHeight
                         spacing: Theme.gap
                         AppIcon {
-                            icon: row.modelData.domain ? "" : Desktop.app(row.modelData.bundleId ?? "", row.modelData.app).icon
+                            icon: row.modelData.domain ? "" : Desktop.app(row.modelData.bundleId ?? "", row.modelData.app, Desktop.applications).icon
                             label: Session.appName(row.modelData)
                             tint: Theme.category(row.modelData.category)
                         }

@@ -668,7 +668,7 @@ Item {
                     id: assignBar
                     entry: root.row
                     marks: logList.marks
-                    nearby: Entries.placeOf(item, root.recorded).client
+                    nearby: Entries.nearTo(item, root.recorded)
                     onHeightChanged: Qt.callLater(root.showRow)
                     onOpened: root.openGroup(root.row.group)
                 }

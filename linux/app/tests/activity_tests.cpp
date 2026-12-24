@@ -101,10 +101,49 @@ private slots:
             return evaluate(QString("(gap => gap ? gap.from.slice(11, 16) + ' ' + gap.to.slice(11, 16) : '')(Entries.latestGap(%1.map(([from, to, away]) => ({ from: '2026-01-05T' + from + ':00Z', to: '2026-01-05T' + to + ':00Z', away: !!away })), %2))").arg(log, now)).toString();
         };
         QCOMPARE(gap("[['09:00', '10:00'], ['10:20', '11:00'], ['11:04', '12:00']]", "null"), "10:00 10:20");
-        QCOMPARE(gap("[['09:00', '10:00'], ['10:00', '10:30', true], ['10:30', '12:00']]", "new Date('2026-01-05T12:03:00Z')"), "10:00 10:30");
+        QCOMPARE(gap("[['09:00', '10:00'], ['10:00', '10:30', true], ['10:30', '12:00']]", "new Date('2026-01-05T12:45:00Z')"), "10:00 10:30");
         QCOMPARE(gap("[['09:00', '10:00']]", "new Date('2026-01-05T10:25:00Z')"), "10:00 10:25");
         QCOMPARE(gap("[['09:00', '10:00']]", "null"), "");
         QCOMPARE(gap("[]", "new Date()"), "");
+        QCOMPARE(gap("[['09:00', '09:54']]", "new Date('2026-01-05T23:58:00Z')"), "22:58 23:58");
+        QCOMPARE(gap("[['09:00', '09:54'], ['09:54', '23:00', true]]", "new Date('2026-01-05T23:58:00Z')"), "22:58 23:58");
+    }
+
+    void freeTimeAtTheEndOfTheDayIsProposedInShortSteps() {
+        const auto times = [this] { return evaluate("(range => [range.from, range.to].map(time => time.slice(11, 16)).join(' '))(breakDialog.get().rangeOn(Session.dayOf(breakDialog.get().entry.from)))").toString(); };
+        evaluate("breakDialog.get().addAt('2026-01-05T09:00:00Z', '2026-01-05T09:30:00Z')");
+        QTRY_VERIFY(evaluate("breakDialog.get().opened").toBool());
+        evaluate("breakDialog.get().propose(Entries.latestGap([{ from: '2026-01-05T09:00:00Z', to: '2026-01-05T09:54:00Z' }], new Date('2026-01-05T23:58:00Z')))");
+        QCOMPARE(times(), "22:58 23:58");
+        const auto texts = [this] { return evaluate("(() => { const found = []; const walk = item => { if (!item.visible) return; if (typeof item.text === 'string') found.push(item.text); for (const child of item.children) walk(child) }; walk(breakDialog.get().contentItem); return found })()").toStringList(); };
+        QVERIFY(texts().contains("1h 00m"));
+        click("15m", "breakDialog.get().contentItem");
+        QCOMPARE(times(), "23:43 23:58");
+        QTRY_VERIFY(texts().contains("15m"));
+        click("Whole gap", "breakDialog.get().contentItem");
+        QCOMPARE(times(), "09:54 23:58");
+        fill("breakDialog", "From", evaluate("Format.timeOf('2026-01-05T12:00:00Z')").toString().toUtf8().constData());
+        click("30m", "breakDialog.get().contentItem");
+        QCOMPARE(times(), "12:00 12:30");
+        evaluate("breakDialog.get().close()");
+        QTRY_VERIFY(!evaluate("breakDialog.visible").toBool());
+        QVERIFY(m_server.writes.isEmpty());
+    }
+
+    void aLateProposalNeverChangesWhatWasTyped() {
+        evaluate("Session.date = '2026-01-05'");
+        m_server.heldPath = evaluate("Session.day('/api/clients/log')").toString();
+        evaluate("breakDialog.get().add()");
+        QTRY_VERIFY(evaluate("breakDialog.get().opened").toBool());
+        QTRY_VERIFY(!m_server.held.isEmpty());
+        const QString times = evaluate("breakDialog.get().typedTimes()").toString();
+        type("call");
+        m_server.heldPath.clear();
+        m_server.release();
+        QTest::qWait(100);
+        QCOMPARE(evaluate("breakDialog.get().typedTimes()").toString(), times);
+        evaluate("breakDialog.get().close(); Session.date = Session.today");
+        QTRY_VERIFY(!evaluate("breakDialog.visible").toBool());
     }
 
     void typedTimesBelongToTheDateInTheDialog_data() {
@@ -134,7 +173,7 @@ private slots:
                 fill("breakDialog", fields[i], qPrintable(typed[i]));
         QFETCH(QDateTime, savedFrom);
         QFETCH(QDateTime, savedTo);
-        QCOMPARE(evaluate("breakDialog.get().ending !== ''").toBool(), savedFrom.date() != savedTo.date());
+        QCOMPARE(evaluate("breakDialog.get().ending.startsWith('Ends on')").toBool(), savedFrom.date() != savedTo.date());
         press(Qt::Key_Return);
         QTRY_COMPARE(m_server.writes.size(), 1);
         const QJsonObject saved = QJsonDocument::fromJson(m_server.writes[0].body).object();
@@ -147,9 +186,9 @@ private slots:
         QTest::addColumn<QString>("typed");
         QTest::addColumn<QString>("ending");
         QTest::addColumn<int>("minutes");
-        QTest::newRow("minutes") << "45m" << "Ends at 09:45" << 45;
-        QTest::newRow("hours and minutes") << "1h30" << "Ends at 10:30" << 90;
-        QTest::newRow("hours") << "2h" << "Ends at 11:00" << 120;
+        QTest::newRow("minutes") << "45m" << "Ends at 09:45, 45m" << 45;
+        QTest::newRow("hours and minutes") << "1h30" << "Ends at 10:30, 1h 30m" << 90;
+        QTest::newRow("hours") << "2h" << "Ends at 11:00, 2h 00m" << 120;
         QTest::newRow("no unit") << "45" << "" << 0;
     }
 

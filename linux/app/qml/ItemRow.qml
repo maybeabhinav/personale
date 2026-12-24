@@ -54,7 +54,7 @@ RowButton {
         }
         AppIcon {
             visible: row.glyph === ""
-            icon: row.item.domain ? "" : Desktop.app(row.item.bundleId ?? "", row.item.app).icon
+            icon: row.item.domain ? "" : Desktop.app(row.item.bundleId ?? "", row.item.app, Desktop.applications).icon
             label: Session.appName(row.item)
             tint: row.tint
         }
@@ -73,30 +73,39 @@ RowButton {
                 font.pixelSize: Theme.small
             }
         }
-        AppButton {
-            visible: row.assignable && row.hovered && !row.current
-            text: row.verb
-            compact: true
-            onClicked: row.activated()
-        }
-        Row {
-            visible: row.showsCategory
-            spacing: Theme.snug
-            Swatch {
-                tint: row.tint
-                anchors.verticalCenter: parent.verticalCenter
-            }
-            Label {
-                text: row.item.category ?? ""
-                color: Theme.muted
-                font.pixelSize: Theme.small
+        Loader {
+            active: row.assignable && row.hovered && !row.current
+            visible: active
+            sourceComponent: AppButton {
+                text: row.verb
+                compact: true
+                onClicked: row.activated()
             }
         }
-        Bar {
-            visible: row.share >= 0
+        Loader {
+            active: row.showsCategory
+            visible: active
+            sourceComponent: Row {
+                spacing: Theme.snug
+                Swatch {
+                    tint: row.tint
+                    anchors.verticalCenter: parent.verticalCenter
+                }
+                Label {
+                    text: row.item.category ?? ""
+                    color: Theme.muted
+                    font.pixelSize: Theme.small
+                }
+            }
+        }
+        Loader {
+            active: row.share >= 0
+            visible: active
             Layout.preferredWidth: Math.min(120, row.width * 0.2)
-            value: row.share
-            fill: row.tint
+            sourceComponent: Bar {
+                value: row.share
+                fill: row.tint
+            }
         }
         Label {
             Layout.preferredWidth: Theme.figureWidth

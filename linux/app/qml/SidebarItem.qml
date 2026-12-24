@@ -3,7 +3,7 @@ import QtQuick.Layouts
 import QtQuick.Templates as T
 
 T.AbstractButton {
-    id: item
+    id: root
     property bool compact
     property string label
     property string glyph
@@ -17,36 +17,38 @@ T.AbstractButton {
         cursorShape: Qt.PointingHandCursor
     }
     background: RowFill {
-        control: item
+        control: root
         current: false
-        marked: item.checked
+        marked: root.checked
     }
     contentItem: Item {
         Icon {
             x: Theme.gap - Theme.line
             anchors.verticalCenter: parent.verticalCenter
-            name: item.glyph
-            color: item.checked ? Theme.primaryText : item.hovered ? Theme.text : Theme.muted
+            name: root.glyph
+            color: root.checked ? Theme.primaryText : root.hovered ? Theme.text : Theme.muted
         }
         Label {
             x: Theme.wide + Theme.tight
-            visible: !item.compact
+            visible: !root.compact
             anchors.verticalCenter: parent.verticalCenter
-            text: item.label
-            color: item.checked || item.hovered ? Theme.text : Theme.soft
+            text: root.label
+            color: root.checked || root.hovered ? Theme.text : Theme.soft
         }
-        KeyCap {
+        Loader {
             anchors.right: parent.right
             anchors.rightMargin: Theme.gap
-            visible: !item.compact && item.showsKeys
+            active: !root.compact && root.showsKeys
             anchors.verticalCenter: parent.verticalCenter
-            text: item.keys
+            sourceComponent: KeyCap {
+                text: root.keys
+            }
         }
     }
     Hint {
-        visible: item.compact && (item.hovered || item.visualFocus)
+        visible: root.compact && (root.hovered || root.visualFocus)
         beside: true
-        text: item.label
-        keys: item.keys
+        text: root.label
+        keys: root.keys
     }
 }

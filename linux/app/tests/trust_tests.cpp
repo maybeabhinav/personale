@@ -1,3 +1,4 @@
+#include "api.h"
 #include "app_test.h"
 
 /** Keys that are never lost, waits that never look like an empty day, and a timeline that never shows the wrong owner. */
@@ -140,6 +141,21 @@ private slots:
         press(Qt::Key_Return, Qt::ShiftModifier);
         QTRY_COMPARE(m_server.owners.size(), 5);
         closeItems();
+    }
+
+    void aBreakInTheConnectionHasOneMessageAndOnlyTheSentWriteIsInDoubt() {
+        QSignalSpy failures(Api::instance(), &Api::failed);
+        m_server.lostWrite = "first";
+        for (const char *name : {"first", "second", "third"})
+            evaluate(QString("Api.send('PUT', '/api/categories/assign', { name: '%1' }, (ok, answer) => Session.summaries = Object.assign({}, Session.summaries, { ['lost %1']: answer.unsure }))").arg(name));
+        QTRY_COMPARE(evaluate("Api.writes").toInt(), 0);
+        m_server.lostWrite.clear();
+        QCOMPARE(evaluate("['first', 'second', 'third'].map(name => Session.summaries['lost ' + name]).join()").toString(), "true,false,false");
+        QCOMPARE(failures.size(), 1);
+        QCOMPARE(evaluate("toast.message").toString(), "3 changes are not saved: The connection to the server broke. One of them was sent, so look if it was saved. Try again.");
+        evaluate("Session.summaries = {}");
+        QTRY_VERIFY(evaluate("Api.online").toBool());
+        QTest::qWait(60);
     }
 
     void fastKeysOnTodayAndActivityTakeTheRowsThatAreShown() {

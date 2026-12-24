@@ -116,8 +116,6 @@ Page {
             delivered.write(0)
     }
 
-    readonly property var place: Entries.placeOf(entry, day.log)
-
     function step(direction) {
         Session.stepDate(direction, 1)
     }
@@ -226,7 +224,7 @@ Page {
                 Label {
                     Layout.fillWidth: true
                     visible: text !== ""
-                    text: root.place.text
+                    text: Entries.placeOf(root.entry, day.log)
                     color: Theme.muted
                 }
                 Label {
@@ -242,7 +240,6 @@ Page {
                 isReview: true
                 entry: root.entry
                 dayWork: day
-                nearby: root.place.client
                 onGiven: root.moveOn()
                 onOpened: root.openGroup("visits")
             }

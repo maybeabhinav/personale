@@ -37,11 +37,15 @@ T.Button {
             id: row
             anchors.centerIn: parent
             spacing: button.compact ? Theme.tight : Theme.snug
-            KeyCap {
+            Loader {
                 id: cap
-                text: button.keys
-                ink: button.isPrimary ? Theme.primaryInk : Theme.soft
+                active: button.keys !== ""
+                visible: active
                 anchors.verticalCenter: parent.verticalCenter
+                sourceComponent: KeyCap {
+                    text: button.keys
+                    ink: button.isPrimary ? Theme.primaryInk : Theme.soft
+                }
             }
             Icon {
                 visible: button.glyph !== ""

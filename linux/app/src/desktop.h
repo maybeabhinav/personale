@@ -4,6 +4,7 @@
 #include <QHash>
 #include <QLocalSocket>
 #include <QObject>
+#include <QThreadPool>
 #include <QTimer>
 #include <QVariantMap>
 #include <functional>
@@ -24,6 +25,7 @@ class Desktop : public QObject {
     Q_PROPERTY(int rounding READ rounding NOTIFY roundingChanged)
     Q_PROPERTY(int textSize READ textSize NOTIFY textSizeChanged)
     Q_PROPERTY(bool busy READ busy NOTIFY servicesChanged)
+    Q_PROPERTY(int applications READ applications NOTIFY applicationsChanged)
 
 public:
     explicit Desktop(QObject *parent = nullptr);
@@ -60,7 +62,10 @@ public:
     Q_INVOKABLE void copy(const QString &text);
     Q_INVOKABLE QString saveText(const QString &name, const QString &text);
     Q_INVOKABLE QString savePdf(const QString &name, const QString &html);
-    Q_INVOKABLE QVariantMap app(const QString &id, const QString &name);
+    /** Counts the lists of installed apps that this object has had. */
+    int applications() const { return m_revision; }
+    /** What is known now. The revision lets a binding ask again when a new list arrives. */
+    Q_INVOKABLE QVariantMap app(const QString &id, const QString &name, int revision);
 
 public slots:
     void refresh();
@@ -71,6 +76,7 @@ signals:
     void colorsChanged();
     void roundingChanged();
     void textSizeChanged();
+    void applicationsChanged();
     void failed(const QString &message);
     void notified(const QString &title, const QString &body);
 
@@ -88,7 +94,10 @@ private:
     void run(const QString &program, const QStringList &arguments, const Done &done);
     void change(const QString &program, const QStringList &arguments, const QString &problem, const std::function<void()> &next = {});
     void systemctl(const QStringList &arguments, const std::function<void()> &next = {}) { change("systemctl", arguments, {}, next); }
+    using Applications = QHash<QString, QVariantMap>;
+    static Applications readApplications();
     void indexApplications();
+    QString knownIcon(const QString &name);
     void watch(const QStringList &paths);
     void readColors();
     void readTextSize();
@@ -109,5 +118,8 @@ private:
     QLocalSocket m_events;
     QFileSystemWatcher m_themes;
     QTimer m_soon;
-    QHash<QString, QVariantMap> m_applications;
+    Applications m_applications;
+    int m_revision = 0;
+    QHash<QString, QString> m_icons;
+    QThreadPool m_disk;
 };

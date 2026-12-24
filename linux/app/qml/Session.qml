@@ -18,20 +18,18 @@ Item {
     readonly property string billedText: "This time is billed. " + (Settings.billing ? "Reopen its period in Clients, Billing to change it." : "Turn on Billing in Settings to reopen it.")
 
     readonly property var untitled: (trackingQuery.data ?? []).filter(rule => !rule.trackTitles)
-    readonly property bool hasNoRules: rulesQuery.ready && clientRules.length === 0
+    readonly property bool hasNoRules: rulesQuery.data?.length === 0
     readonly property bool hasRulesAnswer: rulesQuery.ready
     readonly property string rulesProblem: rulesQuery.error
     readonly property var clientRules: rulesQuery.data ?? []
     readonly property var categoryNames: (categoriesQuery.data ?? []).map(category => category.name)
     readonly property var focusCategories: (categoriesQuery.data ?? []).filter(category => category.focus).map(category => category.name)
     readonly property var clients: {
-        const names = (monthQuery.data?.clients ?? []).map(entry => entry.client)
-        for (const rule of clientRules)
-            names.push(rule.client)
-        names.push(...(namesQuery.data ?? []))
-        return [...new Set(names)].filter(name => name !== internalClient)
+        const names = clientRules.map(rule => rule.client)
+        return [...new Set([...names, ...(namesQuery.data ?? [])])].filter(name => name !== internalClient)
     }
-    readonly property bool hasTime: (monthQuery.data?.totalSeconds ?? 0) > 0
+    /** In 30 days. Undefined until it is known. */
+    readonly property var recordedSeconds: monthQuery.data?.totalSeconds
     readonly property var sortedClients: [...clients].sort()
     readonly property var profiles: profilesQuery.data ?? []
     readonly property var knownPeriods: billedQuery.data ?? []
@@ -44,7 +42,7 @@ Item {
                     project: project
                 }))))
     readonly property var quickClients: Settings.clientOrder.filter(name => activeClients.includes(name)).slice(0, 9)
-    readonly property bool clientsReady: rulesQuery.ready && monthQuery.ready && namesQuery.ready
+    readonly property bool clientsReady: rulesQuery.ready && namesQuery.ready
 
     signal toast(string message, var undo)
     signal problemFound(string message)
@@ -85,6 +83,7 @@ Item {
     Query {
         id: projectsQuery
         live: false
+        waits: !session.hasStarted
         path: "/api/clients/projects"
     }
     Query {
@@ -95,11 +94,13 @@ Item {
     Query {
         id: billedQuery
         live: false
+        waits: !session.hasStarted && !Settings.billing
         path: "/api/clients/billed"
     }
     Query {
         id: trackingQuery
         live: false
+        waits: !session.hasStarted
         path: "/api/tracking-rules"
     }
     Query {
@@ -110,22 +111,26 @@ Item {
     Query {
         id: categoriesQuery
         live: false
+        waits: !session.hasStarted
         path: "/api/categories"
     }
     Query {
         id: monthQuery
         live: false
-        path: session.range("/api/clients/report", session.lastMonth().from, session.today, {
+        waits: !session.hasStarted
+        path: Settings.setupDone ? "" : session.range("/api/clients/report", session.lastMonth().from, session.today, {
             unmatchedLimit: 0
         })
     }
 
+    /** The first frame is on screen. */
+    property bool isDrawn: false
+    /** What the first page does not show is asked for after it. Another page needs it sooner. */
+    property bool hasStarted: false
     Timer {
-        interval: 1500
-        running: Api.online
-        onTriggered: Api.ask("GET", session.range("/api/clients/report", session.lastYear().from, session.today, {
-            unmatchedLimit: 0
-        }), undefined, undefined, true)
+        interval: session.page === "today" ? 600 : 50
+        running: Api.answered
+        onTriggered: session.hasStarted = true
     }
 
     onTodayChanged: if (followToday)
@@ -143,31 +148,20 @@ Item {
     }
 
     /** The server protects billed periods only while Billing is on, so it must know the switch. */
-    readonly property bool isAnswered: Api.online && rulesQuery.confirmed
+    readonly property bool isAnswered: hasStarted && Api.online && rulesQuery.confirmed
     readonly property bool usesBilling: Settings.billing
     onIsAnsweredChanged: if (isAnswered)
-        tellBilling()
+        Api.ask("GET", "/api/settings/billing", undefined, (ok, saved) => {
+            if (ok && saved.enabled !== usesBilling)
+                tellBilling(true)
+        }, true)
     onUsesBillingChanged: if (isAnswered)
+        tellBilling(false)
+
+    function tellBilling(quiet) {
         Api.send("PUT", "/api/settings/billing", {
             enabled: usesBilling
-        })
-    Connections {
-        target: Api
-        function onBaseUrlChanged() {
-            session.tellBilling()
-        }
-    }
-
-    /** Off is the default of the server and changes no data, so only on asks for the data again. */
-    function tellBilling() {
-        if (usesBilling)
-            Api.send("PUT", "/api/settings/billing", {
-                enabled: true
-            }, undefined, true)
-        else
-            Api.ask("PUT", "/api/settings/billing", {
-                enabled: false
-            }, undefined, true)
+        }, undefined, quiet)
     }
 
     function numberClients() {
@@ -301,7 +295,7 @@ Item {
     }
 
     function appName(item) {
-        return item.domain || Desktop.app(item.bundleId ?? "", item.app).name || item.app
+        return item.domain || Desktop.app(item.bundleId ?? "", item.app, Desktop.applications).name || item.app
     }
 
     function title(item) {
@@ -324,7 +318,7 @@ Item {
 
     function isAppName(item, text) {
         const plain = name => (name ?? "").toLowerCase().replace(/[-_]/g, " ").trim()
-        return [item.app, item.bundleId, Desktop.app(item.bundleId ?? "", item.app).name].some(name => plain(name) === plain(text))
+        return [item.app, item.bundleId, Desktop.app(item.bundleId ?? "", item.app, Desktop.applications).name].some(name => plain(name) === plain(text))
     }
 
     function saveReview(path, review, before, failed) {
@@ -347,8 +341,17 @@ Item {
         return answer.unsure ? sentence + " Look if it was saved before you try again." : answer.status >= 400 && answer.status < 500 ? reason : sentence + " Nothing was saved. Try again."
     }
 
+    /** One break in the connection stops all changes that wait. It has one message. */
+    function lostText(answer) {
+        return answer.lost + " changes are not saved: " + answer.message + " " + (answer.wasSent ? "One of them was sent, so look if it was saved. " : "")
+    }
+
     /** An assignment that failed is back in its list, with the client as the first choice. */
     function notSaved(what, answer) {
+        if (answer.lost) {
+            problemFound(lostText(answer) + "Enter on each item tries again.")
+            return
+        }
         const count = Given.problems.length
         const reason = reasonOf(answer.message, answer).replace(/\.$/, "")
         problemFound((count > 1 ? count + " changes are not saved: " : "Not saved: " + what + ". ") + reason + ". " + (answer.unsure ? "Look at the day first. Enter on the item tries again." : count > 1 ? "The items are back in the list. Enter on each tries again." : "It is back in the list. Enter on it tries again."))
@@ -357,6 +360,8 @@ Item {
     readonly property var subjects: [["/api/clients/rules/preview", "The time of a rule could not be calculated"], ["/api/clients/rules", "The rule was not changed"], ["/api/clients/blocks", "The time was not assigned"], ["/api/clients/places", "The place was not changed"], ["/api/clients/work", "The work for a client was not changed"], ["/api/clients/entries", "The added time was not changed"], ["/api/clients/exclusions", "The excluded time was not changed"], ["/api/clients/breaks", "The break was not changed"], ["/api/clients/name", "The name was not changed"], ["/api/clients/profiles", "The client was not saved"], ["/api/clients/timesheet", "The description was not saved"], ["/api/categories", "The category was not changed"], ["/api/tracking-rules", "The privacy setting was not changed"], ["/api/pomodoro", "The focus session was not changed"], ["/api/reviews", "The session was not saved"], ["/api/insights/narrative", "The summary was not written"], ["/api/clients/search", "The search did not work"], ["/api/backup", "The backup was not made"], ["/api/invoices", "The invoice was not changed"]]
 
     function failureText(path, isWrite, answer) {
+        if (answer.lost)
+            return lostText(answer) + "Try again."
         const what = subjects.find(([start]) => path.startsWith(start))?.[1] ?? (isWrite ? "Nothing was saved" : "This could not be loaded")
         const reason = reasonOf(answer.message, answer)
         if (reason === billedText)

@@ -22,7 +22,7 @@ Item {
 
     Timer {
         interval: 300
-        running: FocusTimer.isWatched && Api.online
+        running: FocusTimer.isWatched && Api.online && Session.hasStarted
         onTriggered: root.showLast()
     }
 

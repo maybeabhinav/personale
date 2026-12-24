@@ -16,8 +16,7 @@ Item {
     readonly property int longestSilence: 720 + (current?.bundleId === "t3code-remote" ? Settings.remoteGapMinutes * 60 : 0)
     /** Null when the tracker has never sent anything. */
     readonly property var silence: query.data?.trackerSilentSeconds
-    readonly property bool hasReported: silence !== null
-    readonly property bool hasAnswer: query.ready
+    readonly property bool hasReported: !!current?.lastEventAt
     /** Words for the wait only when it is long enough to see. */
     property bool isSlow: false
     Timer {
@@ -26,7 +25,7 @@ Item {
         onTriggered: root.isSlow = true
     }
     onKindChanged: isSlow = false
-    readonly property bool isQuiet: Desktop.trackerRunning && (!hasReported || silence > longestSilence)
+    readonly property bool isQuiet: Desktop.trackerRunning && (silence === null || silence > longestSilence)
     /** After a pause or a sleep the last report is old. The tracker gets this time to send the next one. */
     property int patience: 15000
     /** Two looks that are this far apart had a sleep between them. */
@@ -49,7 +48,7 @@ Item {
             return "silent"
         if (Work.error || query.error)
             return "error"
-        if (!Desktop.known || !current || !current.app && !hasAnswer)
+        if (!Desktop.known || !current)
             return "starting"
         return current.app ? "recording" : hasReported ? "away" : "waiting"
     }
@@ -153,6 +152,7 @@ Item {
     Query {
         id: query
         snapshot: false
+        waits: !Session.hasStarted
         path: "/api/tracking/state"
         onDataChanged: root.listen()
     }

@@ -5,15 +5,17 @@ Item {
     readonly property int limit: 100
     readonly property int shortestItem: 120
     readonly property int shortestBreak: 600
-    readonly property var report: Given.onReport(reportQuery.data, Session.date, reportQuery.revision)
-    readonly property bool ready: reportQuery.ready && logQuery.ready
-    readonly property bool confirmed: reportQuery.confirmed && logQuery.confirmed
-    /** Every change of this day is saved, and the answers on screen hold it. */
-    readonly property bool isSettled: ready && confirmed && !error && !Given.isWaiting(Session.date, Math.min(reportQuery.revision, logQuery.revision))
-    readonly property string error: reportQuery.error || logQuery.error
-    readonly property var log: Given.onLog(logQuery.data ?? [], logQuery.revision).filter(entry => !entry.excluded)
-    readonly property var openLog: log.filter(entry => !entry.away && !entry.client && !entry.point)
-    readonly property var times: {
+    /** All of it changes at once, so a row is never made from the new report and the old log. */
+    readonly property var day: {
+        if (!reportQuery.data || !logQuery.data)
+            return {
+                log: [],
+                openLog: [],
+                known: []
+            }
+        const report = Given.onReport(reportQuery.data, Session.date, reportQuery.revision)
+        const log = Given.onLog(logQuery.data, logQuery.revision).filter(entry => !entry.excluded)
+        const openLog = log.filter(entry => !entry.away && !entry.client && !entry.point)
         const times = {}
         for (const entry of openLog)
             times[keyOf(entry)] = [...(times[keyOf(entry)] ?? []),
@@ -22,11 +24,24 @@ Item {
                     to: entry.to
                 }
             ]
-        return times
+        return {
+            report: report,
+            log: log,
+            openLog: openLog,
+            known: report.unmatched.map(item => Object.assign({}, item, {
+                    times: times[keyOf(item)] ?? []
+                }))
+        }
     }
-    readonly property var known: (report?.unmatched ?? []).map(item => Object.assign({}, item, {
-            times: times[keyOf(item)] ?? []
-        }))
+    readonly property var report: day.report
+    readonly property bool ready: reportQuery.ready && logQuery.ready
+    readonly property bool confirmed: reportQuery.confirmed && logQuery.confirmed
+    /** Every change of this day is saved, and the answers on screen hold it. */
+    readonly property bool isSettled: ready && confirmed && !error && !Given.isWaiting(Session.date, Math.min(reportQuery.revision, logQuery.revision))
+    readonly property string error: reportQuery.error || logQuery.error
+    readonly property var log: day.log
+    readonly property var openLog: day.openLog
+    readonly property var known: day.known
     readonly property var items: known.filter(item => item.seconds >= shortestItem)
     readonly property var breaks: log.filter(entry => entry.away && entry.seconds >= shortestBreak && !answered.includes(keyOf(entry)))
     /** What was done on another device once. Its time is not known, so it is in no sum. */

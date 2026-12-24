@@ -590,6 +590,13 @@ T.ApplicationWindow {
         }
     }
     Connections {
+        target: win
+        enabled: !Session.isDrawn
+        function onFrameSwapped() {
+            Session.isDrawn = true
+        }
+    }
+    Connections {
         target: Desktop
         function onFailed(message) {
             toast.show(message, undefined, true)
@@ -909,44 +916,45 @@ T.ApplicationWindow {
     Lazy {
         id: chooser
         host: win.contentItem
-        Chooser {}
+        source: "Chooser.qml"
     }
     Lazy {
         id: assignDialog
         host: win.contentItem
-        AssignDialog {}
+        source: "AssignDialog.qml"
     }
     Lazy {
         id: breakDialog
         host: win.contentItem
-        BreakDialog {}
+        source: "BreakDialog.qml"
     }
     Lazy {
         id: excludeDialog
         host: win.contentItem
-        ExcludeDialog {}
+        source: "ExcludeDialog.qml"
     }
     Lazy {
         id: timesheet
         host: win.contentItem
-        TimesheetDialog {}
+        source: "TimesheetDialog.qml"
     }
     Lazy {
         id: profile
         host: win.contentItem
-        ProfileDialog {}
+        source: "ProfileDialog.qml"
     }
     Lazy {
         id: shortcuts
         host: win.contentItem
-        ShortcutsDialog {}
+        source: "ShortcutsDialog.qml"
     }
     Lazy {
         id: menu
         host: win.contentItem
-        ItemMenu {
-            marks: win.list?.marks ?? null
-        }
+        source: "ItemMenu.qml"
+        values: ({
+                marks: Qt.binding(() => win.list?.marks ?? null)
+            })
     }
     Toast {
         id: toast

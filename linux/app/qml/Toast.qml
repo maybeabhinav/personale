@@ -105,39 +105,42 @@ T.Popup {
         interval: toast.isError ? 10000 : 6000
         onTriggered: toast.hide()
     }
-    contentItem: RowLayout {
+    contentItem: Loader {
         id: row
-        spacing: Theme.gap
-        HoverHandler {
-            onHoveredChanged: hovered ? timer.stop() : timer.restart()
-        }
-        Icon {
-            visible: toast.isError
-            name: "triangle-alert"
-            color: Theme.destructive
-        }
-        Label {
-            Layout.fillWidth: true
-            Layout.maximumWidth: Math.ceil(implicitWidth)
-            wrapMode: Text.WordWrap
-            maximumLineCount: 4
-            text: toast.message
-        }
-        AppButton {
-            visible: toast.undo !== undefined
-            text: "Undo"
-            variant: "quiet"
-            hintKeys: "Ctrl Z"
-            compact: true
-            onClicked: toast.undoLast()
-        }
-        AppButton {
-            glyph: "x"
-            variant: "quiet"
-            hint: "Close"
-            focusPolicy: Qt.NoFocus
-            compact: true
-            onClicked: toast.hide()
+        active: toast.visible || Session.hasStarted
+        sourceComponent: RowLayout {
+            spacing: Theme.gap
+            HoverHandler {
+                onHoveredChanged: hovered ? timer.stop() : timer.restart()
+            }
+            Icon {
+                visible: toast.isError
+                name: "triangle-alert"
+                color: Theme.destructive
+            }
+            Label {
+                Layout.fillWidth: true
+                Layout.maximumWidth: Math.ceil(implicitWidth)
+                wrapMode: Text.WordWrap
+                maximumLineCount: 4
+                text: toast.message
+            }
+            AppButton {
+                visible: toast.undo !== undefined
+                text: "Undo"
+                variant: "quiet"
+                hintKeys: "Ctrl Z"
+                compact: true
+                onClicked: toast.undoLast()
+            }
+            AppButton {
+                glyph: "x"
+                variant: "quiet"
+                hint: "Close"
+                focusPolicy: Qt.NoFocus
+                compact: true
+                onClicked: toast.hide()
+            }
         }
     }
 }

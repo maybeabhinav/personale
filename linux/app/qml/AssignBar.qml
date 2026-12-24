@@ -9,7 +9,7 @@ Item {
     property Marks marks: null
     /** The day whose breaks and short visits can be settled here. */
     property DayWork dayWork: null
-    /** The client before and after the row. */
+    /** The clients before and after the row. They are context and never a proposal. */
     property string nearby
     /** One item at a time, with its rules in view from the start. */
     property bool isReview: false
@@ -23,9 +23,8 @@ Item {
     readonly property bool isByHand: !!item && !isTimed && !!item.client && !item.ruleId
     readonly property bool isOpen: isMany || !!item && !Session.isBilled(item)
     readonly property var choices: isOpen && !isMany ? Rules.conflictOf(item) : []
-    readonly property var suggested: !item || !isOpen ? null : Rules.offerOf(item) ?? (nearby && isTimed && !item.client && choices.length === 0 ? {
-            client: nearby
-        } : null)
+    readonly property var suggested: !item || !isOpen ? null : always ? Rules.ruleOfferOf(item) : Rules.offerOf(item)
+    readonly property string reason: !item || item.client || isReview ? "" : Rules.conflictText(item) || Rules.evidence(item) || Format.sentence(nearby)
     readonly property bool canFinish: !isMany && !!dayWork && !!entry && !item && !entry.excluded && !entry.group
 
     /** The time of the row, or a rule for all time that it matches. */
@@ -40,7 +39,7 @@ Item {
         if (isMany)
             return marks.items.length + " selected  ·  " + Format.duration(marks.seconds)
         if (item)
-            return !isOpen ? Session.billedText : [Rules.conflictText(item), isTimed ? "Assign " + (always ? "always" : scope) + " to" : isByHand ? "Assigned by hand. Correct it in Activity" : "Make a rule that assigns “" + Session.nameOf(item) + "” to"].filter(part => part).join(". ")
+            return !isOpen ? Session.billedText : [isReview ? Rules.conflictText(item) : reason.replace(/\.$/, ""), isTimed ? "Assign " + (always ? "always" : scope) + " to" : isByHand ? "Assigned by hand. Correct it in Activity" : "Make a rule that assigns “" + Session.nameOf(item) + "” to"].filter(part => part).join(". ")
         if (!entry)
             return ""
         if (entry.excluded)
@@ -56,8 +55,8 @@ Item {
 
     Layout.fillWidth: true
     visible: isShown
-    implicitHeight: column.implicitHeight
-    implicitWidth: column.implicitWidth
+    implicitHeight: content.implicitHeight
+    implicitWidth: content.implicitWidth
 
     onItemKeyChanged: {
         always = !!Given.failureOf(item)?.isRule
@@ -76,7 +75,7 @@ Item {
     }
 
     function loadRules() {
-        const choices = isTimed && (isReview || always) ? Rules.narrowChoices(item) : []
+        const choices = item && isTimed && (isReview || always) ? Rules.narrowChoices(item) : []
         const request = ++asked
         rule = null
         rules = []
@@ -184,156 +183,160 @@ Item {
     }
 
     component Choice: AppButton {
-        width: Math.min(implicitWidth, buttons.width, 240)
+        width: Math.min(implicitWidth, root.width, 240)
         compact: !root.isReview
     }
 
-    ColumnLayout {
-        id: column
+    /** Made after the first page, so the first key does not wait for it. */
+    Loader {
+        id: content
         width: parent.width
-        spacing: root.isReview ? Theme.gap : Theme.snug
-        Label {
-            visible: !root.isReview || !!root.item
-            Layout.fillWidth: true
-            wrapMode: Text.WordWrap
-            maximumLineCount: 3
-            text: root.text
-            color: root.isReview ? Theme.soft : Theme.muted
-            font.pixelSize: root.isReview ? Theme.body : Theme.small
-        }
-        ColumnLayout {
-            visible: root.isTimed && root.isOpen && (root.isReview || root.always)
-            Layout.fillWidth: true
-            spacing: 0
-            KeywordOption {
-                text: "Only " + (Session.date === Session.today ? "today" : Format.shortDate(Session.date))
-                effect: root.item ? Format.duration(root.item.seconds) + ", no rule" : ""
-                checked: !root.always
-                onClicked: root.always = false
+        active: root.isShown || Session.hasStarted
+        sourceComponent: ColumnLayout {
+            spacing: root.isReview ? Theme.gap : Theme.snug
+            Label {
+                visible: !root.isReview || !!root.item
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                maximumLineCount: 3
+                text: root.text
+                color: root.isReview ? Theme.soft : Theme.muted
+                font.pixelSize: root.isReview ? Theme.body : Theme.small
             }
-            KeywordOption {
-                visible: root.rules.length === 0
-                keys: "A"
-                text: "Always, with words you choose"
-                checked: root.always
-                onClicked: root.always = true
-            }
-            Repeater {
-                model: root.rules
+            ColumnLayout {
+                visible: root.isTimed && root.isOpen && (root.isReview || root.always)
+                Layout.fillWidth: true
+                spacing: 0
                 KeywordOption {
-                    required property var modelData
-                    required property int index
-                    keys: index === 0 ? "A" : ""
-                    text: (modelData.scope ? "Always, " : root.width > 520 ? "Always match " : "Always ") + Rules.textOf(modelData, root.item)
-                    effect: Rules.figures(modelData)
-                    checked: root.always && !!root.rule && Rules.sameRule(root.rule, modelData)
-                    onClicked: root.chooseRule(root.rules[index])
+                    text: "Only " + (Session.date === Session.today ? "today" : Format.shortDate(Session.date))
+                    effect: root.item ? Format.duration(root.item.seconds) + ", no rule" : ""
+                    checked: !root.always
+                    onClicked: root.always = false
+                }
+                KeywordOption {
+                    visible: root.rules.length === 0
+                    keys: "A"
+                    text: "Always, with words you choose"
+                    checked: root.always
+                    onClicked: root.always = true
+                }
+                Repeater {
+                    model: root.rules
+                    KeywordOption {
+                        required property var modelData
+                        required property int index
+                        keys: index === 0 ? "A" : ""
+                        text: (modelData.scope ? "Always, " : root.width > 520 ? "Always match " : "Always ") + Rules.textOf(modelData, root.item)
+                        effect: Rules.figures(modelData)
+                        checked: root.always && !!root.rule && Rules.sameRule(root.rule, modelData)
+                        onClicked: root.chooseRule(root.rules[index])
+                    }
+                }
+                Label {
+                    Layout.fillWidth: true
+                    Layout.leftMargin: Theme.wide
+                    visible: root.always
+                    wrapMode: Text.WordWrap
+                    text: !root.rule ? "Choose a client. You then see what the words cover before you save." : (Rules.takes(root.rule) ? "It takes " + Rules.takes(root.rule) + ". " : "") + (root.rule.scope ? Format.sentence(Rules.textOf(root.rule, root.item)) + " counts" : "Matches “" + root.rule.keyword + "”") + " in the last 12 months and from now on."
+                    color: Theme.muted
+                    font.pixelSize: Theme.small
+                }
+                Label {
+                    Layout.fillWidth: true
+                    visible: text !== ""
+                    wrapMode: Text.WordWrap
+                    text: root.shared ? Rules.sharedText(root.shared, root.item) : ""
+                    color: Theme.muted
+                    font.pixelSize: Theme.small
                 }
             }
-            Label {
+            Flow {
+                id: buttons
                 Layout.fillWidth: true
-                Layout.leftMargin: Theme.wide
-                visible: root.always
-                wrapMode: Text.WordWrap
-                text: !root.rule ? "Choose a client. You then see what the words cover before you save." : (Rules.takes(root.rule) ? "It takes " + Rules.takes(root.rule) + ". " : "") + (root.rule.scope ? Format.sentence(Rules.textOf(root.rule, root.item)) + " counts" : "Matches “" + root.rule.keyword + "”") + " in the last 12 months and from now on."
-                color: Theme.muted
-                font.pixelSize: Theme.small
-            }
-            Label {
-                Layout.fillWidth: true
-                visible: text !== ""
-                wrapMode: Text.WordWrap
-                text: root.shared ? Rules.sharedText(root.shared, root.item) : ""
-                color: Theme.muted
-                font.pixelSize: Theme.small
-            }
-        }
-        Flow {
-            id: buttons
-            Layout.fillWidth: true
-            spacing: Theme.snug
-            Choice {
-                readonly property int key: root.suggested && !root.suggested.project ? Session.quickClients.indexOf(root.suggested.client) + 1 : 0
-                visible: root.suggested !== null
-                keys: key ? "Enter or " + key : "Enter"
-                text: root.suggested ? Session.fullName(root.suggested.client, root.suggested.project) : ""
-                hint: Rules.evidence(root.item)
-                variant: root.isReview ? "primary" : ""
-                onClicked: root.accept()
-            }
-            Repeater {
-                model: root.choices
+                spacing: Theme.snug
                 Choice {
-                    required property var modelData
-                    required property int index
-                    keys: String(index + 1)
-                    text: Session.fullName(modelData.client, modelData.project) + "  “" + modelData.keyword + "”"
+                    readonly property int key: root.suggested && !root.suggested.project ? Session.quickClients.indexOf(root.suggested.client) + 1 : 0
+                    visible: root.suggested !== null
+                    keys: key ? "Enter or " + key : "Enter"
+                    text: root.suggested ? Session.fullName(root.suggested.client, root.suggested.project) : ""
                     hint: Rules.evidence(root.item)
-                    onClicked: root.press(index)
+                    variant: root.isReview ? "primary" : ""
+                    onClicked: root.accept()
                 }
-            }
-            Repeater {
-                model: root.isOpen ? Session.quickClients.slice(0, root.width > 900 ? 9 : root.width > 420 ? 6 : 3) : []
+                Repeater {
+                    model: root.choices
+                    Choice {
+                        required property var modelData
+                        required property int index
+                        keys: String(index + 1)
+                        text: Session.fullName(modelData.client, modelData.project) + "  “" + modelData.keyword + "”"
+                        hint: Rules.evidence(root.item)
+                        onClicked: root.press(index)
+                    }
+                }
+                Repeater {
+                    model: root.isOpen ? Session.quickClients.slice(0, root.width > 900 ? 9 : root.width > 420 ? 6 : 3) : []
+                    Choice {
+                        required property string modelData
+                        required property int index
+                        visible: index >= root.choices.length && modelData !== root.item?.client && !(root.suggested?.client === modelData && !root.suggested.project)
+                        keys: String(index + 1)
+                        text: modelData
+                        hint: root.scope
+                        onClicked: root.give(modelData)
+                    }
+                }
                 Choice {
-                    required property string modelData
-                    required property int index
-                    visible: index >= root.choices.length && modelData !== root.item?.client && !(root.suggested?.client === modelData && !root.suggested.project)
-                    keys: String(index + 1)
-                    text: modelData
+                    visible: root.isOpen && root.item?.client !== Session.internalClient
+                    keys: "0"
+                    text: Session.label(Session.internalClient)
                     hint: root.scope
-                    onClicked: root.give(modelData)
+                    onClicked: root.finish()
                 }
-            }
-            Choice {
-                visible: root.isOpen && root.item?.client !== Session.internalClient
-                keys: "0"
-                text: Session.label(Session.internalClient)
-                hint: root.scope
-                onClicked: root.finish()
-            }
-            Choice {
-                visible: root.isOpen
-                keys: "C"
-                text: "Other…"
-                onClicked: root.choose()
-            }
-            Choice {
-                visible: !root.isReview && root.isOpen && !root.isMany
-                variant: "quiet"
-                keys: "A"
-                text: "Always…"
-                hint: "Makes a rule. Shows what it covers first"
-                checked: root.always
-                onClicked: root.toggleScope()
-            }
-            Choice {
-                visible: !root.isMany && !!root.item
-                variant: "quiet"
-                keys: "M"
-                text: "More…"
-                hint: "Category, exclude, privacy"
-                onClicked: Session.menuRequested(root.item)
-            }
-            Choice {
-                visible: !root.isMany && !!root.entry && (!root.item || root.isByHand)
-                keys: "Enter"
-                variant: root.isReview && !root.entry?.visits ? "primary" : ""
-                text: root.isByHand ? "Show in Activity" : root.entry?.away ? "Say what you did" : root.entry?.point ? "Add time…" : root.entry?.excluded ? "Restore" : "Show them"
-                onClicked: root.accept()
-            }
-            Choice {
-                visible: root.canFinish
-                keys: "0"
-                variant: root.isReview && root.entry?.visits ? "primary" : ""
-                text: root.entry?.away ? "It was a break" : root.entry?.point ? "Leave it without a time" : "Not client work"
-                onClicked: root.finish()
-            }
-            Choice {
-                visible: root.isMany
-                variant: "quiet"
-                keys: "Esc"
-                text: "Clear"
-                onClicked: root.marks.clear()
+                Choice {
+                    visible: root.isOpen
+                    keys: "C"
+                    text: "Other…"
+                    onClicked: root.choose()
+                }
+                Choice {
+                    visible: !root.isReview && root.isOpen && !root.isMany
+                    variant: "quiet"
+                    keys: root.always ? "" : "A"
+                    text: root.always ? "Always" : "Always…"
+                    hint: "Makes a rule. Shows what it covers first"
+                    checked: root.always
+                    onClicked: root.toggleScope()
+                }
+                Choice {
+                    visible: !root.isMany && !!root.item
+                    variant: "quiet"
+                    keys: "M"
+                    text: "More…"
+                    hint: "Category, exclude, privacy"
+                    onClicked: Session.menuRequested(root.item)
+                }
+                Choice {
+                    visible: !root.isMany && !!root.entry && (!root.item || root.isByHand)
+                    keys: "Enter"
+                    variant: root.isReview && !root.entry?.visits ? "primary" : ""
+                    text: root.isByHand ? "Show in Activity" : root.entry?.away ? "Say what you did" : root.entry?.point ? "Add time…" : root.entry?.excluded ? "Restore" : "Show them"
+                    onClicked: root.accept()
+                }
+                Choice {
+                    visible: root.canFinish
+                    keys: "0"
+                    variant: root.isReview && root.entry?.visits ? "primary" : ""
+                    text: root.entry?.away ? "It was a break" : root.entry?.point ? "Leave it without a time" : "Not client work"
+                    onClicked: root.finish()
+                }
+                Choice {
+                    visible: root.isMany
+                    variant: "quiet"
+                    keys: "Esc"
+                    text: "Clear"
+                    onClicked: root.marks.clear()
+                }
             }
         }
     }

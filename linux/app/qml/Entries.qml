@@ -15,7 +15,9 @@ Item {
         }
     }
 
-    /** The latest break or free time of 5 minutes or more. Free time after the last entry counts only until now. */
+    readonly property int longestOffer: 3600000
+
+    /** The latest break between two entries of 5 minutes or more. Without one, today, the free time after the last entry, at most the hour that ends now. The whole gap starts at "since". */
     function latestGap(log, now) {
         const found = []
         const take = (from, to) => {
@@ -25,17 +27,23 @@ Item {
                     to: to
                 })
         }
-        let at = log[0]?.from
-        for (const entry of log.filter(entry => !entry.point)) {
+        const rows = log.filter(entry => !entry.point)
+        const last = rows.reduce((last, entry) => entry.away ? last : Math.max(last, Date.parse(entry.to)), 0)
+        let at = rows[0]?.from
+        for (const entry of rows.filter(entry => !now || Date.parse(entry.from) < last)) {
             take(at, entry.from)
             if (entry.away)
                 take(entry.from, entry.to)
             if (Date.parse(entry.to) > Date.parse(at))
                 at = entry.to
         }
-        if (now && at)
-            take(at, now.toISOString())
-        return found.pop() ?? null
+        if (found.length || !now || !last || now - last < shortestAway * 1000)
+            return found.pop() ?? null
+        return {
+            from: new Date(Math.max(last, now - longestOffer)).toISOString(),
+            to: now.toISOString(),
+            since: new Date(last).toISOString()
+        }
     }
 
     function addEntry(entry, done) {
@@ -78,25 +86,28 @@ Item {
         return Format.timeOf(range.from) + " – " + Format.timeOf(range.to)
     }
 
-    /** The longest time of an item, the clients that are at most 15 minutes away from it, and the one that is on both sides. */
-    function placeOf(entry, log) {
+    function longestOf(entry) {
+        return entry.times?.length ? [...entry.times].sort((a, b) => Date.parse(b.to) - Date.parse(b.from) - Date.parse(a.to) + Date.parse(a.from))[0] : entry
+    }
+
+    /** The clients that are at most 15 minutes away from the longest time of an item. */
+    function nearTo(entry, log) {
         if (!entry || entry.visits || entry.group || entry.excluded)
-            return {
-                text: "",
-                client: ""
-            }
-        const main = entry.times?.length ? [...entry.times].sort((a, b) => Date.parse(b.to) - Date.parse(b.from) - Date.parse(a.to) + Date.parse(a.from))[0] : entry
+            return ""
+        const main = longestOf(entry)
         const isNear = (from, to) => Date.parse(to) >= Date.parse(from) && Date.parse(to) - Date.parse(from) <= 900000
         const others = log.filter(other => other.client && !other.away && !other.point)
         const before = [...others].reverse().find(other => isNear(other.to, main.from))
         const after = others.find(other => isNear(main.to, other.from))
         const sides = [...new Set([before, after].filter(other => other).map(other => Session.label(other.client)))]
-        const between = sides.length === 2 ? "between " + sides.join(" and ") : sides.length ? "next to " + sides[0] : ""
-        const time = (entry.times?.length > 1 ? "Longest " : "") + timesOf(main)
-        return {
-            text: entry.away || entry.point ? Format.sentence(between) : [time, between].filter(part => part).join(", "),
-            client: before && after && before.client === after.client && !entry.away && !entry.point && before.client !== Session.internalClient ? before.client : ""
-        }
+        return sides.length === 2 ? "between " + sides.join(" and ") : sides.length ? "next to " + sides[0] : ""
+    }
+
+    function placeOf(entry, log) {
+        const near = nearTo(entry, log)
+        if (!entry || entry.visits || entry.away || entry.point)
+            return Format.sentence(near)
+        return [(entry.times?.length > 1 ? "Longest " : "") + timesOf(longestOf(entry)), near].filter(part => part).join(", ")
     }
 
     function excludedText(row) {

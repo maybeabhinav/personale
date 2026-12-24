@@ -43,7 +43,7 @@ Item {
     property bool isWhole: false
     readonly property bool isFitted: !isWhole && !isZoomed
     readonly property int dayStart: Settings.dayStartHour
-    readonly property var spans: lanes.map(lane => lane.blocks.map(block => Object.assign({
+    readonly property var spans: !isPlaced ? [] : lanes.map(lane => lane.blocks.map(block => Object.assign({
                 block: block
             }, spanOf(block.from, block.to))))
     readonly property int nameWidth: isLanes ? Theme.sized(148) : 0
@@ -57,8 +57,17 @@ Item {
     readonly property int thinnest: 2
     readonly property int markWidth: 6
     readonly property real pixel: (glide.running ? wantedHours : hours) / plotWidth
+    /** The first layout goes through several widths. The blocks are made once, for the last one, and still in the first frame. */
+    property bool isPlaced: false
+    Connections {
+        target: root.Window.window
+        enabled: !root.isPlaced
+        function onAfterAnimating() {
+            root.isPlaced = true
+        }
+    }
     readonly property var pieces: [].concat(...spans.map((spans, lane) => cut(spans, crowdedStretches(spans, pixel), pixel, lane))).sort((a, b) => a.start - b.start || a.lane - b.lane)
-    readonly property real now: isToday ? offset(Qt.formatTime(Session.clock, "HH:mm")) : 0
+    readonly property real now: isToday ? Math.floor(hourOf(Session.clock) * 60 + 0.01) / 60 : 0
     readonly property var pointHours: points.map(point => hourOf(point.from))
     readonly property var active: {
         const all = [].concat(...spans)
@@ -78,6 +87,8 @@ Item {
     readonly property real to: from + hours
     readonly property real step: [1 / 12, 1 / 4, 1 / 2, 1, 2, 4].find(step => step / hours * plotWidth >= Theme.sized(56)) ?? 4
     readonly property var ticks: {
+        if (!isPlaced)
+            return []
         const first = Math.ceil(from / step - 0.001)
         return Array.from({
             length: Math.floor(to / step + 0.001) - first + 1
@@ -96,7 +107,8 @@ Item {
         return (Format.hours(time) - dayStart + 24) % 24
     }
     function hourOf(instant) {
-        return offset(Qt.formatTime(new Date(instant), "HH:mm:ss"))
+        const time = new Date(instant)
+        return (time.getHours() + time.getMinutes() / 60 + time.getSeconds() / 3600 - dayStart + 24) % 24
     }
     function spanOf(from, to) {
         const [start, end] = [hourOf(from), hourOf(to)]
@@ -370,11 +382,11 @@ Item {
 
         Repeater {
             id: names
-            model: root.isLanes ? root.lanes : 1
+            model: root.isLanes ? root.lanes.length : 1
             Item {
                 id: lane
                 required property int index
-                readonly property var entry: root.isLanes ? root.lanes[index] : null
+                readonly property var entry: root.isLanes ? root.lanes[index] ?? null : null
                 y: index * root.pitch
                 width: root.width
                 height: root.laneHeight
@@ -427,12 +439,12 @@ Item {
                     x: root.plotLeft
                     width: root.plotWidth
                     height: parent.height
-                    visible: !root.isLanes || lane.entry.names.length > 0
+                    visible: !root.isLanes || lane.entry?.names.length > 0
                     radius: Theme.innerRadius
                     color: Theme.raised
                 }
                 Label {
-                    visible: root.isLanes && lane.entry.names.length > 0
+                    visible: root.isLanes && lane.entry?.names.length > 0
                     width: root.width
                     height: parent.height
                     horizontalAlignment: Text.AlignRight
@@ -467,7 +479,6 @@ Item {
                 readonly property var excluded: block.excluded
                 readonly property bool isPlain: !excluded && !away && !isCrowded
                 readonly property bool isDimmed: root.marked.length > 0
-                readonly property bool hasCount: !!modelData.isMixed && count.implicitWidth + 2 * Theme.tight <= width
                 readonly property string summary: isCrowded ? modelData.summary : away ? "Away " + block.startTime + " – " + block.endTime + "  ·  Click to say what you did" : excluded ? Entries.excludedText(excluded) : block.startTime + " – " + block.endTime + "   " + block.name + "   " + Format.duration(block.durationSeconds)
                 readonly property color tint: isPlain ? block.color ?? Theme.clear : Theme.clear
                 readonly property color ink: isPlain ? Theme.inkOn(tint) : Theme.muted
@@ -491,52 +502,52 @@ Item {
                     color: !span.isPlain ? (span.hovered ? Theme.secondary : Theme.raised) : span.hovered ? Qt.tint(span.tint, Theme.fade(span.ink, 0.12)) : span.isDimmed ? Theme.dimmed(span.tint) : span.tint
                     border.width: span.away ? Theme.line : 0
                     border.color: Theme.strongBorder
-                    Repeater {
-                        model: span.isCrowded ? 4 : 0
-                        Rectangle {
-                            required property int index
-                            y: Math.round((index + 0.5) * parent.height / 4 - height / 2)
-                            width: parent.width
-                            height: Theme.ring
-                            visible: !span.hasCount || index % 3 === 0
-                            color: span.isDimmed ? Theme.dimmed(span.modelData.color) : span.modelData.color
-                        }
-                    }
-                    Label {
-                        id: count
-                        readonly property real middle: (span.modelData.start + span.modelData.end) / 2
-                        readonly property real half: (implicitWidth / 2 + Theme.tight) * root.pixel
-                        visible: span.hasCount && !root.markedSpans.some(mark => mark.end > middle - half && mark.start < middle + half)
-                        anchors.centerIn: parent
-                        text: span.modelData.count + (span.width > Theme.sized(70) ? " visits" : "")
-                        color: Theme.soft
-                        font.pixelSize: Theme.small
-                    }
-                    Split {
-                        visible: span.isPlain && !!span.block.isSplit
-                    }
-                    Rectangle {
-                        visible: !!span.excluded
-                        y: Math.round(parent.height / 2) - 1
-                        width: parent.width
-                        height: Theme.ring
-                        color: Theme.strongBorder
-                    }
                     Loader {
-                        active: !root.isLanes && span.width >= 44 && !span.excluded && !span.isCrowded && !span.isDimmed
-                        x: Theme.snug
-                        width: parent.width - 2 * Theme.snug
-                        anchors.verticalCenter: parent.verticalCenter
-                        sourceComponent: Label {
-                            visible: implicitWidth <= width
-                            text: span.block.name
-                            color: span.ink
-                            font.pixelSize: Theme.small
-                            font.weight: Theme.strong
+                        anchors.fill: parent
+                        active: !span.isPlain && !span.away || span.visualFocus || !!span.block.isSplit || !root.isLanes && span.width >= 44
+                        sourceComponent: Item {
+                            id: marks
+                            readonly property bool hasCount: !!span.modelData.isMixed && count.implicitWidth + 2 * Theme.tight <= width
+                            Repeater {
+                                model: span.isCrowded ? 4 : 0
+                                Rectangle {
+                                    required property int index
+                                    y: Math.round((index + 0.5) * parent.height / 4 - height / 2)
+                                    width: parent.width
+                                    height: Theme.ring
+                                    visible: !marks.hasCount || index % 3 === 0
+                                    color: span.isDimmed ? Theme.dimmed(span.modelData.color) : span.modelData.color
+                                }
+                            }
+                            Label {
+                                id: count
+                                readonly property real middle: (span.modelData.start + span.modelData.end) / 2
+                                readonly property real half: (implicitWidth / 2 + Theme.tight) * root.pixel
+                                visible: marks.hasCount && !root.markedSpans.some(mark => mark.end > middle - half && mark.start < middle + half)
+                                anchors.centerIn: parent
+                                text: !span.isCrowded ? "" : span.modelData.count + (span.width > Theme.sized(70) ? " visits" : "")
+                                color: Theme.soft
+                                font.pixelSize: Theme.small
+                            }
+                            Split {
+                                visible: !!span.excluded || span.isPlain && !!span.block.isSplit
+                                color: span.excluded ? Theme.strongBorder : Theme.card
+                            }
+                            Label {
+                                visible: !root.isLanes && span.width >= 44 && span.isPlain && !span.isDimmed && implicitWidth <= width
+                                x: Theme.snug
+                                width: parent.width - 2 * Theme.snug
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: span.block.name ?? ""
+                                color: span.ink
+                                font.pixelSize: Theme.small
+                                font.weight: Theme.strong
+                            }
+                            Outline {
+                                visible: span.visualFocus
+                                radius: Math.min(Theme.innerRadius, width / 2)
+                            }
                         }
-                    }
-                    Outline {
-                        visible: span.visualFocus
                     }
                 }
                 Hint {

@@ -1,10 +1,13 @@
 #include <QDBusConnection>
 #include <QDBusInterface>
 #include <QElapsedTimer>
+#include <QFile>
 #include <QFontDatabase>
+#include <QFontMetricsF>
 #include <QGuiApplication>
 #include <QIcon>
-#include <QQmlApplicationEngine>
+#include <QQmlComponent>
+#include <QQmlEngine>
 #include <QQuickStyle>
 #include <QQuickWindow>
 #include <QStandardPaths>
@@ -12,6 +15,8 @@
 #include <QTimer>
 
 #include <algorithm>
+#include <memory>
+#include <thread>
 
 #include <QtQml/qqmlextensionplugin.h>
 
@@ -31,21 +36,23 @@ class Instance : public QObject {
     Q_CLASSINFO("D-Bus Interface", "dev.personale.App")
 
 public:
-    explicit Instance(QQmlApplicationEngine *engine) : m_engine(engine) {}
+    explicit Instance(QObject *window) : m_window(window) {}
 
 public slots:
-    void open(const QString &page) {
-        QObject *window = m_engine->rootObjects().value(0);
-        if (window)
-            QMetaObject::invokeMethod(window, "open", Q_ARG(QVariant, page));
-    }
+    void open(const QString &page) { QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, page)); }
 
 private:
-    QQmlApplicationEngine *m_engine;
+    QObject *m_window;
 };
 
-void logTimes(QQmlApplicationEngine &engine, const QElapsedTimer &clock) {
-    auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst());
+/** The engine reads the first page in its thread while the window around it is made. */
+QUrl pageUrl(const QString &page) {
+    const QString name = page.isEmpty() ? "today" : page.section(':', 0, 0);
+    const QString file = "/Personale/" + name.left(1).toUpper() + name.mid(1) + "Page.qml";
+    return QUrl("qrc:" + (QFile::exists(":" + file) ? file : "/Personale/TodayPage.qml"));
+}
+
+void logTimes(QQuickWindow *window, const QElapsedTimer &clock) {
     QObject::connect(window, &QQuickWindow::frameSwapped, window, [window, clock, frames = 0, hasData = false]() mutable {
         if (++frames == 1)
             qInfo("timing: frame %lld ms", clock.elapsed());
@@ -123,8 +130,7 @@ private:
     QList<double> m_times;
 };
 
-void saveScreenshot(QQmlApplicationEngine &engine, const QString &path) {
-    auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst());
+void saveScreenshot(QQuickWindow *window, const QString &path) {
     const QStringList size = qEnvironmentVariable("OMARCHY_LOOK_SIZE", "1280x860").split('x');
     window->resize(size.value(0).toInt(), size.value(1).toInt());
     const QStringList steps = qEnvironmentVariable("OMARCHY_LOOK_KEYS").split(' ', Qt::SkipEmptyParts);
@@ -175,7 +181,7 @@ int main(int argc, char *argv[]) {
     QIcon::setFallbackThemeName("hicolor");
     if (QIcon::themeName().isEmpty())
         QIcon::setThemeName("hicolor");
-    app.setWindowIcon(QIcon::fromTheme("personale", QIcon(":/Personale/share/personale.svg")));
+    app.setWindowIcon(QIcon(":/Personale/share/personale.svg"));
 
     const QString page = app.arguments().value(1);
     if (page == "-h" || page == "--help") {
@@ -193,22 +199,31 @@ int main(int argc, char *argv[]) {
     QFont font("Inter Variable");
     font.setPixelSize(12);
     app.setFont(font);
+    std::thread warmUp([font] {
+        QFontMetricsF(font).horizontalAdvance("Personale");
+        QIcon::hasThemeIcon("personale");
+    });
     QQuickStyle::setStyle("Basic");
     QQuickWindow::setTextRenderType(QQuickWindow::NativeTextRendering);
 
     Api::instance()->setBaseUrl(Settings().serverUrl());
-    QQmlApplicationEngine engine;
+    QQmlEngine engine;
+    QObject::connect(&engine, &QQmlEngine::quit, &app, &QCoreApplication::quit, Qt::QueuedConnection);
     engine.addImageProvider("icon", new Icons);
-    Instance instance(&engine);
-    bus.registerObject(busPath, &instance, QDBusConnection::ExportAllSlots);
-    if (!page.isEmpty())
-        engine.setInitialProperties({{"page", page}});
-    engine.load(QUrl("qrc:/Personale/Main.qml"));
-    if (engine.rootObjects().isEmpty())
+    QQmlComponent main(&engine, QUrl("qrc:/Personale/Main.qml"));
+    warmUp.join();
+    const QQmlComponent firstPage(&engine, pageUrl(page), QQmlComponent::Asynchronous);
+    const std::unique_ptr<QObject> root(main.createWithInitialProperties(page.isEmpty() ? QVariantMap() : QVariantMap{{"page", page}}));
+    auto *window = qobject_cast<QQuickWindow *>(root.get());
+    if (!window) {
+        qCritical("%s", qPrintable(main.errorString()));
         return 1;
+    }
+    Instance instance(window);
+    bus.registerObject(busPath, &instance, QDBusConnection::ExportAllSlots);
     if (!screenshot.isEmpty()) {
-        logTimes(engine, clock);
-        saveScreenshot(engine, screenshot);
+        logTimes(window, clock);
+        saveScreenshot(window, screenshot);
     }
     return app.exec();
 }

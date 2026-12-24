@@ -347,7 +347,7 @@ Page {
                     contentItem: RowLayout {
                         spacing: Theme.gap
                         AppIcon {
-                            icon: Desktop.app("", longest.modelData.label ?? "").icon
+                            icon: Desktop.app("", longest.modelData.label ?? "", Desktop.applications).icon
                             label: longest.modelData.label || longest.modelData.category
                             tint: Theme.category(longest.modelData.category)
                         }

@@ -94,16 +94,21 @@ private slots:
         QTRY_VERIFY(!evaluate("profile.visible").toBool());
     }
 
-    void theServerHearsTheSwitchAtStartAndAtEachChange() {
+    void theServerHearsTheSwitchOnlyWhenItsOwnIsAnother() {
         const QString on = "PUT {\"enabled\":true}", off = "PUT {\"enabled\":false}";
-        QTRY_VERIFY(!m_server.billingSwitch.isEmpty());
-        QCOMPARE(m_server.billingSwitch.first(), off);
-        m_server.billingSwitch.clear();
+        QTRY_VERIFY(m_server.reads.contains("/api/settings/billing"));
+        QTest::qWait(60);
+        QCOMPARE(m_server.billingSwitch, QStringList());
         const int history = evaluate("toast.history.length").toInt();
         evaluate("Settings.billing = true");
         QTRY_COMPARE(m_server.billingSwitch, QStringList(on));
         evaluate("Settings.billing = false");
         QTRY_COMPARE(m_server.billingSwitch, (QStringList{on, off}));
+        m_server.protectsBilled = true;
+        evaluate(QString("Settings.serverUrl = 'http://localhost:%1'").arg(m_server.serverPort()));
+        QTRY_COMPARE(m_server.billingSwitch, (QStringList{on, off, off}));
+        evaluate("Settings.serverUrl = ''");
+        QTRY_VERIFY(evaluate("Api.online && !view.isBlank").toBool());
         QVERIFY(evaluate("toast.history.length").toInt() <= history);
     }
 

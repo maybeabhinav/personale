@@ -37,6 +37,7 @@ public:
     QList<Request> writes;
     /** What the app said about the switch. It is not in the writes. */
     QStringList billingSwitch;
+    bool protectsBilled = false;
     QList<QJsonObject> pricings;
     QStringList reads;
     QString heldPath;
@@ -226,8 +227,11 @@ private:
     QByteArray answer(const Request &request) {
         const QString path = request.path.section('?', 0, 0);
         if (path == "/api/settings/billing") {
-            billingSwitch << request.method + ' ' + request.body;
-            return request.body;
+            if (request.method != "GET") {
+                billingSwitch << request.method + ' ' + request.body;
+                protectsBilled = request.body.contains("true");
+            }
+            return QJsonDocument(QJsonObject{{"enabled", protectsBilled}}).toJson();
         }
         if (request.method != "GET" && path != "/api/clients/rules/preview" && path != "/api/clients/statement" && path != "/api/clients/blocks/preview")
             writes << request;
@@ -289,6 +293,8 @@ private:
                 "reason":{"kind":"rule","keyword":"globex","ruleId":1},"since":"2026-01-05T09:00:00Z","lastEventAt":"2026-01-05T09:00:00Z"})").object();
             for (auto field = current.constBegin(); field != current.constEnd(); ++field)
                 window[field.key()] = field.value();
+            if (silentSeconds.isNull())
+                window["lastEventAt"] = QJsonValue();
             window["work"] = work.isEmpty() ? QJsonValue() : QJsonValue(work);
             return QJsonDocument(window).toJson();
         }
@@ -323,7 +329,7 @@ private:
         if (path == "/api/clients/days")
         {
             QJsonArray days = openDays;
-            days << QJsonObject{{"date", QDate::currentDate().toString(Qt::ISODate)}, {"client", "Globex"}, {"project", QJsonValue()}, {"seconds", 3600}};
+            days << QJsonObject{{"date", QDateTime::currentDateTime().addSecs(-4 * 3600).date().toString(Qt::ISODate)}, {"client", "Globex"}, {"project", QJsonValue()}, {"seconds", 3600}};
             return QJsonDocument(days).toJson();
         }
         if (path == "/api/clients/billed" && request.method == "POST")
@@ -350,7 +356,7 @@ private:
             return R"({"id":31,"from":"2026-01-05T09:00:00Z","to":"2026-01-05T09:10:00Z","reason":null,"seconds":1260})";
         if (path == "/api/clients/timesheet/day")
             return R"([{"client":"Globex","project":"Shop","seconds":3000,"note":)" + (dayNote.isEmpty() ? QByteArray("null") : '"' + dayNote.toUtf8() + '"') + R"(,"descriptions":["secret title"],"raw":true,"billed":false},
-                {"client":"Globex","project":null,"seconds":600,"note":null,"descriptions":["old"],"raw":false,"billed":)" + (billingSwitch.value(billingSwitch.size() - 1).contains("true") ? "true" : "false") + "}]";
+                {"client":"Globex","project":null,"seconds":600,"note":null,"descriptions":["old"],"raw":false,"billed":)" + (protectsBilled ? "true" : "false") + "}]";
         if (path == "/api/clients/log") {
             const auto entry = [](const char *from, const char *to, const char *app, const char *detail, int seconds) {
                 return QJsonObject{{"time", QString(from) + ":00"}, {"from", QString("2026-01-05T%1:00Z").arg(from)}, {"to", QString("2026-01-05T%1:00Z").arg(to)},

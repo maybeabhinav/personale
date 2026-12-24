@@ -75,18 +75,17 @@ Item {
 
     Timer {
         interval: 300
-        running: root.isWatched && Api.online
+        running: root.isWatched && Api.online && Session.hasStarted
         onTriggered: {
             const [from, oldest] = [Format.addDays(Settings.focusCheckedOn || Session.today, -1), Format.addDays(Session.today, -60)]
             root.showMissed(from < oldest ? oldest : from)
         }
     }
 
-    function ask(date, done, failed) {
-        Api.ask("GET", "/api/pomodoro" + Format.query({
-            date: date,
+    function ask(dates, done, failed) {
+        Api.ask("GET", "/api/pomodoro" + Format.query(Object.assign({
             dayStartHour: Settings.dayStartHour
-        }), undefined, (ok, sessions) => {
+        }, dates)), undefined, (ok, sessions) => {
             if (ok)
                 done(sessions)
             else
@@ -101,7 +100,9 @@ Item {
             if (!active)
                 finished()
         }
-        ask(Session.dayOf(session.startedAt), sessions => {
+        ask({
+            date: Session.dayOf(session.startedAt)
+        }, sessions => {
             if (origin !== visit)
                 return
             const ended = sessions.find(other => other.id === session.id)
@@ -128,12 +129,12 @@ Item {
 
     /** Sessions that ended while nobody saw the app, from this date until today. */
     function showMissed(date) {
-        ask(date, sessions => {
+        ask({
+            from: date,
+            date: Session.today
+        }, sessions => {
             sessions.filter(session => session.id > Settings.focusSeen).sort((a, b) => a.id - b.id).forEach(showResult)
-            if (date < Session.today)
-                showMissed(Format.addDays(date, 1))
-            else
-                Settings.focusCheckedOn = Session.today
+            Settings.focusCheckedOn = Session.today
         })
     }
 
@@ -142,7 +143,7 @@ Item {
             return
         Settings.focusSeen = session.id
         const seconds = session.given.reduce((sum, range) => sum + (Date.parse(range.to) - Date.parse(range.from)) / 1000, 0)
-        Session.toast(Format.duration(seconds) + " of the focus session counts for " + Session.label(session.client), done => Rules.clearBlocks(session.given, done))
+        Session.toast(Format.duration(seconds) + " of the focus session counts for " + Session.label(session.client), done => Api.send("POST", endPath(session.id, true), undefined, done))
     }
 
     function start(goal, minutes, client, done) {
@@ -160,12 +161,17 @@ Item {
         })
     }
 
+    /** After its end a discard takes back only the time that its client still has. */
+    function endPath(id, discard) {
+        return "/api/pomodoro/" + id + "/end?discard=" + discard
+    }
+
     function end(discard) {
         if (!running || ending)
             return
         ending = true
         const [session, id, origin] = [running, running.id, visit]
-        Api.send("POST", "/api/pomodoro/" + id + "/end?discard=" + discard, undefined, (ok, saved) => {
+        Api.send("POST", endPath(id, discard), undefined, (ok, saved) => {
             if (origin !== visit)
                 return
             ending = false
