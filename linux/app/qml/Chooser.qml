@@ -54,6 +54,7 @@ T.Popup {
     }
 
     function choose(settings) {
+        later.stop()
         options = settings.options
         placeholder = settings.placeholder
         createLabel = settings.createLabel ?? ""
@@ -78,7 +79,7 @@ T.Popup {
 
     Timer {
         id: later
-        interval: 180
+        interval: 80
         onTriggered: {
             const request = ++root.asked
             const text = field.text.trim()
@@ -109,7 +110,6 @@ T.Popup {
             onTextChanged: {
                 list.currentIndex = 0
                 root.asked++
-                root.results = []
                 if (root.search)
                     later.restart()
             }

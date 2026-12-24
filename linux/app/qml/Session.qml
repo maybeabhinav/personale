@@ -10,12 +10,7 @@ Item {
     property bool followToday: true
     property date clock: new Date()
     property var summaries: ({})
-    property var clientsView: ({
-            span: "month",
-            anchor: "",
-            client: "",
-            project: undefined
-        })
+    property Hint hint
     property string summarizing
     property string writingSession
     readonly property string internalClient: "Internal"

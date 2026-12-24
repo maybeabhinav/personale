@@ -6,11 +6,14 @@ T.ApplicationWindow {
     id: win
     property string page: "today"
     property bool leaving: false
+    property real refreshedAt: Date.now()
     readonly property var pages: ["today", "activity", "clients", "focus", "insights", "settings", "categories", "review"]
-    readonly property bool typing: activeFocusItem instanceof TextInput || activeFocusItem instanceof TextEdit || chooser.visible || assignDialog.visible || breakDialog.visible || timesheet.visible || profile.visible || shortcuts.visible || menu.visible
+    readonly property bool typing: activeFocusItem instanceof TextInput || activeFocusItem instanceof TextEdit || hasPopup
+    readonly property bool hasPopup: [chooser, assignDialog, breakDialog, timesheet, profile, shortcuts, menu].some(popup => popup.visible)
     readonly property T.Control control: activeFocusItem as T.Control
     readonly property var focused: control?.visualFocus ? control : null
-    readonly property var view: loader.item
+    readonly property Loader stage: stages.count ? stages.itemAt(pages.indexOf(page)) : null
+    readonly property var view: stage?.item ?? null
     readonly property var list: view?.list
     readonly property var item: list?.current ?? null
 
@@ -39,7 +42,7 @@ T.ApplicationWindow {
         Api.ask("GET", Session.day("/api/clients/log"), undefined, (ok, entries) => {
             const entry = ok ? entries.find(entry => entry.away && Math.abs(Date.parse(entry.from) - start) < 60000) : undefined
             if (entry)
-                breakDialog.show(entry)
+                breakDialog.get().show(entry)
         })
     }
 
@@ -94,7 +97,7 @@ T.ApplicationWindow {
 
     function openMenu() {
         const row = list.currentRow
-        menu.show(item, row ? row.mapToItem(contentItem, 40, row.height) : Qt.point((width - menu.width) / 2, height / 4), true)
+        menu.get().show(item, row ? row.mapToItem(contentItem, 40, row.height) : Qt.point((width - menu.get().width) / 2, height / 4), true)
     }
 
     function openClient(client) {
@@ -103,6 +106,7 @@ T.ApplicationWindow {
     }
 
     function refresh() {
+        refreshedAt = Date.now()
         Session.tick()
         Settings.reload()
         Desktop.refresh()
@@ -113,7 +117,7 @@ T.ApplicationWindow {
         if (!item)
             return
         const marked = list?.marks?.items.length ?? 0
-        chooser.choose({
+        chooser.get().choose({
             placeholder: marked ? "Assign " + marked + " rows to…" : "Assign “" + (Session.title(item) || Session.appName(item)) + "” to…",
             createLabel: "New client “%1”",
             options: [...Session.activeClients.map(name => ({
@@ -135,7 +139,7 @@ T.ApplicationWindow {
     function chooseCategory(item) {
         if (!item)
             return
-        chooser.choose({
+        chooser.get().choose({
             placeholder: "Category of all time in " + Session.appName(item),
             options: Session.categoryNames.map(name => ({
                         label: name,
@@ -183,7 +187,7 @@ T.ApplicationWindow {
                 glyph: "play",
                 value: () => Desktop.startTracker()
             }]
-        chooser.choose({
+        chooser.get().choose({
             placeholder: "Search clients, pages, dates and actions",
             dateLabel: "Go to %1",
             options: [...onRow, go("Today", "today", "Ctrl 1", "house"), go("Activity", "activity", "Ctrl 2", "activity"), go("Clients", "clients", "Ctrl 3", "briefcase"), go("Focus", "focus", "Ctrl 4", "timer"), go("Insights", "insights", "Ctrl 5", "sparkles"), go("Settings", "settings", "Ctrl ,", "settings"), go("Categories", "categories", "", "tag"), go("Keyboard shortcuts", "shortcuts", "?", "keyboard"),
@@ -203,7 +207,7 @@ T.ApplicationWindow {
                     label: "Add time",
                     detail: "N",
                     glyph: "plus",
-                    value: () => breakDialog.add()
+                    value: () => breakDialog.get().add()
                 },
                 go("Review day", "review", "R", "check"),
                 {
@@ -215,7 +219,7 @@ T.ApplicationWindow {
                 {
                     label: "Add client rule",
                     glyph: "plus",
-                    value: () => assignDialog.show({
+                    value: () => assignDialog.get().show({
                             app: "",
                             detail: ""
                         })
@@ -247,13 +251,13 @@ T.ApplicationWindow {
             open(wanted)
         Qt.callLater(() => win.focusPage())
     }
-    onActiveChanged: if (active)
+    onActiveChanged: if (active && Date.now() - refreshedAt > 1000)
         refresh()
     onActiveFocusItemChanged: {
         const isText = activeFocusItem instanceof TextInput || activeFocusItem instanceof TextEdit
         if (isText && view?.holds?.(activeFocusItem))
             view.reveal(activeFocusItem)
-        else if (activeFocusItem === contentItem || activeFocusItem === loader)
+        else if (activeFocusItem === contentItem || activeFocusItem === stage)
             Qt.callLater(focusPage)
     }
     onFocusedChanged: if (focused && view?.holds?.(focused))
@@ -293,16 +297,16 @@ T.ApplicationWindow {
                 return
             }
             Session.page = win.page
-            shortcuts.open()
+            shortcuts.get().open()
         }
         function onToast(message, undo) {
             toast.show(message, undo)
         }
         function onAssignRequested(item) {
-            assignDialog.show(item)
+            assignDialog.get().show(item)
         }
         function onBreakRequested(entry) {
-            breakDialog.show(entry)
+            breakDialog.get().show(entry)
         }
         function onClientRequested(item) {
             win.chooseClient(item)
@@ -311,7 +315,7 @@ T.ApplicationWindow {
             win.chooseCategory(item)
         }
         function onMenuRequested(item) {
-            menu.show(item, win.focused ? win.focused.mapToItem(win.contentItem, 40, 30) : pointer.point.position, !!win.focused)
+            menu.get().show(item, win.focused ? win.focused.mapToItem(win.contentItem, 40, 30) : pointer.point.position, !!win.focused)
         }
         function onEntryOpened(item) {
             Session.date = item.lastDate
@@ -319,7 +323,7 @@ T.ApplicationWindow {
             win.view.search(Session.title(item) || item.app)
         }
         function onPauseRequested() {
-            chooser.choose({
+            chooser.get().choose({
                 placeholder: "Pause tracking for how long?",
                 options: [["Until I resume it", 0], ["15 minutes", 15], ["1 hour", 60], ["3 hours", 180]].map(([label, minutes]) => ({
                             label: label,
@@ -335,7 +339,7 @@ T.ApplicationWindow {
             win.view.editServer()
         }
         function onPrivacyRequested(options, named) {
-            chooser.choose({
+            chooser.get().choose({
                 placeholder: "Which app or website is private?",
                 options: options,
                 createLabel: "Make “%1” private",
@@ -343,34 +347,35 @@ T.ApplicationWindow {
             })
         }
         function onChoiceRequested(placeholder, options) {
-            chooser.choose({
+            chooser.get().choose({
                 placeholder: placeholder,
                 options: options,
                 handler: action => action()
             })
         }
         function onRuleOpened(rule) {
-            assignDialog.edit(rule)
+            assignDialog.get().edit(rule)
         }
         function onProfileRequested(client) {
-            profile.show(client)
+            profile.get().show(client)
         }
         function onTimesheetRequested(client, project, from, to, period) {
-            timesheet.show(client, project, from, to, period)
+            timesheet.get().show(client, project, from, to, period)
         }
         function onRangeAdded(from, to) {
-            breakDialog.addAt(from, to)
+            breakDialog.get().addAt(from, to)
         }
         function onTimeRequested() {
-            breakDialog.add()
+            breakDialog.get().add()
         }
         function onActivityRequested(start) {
             Session.show("activity")
-            win.view.selected = start
+            win.view.openSession(start)
         }
         function onMomentRequested(date, time) {
             Session.date = date
             Session.show("activity")
+            win.view.showAll()
             win.view.goTo(time)
         }
     }
@@ -480,13 +485,13 @@ T.ApplicationWindow {
     }
     Shortcut {
         sequence: "Ctrl+Return"
-        enabled: Api.online && ![assignDialog, breakDialog, timesheet, profile, chooser, shortcuts, menu].some(popup => popup.visible)
+        enabled: Api.online && !hasPopup
         onActivated: win.page === "focus" && !FocusTimer.active ? win.view.start() : FocusTimer.toggle()
     }
     Shortcut {
         sequences: ["?", "Ctrl+?", "F1"]
         enabled: !win.typing
-        onActivated: shortcuts.open()
+        onActivated: shortcuts.get().open()
     }
     Shortcut {
         sequences: ["Left", "["]
@@ -506,7 +511,7 @@ T.ApplicationWindow {
     Shortcut {
         sequence: "N"
         enabled: !win.typing && Api.online
-        onActivated: breakDialog.add()
+        onActivated: breakDialog.get().add()
     }
     Shortcut {
         sequence: "R"
@@ -541,12 +546,12 @@ T.ApplicationWindow {
     Shortcut {
         sequence: "Return"
         enabled: !win.typing && !win.focused && !!win.list?.currentBreak
-        onActivated: breakDialog.show(win.list.currentBreak)
+        onActivated: breakDialog.get().show(win.list.currentBreak)
     }
     Shortcut {
         sequence: "Return"
         enabled: !win.typing && !win.focused && !!win.item
-        onActivated: win.view.suggested ? win.view.pick(win.view.suggested) : win.view.onlyToday ? win.chooseClient(win.item) : win.onRow(() => assignDialog.show(win.item))
+        onActivated: win.view.suggested ? win.view.pick(win.view.suggested) : win.view.onlyToday ? win.chooseClient(win.item) : win.onRow(() => assignDialog.get().show(win.item))
     }
     Shortcut {
         sequence: "C"
@@ -601,31 +606,49 @@ T.ApplicationWindow {
             anchors.leftMargin: sidebar.width
             spacing: 0
             Banner {
+                id: banner
                 Layout.fillWidth: true
+                isBlank: win.view?.isBlank ?? false
                 problem: win.view && !win.view.isBlank ? win.view.problem ?? "" : ""
             }
-            Loader {
-                id: loader
-                Keys.onTabPressed: event => {
-                    const control = win.activeFocusItem === win.view ? win.firstControl(win.view) : null
-                    event.accepted = !!control
-                    if (control)
-                        control.forceActiveFocus(Qt.TabFocusReason)
-                }
+            Item {
+                id: area
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                focus: true
-                visible: !unreachable.visible
-                opacity: Api.online || win.page === "settings" ? 1 : 0.55
-                source: win.page.charAt(0).toUpperCase() + win.page.slice(1) + "Page.qml"
-            }
-            EmptyState {
-                id: unreachable
-                visible: !!win.view?.isBlank && (!Api.online || !!win.view.problem)
-                title: Api.online ? "The server could not load this page" : "Your time cannot be shown yet"
-                detail: Api.online ? win.view?.problem ?? "" : "This page loads by itself when the server answers."
-                action: Api.online ? "Try again" : ""
-                onTriggered: Api.refresh()
+                Repeater {
+                    id: stages
+                    model: win.pages
+                    Loader {
+                        id: stage
+                        required property string modelData
+                        readonly property bool isCurrent: win.page === modelData
+                        visible: isCurrent
+                        active: false
+                        focus: isCurrent
+                        anchors.fill: isCurrent ? parent : undefined
+                        opacity: Api.online && !Api.snapshotTime || modelData === "settings" ? 1 : 0.55
+                        source: modelData.charAt(0).toUpperCase() + modelData.slice(1) + "Page.qml"
+                        onLoaded: item.visible = Qt.binding(() => !unreachable.visible)
+                        onIsCurrentChanged: if (isCurrent)
+                            active = true
+                        Component.onCompleted: active = isCurrent
+                        Keys.onTabPressed: event => {
+                            const control = win.activeFocusItem === win.view ? win.firstControl(win.view) : null
+                            event.accepted = !!control
+                            if (control)
+                                control.forceActiveFocus(Qt.TabFocusReason)
+                        }
+                    }
+                }
+                EmptyState {
+                    id: unreachable
+                    anchors.fill: parent
+                    visible: !!win.view?.isBlank && (!Api.online || !!win.view.problem)
+                    title: Api.online ? "The server could not load this page" : "Your time cannot be shown yet"
+                    detail: Api.online ? win.view?.problem ?? "" : "This page loads by itself when the server answers."
+                    action: Api.online ? "Try again" : ""
+                    onTriggered: Api.refresh()
+                }
             }
             StatusBar {
                 Layout.fillWidth: true
@@ -641,26 +664,42 @@ T.ApplicationWindow {
         }
     }
 
-    Chooser {
+    Lazy {
         id: chooser
+        host: win.contentItem
+        Chooser {}
     }
-    AssignDialog {
+    Lazy {
         id: assignDialog
+        host: win.contentItem
+        AssignDialog {}
     }
-    BreakDialog {
+    Lazy {
         id: breakDialog
+        host: win.contentItem
+        BreakDialog {}
     }
-    TimesheetDialog {
+    Lazy {
         id: timesheet
+        host: win.contentItem
+        TimesheetDialog {}
     }
-    ProfileDialog {
+    Lazy {
         id: profile
+        host: win.contentItem
+        ProfileDialog {}
     }
-    ShortcutsDialog {
+    Lazy {
         id: shortcuts
+        host: win.contentItem
+        ShortcutsDialog {}
     }
-    ItemMenu {
+    Lazy {
         id: menu
-        parent: win.contentItem
+        host: win.contentItem
+        ItemMenu {}
+    }
+    Tip {
+        id: tip
     }
 }

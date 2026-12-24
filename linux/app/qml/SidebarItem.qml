@@ -49,8 +49,7 @@ T.AbstractButton {
     }
     Hint {
         visible: item.compact && item.hovered
-        x: item.width + 8
-        y: (item.height - height) / 2
+        beside: true
         text: item.label + "   " + item.keys
     }
 }

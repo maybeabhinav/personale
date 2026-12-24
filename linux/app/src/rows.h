@@ -25,6 +25,9 @@ signals:
 
 private:
     QString keyOf(const QVariant &item) const;
+    void removeMissing(const QStringList &keys);
+    void insert(int row, const QVariantList &items, const QStringList &keys);
+    void move(int from, int to);
 
     QStringList m_keys;
     QVariantList m_items;

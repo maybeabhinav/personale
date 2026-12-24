@@ -6,6 +6,10 @@ Page {
     maximumWidth: 720
     readonly property var skipped: Settings.answered[Session.date] ?? []
     property var passed: []
+    onVisibleChanged: if (!visible) {
+        passed = []
+        onlyToday = false
+    }
     readonly property int shortestBreak: 600
     readonly property int shortestItem: 120
     readonly property bool isBlank: !reportQuery.ready || !logQuery.ready

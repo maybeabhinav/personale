@@ -3,25 +3,13 @@ import QtQuick.Layouts
 
 Page {
     id: root
-    property string span: Session.clientsView.span
-    property string anchor: Session.clientsView.anchor || Session.today
-    Component.onCompleted: {
-        work.project = Session.clientsView.project
-        work.client = Session.clientsView.client
-    }
-    Component.onDestruction: Session.clientsView = {
-        span: span,
-        anchor: isNow ? "" : anchor,
-        client: work.client,
-        project: work.project,
-        from: customFrom,
-        to: customTo
-    }
-    property string customFrom: Session.clientsView.from || Format.addDays(Session.today, -13)
-    property string customTo: Session.clientsView.to || Session.today
+    property string span: "month"
+    property string anchor
+    property string customFrom: Format.addDays(Session.today, -13)
+    property string customTo: Session.today
     readonly property bool wide: width > 860
     readonly property bool roomy: width > 1400
-    readonly property string from: span === "custom" ? customFrom : start(anchor)
+    readonly property string from: span === "custom" ? customFrom : start(anchor || Session.today)
     readonly property string to: {
         if (span === "custom")
             return customTo
@@ -90,7 +78,7 @@ Page {
             return
         }
         const next = direction === 0 ? Session.today : shift(from, direction)
-        anchor = next > Session.today ? Session.today : next
+        anchor = next > Session.today || start(next) === start(Session.today) ? "" : next
     }
 
     function showWork() {

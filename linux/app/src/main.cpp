@@ -13,7 +13,9 @@
 
 #include <QtQml/qqmlextensionplugin.h>
 
+#include "api.h"
 #include "icons.h"
+#include "settings.h"
 
 Q_IMPORT_QML_PLUGIN(PersonalePlugin)
 
@@ -118,6 +120,7 @@ int main(int argc, char *argv[]) {
     app.setFont(font);
     QQuickStyle::setStyle("Basic");
 
+    Api::instance()->setBaseUrl(Settings().serverUrl());
     QQmlApplicationEngine engine;
     engine.addImageProvider("icon", new Icons);
     Instance instance(&engine);

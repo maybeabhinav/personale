@@ -12,16 +12,20 @@ Item {
     readonly property var session: sessions.find(session => session.startTime === selected)
     readonly property var reviews: reviewsQuery.data ?? []
     readonly property var review: session ? reviewOf(session) : undefined
+    readonly property bool filtering: filter.text !== ""
+    readonly property var entries: joined(logQuery.data ?? [])
+    readonly property var searchable: filtering ? entries.map(entry => ({
+                entry: entry,
+                text: [entry.away ? "Away" : Session.appName(entry), entry.app, entry.detail, Session.label(entry.client)].join(" ").toLowerCase()
+            })) : null
     readonly property var log: {
+        if (!searchable && !session && !onlyOpen)
+            return grouped(entries).reverse()
         const words = filter.text.trim().toLowerCase().split(/\s+/)
         const start = session ? Date.parse(session.startedAt) : -Infinity
         const end = session ? Date.parse(session.endedAt) : Infinity
-        const found = grouped(joined(logQuery.data ?? [])).filter(entry => {
-            if (onlyOpen && (entry.away || entry.client || entry.group))
-                return false
-            const text = [entry.away ? "Away" : Session.appName(entry), entry.app, entry.detail, Session.label(entry.client)].join(" ").toLowerCase()
-            return Date.parse(entry.to) > start && Date.parse(entry.from) < end && words.every(word => text.includes(word))
-        })
+        const named = searchable ? searchable.filter(row => words.every(word => row.text.includes(word))).map(row => row.entry) : entries
+        const found = named.filter(entry => !(onlyOpen && (entry.away || entry.client)) && (!session || Date.parse(entry.to) > start && Date.parse(entry.from) < end))
         const shown = session ? found.map(entry => clamped(entry, start, end)) : found
         return shown.reverse()
     }
@@ -71,8 +75,8 @@ Item {
     property var opened: ({})
 
     function grouped(entries) {
-        if (!Settings.groupShort || filter.text || session || onlyOpen)
-            return entries
+        if (!Settings.groupShort)
+            return [...entries]
         const rows = []
         let run = []
         const flush = () => {
@@ -155,10 +159,24 @@ Item {
     }
 
     function scroll(pages) {
-        logList.contentY = Math.max(0, Math.min(logList.contentHeight - logList.height, logList.contentY + pages * logList.height * 0.8))
+        logList.contentY += pages * logList.height * 0.8
+        logList.returnToBounds()
     }
 
     property string wantedTime
+
+    function showAll() {
+        mode = "day"
+        pane = "log"
+        selected = ""
+        onlyOpen = false
+        filter.text = ""
+    }
+
+    function openSession(start) {
+        showAll()
+        selected = start
+    }
 
     function goTo(time) {
         wantedTime = time
@@ -182,6 +200,7 @@ Item {
         logList.select(0)
     }
     function search(text) {
+        showAll()
         filter.text = text
     }
     function focusFilter() {
@@ -356,10 +375,15 @@ Item {
                         select(currentIndex + count)
                     }
                     function reload() {
-                        const top = contentY
-                        model = root.log
+                        const isAtTop = atYBeginning
+                        rows.items = root.log
                         currentIndex = chosen ? root.log.findIndex(entry => keyOf(entry) === chosen) : -1
-                        contentY = Math.max(0, Math.min(top, contentHeight - height))
+                        if (isAtTop)
+                            positionViewAtBeginning()
+                    }
+                    model: Rows {
+                        id: rows
+                        keys: ["from", "app", "detail", "group"]
                     }
                     Component.onCompleted: reload()
                     Connections {
@@ -436,7 +460,7 @@ Item {
                                 id: appLabel
                                 visible: root.width > 480 || entry.isAway
                                 Layout.preferredWidth: Math.max(100, Math.min(230, logList.width * 0.26))
-                                text: entry.isAway ? "Away" : entry.isGroup ? entry.modelData.count + " short visits" : Session.appName(entry.item)
+                                text: entry.modelData.away ? "Away" : entry.modelData.group ? entry.modelData.count + " short visits" : Session.appName(entry.modelData)
                                 color: entry.isAway ? Theme.muted : Theme.text
                                 Hint {
                                     visible: hover.hovered && appLabel.truncated
@@ -450,7 +474,7 @@ Item {
                                 Label {
                                     id: titleLabel
                                     Layout.fillWidth: true
-                                    text: entry.isAway ? "" : entry.isGroup ? (root.width > 480 ? entry.modelData.names : entry.modelData.count + " short visits") : Session.title(entry.item)
+                                    text: entry.modelData.away ? "" : entry.modelData.group ? (root.width > 480 ? entry.modelData.names : entry.modelData.count + " short visits") : Session.title(entry.modelData)
                                     color: Theme.soft
                                     Hint {
                                         visible: hover.hovered && titleLabel.truncated
@@ -461,7 +485,7 @@ Item {
                                 Label {
                                     Layout.fillWidth: true
                                     visible: root.width <= 480 && !entry.isAway
-                                    text: entry.isAway ? "" : entry.isGroup ? entry.modelData.names : [Session.appName(entry.item), Session.label(entry.modelData.client)].filter(part => part).join("  ·  ")
+                                    text: entry.modelData.away ? "" : entry.modelData.group ? entry.modelData.names : [Session.appName(entry.modelData), Session.label(entry.modelData.client)].filter(part => part).join("  ·  ")
                                     color: Theme.muted
                                     font.pixelSize: Theme.small
                                 }

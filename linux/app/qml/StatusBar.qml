@@ -19,6 +19,7 @@ Rectangle {
 
     Query {
         id: currentQuery
+        snapshot: false
         path: "/api/clients/current"
     }
 

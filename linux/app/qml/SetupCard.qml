@@ -43,7 +43,7 @@ Card {
         }
     ]
 
-    readonly property bool isDone: !Session.hasNoRules && steps.slice(0, 3).every(step => step.done)
+    readonly property bool isDone: !Session.hasNoRules && (!browsers.ready || steps.slice(0, 3).every(step => step.done))
 
     title: "Get started"
     actions: AppButton {
@@ -59,6 +59,7 @@ Card {
 
     Query {
         id: browsers
+        snapshot: false
         path: "/api/events/browsers"
     }
 

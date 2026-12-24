@@ -7,9 +7,12 @@
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QQmlEngine>
+#include <QQuickItem>
 
 namespace {
 
+constexpr int patienceMs = 1000;
+constexpr int saveDelayMs = 2000;
 constexpr int maxCacheEntries = 200;
 constexpr int longestRetryMs = 10000;
 constexpr int readTimeoutMs = 15000;
@@ -24,11 +27,27 @@ bool isUnreachable(QNetworkReply *reply) {
     return !reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).isValid();
 }
 
+QQuickItem *pageOf(QObject *object) {
+    while (object && !qobject_cast<QQuickItem *>(object))
+        object = object->parent();
+    auto *item = static_cast<QQuickItem *>(object);
+    while (item && item->parentItem() && !item->inherits("QQuickLoader"))
+        item = item->parentItem();
+    return item;
+}
+
 } // namespace
 
 Api::Api(QObject *parent) : QObject(parent) {
     m_retry.setSingleShot(true);
     connect(&m_retry, &QTimer::timeout, this, &Api::probe);
+    m_patience.setSingleShot(true);
+    m_patience.setInterval(patienceMs);
+    connect(&m_patience, &QTimer::timeout, this, &Api::snapshotTimeChanged);
+    m_save.setSingleShot(true);
+    m_save.setInterval(saveDelayMs);
+    connect(&m_save, &QTimer::timeout, this, &Api::save);
+    connect(QCoreApplication::instance(), &QCoreApplication::aboutToQuit, this, &Api::save);
 }
 
 Api *Api::instance() {
@@ -50,14 +69,33 @@ void Api::setBaseUrl(const QString &url) {
     if (clean == m_baseUrl)
         return;
     m_baseUrl = clean;
+    dropReads();
+    m_save.stop();
+    m_unsaved = false;
     m_cache.clear();
-    m_refetch.clear();
-    const auto reads = m_network.findChildren<QNetworkReply *>();
-    for (QNetworkReply *reply : reads)
-        if (reply->operation() == QNetworkAccessManager::GetOperation)
-            reply->abort();
+    const Snapshot::Answers saved = m_snapshot.load(clean);
+    for (auto answer = saved.cbegin(); answer != saved.cend(); ++answer)
+        m_cache.insert(answer.key(), {answer->raw, {}, answer->at, false, true});
     emit baseUrlChanged();
-    refresh();
+    const auto queries = m_queries;
+    for (Query *query : queries)
+        if (m_queries.contains(query))
+            query->sync();
+}
+
+double Api::snapshotTime() const {
+    if (m_online && m_patience.isActive())
+        return 0;
+    double live = 0, other = 0;
+    for (const Query *query : m_queries) {
+        const auto entry = m_cache.constFind(query->path());
+        if (!query->isShown() || entry == m_cache.constEnd() || !entry->fromSnapshot || !entry->at.isValid())
+            continue;
+        double &oldest = query->live ? live : other;
+        const double at = entry->at.toMSecsSinceEpoch();
+        oldest = oldest ? std::min(oldest, at) : at;
+    }
+    return live ? live : other;
 }
 
 QNetworkRequest Api::request(const QString &path) const {
@@ -66,41 +104,75 @@ QNetworkRequest Api::request(const QString &path) const {
     return request;
 }
 
-const Api::Entry *Api::cached(const QString &path) const {
-    const auto it = m_cache.constFind(path);
-    return it == m_cache.constEnd() ? nullptr : &*it;
+const Api::Entry *Api::cached(const QString &path) {
+    const auto it = m_cache.find(path);
+    if (it == m_cache.end())
+        return nullptr;
+    if (!it->data.isValid())
+        it->data = QJsonDocument::fromJson(it->raw).toVariant();
+    return &*it;
 }
 
 void Api::fetch(const QString &path) {
     if (m_baseUrl.isEmpty() || path.isEmpty())
         return;
-    if (m_inFlight.contains(path)) {
-        m_refetch.insert(path);
+    if (const auto entry = m_cache.find(path); entry != m_cache.end()) {
+        entry->fresh = false;
+        if (entry->fromSnapshot && !m_reads.contains(path))
+            m_patience.start();
+    }
+    emit snapshotTimeChanged();
+    if (m_reads.contains(path))
+        return;
+    QNetworkReply *reply = m_network.get(request(path));
+    m_reads.insert(path, reply);
+    connect(reply, &QNetworkReply::finished, this, [this, reply, path] {
+        reply->deleteLater();
+        if (m_reads.value(path) != reply)
+            return;
+        m_reads.remove(path);
+        receive(path, reply);
+    });
+}
+
+void Api::receive(const QString &path, QNetworkReply *reply) {
+    const QByteArray body = reply->readAll();
+    setOnline(!isUnreachable(reply));
+    if (reply->error() != QNetworkReply::NoError) {
+        deliver(path, errorText(reply, body));
         return;
     }
-    m_inFlight.insert(path);
-    QNetworkReply *reply = m_network.get(request(path));
-    connect(reply, &QNetworkReply::finished, this, [this, reply, path, base = m_baseUrl] {
-        reply->deleteLater();
-        m_inFlight.remove(path);
-        const bool again = m_refetch.remove(path);
-        if (again)
-            fetch(path);
-        if (again || base != m_baseUrl)
-            return;
-        const QByteArray body = reply->readAll();
-        setOnline(!isUnreachable(reply));
-        if (reply->error() != QNetworkReply::NoError) {
-            deliver(path, errorText(reply, body));
-            return;
-        }
-        Entry &entry = m_cache[path];
-        if (entry.raw != body)
-            entry = {body, QJsonDocument::fromJson(body).toVariant()};
-        deliver(path, {});
-        if (m_cache.size() > maxCacheEntries)
-            forgetUnused();
-    });
+    Entry &entry = m_cache[path];
+    const bool changed = entry.raw != body;
+    if (changed || !entry.at.isValid())
+        m_save.start();
+    m_unsaved = true;
+    entry = {body, changed ? QVariant() : entry.data, QDateTime::currentDateTime(), true, false};
+    emit snapshotTimeChanged();
+    deliver(path, {});
+    if (m_cache.size() > maxCacheEntries)
+        forgetUnused();
+}
+
+void Api::dropReads() {
+    const auto reads = std::exchange(m_reads, {});
+    for (QNetworkReply *reply : reads)
+        reply->abort();
+}
+
+void Api::save() {
+    if (!m_unsaved)
+        return;
+    Snapshot::Answers answers;
+    for (const Query *query : std::as_const(m_queries)) {
+        const auto entry = m_cache.constFind(query->path());
+        if (query->snapshot && entry != m_cache.constEnd() && entry->at.isValid())
+            answers.insert(entry.key(), {entry->raw, entry->at});
+    }
+    if (answers.isEmpty())
+        return;
+    m_unsaved = false;
+    m_snapshot.save(m_baseUrl, answers);
 }
 
 void Api::forgetUnused() {
@@ -113,25 +185,27 @@ void Api::forgetUnused() {
 void Api::deliver(const QString &path, const QString &error) {
     const auto queries = m_queries;
     for (Query *query : queries)
-        if (m_queries.contains(query) && query->path() == path)
+        if (m_queries.contains(query) && query->path() == path && query->isShown())
             query->update(error);
 }
 
-void Api::refresh() {
-    QSet<QString> paths;
-    for (Query *query : std::as_const(m_queries))
-        paths.insert(query->path());
-    for (const QString &path : std::as_const(paths))
-        fetch(path);
-}
+void Api::refresh() { refetch(false); }
 
 void Api::refreshLive() {
-    if (!m_online)
-        return;
+    if (m_online)
+        refetch(true);
+}
+
+void Api::refetch(bool onlyLive) {
     QSet<QString> paths;
-    for (Query *query : std::as_const(m_queries))
-        if (query->live)
+    for (const Query *query : std::as_const(m_queries)) {
+        if (onlyLive && !query->live)
+            continue;
+        if (const auto entry = m_cache.find(query->path()); entry != m_cache.end())
+            entry->fresh = false;
+        if (query->isShown())
             paths.insert(query->path());
+    }
     for (const QString &path : std::as_const(paths))
         fetch(path);
 }
@@ -156,6 +230,7 @@ void Api::setOnline(bool online) {
         return;
     m_online = online;
     emit onlineChanged();
+    emit snapshotTimeChanged();
     if (online)
         refresh();
 }
@@ -169,7 +244,13 @@ void Api::ask(const QString &method, const QString &path, const QVariant &body, 
 }
 
 void Api::changed() {
-    m_cache.clear();
+    dropReads();
+    for (Entry &entry : m_cache) {
+        entry.fresh = false;
+        entry.at = {};
+    }
+    m_unsaved = false;
+    m_snapshot.remove();
     refresh();
 }
 
@@ -217,34 +298,62 @@ Query::~Query() {
         m_api->unsubscribe(this);
 }
 
+void Query::componentComplete() {
+    m_host = pageOf(parent());
+    if (m_host)
+        connect(m_host, &QQuickItem::visibleChanged, this, &Query::sync);
+    m_complete = true;
+    sync();
+}
+
+bool Query::isShown() const { return m_complete && (!m_host || m_host->isVisible()); }
+
 void Query::setPath(const QString &path) {
     if (path == m_path)
         return;
     m_path = path;
     emit pathChanged();
-    m_raw.clear();
-    if (m_api->cached(path)) {
-        update({});
-    } else if (m_data.isValid()) {
+    sync();
+}
+
+void Query::sync() {
+    if (!isShown())
+        return;
+    const bool moved = m_path != m_syncedPath;
+    m_syncedPath = m_path;
+    const Api::Entry *entry = m_api->cached(m_path);
+    const bool isFresh = entry && entry->fresh;
+    if (moved)
+        m_raw.clear();
+    if (entry && (isFresh || snapshot)) {
+        show(*entry);
+    } else if (moved && m_data.isValid()) {
         m_data = {};
         emit dataChanged();
     }
-    if (!m_error.isEmpty()) {
-        m_error.clear();
-        emit errorChanged();
-    }
-    m_api->fetch(path);
+    if (moved)
+        setError({});
+    if (moved || !isFresh)
+        m_api->fetch(m_path);
 }
 
 void Query::update(const QString &error) {
-    const Api::Entry *entry = m_api->cached(m_path);
-    if (entry && error.isEmpty() && (entry->raw != m_raw || !m_data.isValid())) {
-        m_raw = entry->raw;
-        m_data = entry->data;
-        emit dataChanged();
-    }
-    if (error != m_error) {
-        m_error = error;
-        emit errorChanged();
-    }
+    if (const Api::Entry *entry = m_api->cached(m_path); entry && error.isEmpty())
+        show(*entry);
+    setError(error);
+}
+
+void Query::show(const Api::Entry &entry) {
+    if (entry.raw == m_raw && m_data.isValid())
+        return;
+    m_raw = entry.raw;
+    m_data = entry.data;
+    emit dataChanged();
+}
+
+void Query::setError(const QString &error) {
+    if (error == m_error)
+        return;
+    m_error = error;
+    emit errorChanged();
 }

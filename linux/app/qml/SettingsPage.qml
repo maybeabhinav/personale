@@ -33,11 +33,13 @@ Page {
 
     Query {
         id: backup
+        snapshot: false
         live: false
         path: "/api/backup"
     }
     Query {
         id: browsers
+        snapshot: false
         live: false
         path: "/api/events/browsers"
     }

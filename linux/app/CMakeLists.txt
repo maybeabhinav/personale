@@ -32,6 +32,7 @@ qt_add_qml_module(personale_core
     src/icons.h src/icons.cpp
     src/rows.h src/rows.cpp
     src/settings.h src/settings.cpp
+    src/snapshot.h src/snapshot.cpp
 )
 set_target_properties(personale_core PROPERTIES UNITY_BUILD ON UNITY_BUILD_BATCH_SIZE 12)
 target_include_directories(personale_core PUBLIC src)

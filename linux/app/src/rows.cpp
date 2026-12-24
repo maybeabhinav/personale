@@ -1,5 +1,7 @@
 #include "rows.h"
 
+#include <QHash>
+
 QVariant Rows::data(const QModelIndex &index, int role) const {
     return index.isValid() && role == Qt::UserRole ? m_items.value(index.row()) : QVariant();
 }
@@ -18,34 +20,67 @@ void Rows::setItems(const QVariantList &items) {
         for (int row = 0; row < m_items.size(); ++row)
             m_itemKeys[row] = keyOf(m_items[row]);
     }
+    QStringList keys;
+    keys.reserve(items.size());
+    for (const QVariant &item : items)
+        keys << keyOf(item);
+    removeMissing(keys);
+
+    QHash<QString, int> left;
+    for (const QString &key : std::as_const(m_itemKeys))
+        ++left[key];
     for (int row = 0; row < items.size(); ++row) {
-        const QString key = keyOf(items[row]);
-        int found = row;
-        while (found < m_itemKeys.size() && m_itemKeys[found] != key)
-            ++found;
-        if (found == m_items.size()) {
-            beginInsertRows({}, row, row);
-            m_items.insert(row, items[row]);
-            m_itemKeys.insert(row, key);
-            endInsertRows();
+        if (left.value(keys[row]) == 0) {
+            int end = row + 1;
+            while (end < items.size() && left.value(keys[end]) == 0)
+                ++end;
+            insert(row, items.mid(row, end - row), keys.mid(row, end - row));
+            row = end - 1;
             continue;
         }
-        if (found != row) {
-            beginMoveRows({}, found, found, {}, row);
-            m_items.move(found, row);
-            m_itemKeys.move(found, row);
-            endMoveRows();
-        }
+        --left[keys[row]];
+        if (m_itemKeys[row] != keys[row])
+            move(int(m_itemKeys.indexOf(keys[row], row)), row);
         if (m_items[row] != items[row]) {
             m_items[row] = items[row];
             emit dataChanged(index(row), index(row));
         }
     }
-    if (m_items.size() > items.size()) {
-        beginRemoveRows({}, int(items.size()), int(m_items.size()) - 1);
-        m_items.resize(items.size());
-        m_itemKeys.resize(items.size());
-        endRemoveRows();
-    }
     emit itemsChanged();
+}
+
+void Rows::removeMissing(const QStringList &keys) {
+    QHash<QString, int> wanted;
+    for (const QString &key : keys)
+        ++wanted[key];
+    QList<bool> stays;
+    stays.reserve(m_itemKeys.size());
+    for (const QString &key : std::as_const(m_itemKeys))
+        stays << (wanted[key]-- > 0);
+    for (int last = int(stays.size()) - 1; last >= 0; --last) {
+        if (stays[last])
+            continue;
+        int first = last;
+        while (first > 0 && !stays[first - 1])
+            --first;
+        beginRemoveRows({}, first, last);
+        m_items.remove(first, last - first + 1);
+        m_itemKeys.remove(first, last - first + 1);
+        endRemoveRows();
+        last = first;
+    }
+}
+
+void Rows::insert(int row, const QVariantList &items, const QStringList &keys) {
+    beginInsertRows({}, row, row + int(items.size()) - 1);
+    m_items = m_items.mid(0, row) + items + m_items.mid(row);
+    m_itemKeys = m_itemKeys.mid(0, row) + keys + m_itemKeys.mid(row);
+    endInsertRows();
+}
+
+void Rows::move(int from, int to) {
+    beginMoveRows({}, from, from, {}, to);
+    m_items.move(from, to);
+    m_itemKeys.move(from, to);
+    endMoveRows();
 }

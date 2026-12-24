@@ -21,6 +21,7 @@ Item {
 
     Query {
         id: query
+        snapshot: false
         path: "/api/pomodoro" + Format.query({
             date: Session.today,
             dayStartHour: Settings.dayStartHour

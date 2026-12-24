@@ -81,7 +81,10 @@ Item {
     }
     Repeater {
         id: bars
-        model: root.spans
+        model: Rows {
+            keys: ["start"]
+            items: root.spans
+        }
         T.AbstractButton {
             id: span
             required property var modelData

@@ -128,6 +128,7 @@ Dialog {
 
     Query {
         id: invoicesQuery
+        snapshot: false
         live: false
         path: root.visible ? "/api/invoices" : ""
     }
@@ -139,6 +140,7 @@ Dialog {
 
     Query {
         id: sheet
+        snapshot: false
         onDataChanged: root.edited = {}
         live: false
         path: root.visible ? Session.range("/api/clients/timesheet", root.from, root.to, Object.assign({

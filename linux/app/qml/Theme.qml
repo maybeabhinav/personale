@@ -28,6 +28,11 @@ QtObject {
     readonly property int title: 20
     readonly property int display: 34
     readonly property string family: "Inter Variable"
+    readonly property string figureStarts: "0123456789<+−€$£¥₹"
+    readonly property var figures: ({
+            "tnum": 1
+        })
+    readonly property var words: ({})
 
     readonly property int gap: 12
     readonly property int pad: 16

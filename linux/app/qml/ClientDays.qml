@@ -26,7 +26,9 @@ Card {
             bar.parts[day.client] = (bar.parts[day.client] ?? 0) + day.seconds
             bar.total += day.seconds
         }
-        return Object.values(map)
+        return Object.values(map).map(bar => Object.assign(bar, {
+                parts: Object.entries(bar.parts).sort((a, b) => a[0] < b[0] ? -1 : 1)
+            }))
     }
     readonly property real most: Math.max(3600, ...bars.map(bar => bar.total)) / 3600
     readonly property int hourStep: most > 80 ? 40 : most > 40 ? 20 : most > 8 ? 4 : most > 4 ? 2 : 1
@@ -53,7 +55,7 @@ Card {
         entries: {
             const sums = {}
             for (const bar of root.bars)
-                for (const [name, seconds] of Object.entries(bar.parts))
+                for (const [name, seconds] of bar.parts)
                     sums[name] = (sums[name] ?? 0) + seconds
             return Object.entries(sums).sort((a, b) => b[1] - a[1]).map(([name, seconds]) => ({
                         name: name,
@@ -90,12 +92,15 @@ Card {
         }
         Repeater {
             id: columns
-            model: root.bars
+            model: Rows {
+                keys: ["date"]
+                items: root.bars
+            }
             T.AbstractButton {
                 id: bar
                 required property var modelData
                 required property int index
-                readonly property string summary: (root.byMonth ? Qt.formatDate(Format.parse(modelData.date), "MMMM") : Format.longDate(modelData.date)) + "   " + (Object.entries(modelData.parts).map(part => part[0] + " " + Format.duration(part[1])).join(", ") || "no client time")
+                readonly property string summary: (root.byMonth ? Qt.formatDate(Format.parse(modelData.date), "MMMM") : Format.longDate(modelData.date)) + "   " + (modelData.parts.map(part => part[0] + " " + Format.duration(part[1])).join(", ") || "no client time")
                 x: area.gutter + index * width
                 width: (area.width - area.gutter) / root.bars.length
                 height: area.height
@@ -120,7 +125,7 @@ Card {
                     anchors.horizontalCenter: parent.horizontalCenter
                     spacing: 1
                     Repeater {
-                        model: Object.entries(bar.modelData.parts)
+                        model: bar.modelData.parts
                         Rectangle {
                             required property var modelData
                             width: Math.max(2, Math.min(28, bar.width - 3))

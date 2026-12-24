@@ -162,7 +162,10 @@ Page {
             }
             Repeater {
                 id: bars
-                model: trend.points
+                model: Rows {
+                    keys: ["date"]
+                    items: trend.points
+                }
                 T.AbstractButton {
                     id: point
                     required property var modelData
@@ -277,14 +280,17 @@ Page {
                             font.pixelSize: Theme.small
                         }
                         Repeater {
-                            model: heat.cells.filter(cell => cell.weekday === line.index + 1)
+                            model: Rows {
+                                keys: ["hour"]
+                                items: heat.cells.filter(cell => cell.weekday === line.index + 1)
+                            }
                             T.AbstractButton {
                                 id: cell
                                 required property var modelData
                                 required property int index
                                 readonly property bool isEmpty: modelData.totalSeconds === 0
                                 readonly property string summary: root.weekdays[line.index] + " " + String(modelData.hour).padStart(2, "0") + ":00   " + Format.duration(modelData.productiveSeconds) + " focus" + (isEmpty ? "" : "\nOpens the last " + root.weekdays[line.index])
-                                readonly property bool isWanted: line.index * 24 + index === heat.wanted
+                                readonly property bool isWanted: index >= 0 && line.index * 24 + index === heat.wanted
                                 onIsWantedChanged: if (isWanted)
                                     forceActiveFocus(Qt.TabFocusReason)
                                 focusPolicy: line.index * 24 + index === heat.current ? Qt.TabFocus : Qt.NoFocus

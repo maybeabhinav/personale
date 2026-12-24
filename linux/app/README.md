@@ -76,6 +76,12 @@ The colors, spacing and icons follow `design-system/`. These points differ from 
 - **A stopped tracker or server shows a banner.** An error never looks like an empty day.
 - **No header arrows, avatar or sound controls.** They have no function in the macOS app.
 
-`Query` in `src/api.h` is the only way QML reads data. It returns the cached answer at once and then refreshes. Each successful write clears the cache and refreshes what is visible.
+`Query` in `src/api.h` is the only way QML reads data. It shows the cached answer at once and then refreshes.
+
+- **An answer from before a write never replaces the state after it.** When a write finishes, every read that is on its way is dropped and asked again. Cached answers are marked as old, not deleted. A plain refresh joins a read that is on its way.
+- **Pages stay alive.** Main.qml creates a page on its first visit and keeps it, with its filter, selection and scroll position. A query on a hidden page asks nothing. It asks once when the page is shown again, if a refresh or a write happened in between. A query follows its page and not its card, because some cards hide themselves until their query has data.
+- **The first frame shows the last known data.** `src/snapshot.cpp` keeps the answers of the open queries in `~/.cache/personale-app/snapshot`, readable only by you. The file belongs to one server address and one app version, and a write removes it. If the server does not confirm it, the page is dim and the banner says the time of the data.
+- **`snapshot: false` is for data that must be current**, such as the running focus session, the current window and a timesheet. Such a query never shows an old answer for a new path.
+- **Dialogs are created on first use** with `Lazy.qml`, and all controls share the one tooltip in `Tip.qml`.
 
 Inter is under the SIL Open Font License, and the Lucide icons are under the ISC License. Both license texts are in `assets/`.
