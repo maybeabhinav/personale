@@ -45,9 +45,22 @@ public class StatementService {
         }
     }
 
-    private record Part(String client, String project) {}
+    /** A statement with the billed periods that touch its days. */
+    private record Bill(Statement statement, List<BilledPeriod> periods) {
+        BigDecimal billedAmount() {
+            return StatementMath.sum(statement.lines().stream().filter(line -> isBilled(LocalDate.parse(line.date()))).toList(), Statement.Line::amount);
+        }
 
-    private record BilledRow(BillingOverview.Row row, BigDecimal billedAmount) {}
+        private boolean isBilled(LocalDate day) {
+            return periods.stream().anyMatch(period -> period.touches(day, day));
+        }
+    }
+
+    private record ClientBill(Bill whole, List<Bill> projects, boolean perProject) {
+        List<Bill> invoiced() {
+            return perProject ? projects : List.of(whole);
+        }
+    }
 
     private final TimesheetService timesheets;
     private final ClientReportService reports;
@@ -75,22 +88,19 @@ public class StatementService {
 
     public BillingOverview overview(LocalDate from, LocalDate to, ZoneId zone, Instant now, int dayStartHour, Terms terms) {
         check(terms);
-        Map<Part, List<TimesheetRow>> parts = new TreeMap<>(Comparator.comparing(Part::client).thenComparing(Part::project));
-        timesheets.rows(from, to, zone, now, dayStartHour).forEach(row -> parts.computeIfAbsent(
-            new Part(row.client(), Objects.requireNonNullElse(row.row().project(), "")), key -> new ArrayList<>()).add(row.row()));
+        Map<String, List<TimesheetRow>> work = new TreeMap<>();
+        timesheets.rows(from, to, zone, now, dayStartHour).forEach(row -> work.computeIfAbsent(row.client(), key -> new ArrayList<>()).add(row.row()));
         Map<String, ClientSettings> settings = profiles.list().stream().collect(Collectors.toMap(ClientSettings::client, Function.identity()));
-        List<BilledPeriod> periods = billed.findAllSorted();
+        List<BilledPeriod> periods = billed.findAllSorted().stream().filter(period -> period.touches(from, to)).toList();
         List<Invoice> sent = invoices.findAll().stream().filter(invoice -> !invoice.canceled()).toList();
-        List<BilledRow> rows = parts.entrySet().stream().map(entry -> {
-            Part part = entry.getKey();
-            List<BilledPeriod> own = periods.stream().filter(period -> period.holds(part.client(), part.project()) && period.touches(from, to)).toList();
-            Statement statement = statement(part.client(), part.project(), from, to, entry.getValue(),
-                covering(own, part.client(), part.project(), from, to),
-                settings.getOrDefault(part.client(), ClientProfileService.unknown(part.client())), terms);
-            return row(statement, own, sent);
-        }).toList();
+        List<ClientBill> clients = work.entrySet().stream().map(entry -> clientBill(entry.getKey(), from, to, entry.getValue(),
+            periods.stream().filter(period -> period.client().equals(entry.getKey())).toList(),
+            settings.getOrDefault(entry.getKey(), ClientProfileService.unknown(entry.getKey())), terms)).toList();
         long unassigned = reports.report(from, to, zone, now, dayStartHour, 0).unmatchedSeconds();
-        return new BillingOverview(from, to, unassigned, rows.stream().map(BilledRow::row).toList(), totals(rows));
+        return new BillingOverview(from, to, unassigned,
+            clients.stream().flatMap(client -> client.projects().stream()).map(bill -> row(bill, sent)).toList(),
+            clients.stream().map(client -> client(client, sent)).toList(),
+            totals(clients.stream().flatMap(client -> client.invoiced().stream()).toList()));
     }
 
     public List<DeliveredWork> day(LocalDate date, ZoneId zone, Instant now, int dayStartHour) {
@@ -100,6 +110,20 @@ public class StatementService {
             boolean isBilled = periods.stream().anyMatch(period -> period.holds(entry.client(), row.project()) && period.touches(date, date));
             return new DeliveredWork(entry.client(), row.project(), row.seconds(), row.note(), row.descriptions(), row.raw(), isBilled);
         }).sorted(Comparator.comparingLong(DeliveredWork::seconds).reversed()).toList();
+    }
+
+    /** Without a period of one project, a client with one project has the same statement for the client and the project. */
+    private ClientBill clientBill(String client, LocalDate from, LocalDate to, List<TimesheetRow> rows, List<BilledPeriod> periods,
+                                  ClientSettings profile, Terms terms) {
+        boolean perProject = periods.stream().anyMatch(period -> period.project() != null);
+        Bill whole = new Bill(statement(client, null, from, to, rows, covering(periods, client, null, from, to), profile, terms), periods);
+        Map<String, List<TimesheetRow>> projects = rows.stream().collect(
+            Collectors.groupingBy(row -> Objects.requireNonNullElse(row.project(), ""), TreeMap::new, Collectors.toList()));
+        if (projects.size() == 1 && !perProject) return new ClientBill(whole, List.of(whole), false);
+        List<Bill> bills = projects.entrySet().stream().map(entry -> new Bill(
+            statement(client, entry.getKey(), from, to, entry.getValue(), covering(periods, client, entry.getKey(), from, to), profile, terms),
+            periods.stream().filter(period -> period.holds(client, entry.getKey())).toList())).toList();
+        return new ClientBill(whole, bills, perProject);
     }
 
     private Statement statement(String client, String project, LocalDate from, LocalDate to, List<TimesheetRow> rows,
@@ -126,27 +150,42 @@ public class StatementService {
             && (period.project() == null || period.project().equals(project))).findFirst();
     }
 
-    private static BilledRow row(Statement statement, List<BilledPeriod> periods, List<Invoice> sent) {
-        Optional<Invoice> invoice = sent.stream().filter(known -> known.billedId().equals(statement.billedId())).findFirst();
-        List<BillingOverview.Period> own = periods.stream().map(period ->
-            new BillingOverview.Period(period.id(), period.fromDate(), period.toDate(), period.project(), period.seconds())).toList();
-        List<Statement.Line> billedLines = statement.lines().stream().filter(line -> periods.stream()
-            .anyMatch(period -> period.touches(LocalDate.parse(line.date()), LocalDate.parse(line.date())))).toList();
-        return new BilledRow(new BillingOverview.Row(statement.client(), statement.project().isEmpty() ? null : statement.project(), statement.seconds(),
-            statement.hours(), statement.rate(), statement.currency(), statement.net(), statement.lines().size(), statement.missing(),
-            own.stream().filter(period -> statement.billedId() != null && period.id() == statement.billedId()).findFirst().orElse(null),
-            statement.billedId() != null ? List.of() : own,
-            invoice.map(known -> new BillingOverview.InvoiceSummary(known.id(), known.number(), known.paidOn(), known.canceled(), known.net(), known.tax(),
-                known.currency())).orElse(null)), StatementMath.sum(billedLines, Statement.Line::amount));
+    private static BillingOverview.Row row(Bill bill, List<Invoice> sent) {
+        Statement statement = bill.statement();
+        List<BillingOverview.Period> parts = statement.billedId() != null ? List.of() : bill.periods().stream().map(StatementService::summary).toList();
+        return new BillingOverview.Row(statement.client(), statement.lines().getFirst().project(), statement.seconds(), statement.hours(),
+            statement.rate(), statement.currency(), statement.net(), statement.lines().size(), statement.missing(),
+            billedPeriod(bill), parts, invoice(statement, sent));
     }
 
-    private static List<BillingOverview.Total> totals(List<BilledRow> rows) {
-        Map<String, List<BilledRow>> currencies = new LinkedHashMap<>();
-        rows.forEach(row -> currencies.computeIfAbsent(row.row().currency(), key -> new ArrayList<>()).add(row));
+    private static BillingOverview.Client client(ClientBill client, List<Invoice> sent) {
+        Statement statement = client.whole().statement();
+        return new BillingOverview.Client(statement.client(), statement.seconds(), statement.hours(), statement.net(), statement.currency(),
+            statement.lines().size(), statement.missing(), billedPeriod(client.whole()), invoice(statement, sent), client.perProject());
+    }
+
+    private static BillingOverview.Period billedPeriod(Bill bill) {
+        return bill.periods().stream().filter(period -> period.id().equals(bill.statement().billedId())).findFirst()
+            .map(StatementService::summary).orElse(null);
+    }
+
+    private static BillingOverview.Period summary(BilledPeriod period) {
+        return new BillingOverview.Period(period.id(), period.fromDate(), period.toDate(), period.project(), period.seconds());
+    }
+
+    private static BillingOverview.InvoiceSummary invoice(Statement statement, List<Invoice> sent) {
+        return sent.stream().filter(known -> known.billedId().equals(statement.billedId())).findFirst()
+            .map(known -> new BillingOverview.InvoiceSummary(known.id(), known.number(), known.paidOn(), known.canceled(), known.net(), known.tax(),
+                known.currency())).orElse(null);
+    }
+
+    private static List<BillingOverview.Total> totals(List<Bill> bills) {
+        Map<String, List<Bill>> currencies = bills.stream().collect(
+            Collectors.groupingBy(bill -> bill.statement().currency(), LinkedHashMap::new, Collectors.toList()));
         return currencies.entrySet().stream().map(entry -> {
-            BigDecimal amount = StatementMath.sum(entry.getValue(), row -> row.row().amount());
-            BigDecimal billedAmount = StatementMath.sum(entry.getValue(), BilledRow::billedAmount);
-            return new BillingOverview.Total(entry.getKey(), StatementMath.sum(entry.getValue(), row -> row.row().hours()), amount, billedAmount,
+            BigDecimal amount = StatementMath.sum(entry.getValue(), bill -> bill.statement().net());
+            BigDecimal billedAmount = StatementMath.sum(entry.getValue(), Bill::billedAmount);
+            return new BillingOverview.Total(entry.getKey(), StatementMath.sum(entry.getValue(), bill -> bill.statement().hours()), amount, billedAmount,
                 amount.subtract(billedAmount));
         }).toList();
     }

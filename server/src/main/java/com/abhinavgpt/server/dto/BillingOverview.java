@@ -4,10 +4,14 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 
-public record BillingOverview(LocalDate from, LocalDate to, long unassignedSeconds, List<Row> rows, List<Total> totals) {
+public record BillingOverview(LocalDate from, LocalDate to, long unassignedSeconds, List<Row> rows, List<Client> clients,
+                              List<Total> totals) {
 
     public record Row(String client, String project, long seconds, BigDecimal hours, BigDecimal rate, String currency, BigDecimal amount,
                       int lines, long missing, Period billed, List<Period> billedParts, InvoiceSummary invoice) {}
+
+    public record Client(String client, long seconds, BigDecimal hours, BigDecimal amount, String currency, int lines, long missing,
+                         Period billed, InvoiceSummary invoice, boolean perProject) {}
 
     public record Period(long id, LocalDate fromDate, LocalDate toDate, String project, long seconds) {}
 

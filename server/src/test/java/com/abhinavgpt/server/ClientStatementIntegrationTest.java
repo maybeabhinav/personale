@@ -138,6 +138,35 @@ class ClientStatementIntegrationTest {
     }
 
     @Test
+    void theOverviewTotalsAreTheAmountsOfTheInvoices() throws Exception {
+        String billing = BILLING.replace("rounding=15", "rounding=0");
+        String bill = BILL.replace("\"rounding\":15", "\"rounding\":0");
+        send("POST", "/api/clients/exclusions", exclusion(at(10, 0), at(10, 20))).andExpect(status().isOk());
+
+        read(STATEMENT.replace("rounding=15", "rounding=0")).andExpect(jsonPath("$.hours").value(0.67)).andExpect(jsonPath("$.net").value(70.5));
+        read(billing).andExpect(jsonPath("$.rows[0].amount").value(29.7)).andExpect(jsonPath("$.rows[1].amount").value(39.6))
+            .andExpect(jsonPath("$.clients.length()").value(2)).andExpect(jsonPath("$.clients[0].client").value("Acme"))
+            .andExpect(jsonPath("$.clients[0].seconds").value(2400)).andExpect(jsonPath("$.clients[0].hours").value(0.67))
+            .andExpect(jsonPath("$.clients[0].amount").value(70.5)).andExpect(jsonPath("$.clients[0].lines").value(2))
+            .andExpect(jsonPath("$.clients[0].perProject").value(false)).andExpect(jsonPath("$.totals[0].hours").value(1.17))
+            .andExpect(jsonPath("$.totals[0].amount").value(70.5)).andExpect(jsonPath("$.totals[0].openAmount").value(70.5));
+
+        String shop = bill.replace("\"client\":\"Acme\"", "\"client\":\"Acme\",\"project\":\"Shop\"");
+        int period = JsonPath.read(text(send("POST", "/api/clients/billed", shop).andExpect(status().isOk())), "$.id");
+        read(billing).andExpect(jsonPath("$.clients[0].perProject").value(true)).andExpect(jsonPath("$.clients[0].billed").isEmpty())
+            .andExpect(jsonPath("$.clients[0].amount").value(70.5)).andExpect(jsonPath("$.totals[0].hours").value(1.16))
+            .andExpect(jsonPath("$.totals[0].amount").value(69.3)).andExpect(jsonPath("$.totals[0].billedAmount").value(39.6))
+            .andExpect(jsonPath("$.totals[0].openAmount").value(29.7));
+        send("DELETE", "/api/clients/billed/" + period, "").andExpect(status().isNoContent());
+
+        send("POST", "/api/invoices", """
+            {"number":"S-2","bill":%s,"issuedOn":"2026-03-08","dueOn":"2026-03-22","net":70.50,"tax":13.40,"taxPercent":19,"currency":"€","page":"x"}"""
+            .formatted(bill)).andExpect(status().isOk());
+        read(billing).andExpect(jsonPath("$.clients[0].invoice.net").value(70.5)).andExpect(jsonPath("$.clients[0].perProject").value(false))
+            .andExpect(jsonPath("$.totals[0].billedAmount").value(70.5)).andExpect(jsonPath("$.totals[0].openAmount").value(0.0));
+    }
+
+    @Test
     void aPeriodBilledWithoutProjectRatesKeepsItsOneRate() throws Exception {
         LocalDate day = LocalDate.of(2026, 3, 7);
         billed.save(new BilledPeriod(null, "Acme", null, day, day, Instant.parse(at(0, 0)), Instant.parse(at(0, 0)).plusSeconds(86400), 3600,

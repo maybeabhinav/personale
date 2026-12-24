@@ -144,7 +144,7 @@ The backend listens on 127.0.0.1 only, because the API has no login. Set `PERSON
 - `GET /api/clients/timesheet?client=&from=&to=` — Time per day and project, with descriptions
 - `GET /api/clients/timesheet/day?date=` — What each client got on one day, with descriptions
 - `GET /api/clients/statement?client=&from=&to=` — Hours, amounts, tax and total of a client. The timesheet, the invoice and the exports use these numbers.
-- `GET /api/clients/billing?from=&to=` — One row per client and project with its amount, billed period and invoice, and the totals per currency
+- `GET /api/clients/billing?from=&to=` — One row per client and project and one entry per client with its amount, billed period and invoice, and the totals per currency as they are invoiced
 - `GET /api/clients/billed` — Billed periods. `POST` fixes the hours of a client in a period, `DELETE /api/clients/billed/{id}` reopens it, and `POST /api/clients/billed/{id}/restore` fixes the same hours again. Both can hold one project.
 - `PUT /api/clients/timesheet/note` — Replace the description of one day and project
 - `GET /api/invoices` — Invoices. `POST` creates one and fixes its hours, and answers 409 if the amounts differ from the statement, `PUT /api/invoices/{id}` marks it as paid or canceled, `GET /api/invoices/{id}/page` returns the printed page.
