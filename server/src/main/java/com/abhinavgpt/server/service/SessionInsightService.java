@@ -3,6 +3,7 @@ package com.abhinavgpt.server.service;
 import com.abhinavgpt.server.dto.SessionInsightResponse;
 import com.abhinavgpt.server.entity.AppSession;
 import com.abhinavgpt.server.entity.BrowserEvent;
+import com.abhinavgpt.server.entity.Exclusion;
 import com.abhinavgpt.server.entity.PomodoroSession;
 import com.abhinavgpt.server.entity.PomodoroSessionInsight;
 import com.abhinavgpt.server.repository.AppSessionRepository;
@@ -44,6 +45,7 @@ public class SessionInsightService {
     private final PomodoroSessionInsightRepository insightRepo;
     private final AppSessionRepository appSessionRepo;
     private final BrowserEventRepository browserEventRepo;
+    private final ActivityTimeService activities;
     private final HttpClient http;
     private final String apiKey;
     private final String model;
@@ -53,12 +55,14 @@ public class SessionInsightService {
             PomodoroSessionInsightRepository insightRepo,
             AppSessionRepository appSessionRepo,
             BrowserEventRepository browserEventRepo,
+            ActivityTimeService activities,
             @Value("${ANTHROPIC_API_KEY:}") String apiKey,
             @Value("${personale.insight.model:" + DEFAULT_MODEL + "}") String model) {
         this.pomodoroRepo = pomodoroRepo;
         this.insightRepo = insightRepo;
         this.appSessionRepo = appSessionRepo;
         this.browserEventRepo = browserEventRepo;
+        this.activities = activities;
         this.apiKey = apiKey;
         this.model = model;
         this.http = HttpClient.newBuilder()
@@ -180,7 +184,8 @@ public class SessionInsightService {
     // ── prompt construction ──
 
     private String buildActivitySummary(Instant start, Instant end) {
-        List<AppSession> sessions = appSessionRepo.findSessionsOverlapping(start, end);
+        List<Exclusion> exclusions = activities.exclusions(start, end);
+        List<AppSession> sessions = ActivityTimeService.counted(appSessionRepo.findSessionsOverlapping(start, end), exclusions);
         Map<String, long[]> perApp = new HashMap<>();       // [seconds, count]
         Map<String, String> titles = new HashMap<>();
         // Per-app set of distinct enriched-context strings (e.g. "repo: personale,
@@ -207,7 +212,8 @@ public class SessionInsightService {
             }
         }
 
-        List<BrowserEvent> events = browserEventRepo.findByTimestampBetween(start, end);
+        List<BrowserEvent> events = browserEventRepo.findByTimestampBetween(start, end).stream()
+            .filter(event -> exclusions.stream().noneMatch(exclusion -> exclusion.holds(event.getTimestamp()))).toList();
         Map<String, Long> perDomain = new HashMap<>();
         // Per-domain: title → count, so we surface the actual thing the user was
         // reading/viewing (e.g. AO3 fic name) not just the bare domain.

@@ -1,6 +1,7 @@
 package com.abhinavgpt.server.service;
 
 import com.abhinavgpt.server.domain.DomainUsage;
+import com.abhinavgpt.server.dto.TimeRange;
 import com.abhinavgpt.server.entity.BrowserEvent;
 import org.springframework.stereotype.Service;
 
@@ -24,12 +25,12 @@ public class DomainTimeService {
     }
 
     /**
-     * Top N domains (by actual domain name) within a session window.
+     * Top N domains (by actual domain name) within the counted parts of a session.
      */
-    public List<DomainUsage> topDomainsInWindow(
-            Instant start, Instant end, List<BrowserEvent> allEvents, int limit) {
-
-        Map<String, Long> perDomain = allocatePerDomain(start, end, allEvents);
+    public List<DomainUsage> topDomainsInWindows(List<TimeRange> windows, List<BrowserEvent> allEvents, int limit) {
+        Map<String, Long> perDomain = new LinkedHashMap<>();
+        windows.forEach(window -> allocatePerDomain(window.from(), window.to(), allEvents)
+            .forEach((domain, seconds) -> perDomain.merge(domain, seconds, Long::sum)));
         return perDomain.entrySet().stream()
             .sorted((a, b) -> Long.compare(b.getValue(), a.getValue()))
             .limit(limit)

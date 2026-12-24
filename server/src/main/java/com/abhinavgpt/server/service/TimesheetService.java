@@ -18,14 +18,16 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.function.Predicate;
+import java.util.stream.Stream;
 
 /** What a client can read on an invoice: hours per day and project, with the best description the day has. */
 @Service
@@ -34,6 +36,12 @@ public class TimesheetService {
     private static final int MAX_DESCRIPTIONS = 4;
     private static final int MAX_NOTE = 1000;
     private static final Duration SHORTEST_PART = Duration.ofMinutes(1);
+
+    record ClientRow(String client, TimesheetRow row) {}
+
+    private record Owner(String client, String project) {}
+
+    private record NoteKey(LocalDate date, Owner owner) {}
 
     private final ActivityTimeService activities;
     private final ClientRuleRepository rules;
@@ -51,26 +59,38 @@ public class TimesheetService {
     }
 
     public List<TimesheetRow> rows(String client, String wanted, LocalDate from, LocalDate to, ZoneId zone, Instant now, int dayStartHour) {
+        return rows(from, to, zone, now, dayStartHour, rule -> rule.client().equals(client)
+            && (wanted == null || wanted.equals(projectOf(rule)))).stream().map(ClientRow::row).toList();
+    }
+
+    /** The rows of all clients, without the time that is not client work. */
+    List<ClientRow> rows(LocalDate from, LocalDate to, ZoneId zone, Instant now, int dayStartHour) {
+        return rows(from, to, zone, now, dayStartHour, rule -> !ClientNames.NOT_CLIENT_WORK.equals(rule.client()));
+    }
+
+    private List<ClientRow> rows(LocalDate from, LocalDate to, ZoneId zone, Instant now, int dayStartHour, Predicate<ClientRule> wanted) {
         ActivityTimeService.checkRange(from, to);
-        Map<String, String> written = new HashMap<>();
-        notes.find(client, from, to).forEach(note -> written.put(note.date() + note.project(), note.note()));
+        Map<NoteKey, String> written = new HashMap<>();
+        notes.find(from, to).forEach(note -> written.put(new NoteKey(note.date(), new Owner(note.client(), note.project())), note.note()));
         ClientMatcher matcher = new ClientMatcher(rules.findAllSorted());
         Set<LocalDate> titled = reviews.titledDates(from, to);
         Map<LocalDate, List<Span>> days = activities.spansPerDay(from, to, zone, now, dayStartHour);
         return from.datesUntil(to.plusDays(1)).flatMap(date -> {
-            Map<String, List<Span>> projects = new TreeMap<>();
+            Map<Owner, List<Span>> owners = new TreeMap<>(Comparator.comparing(Owner::client).thenComparing(Owner::project));
             for (Span span : days.get(date)) {
-                Optional<ClientRule> owner = ClientReportService.ownerOf(span.activity(), matcher).filter(rule -> rule.client().equals(client)
-                    && (wanted == null || wanted.equals(Objects.requireNonNullElse(rule.project(), ""))));
-                owner.ifPresent(rule -> projects.computeIfAbsent(Objects.requireNonNullElse(rule.project(), ""), key -> new ArrayList<>()).add(span));
+                ClientReportService.ownerOf(span.activity(), matcher).filter(wanted).ifPresent(rule ->
+                    owners.computeIfAbsent(new Owner(rule.client(), projectOf(rule)), key -> new ArrayList<>()).add(span));
             }
-            if (projects.isEmpty()) return java.util.stream.Stream.empty();
+            if (owners.isEmpty()) return Stream.empty();
             Map<FocusSessionEntry, String> titles = titled.contains(date) ? reviews.titles(date, zone, now, dayStartHour) : Map.of();
-            return projects.entrySet().stream().map(project -> new TimesheetRow(date.toString(),
-                project.getKey().isEmpty() ? null : project.getKey(),
-                project.getValue().stream().mapToLong(span -> Duration.between(span.from(), span.to()).toMillis()).sum() / 1000,
-                describe(project.getValue(), titles), written.get(date + project.getKey()), written(project.getValue(), titles).isEmpty()));
+            return owners.entrySet().stream().map(entry -> new ClientRow(entry.getKey().client(), new TimesheetRow(date.toString(),
+                entry.getKey().project().isEmpty() ? null : entry.getKey().project(), ActivityTimeService.sum(entry.getValue()) / 1000,
+                describe(entry.getValue(), titles), written.get(new NoteKey(date, entry.getKey())), written(entry.getValue(), titles).isEmpty())));
         }).toList();
+    }
+
+    private static String projectOf(ClientRule rule) {
+        return Objects.requireNonNullElse(rule.project(), "");
     }
 
     public void write(TimesheetNote request) {

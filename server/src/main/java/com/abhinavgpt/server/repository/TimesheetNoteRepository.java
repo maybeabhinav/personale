@@ -16,9 +16,9 @@ public class TimesheetNoteRepository {
         this.database = database;
     }
 
-    public List<TimesheetNote> find(String client, LocalDate from, LocalDate to) {
-        return database.sql("SELECT client, project, date, note FROM timesheet_notes WHERE client = ? AND date BETWEEN ? AND ?")
-            .params(client, from, to).query(TimesheetNote.class).list();
+    public List<TimesheetNote> find(LocalDate from, LocalDate to) {
+        return database.sql("SELECT client, project, date, note FROM timesheet_notes WHERE date BETWEEN ? AND ?")
+            .params(from, to).query(TimesheetNote.class).list();
     }
 
     public void save(TimesheetNote note) {

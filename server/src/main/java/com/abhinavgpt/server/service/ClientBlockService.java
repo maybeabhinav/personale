@@ -101,13 +101,22 @@ public class ClientBlockService {
 
     void rejectIfBilled(Instant from, Instant to, String newClient, String newProject) {
         for (BilledPeriod period : billed.findOverlapping(from, to)) {
-            boolean takesTime = blocks.findOverlapping(latest(from, period.startedAt()), earliest(to, period.endedAt())).stream()
-                .anyMatch(block -> period.holds(block.client(), block.project()));
-            if (takesTime || newClient != null && period.holds(ClientNames.clean(newClient), newProject)) {
-                throw new ResponseStatusException(HttpStatus.CONFLICT, period.client() + " is billed from " + period.fromDate()
-                    + " to " + period.toDate() + ". Reopen that period on Clients first.");
-            }
+            if (holdsTime(period, from, to) || newClient != null && period.holds(ClientNames.clean(newClient), newProject)) throw isBilledNow(period);
         }
+    }
+
+    boolean isBilled(Instant from, Instant to) {
+        return billed.findOverlapping(from, to).stream().anyMatch(period -> holdsTime(period, from, to));
+    }
+
+    private boolean holdsTime(BilledPeriod period, Instant from, Instant to) {
+        return blocks.findOverlapping(latest(from, period.startedAt()), earliest(to, period.endedAt())).stream()
+            .anyMatch(block -> period.holds(block.client(), block.project()));
+    }
+
+    static ResponseStatusException isBilledNow(BilledPeriod period) {
+        return new ResponseStatusException(HttpStatus.CONFLICT, period.client() + " is billed from " + period.fromDate()
+            + " to " + period.toDate() + ". Reopen that period on Clients first.");
     }
 
     private void save(Instant from, Instant to, String client, String project) {

@@ -1,15 +1,18 @@
 package com.abhinavgpt.server.service;
 
+import com.abhinavgpt.server.dto.TimeRange;
 import com.abhinavgpt.server.entity.AppSession;
 import com.abhinavgpt.server.entity.BilledPeriod;
 import com.abhinavgpt.server.entity.BrowserEvent;
 import com.abhinavgpt.server.entity.ClientBlock;
 import com.abhinavgpt.server.entity.ClientRule;
+import com.abhinavgpt.server.entity.Exclusion;
 import com.abhinavgpt.server.entity.TitleEvent;
 import com.abhinavgpt.server.repository.AppSessionRepository;
 import com.abhinavgpt.server.repository.BilledPeriodRepository;
 import com.abhinavgpt.server.repository.BrowserEventRepository;
 import com.abhinavgpt.server.repository.ClientBlockRepository;
+import com.abhinavgpt.server.repository.ExclusionRepository;
 import com.abhinavgpt.server.repository.TitleEventRepository;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -98,7 +101,15 @@ public class ActivityTimeService {
     public record Span(Activity activity, Long sessionId, Instant from, Instant to) {}
 
     public record Recorded(List<AppSession> sessions, List<BrowserEvent> pages, List<TitleEvent> titles,
-                           List<ClientBlock> blocks, List<BilledPeriod> billed) {
+                           List<ClientBlock> blocks, List<BilledPeriod> billed, List<Exclusion> exclusions) {
+
+        Recorded withExcludedTime() {
+            return new Recorded(sessions, pages, titles, blocks, billed, List.of());
+        }
+
+        List<AppSession> countedSessions() {
+            return counted(sessions, exclusions);
+        }
 
         Recorded during(Instant start, Instant end) {
             Instant eventsFrom = start.minus(LONGEST_SESSION);
@@ -108,7 +119,8 @@ public class ActivityTimeService {
                 between(pages, BrowserEvent::getTimestamp, eventsFrom, end),
                 between(titles, TitleEvent::timestamp, eventsFrom, end),
                 blocks.stream().filter(block -> block.startedAt().isBefore(end) && block.endedAt().isAfter(start)).toList(),
-                billed.stream().filter(period -> period.startedAt().isBefore(end) && period.endedAt().isAfter(start)).toList());
+                billed.stream().filter(period -> period.startedAt().isBefore(end) && period.endedAt().isAfter(start)).toList(),
+                exclusions.stream().filter(exclusion -> exclusion.startedAt().isBefore(end) && exclusion.endedAt().isAfter(start)).toList());
         }
     }
 
@@ -119,18 +131,20 @@ public class ActivityTimeService {
     private final TitleEventRepository titles;
     private final ClientBlockRepository blocks;
     private final BilledPeriodRepository billed;
+    private final ExclusionRepository exclusions;
     private final CategoryResolver categories;
     private final ClosedDayCache closedDays;
 
     public ActivityTimeService(AppSessionRepository sessions, BrowserEventRepository pages,
                                TitleEventRepository titles, ClientBlockRepository blocks, BilledPeriodRepository billed,
-                               CategoryResolver categories,
+                               ExclusionRepository exclusions, CategoryResolver categories,
                                ClosedDayCache closedDays) {
         this.sessions = sessions;
         this.pages = pages;
         this.titles = titles;
         this.blocks = blocks;
         this.billed = billed;
+        this.exclusions = exclusions;
         this.categories = categories;
         this.closedDays = closedDays;
     }
@@ -187,6 +201,10 @@ public class ActivityTimeService {
             : categories.categoryForBundle(activity.bundleId() != null ? activity.bundleId() : activity.appName());
     }
 
+    static long sum(List<Span> spans) {
+        return spans.stream().mapToLong(span -> Duration.between(span.from(), span.to()).toMillis()).sum();
+    }
+
     private static Map<Activity, Long> millisPerActivity(List<Span> spans) {
         Map<Activity, Long> millis = new HashMap<>();
         spans.forEach(span -> millis.merge(span.activity(), Duration.between(span.from(), span.to()).toMillis(), Long::sum));
@@ -220,7 +238,7 @@ public class ActivityTimeService {
         Instant eventsFrom = start.minus(LONGEST_SESSION);
         return new Recorded(daySessions.stream().sorted(Comparator.comparing(AppSession::getStartedAt)).toList(),
             pages.findByStartedAtBetween(eventsFrom, end), titles.findInWindow(eventsFrom, end),
-            blocks.findOverlapping(start, end), billed.findOverlapping(start, end));
+            blocks.findOverlapping(start, end), billed.findOverlapping(start, end), exclusions.findOverlapping(start, end));
     }
 
     public List<Span> spans(List<AppSession> daySessions, Instant start, Instant end, Instant now) {
@@ -241,7 +259,39 @@ public class ActivityTimeService {
             }
             add(spans, activity, session.getId(), latest(at, start), to);
         }
-        return markBilled(spans, recorded.billed());
+        return markBilled(countedSpans(spans, recorded.exclusions()), recorded.billed());
+    }
+
+    private static List<Span> countedSpans(List<Span> spans, List<Exclusion> exclusions) {
+        if (exclusions.isEmpty()) return spans;
+        return spans.stream().flatMap(span -> countedParts(span.from(), span.to(), exclusions).stream()
+            .map(part -> new Span(span.activity(), span.sessionId(), part.from(), part.to()))).toList();
+    }
+
+    static List<AppSession> counted(List<AppSession> sessions, List<Exclusion> exclusions) {
+        if (exclusions.isEmpty()) return sessions;
+        return sessions.stream().flatMap(session -> "idle".equals(session.getKind()) ? Stream.of(session)
+            : countedParts(session.getStartedAt(), session.getEndedAt(), exclusions).stream()
+                .map(part -> session.during(part.from(), part.to()))).toList();
+    }
+
+    /** The parts of a time that no exclusion covers. A session that is still open has no end. */
+    static List<TimeRange> countedParts(Instant from, Instant to, List<Exclusion> exclusions) {
+        List<Exclusion> hits = exclusions.stream().filter(exclusion -> exclusion.endedAt().isAfter(from)
+            && (to == null || exclusion.startedAt().isBefore(to))).toList();
+        if (hits.isEmpty()) return List.of(new TimeRange(from, to));
+        List<TimeRange> parts = new ArrayList<>();
+        Instant at = from;
+        for (Exclusion hit : hits) {
+            if (hit.startedAt().isAfter(at)) parts.add(new TimeRange(at, hit.startedAt()));
+            at = latest(at, hit.endedAt());
+        }
+        if (to == null || at.isBefore(to)) parts.add(new TimeRange(at, to));
+        return parts;
+    }
+
+    List<Exclusion> exclusions(Instant start, Instant end) {
+        return exclusions.findOverlapping(start, end);
     }
 
     private List<Span> markBilled(List<Span> spans, List<BilledPeriod> periods) {

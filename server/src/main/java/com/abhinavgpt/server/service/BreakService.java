@@ -22,10 +22,12 @@ public class BreakService {
 
     private final AppSessionRepository sessions;
     private final ClientBlockService blocks;
+    private final ExclusionService exclusions;
 
-    public BreakService(AppSessionRepository sessions, ClientBlockService blocks) {
+    public BreakService(AppSessionRepository sessions, ClientBlockService blocks, ExclusionService exclusions) {
         this.sessions = sessions;
         this.blocks = blocks;
+        this.exclusions = exclusions;
     }
 
     @Transactional
@@ -50,6 +52,7 @@ public class BreakService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "the start must be before the end, inside the break");
         }
         blocks.rejectIfBilled(start, end, null, null);
+        exclusions.rejectIfExcluded(start, end);
         keepRest(session, session.getStartedAt(), start);
         keepRest(session, end, session.getEndedAt());
         session.setStartedAt(start);

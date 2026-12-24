@@ -1,6 +1,7 @@
 package com.abhinavgpt.server.service;
 
 import com.abhinavgpt.server.domain.DomainUsage;
+import com.abhinavgpt.server.dto.TimeRange;
 import com.abhinavgpt.server.entity.BrowserEvent;
 import com.abhinavgpt.server.entity.DomainCategoryMapping;
 import com.abhinavgpt.server.repository.CategoryMappingRepository;
@@ -51,7 +52,7 @@ class DomainTimeServiceTest {
         Instant start = Instant.parse("2026-04-10T10:00:00Z");
         Instant end = Instant.parse("2026-04-10T10:10:00Z");
 
-        List<DomainUsage> top = domainTimeService.topDomainsInWindow(start, end, events, 5);
+        List<DomainUsage> top = domainTimeService.topDomainsInWindows(List.of(new TimeRange(start, end)), events, 5);
 
         // github.com: 10:00-10:05 (300s) + 10:07-10:10 (180s) = 480s
         // news.ycombinator.com: 10:05-10:07 = 120s
@@ -69,9 +70,8 @@ class DomainTimeServiceTest {
             event("2026-04-10T10:01:00Z", "b.com"),
             event("2026-04-10T10:02:00Z", "c.com"));
 
-        List<DomainUsage> top = domainTimeService.topDomainsInWindow(
-            Instant.parse("2026-04-10T10:00:00Z"),
-            Instant.parse("2026-04-10T10:03:00Z"),
+        List<DomainUsage> top = domainTimeService.topDomainsInWindows(
+            List.of(new TimeRange(Instant.parse("2026-04-10T10:00:00Z"), Instant.parse("2026-04-10T10:03:00Z"))),
             events, 2);
 
         assertThat(top).hasSize(2);
@@ -79,9 +79,8 @@ class DomainTimeServiceTest {
 
     @Test
     void topDomains_emptyEvents_returnsEmpty() {
-        List<DomainUsage> top = domainTimeService.topDomainsInWindow(
-            Instant.parse("2026-04-10T10:00:00Z"),
-            Instant.parse("2026-04-10T11:00:00Z"),
+        List<DomainUsage> top = domainTimeService.topDomainsInWindows(
+            List.of(new TimeRange(Instant.parse("2026-04-10T10:00:00Z"), Instant.parse("2026-04-10T11:00:00Z"))),
             List.of(), 5);
         assertThat(top).isEmpty();
     }
@@ -93,9 +92,8 @@ class DomainTimeServiceTest {
             event("2026-04-10T10:30:00Z", "during.com"),
             event("2026-04-10T12:00:00Z", "after.com"));
 
-        List<DomainUsage> top = domainTimeService.topDomainsInWindow(
-            Instant.parse("2026-04-10T10:00:00Z"),
-            Instant.parse("2026-04-10T11:00:00Z"),
+        List<DomainUsage> top = domainTimeService.topDomainsInWindows(
+            List.of(new TimeRange(Instant.parse("2026-04-10T10:00:00Z"), Instant.parse("2026-04-10T11:00:00Z"))),
             events, 5);
 
         assertThat(top).hasSize(1);

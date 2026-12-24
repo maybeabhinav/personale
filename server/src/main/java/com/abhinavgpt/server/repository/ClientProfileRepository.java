@@ -12,15 +12,15 @@ public interface ClientProfileRepository extends CrudRepository<ClientProfile, S
 
     @Modifying
     @Query("""
-        INSERT INTO client_profiles (client, rate, monthly_hours, archived, address)
-        VALUES (:client, :rate, :monthlyHours, :archived, :address)
+        INSERT INTO client_profiles (client, rate, monthly_hours, archived, address, currency)
+        VALUES (:client, :rate, :monthlyHours, :archived, :address, :currency)
         ON CONFLICT (client) DO UPDATE
         SET rate = excluded.rate, monthly_hours = excluded.monthly_hours, archived = excluded.archived,
-            address = excluded.address
+            address = excluded.address, currency = excluded.currency
         """)
     void upsert(@Param("client") String client, @Param("rate") BigDecimal rate,
                 @Param("monthlyHours") BigDecimal monthlyHours, @Param("archived") boolean archived,
-                @Param("address") String address);
+                @Param("address") String address, @Param("currency") String currency);
 
     @Modifying
     @Query("UPDATE client_profiles SET client = :to WHERE client = :from")

@@ -1,0 +1,17 @@
+package com.abhinavgpt.server.dto;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.List;
+
+public record BillingOverview(LocalDate from, LocalDate to, long unassignedSeconds, List<Row> rows, List<Total> totals) {
+
+    public record Row(String client, String project, long seconds, BigDecimal hours, BigDecimal rate, String currency, BigDecimal amount,
+                      int lines, long missing, Period billed, List<Period> billedParts, InvoiceSummary invoice) {}
+
+    public record Period(long id, LocalDate fromDate, LocalDate toDate, String project, long seconds) {}
+
+    public record InvoiceSummary(long id, String number, LocalDate paidOn, boolean canceled, BigDecimal net, BigDecimal tax, String currency) {}
+
+    public record Total(String currency, BigDecimal hours, BigDecimal amount, BigDecimal billedAmount, BigDecimal openAmount) {}
+}

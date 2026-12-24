@@ -1,12 +1,14 @@
 package com.abhinavgpt.server.service;
 
 import com.abhinavgpt.server.dto.BillRequest;
+import com.abhinavgpt.server.dto.ClientSettings;
 import com.abhinavgpt.server.entity.BilledPeriod;
 import com.abhinavgpt.server.entity.ClientBlock;
 import com.abhinavgpt.server.entity.ClientRule;
 import com.abhinavgpt.server.repository.BilledPeriodRepository;
 import com.abhinavgpt.server.repository.ClientBlockRepository;
 import com.abhinavgpt.server.repository.ClientRuleRepository;
+import com.abhinavgpt.server.repository.ProjectRateRepository;
 import com.abhinavgpt.server.service.ActivityTimeService.Span;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -22,7 +24,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 
-/** A billed period gives every matched minute to the client as an exact block, so no later rule can change it. */
+/** A billed period gives every matched minute to the client as an exact block and keeps its rates, so no later rule or rate can change it. */
 @Service
 public class BillingService {
 
@@ -30,9 +32,13 @@ public class BillingService {
     private final ClientBlockRepository blocks;
     private final ClientRuleRepository rules;
     private final ActivityTimeService activities;
+    private final ClientProfileService profiles;
+    private final ProjectRateRepository projectRates;
 
     public BillingService(BilledPeriodRepository billed, ClientBlockRepository blocks, ClientRuleRepository rules,
-                          ActivityTimeService activities) {
+                          ActivityTimeService activities, ClientProfileService profiles, ProjectRateRepository projectRates) {
+        this.profiles = profiles;
+        this.projectRates = projectRates;
         this.billed = billed;
         this.blocks = blocks;
         this.rules = rules;
@@ -76,10 +82,12 @@ public class BillingService {
             blocks.deleteAll(blocks.findByBilledId(old.id()));
             billed.delete(old);
         }
+        ClientSettings profile = profiles.find(request.client());
         BilledPeriod period = billed.save(new BilledPeriod(null, request.client(), request.project(), request.from(), request.to(), start, end,
-            millis / 1000, request.rate(), request.rounding(), now, null));
+            millis / 1000, request.rate() == null ? profile.rate() : request.rate(), request.rounding(), now, null));
         blocks.saveAll(matched.stream().map(block -> new ClientBlock(null, block.startedAt(), block.endedAt(), block.client(),
             block.project(), period.id())).toList());
+        if (request.rate() == null) projectRates.freeze(period.id(), profile.projectRates());
         return period;
     }
 

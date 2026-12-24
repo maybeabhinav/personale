@@ -329,6 +329,31 @@ CREATE TABLE IF NOT EXISTS client_profiles (
     archived       BOOLEAN NOT NULL DEFAULT FALSE
 );
 ALTER TABLE client_profiles ADD COLUMN IF NOT EXISTS address TEXT;
+ALTER TABLE client_profiles ADD COLUMN IF NOT EXISTS currency TEXT;
+
+CREATE TABLE IF NOT EXISTS client_project_rates (
+    client      TEXT NOT NULL REFERENCES client_profiles (client) ON UPDATE CASCADE ON DELETE CASCADE,
+    project     TEXT NOT NULL,
+    rate        NUMERIC(10, 2) NOT NULL,
+    PRIMARY KEY (client, project)
+);
+
+CREATE TABLE IF NOT EXISTS billed_project_rates (
+    billed_id   BIGINT NOT NULL REFERENCES billed_periods (id) ON DELETE CASCADE,
+    project     TEXT NOT NULL,
+    rate        NUMERIC(10, 2) NOT NULL,
+    PRIMARY KEY (billed_id, project)
+);
+
+CREATE TABLE IF NOT EXISTS exclusions (
+    id          BIGSERIAL PRIMARY KEY,
+    started_at  TIMESTAMPTZ NOT NULL,
+    ended_at    TIMESTAMPTZ NOT NULL,
+    reason      TEXT,
+    created_at  TIMESTAMPTZ NOT NULL,
+    CHECK (started_at < ended_at)
+);
+CREATE INDEX IF NOT EXISTS idx_exclusions_time ON exclusions (started_at, ended_at);
 
 CREATE TABLE IF NOT EXISTS title_events (
     id          BIGSERIAL PRIMARY KEY,

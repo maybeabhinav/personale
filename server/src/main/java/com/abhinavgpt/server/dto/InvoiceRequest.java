@@ -4,4 +4,4 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 
 public record InvoiceRequest(String number, BillRequest bill, LocalDate issuedOn, LocalDate dueOn, BigDecimal net, BigDecimal tax,
-                             String currency, String page) {}
+                             BigDecimal taxPercent, String currency, String page) {}

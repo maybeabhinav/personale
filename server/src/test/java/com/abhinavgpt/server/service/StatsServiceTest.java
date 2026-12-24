@@ -12,6 +12,7 @@ import com.abhinavgpt.server.repository.CategoryMappingRepository;
 import com.abhinavgpt.server.repository.CategoryThresholdRepository;
 import com.abhinavgpt.server.repository.BilledPeriodRepository;
 import com.abhinavgpt.server.repository.ClientBlockRepository;
+import com.abhinavgpt.server.repository.ExclusionRepository;
 import com.abhinavgpt.server.repository.DomainCategoryMappingRepository;
 import com.abhinavgpt.server.repository.TitleEventRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -57,6 +58,9 @@ class StatsServiceTest {
     @Mock
     private BilledPeriodRepository billedRepo;
 
+    @Mock
+    private ExclusionRepository exclusionRepo;
+
     private StatsService statsService;
 
     private static final ZoneId UTC = ZoneOffset.UTC;
@@ -70,7 +74,7 @@ class StatsServiceTest {
         ClosedDayCache closedDays = new ClosedDayCache();
         statsService = new StatsService(
             repository, browserEventRepo, categoryResolver, mergeService, domainTimeService, closedDays,
-            new ActivityTimeService(repository, browserEventRepo, titleRepo, blockRepo, billedRepo, categoryResolver, closedDays));
+            new ActivityTimeService(repository, browserEventRepo, titleRepo, blockRepo, billedRepo, exclusionRepo, categoryResolver, closedDays));
     }
 
     // ── Existing daily stats tests ──

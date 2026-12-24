@@ -21,6 +21,14 @@ public record BilledPeriod(@Id Long id, String client, String project, LocalDate
         return client.equals(otherClient) && (project == null || project.equals(otherProject == null ? "" : otherProject));
     }
 
+    public boolean isWhole(LocalDate from, LocalDate to) {
+        return !fromDate.isAfter(from) && !toDate.isBefore(to);
+    }
+
+    public boolean touches(LocalDate from, LocalDate to) {
+        return !fromDate.isAfter(to) && !toDate.isBefore(from);
+    }
+
     public BilledPeriod named(String name) {
         return new BilledPeriod(id, name, project, fromDate, toDate, startedAt, endedAt, seconds, rate, rounding, billedAt, reopenedAt);
     }

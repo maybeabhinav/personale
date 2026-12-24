@@ -34,6 +34,15 @@ public class AppSession {
         return session;
     }
 
+    public AppSession during(Instant from, Instant to) {
+        AppSession part = new AppSession(appName, bundleId, windowTitle, from);
+        part.id = id;
+        part.enrichedContext = enrichedContext;
+        part.kind = kind;
+        part.endedAt = to;
+        return part;
+    }
+
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
 

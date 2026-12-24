@@ -6,6 +6,7 @@ import com.abhinavgpt.server.domain.MergedBlock;
 import com.abhinavgpt.server.dto.*;
 import com.abhinavgpt.server.entity.AppSession;
 import com.abhinavgpt.server.entity.BrowserEvent;
+import com.abhinavgpt.server.entity.Exclusion;
 import com.abhinavgpt.server.repository.AppSessionRepository;
 import com.abhinavgpt.server.repository.BrowserEventRepository;
 import org.springframework.stereotype.Service;
@@ -49,14 +50,15 @@ public class StatsService {
     // ── Day context ──
 
     private record DayContext(LocalDate date, Instant startOfDay, Instant endOfDay,
-                              List<AppSession> sessions) {}
+                              List<AppSession> recorded, List<Exclusion> exclusions, List<AppSession> sessions) {}
 
     private DayContext loadDay(LocalDate date, ZoneId zone, int dayStartHour) {
         int shift = Math.max(0, Math.min(23, dayStartHour));
         Instant startOfDay = date.atStartOfDay(zone).plusHours(shift).toInstant();
         Instant endOfDay = date.plusDays(1).atStartOfDay(zone).plusHours(shift).toInstant();
         List<AppSession> sessions = sessionRepo.findSessionsOverlapping(startOfDay, endOfDay);
-        return new DayContext(date, startOfDay, endOfDay, sessions);
+        List<Exclusion> exclusions = activities.exclusions(startOfDay, endOfDay);
+        return new DayContext(date, startOfDay, endOfDay, sessions, exclusions, ActivityTimeService.counted(sessions, exclusions));
     }
 
     private List<MergedBlock> mergedBlocks(DayContext ctx, Instant now) {
@@ -208,11 +210,11 @@ public class StatsService {
         List<BrowserEvent> dayBrowserEvents = browserEventRepo.findByTimestampBetween(
             ctx.startOfDay(), ctx.endOfDay());
 
-        List<ActivityTimeService.Span> spans = activities.spans(ctx.sessions(), ctx.startOfDay(), ctx.endOfDay(), now);
+        List<ActivityTimeService.Span> spans = activities.spans(ctx.recorded(), ctx.startOfDay(), ctx.endOfDay(), now);
         return mergeService
             .buildMergedBlocks(ctx.sessions(), ctx.startOfDay(), ctx.endOfDay(), now, dayBrowserEvents)
             .stream()
-            .map(block -> toFocusSession(block, timeFmt, dayBrowserEvents, mainActivity(block, spans)))
+            .map(block -> toFocusSession(block, timeFmt, dayBrowserEvents, ctx.exclusions(), mainActivity(block, spans)))
             .toList();
     }
 
@@ -232,6 +234,7 @@ public class StatsService {
     private FocusSessionEntry toFocusSession(MergedBlock block,
                                              DateTimeFormatter timeFmt,
                                              List<BrowserEvent> dayBrowserEvents,
+                                             List<Exclusion> exclusions,
                                              FocusSessionEntry.MainActivity main) {
         // Aggregate constituents by bundle id (or app name if no bundle)
         Map<String, long[]> appTime = new LinkedHashMap<>();
@@ -277,7 +280,7 @@ public class StatsService {
         boolean hasBrowser = apps.stream().anyMatch(a -> categoryResolver.isBrowserBundle(a.bundleId()));
         if (hasBrowser && !dayBrowserEvents.isEmpty()) {
             topDomains = domainTimeService
-                .topDomainsInWindow(block.start(), block.end(), dayBrowserEvents, 8)
+                .topDomainsInWindows(ActivityTimeService.countedParts(block.start(), block.end(), exclusions), dayBrowserEvents, 8)
                 .stream()
                 .map(d -> new SessionAppBreakdown.DomainTime(d.domain(), categoryResolver.categoryForDomain(d.domain()), d.seconds()))
                 .toList();

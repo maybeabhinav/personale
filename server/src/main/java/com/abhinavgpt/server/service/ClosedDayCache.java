@@ -7,6 +7,7 @@ import com.abhinavgpt.server.entity.CategoryMapping;
 import com.abhinavgpt.server.entity.CategoryThreshold;
 import com.abhinavgpt.server.entity.ClientBlock;
 import com.abhinavgpt.server.entity.DomainCategoryMapping;
+import com.abhinavgpt.server.entity.Exclusion;
 import com.abhinavgpt.server.entity.TitleEvent;
 import com.abhinavgpt.server.entity.TrackingRule;
 import org.springframework.core.annotation.Order;
@@ -34,7 +35,7 @@ public class ClosedDayCache {
     private static final Set<String> WITHOUT_THRESHOLDS = Set.of("activities", "range");
     private static final Set<Class<?>> TIMED = Set.of(
         AppSession.class, BrowserEvent.class, TitleEvent.class, ClientBlock.class,
-        BilledPeriod.class);
+        BilledPeriod.class, Exclusion.class);
     private static final Set<Class<?>> CATEGORY_SETTINGS = Set.of(
         CategoryMapping.class, DomainCategoryMapping.class, CategoryThreshold.class, TrackingRule.class);
 
@@ -128,6 +129,7 @@ public class ClosedDayCache {
             case TitleEvent title -> title.timestamp();
             case ClientBlock block -> block.startedAt();
             case BilledPeriod period -> period.startedAt();
+            case Exclusion exclusion -> exclusion.startedAt();
             default -> Instant.MIN;
         };
     }

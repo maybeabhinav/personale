@@ -1,21 +1,28 @@
 package com.abhinavgpt.server.controller;
 
 import com.abhinavgpt.server.dto.BillRequest;
+import com.abhinavgpt.server.dto.BillingOverview;
 import com.abhinavgpt.server.dto.ClientActivity;
+import com.abhinavgpt.server.dto.ClientSettings;
+import com.abhinavgpt.server.dto.DeliveredWork;
 import com.abhinavgpt.server.dto.EntryRequest;
 import com.abhinavgpt.server.dto.EntryUndo;
+import com.abhinavgpt.server.dto.ExclusionPreview;
+import com.abhinavgpt.server.dto.ExclusionRequest;
+import com.abhinavgpt.server.dto.ExclusionResponse;
+import com.abhinavgpt.server.dto.Statement;
 import com.abhinavgpt.server.dto.TimesheetNote;
 import com.abhinavgpt.server.dto.TimesheetRow;
 import com.abhinavgpt.server.entity.BilledPeriod;
-import com.abhinavgpt.server.entity.ClientProfile;
 import com.abhinavgpt.server.repository.ClientNameRepository;
-import com.abhinavgpt.server.repository.ClientProfileRepository;
 import com.abhinavgpt.server.service.BillingService;
+import com.abhinavgpt.server.service.ClientProfileService;
 import com.abhinavgpt.server.service.ClientReportService;
 import com.abhinavgpt.server.service.EntryService;
+import com.abhinavgpt.server.service.ExclusionService;
+import com.abhinavgpt.server.service.StatementService;
 import com.abhinavgpt.server.service.TimesheetService;
 import org.springframework.http.HttpStatus;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -26,8 +33,8 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.server.ResponseStatusException;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -41,11 +48,16 @@ public class ClientBillingController {
     private final TimesheetService timesheets;
     private final EntryService entries;
     private final ClientReportService reports;
-    private final ClientProfileRepository profiles;
+    private final ClientProfileService profiles;
+    private final StatementService statements;
+    private final ExclusionService exclusions;
     private final ClientNameRepository names;
 
     public ClientBillingController(BillingService billing, TimesheetService timesheets, EntryService entries,
-                                   ClientReportService reports, ClientProfileRepository profiles, ClientNameRepository names) {
+                                   ClientReportService reports, ClientProfileService profiles, ClientNameRepository names,
+                                   StatementService statements, ExclusionService exclusions) {
+        this.statements = statements;
+        this.exclusions = exclusions;
         this.names = names;
         this.billing = billing;
         this.timesheets = timesheets;
@@ -85,6 +97,38 @@ public class ClientBillingController {
         return timesheets.rows(client, project, from, to, ZoneId.systemDefault(), Instant.now(), Math.clamp(dayStartHour, 0, 23));
     }
 
+    @GetMapping("/timesheet/day")
+    public List<DeliveredWork> day(@RequestParam LocalDate date, @RequestParam(defaultValue = "0") int dayStartHour) {
+        return statements.day(date, ZoneId.systemDefault(), Instant.now(), Math.clamp(dayStartHour, 0, 23));
+    }
+
+    @GetMapping("/statement")
+    public Statement statement(
+            @RequestParam String client,
+            @RequestParam(required = false) String project,
+            @RequestParam LocalDate from,
+            @RequestParam LocalDate to,
+            @RequestParam(defaultValue = "0") int dayStartHour,
+            @RequestParam(defaultValue = "0") int rounding,
+            @RequestParam(required = false) BigDecimal rate,
+            @RequestParam(defaultValue = "0") BigDecimal taxPercent,
+            @RequestParam(defaultValue = "") String currency) {
+        return statements.statement(client, project, from, to, ZoneId.systemDefault(), Instant.now(), Math.clamp(dayStartHour, 0, 23),
+            new StatementService.Terms(rate, rounding, taxPercent, currency));
+    }
+
+    @GetMapping("/billing")
+    public BillingOverview billing(
+            @RequestParam LocalDate from,
+            @RequestParam LocalDate to,
+            @RequestParam(defaultValue = "0") int dayStartHour,
+            @RequestParam(defaultValue = "0") int rounding,
+            @RequestParam(defaultValue = "0") BigDecimal taxPercent,
+            @RequestParam(defaultValue = "") String currency) {
+        return statements.overview(from, to, ZoneId.systemDefault(), Instant.now(), Math.clamp(dayStartHour, 0, 23),
+            new StatementService.Terms(null, rounding, taxPercent, currency));
+    }
+
     @PutMapping("/timesheet/note")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void writeNote(@RequestBody TimesheetNote note) {
@@ -102,6 +146,32 @@ public class ClientBillingController {
         entries.undo(entry);
     }
 
+    @PutMapping("/entries/{id}")
+    public EntryUndo changeEntry(@PathVariable long id, @RequestBody EntryRequest request) {
+        return entries.change(id, request, Instant.now());
+    }
+
+    @DeleteMapping("/entries/{id}")
+    public EntryUndo deleteEntry(@PathVariable long id) {
+        return entries.delete(id);
+    }
+
+    @PostMapping("/exclusions")
+    public ExclusionResponse exclude(@RequestBody ExclusionRequest request) {
+        return exclusions.add(request, Instant.now());
+    }
+
+    @GetMapping("/exclusions/preview")
+    public ExclusionPreview previewExclusion(@RequestParam Instant from, @RequestParam Instant to) {
+        return exclusions.preview(from, to, Instant.now());
+    }
+
+    @DeleteMapping("/exclusions/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void restoreExcluded(@PathVariable long id) {
+        exclusions.restore(id);
+    }
+
     @GetMapping("/current")
     public ClientActivity current() {
         return reports.current(Instant.now())
@@ -114,19 +184,13 @@ public class ClientBillingController {
     }
 
     @GetMapping("/profiles")
-    public Iterable<ClientProfile> profiles() {
-        return profiles.findAll();
+    public List<ClientSettings> profiles() {
+        return profiles.list();
     }
 
     @PutMapping("/profiles")
-    @Transactional
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void saveProfile(@RequestBody ClientProfile profile) {
-        boolean isWrong = profile.client() == null || profile.client().isBlank()
-            || profile.rate() != null && profile.rate().signum() < 0
-            || profile.monthlyHours() != null && profile.monthlyHours().signum() < 0;
-        if (isWrong) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "a profile needs a client, and no negative numbers");
-        profiles.upsert(profile.client(), profile.rate(), profile.monthlyHours(), profile.archived(),
-            profile.address() == null || profile.address().isBlank() ? null : profile.address().strip());
+    public void saveProfile(@RequestBody ClientSettings profile) {
+        profiles.save(profile);
     }
 }
