@@ -5,9 +5,11 @@ import datetime
 import json
 import os
 import pathlib
+import re
 import shutil
-import socket
+import signal
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -18,12 +20,11 @@ SERVER = APP.parent.parent / "server"
 JAR = SERVER / "build/libs/server-0.0.1-SNAPSHOT.jar"
 START_SECONDS = 60
 TODAY = datetime.date.today()
-
-
-def free_port():
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        return probe.getsockname()[1]
+GROUPS = [
+    ["test_a_month_is_invoiced_paid_and_opened_again", "test_an_invoice_with_the_terms_of_its_client_has_one_total_everywhere",
+     "test_work_for_a_client_gives_its_open_time_and_is_undone", "test_a_category"],
+    ["test_excluded_time_counts_nowhere_until_it_is_restored", "test_one_block_of_time", "test_part_of_a_break", "test_added_time", "test_a_rule_edit"],
+]
 
 
 def wait_for(check):
@@ -41,27 +42,42 @@ def wait_for(check):
 class RealServerTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        database, port = free_port(), free_port()
         cls.container = f"personale-test-{os.getpid()}"
-        cls.url = f"http://127.0.0.1:{port}"
-        cls.folder = tempfile.TemporaryDirectory()
+        cls.folder = tempfile.TemporaryDirectory(prefix="personale-test-")
         cls.addClassCleanup(cls.folder.cleanup)
-        subprocess.run(["docker", "run", "-d", "--rm", "--name", cls.container, "--tmpfs", "/var/lib/postgresql/data",
+        cls.addClassCleanup(subprocess.run, ["docker", "rm", "-f", "-v", cls.container], capture_output=True)
+        subprocess.run(["docker", "run", "-d", "--name", cls.container, "--tmpfs", "/var/lib/postgresql/data",
                         "-e", "POSTGRES_DB=personale", "-e", "POSTGRES_USER=personale", "-e", "POSTGRES_PASSWORD=personale",
-                        "-p", f"127.0.0.1:{database}:5432", "postgres:17"], check=True, stdout=subprocess.DEVNULL)
-        cls.addClassCleanup(subprocess.run, ["docker", "stop", cls.container], stdout=subprocess.DEVNULL)
+                        "-e", "PGOPTIONS=--client-min-messages=warning", "-p", "127.0.0.1::5432", "postgres:17"], check=True, stdout=subprocess.DEVNULL)
+        address = subprocess.run(["docker", "port", cls.container, "5432"], check=True, capture_output=True, text=True).stdout
         ready = ["docker", "exec", cls.container, "psql", "-h", "127.0.0.1", "-U", "personale", "-c", "select 1", "personale"]
         wait_for(lambda: subprocess.run(ready, capture_output=True).returncode == 0)
+        cls.start_server(address.strip().rpartition(":")[2])
+
+    @classmethod
+    def start_server(cls, database_port):
         environment = {key: value for key, value in os.environ.items() if key != "ANTHROPIC_API_KEY"}
-        environment |= {"PERSONALE_DB_PORT": str(database), "PERSONALE_PORT": str(port)}
-        server = subprocess.Popen(["java", "-XX:+UseSerialGC", "-jar", JAR], env=environment, stdout=subprocess.DEVNULL)
+        environment |= {"PERSONALE_DB_PORT": database_port, "PERSONALE_PORT": "0"}
+        log = pathlib.Path(cls.folder.name, "server.log")
+        with log.open("w") as output:
+            server = subprocess.Popen(["java", "-Xms32m", "-Xmx256m", "-XX:+UseSerialGC", "-XX:TieredStopAtLevel=1", f"-Duser.home={cls.folder.name}",
+                                       f"-Djava.io.tmpdir={cls.folder.name}", "-jar", JAR], env=environment, stdout=output, stderr=subprocess.STDOUT)
         cls.addClassCleanup(server.wait)
         cls.addClassCleanup(server.terminate)
-        wait_for(lambda: cls.get("/api/health"))
+
+        def healthy():
+            if server.poll() is not None:
+                raise RuntimeError(f"the test server stopped\n{log.read_text()}")
+            port = re.search(r"Tomcat started on port (\d+)", log.read_text())
+            cls.url = port and f"http://127.0.0.1:{port[1]}"
+            return port and cls.get("/api/health")
+
+        wait_for(healthy)
 
     def setUp(self):
         tables = "app_sessions, title_events, client_rules, client_blocks, billed_periods, exclusions, pomodoro_sessions, client_work"
         subprocess.run(["docker", "exec", self.container, "psql", "-q", "-U", "personale", "-c", f"TRUNCATE {tables} CASCADE"], check=True)
+        shutil.rmtree(pathlib.Path(self.folder.name, ".cache"), ignore_errors=True)
         self.record_a_day()
 
     @classmethod
@@ -99,10 +115,16 @@ class RealServerTest(unittest.TestCase):
         blocked.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
         blocked.chmod(0o755)
         environment = {key: value for key, value in os.environ.items() if key != "HYPRLAND_INSTANCE_SIGNATURE"}
-        environment |= {"HOME": self.folder.name, "XDG_CONFIG_HOME": self.folder.name, "PERSONALE_BASE_URL": self.url, "QT_QPA_PLATFORM": "offscreen",
+        environment |= {"HOME": self.folder.name, "XDG_CONFIG_HOME": self.folder.name,
+                        "XDG_CACHE_HOME": f"{self.folder.name}/.cache", "PERSONALE_BASE_URL": self.url, "QT_QPA_PLATFORM": "offscreen", "QT_FORCE_STDERR_LOGGING": "1",
                         "PATH": f"{self.folder.name}:{os.environ['PATH']}", "OMARCHY_LOOK_KEYS": keys,
                         "OMARCHY_LOOK_SCREENSHOT": str(pathlib.Path(self.folder.name, "page.png"))}
-        subprocess.run([APP / "build/personale-app", page], env=environment, check=True, timeout=40)
+        log = pathlib.Path(self.folder.name, "app.log")
+        try:
+            with log.open("w") as output:
+                subprocess.run([APP / "build/personale-app", page], env=environment, stdout=output, stderr=subprocess.STDOUT, check=True, timeout=40)
+        finally:
+            print(log.read_text())
 
     def check(self, page, keys, changed):
         before = self.state()
@@ -254,7 +276,6 @@ class RealServerTest(unittest.TestCase):
         self.assertIsNotNone(row()["billed"])
         self.assertIsNone(row()["invoice"])
 
-    @unittest.skipUnless(shutil.which("pdftotext"), "pdftotext is not installed")
     def test_an_invoice_with_the_terms_of_its_client_has_one_total_everywhere(self):
         last = TODAY.replace(day=1) - datetime.timedelta(days=1)
         start = datetime.datetime.combine(last.replace(day=10), datetime.time(9)).astimezone(datetime.timezone.utc)
@@ -293,5 +314,46 @@ class RealServerTest(unittest.TestCase):
                    lambda before, after: after[0]["Globex"] == before[0].get("Globex", 0) + 360 and after[2] == before[2])
 
 
+def stop(*_):
+    for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+        signal.signal(number, signal.SIG_IGN)
+    raise KeyboardInterrupt
+
+
+def run_cases(names):
+    try:
+        unittest.main(argv=[sys.argv[0], "-v", "-b", *(f"RealServerTest.{name}" for name in names)])
+    finally:
+        RealServerTest.doClassCleanups()
+
+
+def run_all():
+    """A case that is in no group runs in the last worker."""
+    names = unittest.defaultTestLoader.getTestCaseNames(RealServerTest)
+    rest = [name for name in names if name not in sum(GROUPS, [])]
+    workers, output = [], ""
+    try:
+        for group in filter(None, [*GROUPS, rest]):
+            workers.append(subprocess.Popen([sys.executable, __file__, *group], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True))
+        for worker in workers:
+            text = worker.communicate()[0]
+            print(text, flush=True)
+            output += text
+    finally:
+        for worker in workers:
+            worker.terminate()
+        for worker in workers:
+            worker.wait()
+    failed = [name for name in names if f"{name} (__main__.RealServerTest.{name}) ... ok\n" not in output]
+    print(f"{len(names) - len(failed)} of {len(names)} cases passed")
+    if failed:
+        print("Failed or did not run:", *failed, sep="\n  ")
+    sys.exit(bool(failed) or any(worker.returncode for worker in workers))
+
+
 if __name__ == "__main__":
-    unittest.main()
+    for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+        signal.signal(number, stop)
+    if sys.argv[1:]:
+        run_cases(sys.argv[1:])
+    run_all()

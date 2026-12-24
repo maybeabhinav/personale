@@ -5,7 +5,7 @@ A native app for the Personale server. C++ holds the network, settings and deskt
 ```bash
 bin/build    # build into build/
 bin/test     # build, lint, then drive the real window offscreen against a fake server
-bin/test-real    # drive the app against a real server and a throwaway database, needs Docker
+bin/test-real [test_name...]    # drive the app against real servers and throwaway databases, all cases in 3 workers, needs Docker and pdftotext
 qmlformat -i qml/*.qml    # format, settings are in .qmlformat.ini
 ```
 
