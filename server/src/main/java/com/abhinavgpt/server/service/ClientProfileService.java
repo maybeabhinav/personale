@@ -20,6 +20,7 @@ public class ClientProfileService {
     static final int MAX_CURRENCY = 10;
     private static final int MAX_NAME = 200;
     private static final int MAX_HOURS = 10_000;
+    private static final int MAX_NOTE = 1000;
 
     private final ClientProfileRepository profiles;
     private final ProjectRateRepository projectRates;
@@ -39,7 +40,7 @@ public class ClientProfileService {
     }
 
     static ClientSettings unknown(String client) {
-        return new ClientSettings(client, null, null, false, null, null, Map.of());
+        return new ClientSettings(client, null, null, false, null, null, Map.of(), null, null, null, null);
     }
 
     /** A request without project rates keeps the saved ones. An empty object removes them. */
@@ -54,13 +55,20 @@ public class ClientProfileService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                 "a profile needs a client, no negative or too large numbers, a currency of at most " + MAX_CURRENCY + " characters and a rate for each named project");
         }
-        profiles.upsert(profile.client(), profile.rate(), profile.monthlyHours(), profile.archived(), clean(profile.address()), currency);
+        StatementService.checkTerms(profile.taxPercent(), profile.dueDays(), clean(profile.invoiceLayout()));
+        String note = clean(profile.invoiceNote());
+        if (note != null && note.length() > MAX_NOTE) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "the text on invoices has at most " + MAX_NOTE + " characters");
+        }
+        profiles.upsert(profile.client(), profile.rate(), profile.monthlyHours(), profile.archived(), clean(profile.address()), currency,
+            profile.taxPercent(), profile.dueDays(), note, clean(profile.invoiceLayout()));
         if (profile.projectRates() != null) projectRates.replace(profile.client(), profile.projectRates());
     }
 
     private static ClientSettings of(ClientProfile profile, Map<String, Map<String, BigDecimal>> rates) {
         return new ClientSettings(profile.client(), profile.rate(), profile.monthlyHours(), profile.archived(), profile.address(),
-            profile.currency(), rates.getOrDefault(profile.client(), Map.of()));
+            profile.currency(), rates.getOrDefault(profile.client(), Map.of()), profile.taxPercent(), profile.dueDays(),
+            profile.invoiceNote(), profile.invoiceLayout());
     }
 
     private static boolean isWrong(BigDecimal number, long max) {

@@ -1,5 +1,6 @@
 package com.abhinavgpt.server.repository;
 
+import com.abhinavgpt.server.dto.ClientProject;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
@@ -21,7 +22,16 @@ public class ClientNameRepository {
             """).query(String.class).list();
     }
 
-    public void renameFocusSessions(String from, String to) {
+    public List<ClientProject> findProjects() {
+        return database.sql("""
+            SELECT client, project FROM (SELECT client, project FROM client_rules UNION SELECT client, project FROM client_blocks
+                UNION SELECT client, project FROM client_project_rates UNION SELECT client, project FROM timesheet_notes) known
+            WHERE project <> '' ORDER BY client, project
+            """).query(ClientProject.class).list();
+    }
+
+    public void renameTimers(String from, String to) {
+        database.sql("UPDATE client_work SET client = ? WHERE client = ?").params(to, from).update();
         database.sql("UPDATE pomodoro_sessions SET client = ? WHERE client = ?").params(to, from).update();
     }
 }

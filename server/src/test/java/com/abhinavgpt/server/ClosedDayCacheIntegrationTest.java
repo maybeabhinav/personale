@@ -66,7 +66,7 @@ class ClosedDayCacheIntegrationTest {
     @BeforeEach
     void recordADay() throws Exception {
         for (String table : List.of("invoices", "session_reviews", "timesheet_notes", "exclusions", "app_sessions", "title_events", "browser_events",
-            "client_rules", "client_blocks", "billed_periods", "client_profiles")) database.sql("DELETE FROM " + table).update();
+            "client_rules", "client_blocks", "billed_periods", "client_profiles", "pomodoro_sessions", "client_work")) database.sql("DELETE FROM " + table).update();
         send("PUT", "/api/categories/assignments", "[{\"kind\":\"app\",\"name\":\"editor\",\"category\":\"Code\"}]");
         send("POST", "/api/clients/rules", "[{\"client\":\"Acme\",\"keyword\":\"acme\"},{\"client\":\"Globex\",\"keyword\":\"globex\"}]");
         open("editor", "acme cart", at(10, 0));
@@ -109,6 +109,19 @@ class ClosedDayCacheIntegrationTest {
             "{\"client\":\"Acme\",\"from\":\"2026-03-02\",\"to\":\"2026-03-08\",\"dayStartHour\":0}"));
         after("a reopened period", Set.of(BILLING, DELIVERED, LOG), () ->
             send("DELETE", "/api/clients/billed/" + JsonPath.<List<Integer>>read(read("/api/clients/billed"), "$..id").getFirst(), ""));
+        after("the terms of a client", Set.of(STATEMENT), () ->
+            send("PUT", "/api/clients/profiles", "{\"client\":\"Acme\",\"rate\":90,\"taxPercent\":7,\"archived\":false}"));
+        after("deleted added time", Set.of(TIMESHEET, STATEMENT, BILLING, DELIVERED, DAYS, LOG, SESSIONS, REVIEWS, CATEGORIES, INSIGHTS), () ->
+            send("DELETE", "/api/clients/entries/" + JsonPath.<List<Integer>>read(read(LOG), "$[?(@.entryId)].entryId").getFirst(), ""));
+        after("ended work for a client", Set.of(TIMESHEET, STATEMENT, BILLING, DELIVERED, DAYS, LOG), () -> {
+            database.sql("INSERT INTO client_work VALUES ('Acme', NULL, ?::timestamptz, ?::timestamptz)").params(at(10, 40), at(10, 50)).update();
+            send("DELETE", "/api/clients/work", "");
+        });
+        after("a focus session that is over", Set.of(TIMESHEET, STATEMENT, BILLING, DELIVERED, DAYS, LOG), () -> {
+            database.sql("INSERT INTO pomodoro_sessions (goal, started_at, target_seconds, status, client) VALUES ('x', ?::timestamptz, 300, 'running', 'Acme')")
+                .param(at(10, 50)).update();
+            send("GET", "/api/pomodoro/active", "");
+        });
         after("a new name", Set.of(BILLING, DELIVERED, DAYS, LOG), () ->
             send("PUT", "/api/clients/name", "{\"from\":\"Globex\",\"to\":\"Initech\"}"));
     }

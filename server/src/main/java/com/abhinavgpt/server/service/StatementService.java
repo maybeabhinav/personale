@@ -4,7 +4,10 @@ import com.abhinavgpt.server.dto.BillingOverview;
 import com.abhinavgpt.server.dto.ClientSettings;
 import com.abhinavgpt.server.dto.DeliveredWork;
 import com.abhinavgpt.server.dto.Invoice;
+import com.abhinavgpt.server.dto.InvoiceItem;
+import com.abhinavgpt.server.dto.OpenMonth;
 import com.abhinavgpt.server.dto.Statement;
+import com.abhinavgpt.server.dto.StatementRequest;
 import com.abhinavgpt.server.dto.TimesheetRow;
 import com.abhinavgpt.server.entity.BilledPeriod;
 import com.abhinavgpt.server.repository.BilledPeriodRepository;
@@ -27,8 +30,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.util.stream.LongStream;
 import java.util.stream.Stream;
 
 /** What a client owes for a time. A billed period keeps the rates and the rounding it was billed with. */
@@ -39,8 +44,20 @@ public class StatementService {
     private static final int MAX_ROUNDING = 1440;
     private static final int MAX_TAX_PERCENT = 100;
 
-    /** The values the caller uses for time that is not billed. A rate counts for every line. */
-    public record Terms(BigDecimal rate, int rounding, BigDecimal taxPercent, String currency) {}
+    private static final int MAX_DUE_DAYS = 365;
+    private static final int MAX_ITEMS = 50;
+    private static final int MAX_ITEM_TEXT = 500;
+    private static final int MAX_QUANTITY = 100_000;
+    private static final int MAX_MONTHS = 24;
+    private static final long SHORTEST_OPEN = 60;
+    private static final Set<String> LAYOUTS = Set.of("day", "project", "line");
+
+    /** The values the caller uses for time that is not billed. A rate counts for every line. `tax` and `layout` win over the values of the client. */
+    public record Terms(BigDecimal rate, int rounding, BigDecimal tax, BigDecimal taxPercent, String currency, Integer dueDays, String layout) {
+        public Terms(int rounding, BigDecimal taxPercent, String currency) {
+            this(null, rounding, null, taxPercent, currency, null, null);
+        }
+    }
 
     private record Rates(BigDecimal client, Map<String, BigDecimal> projects) {
         BigDecimal of(String project) {
@@ -71,18 +88,30 @@ public class StatementService {
         List<Bill> invoiced() {
             return perProject ? projects : List.of(whole);
         }
+
+        long openSeconds() {
+            return whole.items().stream().filter(item -> item.period() == null).mapToLong(item -> item.line().seconds()).sum();
+        }
     }
 
     private record Days(LocalDate from, LocalDate to, int dayStartHour) {}
 
     /** All that the statements of one client need: its open rows, the lines of its billed periods and the terms of now. */
-    private record Work(String client, List<TimesheetRow> open, List<Item> fixed, List<BilledPeriod> periods, ClientSettings profile, Terms terms) {
+    private record Work(String client, List<TimesheetRow> open, List<Item> fixed, List<BilledPeriod> periods, ClientSettings profile, Terms terms,
+                        List<Invoice> sent) {
         String currency() {
             return Objects.requireNonNullElse(profile.currency(), terms.currency());
         }
 
         Rates rates() {
             return terms.rate() != null ? new Rates(terms.rate(), Map.of()) : new Rates(profile.rate(), profile.projectRates());
+        }
+
+        /** An invoice keeps the tax it was printed with. */
+        BigDecimal taxPercent(Optional<BilledPeriod> period) {
+            if (terms.tax() != null) return terms.tax();
+            return period.flatMap(fixed -> invoiceOf(fixed.id(), sent)).map(Invoice::taxPercent)
+                .orElse(Objects.requireNonNullElse(profile.taxPercent(), terms.taxPercent()));
         }
     }
 
@@ -103,31 +132,65 @@ public class StatementService {
         this.invoices = invoices;
     }
 
-    public Statement statement(String client, String project, LocalDate from, LocalDate to, ZoneId zone, Instant now, int dayStartHour, Terms terms) {
+    public Statement statement(StatementRequest request, ZoneId zone, Instant now) {
+        String client = request.client();
+        LocalDate from = request.from();
+        LocalDate to = request.to();
+        if (client == null || from == null || to == null) throw badRequest("client, from and to are required");
+        Terms terms = new Terms(request.rate(), Objects.requireNonNullElse(request.rounding(), 0), request.tax(),
+            Objects.requireNonNullElse(request.taxPercent(), BigDecimal.ZERO), Objects.requireNonNullElse(request.currency(), ""),
+            request.dueDays(), ClientProfileService.clean(request.layout()));
         check(terms);
+        List<InvoiceItem> items = priced(Objects.requireNonNullElse(request.items(), List.of()));
         ActivityTimeService.checkRange(from, to);
         List<BilledPeriod> periods = periodsOf(client, billed.findAllSorted(), from, to);
-        Days days = new Days(from, to, dayStartHour);
-        return bill(work(client, days, periods, sent(), profiles.find(client), terms, zone, reader(client, zone, now)), project, from, to).statement();
+        Days days = new Days(from, to, Math.clamp(Objects.requireNonNullElse(request.dayStartHour(), 0), 0, 23));
+        return bill(work(client, days, periods, sent(), profiles.find(client), terms, zone, reader(client, zone, now)), request.project(), from, to, items).statement();
     }
 
     public BillingOverview overview(LocalDate from, LocalDate to, ZoneId zone, Instant now, int dayStartHour, Terms terms) {
+        List<Invoice> sent = sent();
+        List<ClientBill> clients = clientBills(from, to, zone, now, dayStartHour, terms, sent);
+        return new BillingOverview(from, to, unassignedSeconds(from, to, zone, now, dayStartHour),
+            clients.stream().flatMap(client -> client.projects().stream()).map(bill -> row(bill, sent)).toList(),
+            clients.stream().map(client -> client(client, sent)).toList(), totals(clients, sent, from, to));
+    }
+
+    /** The last completed months that still have client time that is not billed, or time without a client. */
+    public List<OpenMonth> openMonths(int count, LocalDate today, ZoneId zone, Instant now, int dayStartHour, Terms terms) {
+        if (count < 1 || count > MAX_MONTHS) throw badRequest("count is 1 to " + MAX_MONTHS);
+        ActivityTimeService.checkRange(today, today);
+        List<Invoice> sent = sent();
+        return LongStream.rangeClosed(1, count).mapToObj(today.withDayOfMonth(1)::minusMonths)
+            .map(first -> openMonth(first, zone, now, dayStartHour, terms, sent))
+            .filter(month -> !month.clients().isEmpty() || !month.open().isEmpty() || month.unassignedSeconds() >= SHORTEST_OPEN).toList();
+    }
+
+    private OpenMonth openMonth(LocalDate first, ZoneId zone, Instant now, int dayStartHour, Terms terms, List<Invoice> sent) {
+        LocalDate last = first.plusMonths(1).minusDays(1);
+        List<ClientBill> clients = clientBills(first, last, zone, now, dayStartHour, terms, sent);
+        return new OpenMonth(first.toString().substring(0, 7), first, last,
+            clients.stream().filter(client -> client.openSeconds() >= SHORTEST_OPEN).map(client -> client.whole().statement().client()).toList(),
+            totals(clients, sent, first, last).stream().filter(total -> total.openAmount().signum() > 0)
+                .map(total -> new OpenMonth.Amount(total.currency(), total.openAmount())).toList(),
+            unassignedSeconds(first, last, zone, now, dayStartHour));
+    }
+
+    private long unassignedSeconds(LocalDate from, LocalDate to, ZoneId zone, Instant now, int dayStartHour) {
+        return reports.report(from, to, zone, now, dayStartHour, 0).unmatchedSeconds();
+    }
+
+    private List<ClientBill> clientBills(LocalDate from, LocalDate to, ZoneId zone, Instant now, int dayStartHour, Terms terms, List<Invoice> sent) {
         check(terms);
         ActivityTimeService.checkRange(from, to);
         Days days = new Days(from, to, dayStartHour);
         Function<Days, List<ClientRow>> rowsOf = reader(null, zone, now);
         Map<String, ClientSettings> settings = profiles.list().stream().collect(Collectors.toMap(ClientSettings::client, Function.identity()));
         List<BilledPeriod> periods = billed.findAllSorted().stream().filter(period -> period.touches(from, to)).toList();
-        List<Invoice> sent = sent();
-        List<ClientBill> clients = Stream.concat(rowsOf.apply(days).stream().map(ClientRow::client), periods.stream().map(BilledPeriod::client))
+        return Stream.concat(rowsOf.apply(days).stream().map(ClientRow::client), periods.stream().map(BilledPeriod::client))
             .distinct().sorted().map(client -> clientBill(work(client, days, periodsOf(client, periods, from, to), sent,
                 settings.getOrDefault(client, ClientProfileService.unknown(client)), terms, zone, rowsOf), from, to))
             .filter(client -> client.whole().hasTime()).toList();
-        long unassigned = reports.report(from, to, zone, now, dayStartHour, 0).unmatchedSeconds();
-        return new BillingOverview(from, to, unassigned,
-            clients.stream().flatMap(client -> client.projects().stream()).map(bill -> row(bill, sent)).toList(),
-            clients.stream().map(client -> client(client, sent)).toList(),
-            totals(clients.stream().flatMap(client -> client.invoiced().stream()).toList()));
     }
 
     public List<DeliveredWork> day(LocalDate date, ZoneId zone, Instant now, int dayStartHour) {
@@ -152,11 +215,11 @@ public class StatementService {
     private Work work(String client, Days days, List<BilledPeriod> periods, List<Invoice> sent, ClientSettings profile, Terms terms, ZoneId zone,
                       Function<Days, List<ClientRow>> rowsOf) {
         List<TimesheetRow> open = rowsOf.apply(days).stream().filter(row -> row.client().equals(client) && !row.billed()).map(ClientRow::row).toList();
-        Work now = new Work(client, open, List.of(), periods, profile, terms);
+        Work now = new Work(client, open, List.of(), periods, profile, terms, sent);
         List<Item> fixed = periods.stream().flatMap(period -> linesOf(period, currencyOf(period, sent, now.currency()),
             rowsOf.apply(new Days(period.fromDate(), period.toDate(), period.dayStartHour(zone)))).stream())
             .filter(item -> !isOutside(LocalDate.parse(item.line().date()), days)).toList();
-        return new Work(client, open, fixed, periods, profile, terms);
+        return new Work(client, open, fixed, periods, profile, terms, sent);
     }
 
     /** Always all lines of the period, because without rounding a line depends on the lines before it. */
@@ -177,20 +240,20 @@ public class StatementService {
     /** A period that was billed before currencies were kept has the currency of its invoice. */
     private static String currencyOf(BilledPeriod period, List<Invoice> sent, String current) {
         if (period.currency() != null) return period.currency();
-        return sent.stream().filter(invoice -> invoice.billedId().equals(period.id())).findFirst().map(Invoice::currency).orElse(current);
+        return invoiceOf(period.id(), sent).map(Invoice::currency).orElse(current);
     }
 
     /** Without a period of one project, a client with one project has the same statement for the client and the project. */
     private ClientBill clientBill(Work work, LocalDate from, LocalDate to) {
         boolean perProject = work.periods().stream().anyMatch(period -> period.project() != null);
-        Bill whole = bill(work, null, from, to);
+        Bill whole = bill(work, null, from, to, List.of());
         List<String> projects = whole.items().stream().map(Item::project).distinct().sorted().toList();
         if (projects.size() == 1 && !perProject) return new ClientBill(whole, List.of(whole), false);
-        return new ClientBill(whole, projects.stream().map(project -> bill(work, project, from, to)).filter(Bill::hasTime).toList(), perProject);
+        return new ClientBill(whole, projects.stream().map(project -> bill(work, project, from, to, List.of())).filter(Bill::hasTime).toList(), perProject);
     }
 
     /** The statement of a billed period holds the time of that period only. Each other statement has its billed lines unchanged and prices only the open ones. */
-    private Bill bill(Work work, String project, LocalDate from, LocalDate to) {
+    private Bill bill(Work work, String project, LocalDate from, LocalDate to, List<InvoiceItem> extras) {
         Terms terms = work.terms();
         Optional<BilledPeriod> period = covering(work.periods(), work.client(), project, from, to);
         Rates rates = period.map(this::ratesOf).orElseGet(work::rates);
@@ -203,13 +266,19 @@ public class StatementService {
         String currency = currencies.size() == 1 ? currencies.getFirst() : work.currency();
         List<Statement.Line> lines = items.stream().map(item -> item.currency().equals(currency) ? item.line() : item.line().in(item.currency())).toList();
         boolean isUniform = lines.stream().map(Statement.Line::rate).distinct().count() < 2;
-        BigDecimal net = StatementMath.sum(lines.stream().filter(line -> line.currency() == null).toList(), Statement.Line::amount);
-        BigDecimal tax = StatementMath.tax(net, terms.taxPercent());
+        BigDecimal timeNet = StatementMath.sum(lines.stream().filter(line -> line.currency() == null).toList(), Statement.Line::amount);
+        BigDecimal itemsNet = StatementMath.sum(extras, InvoiceItem::amount);
+        BigDecimal net = timeNet.add(itemsNet);
+        BigDecimal taxPercent = work.taxPercent(period);
+        BigDecimal tax = StatementMath.tax(net, taxPercent);
+        String layout = Stream.of(terms.layout(), work.profile().invoiceLayout()).filter(Objects::nonNull).findFirst().orElse("day");
         Statement statement = new Statement(work.client(), project, from, to,
-            period.map(fixed -> Objects.requireNonNullElse(fixed.rounding(), 0)).orElse(terms.rounding()), terms.taxPercent(), currency,
+            period.map(fixed -> Objects.requireNonNullElse(fixed.rounding(), 0)).orElse(terms.rounding()), taxPercent, currency,
             isUniform && !lines.isEmpty() ? lines.getFirst().rate() : rates.of(null), isUniform, period.map(BilledPeriod::id).orElse(null), lines,
             lines.stream().mapToLong(Statement.Line::seconds).sum(), StatementMath.sum(lines, Statement.Line::hours), net, tax, net.add(tax),
-            lines.stream().filter(line -> line.raw() && line.note() == null).count());
+            lines.stream().filter(line -> line.raw() && line.note() == null).count(), layout,
+            work.profile().dueDays() == null ? terms.dueDays() : work.profile().dueDays(), work.profile().invoiceNote(),
+            StatementMath.invoiceLines(lines, layout, from + " to " + to), extras, timeNet, itemsNet);
         return new Bill(statement, items, work.periods().stream().filter(known -> project == null || known.holds(work.client(), project)).toList());
     }
 
@@ -233,14 +302,14 @@ public class StatementService {
         List<BillingOverview.Period> parts = statement.billedId() != null ? List.of() : bill.periods().stream().map(StatementService::summary).toList();
         return new BillingOverview.Row(statement.client(), statement.lines().getFirst().project(), statement.seconds(), statement.hours(),
             statement.rate(), statement.currency(), statement.net(), statement.lines().size(), statement.missing(),
-            billedPeriod(bill), parts, invoice(statement, sent), bill.mixedCurrency());
+            billedPeriod(bill), parts, invoice(statement, sent), bill.mixedCurrency(), statement.uniformRate());
     }
 
     private static BillingOverview.Client client(ClientBill client, List<Invoice> sent) {
         Statement statement = client.whole().statement();
         return new BillingOverview.Client(statement.client(), statement.seconds(), statement.hours(), statement.net(), statement.currency(),
             statement.lines().size(), statement.missing(), billedPeriod(client.whole()), invoice(statement, sent), client.perProject(),
-            client.whole().mixedCurrency());
+            client.whole().mixedCurrency(), statement.uniformRate());
     }
 
     private static BillingOverview.Period billedPeriod(Bill bill) {
@@ -253,18 +322,29 @@ public class StatementService {
     }
 
     private static BillingOverview.InvoiceSummary invoice(Statement statement, List<Invoice> sent) {
-        return sent.stream().filter(known -> known.billedId().equals(statement.billedId())).findFirst()
+        return invoiceOf(statement.billedId(), sent)
             .map(known -> new BillingOverview.InvoiceSummary(known.id(), known.number(), known.paidOn(), known.canceled(), known.net(), known.tax(),
-                known.currency())).orElse(null);
+                known.currency(), known.gross())).orElse(null);
     }
 
-    private static List<BillingOverview.Total> totals(List<Bill> bills) {
+    private static Optional<Invoice> invoiceOf(Long period, List<Invoice> sent) {
+        return sent.stream().filter(known -> known.billedId().equals(period)).findFirst();
+    }
+
+    /** The items of an invoice count in a range that holds its whole period. */
+    private static List<BillingOverview.Total> totals(List<ClientBill> clients, List<Invoice> sent, LocalDate from, LocalDate to) {
+        List<Bill> bills = clients.stream().flatMap(client -> client.invoiced().stream()).toList();
+        Set<Long> periods = bills.stream().flatMap(bill -> bill.items().stream()).map(Item::period).filter(Objects::nonNull).map(BilledPeriod::id)
+            .collect(Collectors.toSet());
+        List<Invoice> whole = sent.stream().filter(invoice -> periods.contains(invoice.billedId())
+            && !invoice.fromDate().isBefore(from) && !invoice.toDate().isAfter(to)).toList();
         Map<String, List<Item>> currencies = bills.stream().flatMap(bill -> bill.items().stream()).collect(
             Collectors.groupingBy(Item::currency, LinkedHashMap::new, Collectors.toList()));
         return currencies.entrySet().stream().map(entry -> {
             List<Item> items = entry.getValue();
-            BigDecimal amount = StatementMath.sum(items, item -> item.line().amount());
-            BigDecimal billedAmount = StatementMath.sum(items.stream().filter(item -> item.period() != null).toList(), item -> item.line().amount());
+            BigDecimal extras = StatementMath.sum(whole.stream().filter(invoice -> invoice.currency().equals(entry.getKey())).toList(), Invoice::itemsNet);
+            BigDecimal amount = StatementMath.sum(items, item -> item.line().amount()).add(extras);
+            BigDecimal billedAmount = StatementMath.sum(items.stream().filter(item -> item.period() != null).toList(), item -> item.line().amount()).add(extras);
             return new BillingOverview.Total(entry.getKey(), StatementMath.sum(items, item -> item.line().hours()), amount, billedAmount,
                 amount.subtract(billedAmount));
         }).toList();
@@ -272,14 +352,40 @@ public class StatementService {
 
     private static void check(Terms terms) {
         check(terms.rate(), terms.rounding());
-        if (!StatementMath.isNumber(terms.taxPercent(), MAX_TAX_PERCENT)) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "tax is 0 to " + MAX_TAX_PERCENT + " percent");
+        checkTerms(terms.tax(), terms.dueDays(), terms.layout());
+        checkTerms(terms.taxPercent(), null, null);
+    }
+
+    static void checkTerms(BigDecimal taxPercent, Integer dueDays, String layout) {
+        if (taxPercent != null && !StatementMath.isNumber(taxPercent, MAX_TAX_PERCENT)) throw badRequest("tax is 0 to " + MAX_TAX_PERCENT + " percent");
+        if (dueDays != null && (dueDays < 0 || dueDays > MAX_DUE_DAYS)) throw badRequest("days to pay are 0 to " + MAX_DUE_DAYS);
+        if (layout != null && !LAYOUTS.contains(layout)) throw badRequest("the layout is day, project or line");
+    }
+
+    private static List<InvoiceItem> priced(List<InvoiceItem> items) {
+        if (items.size() > MAX_ITEMS || items.stream().anyMatch(StatementService::isWrong)) {
+            throw badRequest("an invoice has at most " + MAX_ITEMS + " items, each with a text, a quantity of at most 3 decimals and a price of at most 2");
         }
+        return items.stream().map(StatementMath::priced).toList();
+    }
+
+    private static boolean isWrong(InvoiceItem item) {
+        return item == null || item.text() == null || item.text().isBlank() || item.text().length() > MAX_ITEM_TEXT
+            || item.quantity() == null || item.quantity().signum() == 0 || !hasDecimals(item.quantity(), MAX_QUANTITY, 3)
+            || item.price() == null || !hasDecimals(item.price().abs(), MAX_RATE, 2);
+    }
+
+    private static boolean hasDecimals(BigDecimal number, long max, int decimals) {
+        return StatementMath.isNumber(number, max) && number.stripTrailingZeros().scale() <= decimals;
+    }
+
+    private static ResponseStatusException badRequest(String message) {
+        return new ResponseStatusException(HttpStatus.BAD_REQUEST, message);
     }
 
     static void check(BigDecimal rate, int rounding) {
         if (rounding < 0 || rounding > MAX_ROUNDING || rate != null && !StatementMath.isNumber(rate, MAX_RATE)) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "a rate is 0 to " + MAX_RATE + ", and rounding is 0 to " + MAX_ROUNDING + " minutes");
+            throw badRequest("a rate is 0 to " + MAX_RATE + ", and rounding is 0 to " + MAX_ROUNDING + " minutes");
         }
     }
 }

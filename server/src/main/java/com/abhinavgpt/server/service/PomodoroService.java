@@ -1,38 +1,56 @@
 package com.abhinavgpt.server.service;
 
+import com.abhinavgpt.server.dto.ClientBlockRequest;
 import com.abhinavgpt.server.dto.PomodoroSessionResponse;
 import com.abhinavgpt.server.dto.PomodoroStartRequest;
 import com.abhinavgpt.server.entity.PomodoroSession;
+import com.abhinavgpt.server.repository.PomodoroGivenRepository;
 import com.abhinavgpt.server.repository.PomodoroSessionRepository;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
-import java.util.ArrayList;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Optional;
 
 @Service
 public class PomodoroService {
 
     private static final int MAX_SECONDS = 12 * 3600;
+    private static final int MAX_NAME = 200;
 
     private final PomodoroSessionRepository repo;
+    private final PomodoroGivenRepository givenTime;
+    private final ClientReportService reports;
+    private final ClientBlockService blocks;
 
-    public PomodoroService(PomodoroSessionRepository repo) {
+    public PomodoroService(PomodoroSessionRepository repo, PomodoroGivenRepository givenTime, ClientReportService reports, ClientBlockService blocks) {
         this.repo = repo;
+        this.givenTime = givenTime;
+        this.reports = reports;
+        this.blocks = blocks;
     }
 
+    @Transactional
     public PomodoroSessionResponse start(PomodoroStartRequest req) {
         String goal = req.goal() == null || req.goal().isBlank()
             ? "Untitled session" : req.goal().trim();
         int target = req.targetSeconds() != null && req.targetSeconds() > 0
             ? req.targetSeconds() : 25 * 60;
-        PomodoroSession s = new PomodoroSession(goal, Instant.now(), target);
+        if (target > MAX_SECONDS) throw tooLong();
+        if (req.client() != null && req.client().length() > MAX_NAME) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "the client name is too long");
+        }
+        stillRunning();
+        PomodoroSession s = new PomodoroSession(goal, now(), target);
         s.setClient(req.client() == null || req.client().isBlank() ? null : req.client().trim());
         try {
             return toResponse(repo.save(s));
@@ -41,36 +59,101 @@ public class PomodoroService {
         }
     }
 
+    @Transactional
     public PomodoroSessionResponse extend(Long id, int minutes) {
-        PomodoroSession session = repo.findById(id).filter(found -> "running".equals(found.getStatus())).orElseThrow(
+        PomodoroSession session = repo.lock(id).filter(PomodoroService::isRunning).orElseThrow(
             () -> new ResponseStatusException(HttpStatus.NOT_FOUND, "no running session with this id"));
-        int target = session.getTargetSeconds() + minutes * 60;
-        if (minutes < 1 || target > MAX_SECONDS) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "a focus session can have at most 12 hours");
-        }
-        session.setTargetSeconds(target);
+        if (minutes < 1 || minutes > (MAX_SECONDS - session.getTargetSeconds()) / 60) throw tooLong();
+        session.setTargetSeconds(session.getTargetSeconds() + minutes * 60);
         return toResponse(repo.save(session));
     }
 
+    /** A session that has ended already keeps its end. The app and the server can end it at the same moment. */
+    @Transactional
     public PomodoroSessionResponse end(Long id, boolean discard) {
-        PomodoroSession s = repo.findById(id).orElseThrow(
+        PomodoroSession s = repo.lock(id).orElseThrow(
             () -> new ResponseStatusException(HttpStatus.NOT_FOUND, "session not found"));
-        Instant now = Instant.now();
-        Instant target = s.getStartedAt().plusSeconds(s.getTargetSeconds());
-        s.setEndedAt(target.isBefore(now) ? target : now);
-        s.setStatus(discard ? "discarded" : "completed");
-        return toResponse(repo.save(s));
+        if (!isRunning(s)) return discard ? discardEnded(s) : toResponse(s);
+        Instant now = now();
+        Instant end = plannedEnd(s).isBefore(now) ? plannedEnd(s) : now;
+        return discard ? close(s, end, "discarded") : complete(s, end);
     }
 
+    /** The running session, whatever day it started on. */
+    @Transactional
+    public Optional<PomodoroSessionResponse> active() {
+        return stillRunning().map(this::toResponse);
+    }
+
+    /** Ends the session whose time is over. No app needs to run for this. */
+    @Scheduled(fixedDelay = 20_000, initialDelay = 5_000)
+    @Transactional
+    public void endFinished() {
+        stillRunning();
+    }
+
+    private Optional<PomodoroSession> stillRunning() {
+        Optional<PomodoroSession> running = repo.lockRunning();
+        if (running.isEmpty() || plannedEnd(running.get()).isAfter(now())) return running;
+        complete(running.get(), plannedEnd(running.get()));
+        return Optional.empty();
+    }
+
+    @Transactional
     public List<PomodoroSessionResponse> list(LocalDate date, ZoneId zone, int dayStartHour) {
+        stillRunning();
         int shift = Math.max(0, Math.min(23, dayStartHour));
         Instant start = date.atStartOfDay(zone).plusHours(shift).toInstant();
         Instant end = date.plusDays(1).atStartOfDay(zone).plusHours(shift).toInstant();
-        List<PomodoroSessionResponse> out = new ArrayList<>();
-        for (PomodoroSession s : repo.findByStartedAtBetween(start, end)) {
-            out.add(toResponse(s));
+        return repo.findByStartedAtBetween(start, end).stream().map(this::toResponse).toList();
+    }
+
+    /** The start of the running session that will give its open time to a client. */
+    @Transactional
+    public Optional<Instant> clientTimeSince() {
+        return stillRunning().filter(session -> session.getClient() != null).map(PomodoroSession::getStartedAt);
+    }
+
+    private PomodoroSessionResponse complete(PomodoroSession session, Instant end) {
+        if (session.getClient() != null) {
+            givenTime.save(session.getId(), blocks.give(reports.openRanges(session.getStartedAt(), end, session.getClient(), null)));
         }
-        return out;
+        return close(session, end, "completed");
+    }
+
+    private PomodoroSessionResponse discardEnded(PomodoroSession session) {
+        List<ClientBlockRequest> given = given(session);
+        if (!given.isEmpty()) blocks.assign(given.stream().map(range -> new ClientBlockRequest(range.from(), range.to(), null, null)).toList());
+        givenTime.delete(session.getId());
+        return close(session, session.getEndedAt(), "discarded");
+    }
+
+    private PomodoroSessionResponse close(PomodoroSession session, Instant end, String status) {
+        session.setEndedAt(end);
+        session.setStatus(status);
+        return toResponse(repo.save(session));
+    }
+
+    private List<ClientBlockRequest> given(PomodoroSession session) {
+        if (isRunning(session) || session.getClient() == null) return List.of();
+        return givenTime.find(session.getId()).stream().map(range -> new ClientBlockRequest(range.from(), range.to(), session.getClient(), null)).toList();
+    }
+
+    private static boolean isRunning(PomodoroSession session) {
+        return "running".equals(session.getStatus());
+    }
+
+    private static Instant plannedEnd(PomodoroSession session) {
+        return session.getStartedAt().plusSeconds(session.getTargetSeconds());
+    }
+
+    /** As exact as the database keeps it, so an answer names the same time as the stored range. */
+    static Instant now() {
+        return Instant.now().truncatedTo(ChronoUnit.MICROS);
+    }
+
+    private static ResponseStatusException tooLong() {
+        return new ResponseStatusException(HttpStatus.BAD_REQUEST, "a focus session can have at most 12 hours");
     }
 
     private PomodoroSessionResponse toResponse(PomodoroSession s) {
@@ -85,7 +168,7 @@ public class PomodoroService {
             Math.max(0, duration),
             s.getStatus(),
             s.getClient(),
-            List.of()
+            given(s)
         );
     }
 }

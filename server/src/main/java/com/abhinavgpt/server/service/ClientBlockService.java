@@ -20,11 +20,12 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
 @Service
 public class ClientBlockService {
 
-    private static final int MAX_BLOCKS = 200;
+    private static final int MAX_BLOCKS = 2000;
     private static final int MAX_NAME = 200;
     private static final Duration LONGEST = Duration.ofHours(48);
 
@@ -69,6 +70,14 @@ public class ClientBlockService {
         return replaced;
     }
 
+    /** Gives time that no client has. Time that a billed period of the client covers stays open, so a timer can always end. */
+    @Transactional
+    public List<ClientBlockRequest> give(List<ClientBlockRequest> open) {
+        List<ClientBlockRequest> given = open.stream().filter(range -> billedBy(range.from(), range.to(), range.client(), range.project()).isEmpty()).toList();
+        given.forEach(range -> save(range.from(), range.to(), ClientNames.clean(range.client()), range.project()));
+        return given;
+    }
+
     @Transactional
     public void rename(String from, String to) {
         if (from == null || to == null || to.isBlank() || to.length() > MAX_NAME) throw badRequest("send the old and the new name");
@@ -82,7 +91,7 @@ public class ClientBlockService {
             blocks.save(new ClientBlock(block.id(), block.startedAt(), block.endedAt(), name, block.project(), block.billedId())));
         billed.findByClient(from).forEach(period -> billed.save(period.named(name)));
         notes.rename(from, name);
-        names.renameFocusSessions(from, name);
+        names.renameTimers(from, name);
         invoices.rename(from, name);
         profiles.rename(from, name);
     }
@@ -100,9 +109,12 @@ public class ClientBlockService {
     }
 
     void rejectIfBilled(Instant from, Instant to, String newClient, String newProject) {
-        for (BilledPeriod period : billed.findOverlapping(from, to)) {
-            if (holdsTime(period, from, to) || newClient != null && period.holds(ClientNames.clean(newClient), newProject)) throw isBilledNow(period);
-        }
+        billedBy(from, to, newClient, newProject).ifPresent(period -> { throw isBilledNow(period); });
+    }
+
+    private Optional<BilledPeriod> billedBy(Instant from, Instant to, String newClient, String newProject) {
+        return billed.findOverlapping(from, to).stream().filter(period -> holdsTime(period, from, to)
+            || newClient != null && period.holds(ClientNames.clean(newClient), newProject)).findFirst();
     }
 
     boolean isBilled(Instant from, Instant to) {

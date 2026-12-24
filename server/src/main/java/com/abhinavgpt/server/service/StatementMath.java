@@ -1,13 +1,19 @@
 package com.abhinavgpt.server.service;
 
+import com.abhinavgpt.server.dto.InvoiceItem;
 import com.abhinavgpt.server.dto.Statement;
 import com.abhinavgpt.server.dto.TimesheetRow;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.function.Function;
+import java.util.stream.Collectors;
 
 /** The only place that turns recorded seconds into hours and money. */
 final class StatementMath {
@@ -15,6 +21,8 @@ final class StatementMath {
     private static final BigDecimal SECONDS_PER_HOUR = BigDecimal.valueOf(3600);
 
     private static final int MAX_SCALE = 30;
+
+    private record GroupKey(String text, String currency) {}
 
     private StatementMath() {}
 
@@ -32,6 +40,26 @@ final class StatementMath {
                 row.descriptions(), row.note(), row.raw(), null));
         }
         return lines;
+    }
+
+    /** The lines of an invoice are sums of day lines, so each layout has the same hours and the same amount. */
+    static List<Statement.InvoiceLine> invoiceLines(List<Statement.Line> lines, String layout, String period) {
+        if ("day".equals(layout)) return lines.stream().map(line -> grouped(line.date(), List.of(line))).toList();
+        boolean perProject = "project".equals(layout);
+        Map<GroupKey, List<Statement.Line>> groups = lines.stream()
+            .sorted(Comparator.comparing(line -> perProject ? Objects.requireNonNullElse(line.project(), "") : ""))
+            .collect(Collectors.groupingBy(line -> new GroupKey(perProject ? line.project() : period, line.currency()), LinkedHashMap::new, Collectors.toList()));
+        return groups.entrySet().stream().map(group -> grouped(group.getKey().text(), group.getValue())).toList();
+    }
+
+    private static Statement.InvoiceLine grouped(String text, List<Statement.Line> lines) {
+        BigDecimal rate = lines.getFirst().rate();
+        return new Statement.InvoiceLine(text, sum(lines, Statement.Line::hours), lines.stream().allMatch(line -> line.rate().equals(rate)) ? rate : null,
+            sum(lines, Statement.Line::amount), lines.getFirst().currency());
+    }
+
+    static InvoiceItem priced(InvoiceItem item) {
+        return new InvoiceItem(item.text().strip(), item.quantity(), item.price(), money(item.quantity().multiply(item.price())));
     }
 
     /** False for a negative, too large or too exact number. Rounding a number with a huge exponent would build all its digits. */

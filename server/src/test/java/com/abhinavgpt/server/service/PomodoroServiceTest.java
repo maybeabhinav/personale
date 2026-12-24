@@ -3,6 +3,7 @@ package com.abhinavgpt.server.service;
 import com.abhinavgpt.server.dto.PomodoroSessionResponse;
 import com.abhinavgpt.server.dto.PomodoroStartRequest;
 import com.abhinavgpt.server.entity.PomodoroSession;
+import com.abhinavgpt.server.repository.PomodoroGivenRepository;
 import com.abhinavgpt.server.repository.PomodoroSessionRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -27,11 +28,17 @@ class PomodoroServiceTest {
 
     @Mock
     private PomodoroSessionRepository repo;
+    @Mock
+    private PomodoroGivenRepository given;
+    @Mock
+    private ClientReportService reports;
+    @Mock
+    private ClientBlockService blocks;
 
     private PomodoroService service;
 
     @BeforeEach
-    void setUp() { service = new PomodoroService(repo); }
+    void setUp() { service = new PomodoroService(repo, given, reports, blocks); }
 
     @Test
     void start_nullGoalAndTarget_appliesDefaults() {
@@ -67,7 +74,7 @@ class PomodoroServiceTest {
     void end_markCompletedByDefault() {
         PomodoroSession existing = new PomodoroSession("task", Instant.parse("2026-04-20T09:00:00Z"), 1500);
         existing.setId(7L);
-        when(repo.findById(7L)).thenReturn(Optional.of(existing));
+        when(repo.lock(7L)).thenReturn(Optional.of(existing));
         when(repo.save(any(PomodoroSession.class))).thenAnswer(inv -> inv.getArgument(0));
 
         PomodoroSessionResponse r = service.end(7L, false);
@@ -80,7 +87,7 @@ class PomodoroServiceTest {
     void end_discardFlagMarksDiscarded() {
         PomodoroSession existing = new PomodoroSession("task", Instant.parse("2026-04-20T09:00:00Z"), 1500);
         existing.setId(7L);
-        when(repo.findById(7L)).thenReturn(Optional.of(existing));
+        when(repo.lock(7L)).thenReturn(Optional.of(existing));
         when(repo.save(any(PomodoroSession.class))).thenAnswer(inv -> inv.getArgument(0));
 
         PomodoroSessionResponse r = service.end(7L, true);
@@ -90,7 +97,7 @@ class PomodoroServiceTest {
 
     @Test
     void end_unknownId_throws() {
-        when(repo.findById(99L)).thenReturn(Optional.empty());
+        when(repo.lock(99L)).thenReturn(Optional.empty());
         assertThatThrownBy(() -> service.end(99L, false))
             .isInstanceOf(ResponseStatusException.class);
     }

@@ -2,8 +2,10 @@ package com.abhinavgpt.server.service;
 
 import com.abhinavgpt.server.dto.BreakRequest;
 import com.abhinavgpt.server.dto.ClientBlockRequest;
+import com.abhinavgpt.server.dto.TimeRange;
 import com.abhinavgpt.server.entity.AppSession;
 import com.abhinavgpt.server.repository.AppSessionRepository;
+import com.abhinavgpt.server.repository.EntryBreakRepository;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -23,8 +25,10 @@ public class BreakService {
     private final AppSessionRepository sessions;
     private final ClientBlockService blocks;
     private final ExclusionService exclusions;
+    private final EntryBreakRepository entryBreaks;
 
-    public BreakService(AppSessionRepository sessions, ClientBlockService blocks, ExclusionService exclusions) {
+    public BreakService(AppSessionRepository sessions, ClientBlockService blocks, ExclusionService exclusions, EntryBreakRepository entryBreaks) {
+        this.entryBreaks = entryBreaks;
         this.sessions = sessions;
         this.blocks = blocks;
         this.exclusions = exclusions;
@@ -53,8 +57,10 @@ public class BreakService {
         }
         blocks.rejectIfBilled(start, end, null, null);
         exclusions.rejectIfExcluded(start, end);
-        keepRest(session, session.getStartedAt(), start);
-        keepRest(session, end, session.getEndedAt());
+        List<TimeRange> away = "idle".equals(session.getKind()) ? List.of(new TimeRange(session.getStartedAt(), session.getEndedAt()))
+            : entryBreaks.find(session.getId());
+        keepRest(session, session.getStartedAt(), start, away);
+        keepRest(session, end, session.getEndedAt(), away);
         session.setStartedAt(start);
         session.setEndedAt(end);
         boolean isWork = !text.isEmpty();
@@ -64,6 +70,20 @@ public class BreakService {
         session.setWindowTitle(isWork ? text : null);
         if (!isWork) joinTouchingBreaks(session);
         sessions.save(session);
+        entryBreaks.replace(session.getId(), isWork ? during(away, new TimeRange(start, end)) : List.of());
+    }
+
+    static List<TimeRange> during(List<TimeRange> ranges, TimeRange time) {
+        return ranges.stream().flatMap(range -> range.shared(time).stream()).toList();
+    }
+
+    /** Joined with the breaks beside them, as one break was cut in parts. */
+    void giveBack(List<TimeRange> breaks) {
+        for (TimeRange range : breaks) {
+            AppSession idle = AppSession.idleBlock(range.from(), range.to());
+            joinTouchingBreaks(idle);
+            sessions.save(idle);
+        }
     }
 
     private Optional<AppSession> breakAround(Instant from, Instant to) {
@@ -72,7 +92,7 @@ public class BreakService {
             && !session.getStartedAt().isAfter(from) && session.getEndedAt() != null && !session.getEndedAt().isBefore(to)).findFirst();
     }
 
-    private void keepRest(AppSession session, Instant from, Instant to) {
+    private void keepRest(AppSession session, Instant from, Instant to, List<TimeRange> away) {
         if (!from.isBefore(to)) return;
         AppSession rest = AppSession.idleBlock(from, to);
         rest.setKind(session.getKind());
@@ -80,6 +100,7 @@ public class BreakService {
         rest.setBundleId(session.getBundleId());
         rest.setWindowTitle(session.getWindowTitle());
         sessions.save(rest);
+        if (OFFLINE_ID.equals(rest.getBundleId())) entryBreaks.replace(rest.getId(), during(away, new TimeRange(from, to)));
     }
 
     private void joinTouchingBreaks(AppSession session) {

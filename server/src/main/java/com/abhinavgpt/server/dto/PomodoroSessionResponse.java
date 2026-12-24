@@ -12,8 +12,4 @@ public record PomodoroSessionResponse(
     String status,
     String client,
     List<ClientBlockRequest> given    // open time that the client got when the session ended
-) {
-    public PomodoroSessionResponse withGiven(List<ClientBlockRequest> ranges) {
-        return new PomodoroSessionResponse(id, goal, startedAt, endedAt, targetSeconds, durationSeconds, status, client, ranges);
-    }
-}
+) {}

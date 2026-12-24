@@ -140,19 +140,24 @@ The backend listens on 127.0.0.1 only, because the API has no login. Set `PERSON
 - `PUT /api/categories/assignments` — Set the category of apps and websites
 - `GET /api/clients/report?from=&to=` — Time per client, and the largest activities without a client
 - `GET /api/clients/search?text=&from=&to=` — Recorded activities that contain all words, with the last day of each
-- `GET /api/clients/current` — What is recorded now, and for which client
+- `GET /api/clients/current` — What is recorded now, for which client, and the running work for a client
+- `GET /api/clients/work` — "I work for this client now", or null. `POST` starts it and ends a running one. `DELETE` ends it: time that no rule and no block gives to a client goes to this client, and the answer has the ranges, for undo. It ends by itself at the next day start.
+- `GET /api/clients/projects` — Each client and project known from rules, exact times, rates and descriptions
 - `GET /api/clients/timesheet?client=&from=&to=` — Time per day and project, with descriptions
 - `GET /api/clients/timesheet/day?date=` — What each client got on one day, with descriptions
-- `GET /api/clients/statement?client=&from=&to=` — Hours, amounts, tax and total of a client. The timesheet, the invoice and the exports use these numbers.
+- `GET /api/clients/statement?client=&from=&to=` — Hours, amounts, tax and total of a client. The timesheet, the invoice and the exports use these numbers. `layout=day|project|line` groups the invoice lines without a change of the sums. `POST` takes the same fields as JSON, and `items` for fixed prices, expenses and discounts.
 - `GET /api/clients/billing?from=&to=` — One row per client and project and one entry per client with its amount, billed period and invoice, and the totals per currency as they are invoiced
-- `GET /api/clients/billed` — Billed periods. `POST` fixes the hours of a client in a period, `DELETE /api/clients/billed/{id}` reopens it, and `POST /api/clients/billed/{id}/restore` fixes the same hours again. Both can hold one project.
+- `GET /api/clients/billing/months?count=&today=` — The last completed months that still have open amounts or open time
+- `GET /api/clients/billed` — Billed periods. `POST` fixes the hours of a client in a period, `DELETE /api/clients/billed/{id}` reopens it, or answers 409 while an invoice holds it, and `POST /api/clients/billed/{id}/restore` fixes the same hours again. Both can hold one project.
 - `PUT /api/clients/timesheet/note` — Replace the description of one day and project
-- `GET /api/invoices` — Invoices. `POST` creates one and fixes its hours, and answers 409 if the amounts differ from the statement, `PUT /api/invoices/{id}` marks it as paid or canceled, `GET /api/invoices/{id}/page` returns the printed page.
+- `GET /api/invoices?today=` — Invoices with their state (open, overdue, paid or canceled) and items. `POST` creates one and fixes its hours, and answers 409 if the amounts differ from the statement, `PUT /api/invoices/{id}` marks it as paid or canceled, `DELETE /api/invoices/{id}` takes a new one back, `GET /api/invoices/{id}/page` returns the printed page.
+- `GET /api/invoices/summary?today=` — Open and overdue amounts per currency
 - `GET /api/clients/names` — All known clients
-- `POST /api/clients/entries` — Add time that no device recorded. It fills only free time. `POST /api/clients/entries/undo` takes the answer back.
-- `PUT /api/clients/entries/{id}` — Change the text, time or client of added time. `DELETE` removes it. `POST /api/clients/entries/undo` takes both answers back.
+- `POST /api/clients/entries` — Add time that no device recorded. It fills only free time and cuts a break only there. `POST /api/clients/entries/undo` takes the answer back.
+- `PUT /api/clients/entries/{id}` — Change the text, time or client of added time. `DELETE` removes it, and a break that it had replaced comes back. `POST /api/clients/entries/undo` takes both answers back.
 - `POST /api/clients/exclusions` — Leave recorded time out of all totals. `GET /api/clients/exclusions/preview?from=&to=` shows the effect first, `DELETE /api/clients/exclusions/{id}` brings the time back.
-- `GET /api/clients/profiles` — Hourly rate, rates per project, currency, hours per month, billing address and archive state. `PUT` changes one.
+- `GET /api/clients/profiles` — Hourly rate, rates per project, currency, tax, days to pay, text and layout of invoices, hours per month, billing address and archive state. `PUT` changes one.
+- `GET /api/pomodoro/active` — The running focus session, whatever day it started on, or null. The server ends a session when its time is over and gives its open time to its client.
 - `POST /api/pomodoro/{id}/extend?minutes=` — Make the running focus session longer
 - `GET /api/events/browsers` — The last page of each browser extension
 - `GET /api/backup` — The last backup. `POST` makes one now.

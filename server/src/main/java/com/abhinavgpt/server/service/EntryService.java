@@ -7,6 +7,7 @@ import com.abhinavgpt.server.dto.TimeRange;
 import com.abhinavgpt.server.entity.AppSession;
 import com.abhinavgpt.server.entity.Exclusion;
 import com.abhinavgpt.server.repository.AppSessionRepository;
+import com.abhinavgpt.server.repository.EntryBreakRepository;
 import org.springframework.data.jdbc.core.JdbcAggregateOperations;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -29,9 +30,14 @@ public class EntryService {
     private final AppSessionRepository sessions;
     private final ClientBlockService blocks;
     private final ExclusionService exclusions;
+    private final BreakService breakService;
+    private final EntryBreakRepository entryBreaks;
     private final JdbcAggregateOperations database;
 
-    public EntryService(AppSessionRepository sessions, ClientBlockService blocks, ExclusionService exclusions, JdbcAggregateOperations database) {
+    public EntryService(AppSessionRepository sessions, ClientBlockService blocks, ExclusionService exclusions, BreakService breakService,
+                        EntryBreakRepository entryBreaks, JdbcAggregateOperations database) {
+        this.breakService = breakService;
+        this.entryBreaks = entryBreaks;
         this.exclusions = exclusions;
         this.database = database;
         this.sessions = sessions;
@@ -42,13 +48,15 @@ public class EntryService {
     public EntryUndo add(EntryRequest request, Instant now) {
         check(request, now);
         blocks.rejectIfBilled(request.from(), request.to(), request.client(), request.project());
-        List<AppSession> known = overlapping(request.from(), request.to(), null);
+        List<AppSession> known = overlapping(request.from(), request.to());
         List<TimeRange> gaps = freeGaps(request, known, now);
-        List<TimeRange> breaks = cutBreaks(request, known);
+        List<TimeRange> breaks = cutBreaks(known, gaps);
         List<Long> ids = new ArrayList<>();
         List<ClientBlockRequest> undo = new ArrayList<>();
         for (TimeRange gap : gaps) {
-            ids.add(sessions.save(offlineWork(request.title().strip(), gap.from(), gap.to())).getId());
+            long id = sessions.save(offlineWork(request.title().strip(), gap)).getId();
+            entryBreaks.replace(id, BreakService.during(breaks, gap));
+            ids.add(id);
             undo.add(new ClientBlockRequest(gap.from(), gap.to(), null, null));
             if (request.client() != null) undo.addAll(blocks.assign(List.of(ownedBy(request, gap))));
         }
@@ -60,17 +68,15 @@ public class EntryService {
         check(request, now);
         AppSession old = findOpen(id);
         TimeRange before = timeOf(old);
-        TimeRange after = new TimeRange(request.from(), request.to());
-        blocks.rejectIfBilled(after.from(), after.to(), request.client(), request.project());
-        List<TimeRange> breaks = List.of();
-        if (!after.equals(before)) {
-            List<AppSession> known = overlapping(after.from(), after.to(), id);
-            List<TimeRange> gaps = freeGaps(request, known, now);
-            if (gaps.size() > 1) throw conflict("A part of this time already has recorded work");
-            after = gaps.getFirst();
-            breaks = cutBreaks(request, known);
-        }
-        replace(id, offlineWork(request.title().strip(), after.from(), after.to()));
+        TimeRange wanted = new TimeRange(request.from(), request.to());
+        blocks.rejectIfBilled(wanted.from(), wanted.to(), request.client(), request.project());
+        remove(old);
+        List<AppSession> known = overlapping(wanted.from(), wanted.to());
+        List<TimeRange> gaps = wanted.equals(before) ? List.of(before) : freeGaps(request, known, now);
+        if (gaps.size() > 1) throw conflict("A part of this time already has recorded work");
+        TimeRange after = gaps.getFirst();
+        List<TimeRange> breaks = cutBreaks(known, gaps);
+        insert(id, request.title().strip(), after, breaks);
         List<ClientBlockRequest> undo = new ArrayList<>(List.of(cleared(before), cleared(after)));
         undo.addAll(blocks.assign(List.copyOf(undo)));
         if (request.client() != null) blocks.assign(List.of(ownedBy(request, after)));
@@ -82,7 +88,7 @@ public class EntryService {
         AppSession old = findOpen(id);
         List<ClientBlockRequest> undo = new ArrayList<>(List.of(cleared(timeOf(old))));
         undo.addAll(blocks.assign(List.copyOf(undo)));
-        sessions.delete(old);
+        remove(old);
         return new EntryUndo(List.of(), List.of(), undo, List.of(entryOf(old)));
     }
 
@@ -92,7 +98,10 @@ public class EntryService {
         for (long id : undo.ids()) {
             if (sessions.existsById(id)) sessions.delete(findOpen(id));
         }
-        if (undo.entries() != null) undo.entries().forEach(this::putBack);
+        List<EntryUndo.Entry> entries = undo.entries() == null ? List.of() : undo.entries();
+        for (EntryUndo.Entry entry : entries) {
+            if (sessions.existsById(entry.id())) sessions.delete(findOpen(entry.id()));
+        }
         for (TimeRange range : undo.breaks()) {
             sessions.findSessionsOverlapping(range.from(), range.to()).stream()
                 .filter(session -> "idle".equals(session.getKind()) && session.getEndedAt() != null
@@ -100,22 +109,32 @@ public class EntryService {
                 .forEach(sessions::delete);
             sessions.save(AppSession.idleBlock(range.from(), range.to()));
         }
+        entries.forEach(this::putBack);
         if (!undo.blocks().isEmpty()) blocks.assign(undo.blocks());
     }
 
     private void putBack(EntryUndo.Entry entry) {
-        boolean isTaken = overlapping(entry.from(), entry.to(), entry.id()).stream().anyMatch(session -> !"idle".equals(session.getKind())
+        TimeRange time = new TimeRange(entry.from(), entry.to());
+        List<AppSession> known = overlapping(entry.from(), entry.to());
+        boolean isTaken = known.stream().anyMatch(session -> !"idle".equals(session.getKind())
             && (session.getEndedAt() == null || session.getEndedAt().isAfter(entry.from())));
         if (isTaken) throw conflict("This time already has recorded work");
-        rejectIfFixed(new TimeRange(entry.from(), entry.to()));
-        replace(entry.id(), offlineWork(entry.title(), entry.from(), entry.to()));
+        rejectIfFixed(time);
+        insert(entry.id(), entry.title(), time, cutBreaks(known, List.of(time)));
     }
 
-    /** Deletes and inserts, so the days of the old and of the new time are computed again. */
-    private void replace(long id, AppSession work) {
-        if (sessions.existsById(id)) sessions.delete(findOpen(id));
+    /** The breaks that the entry had replaced are breaks again. */
+    private void remove(AppSession entry) {
+        List<TimeRange> replaced = entryBreaks.find(entry.getId());
+        sessions.delete(entry);
+        breakService.giveBack(replaced);
+    }
+
+    private void insert(long id, String title, TimeRange time, List<TimeRange> breaks) {
+        AppSession work = offlineWork(title, time);
         work.setId(id);
         database.insert(work);
+        entryBreaks.replace(id, BreakService.during(breaks, time));
     }
 
     /** Added time that is neither billed nor excluded where it is now. */
@@ -135,20 +154,26 @@ public class EntryService {
         exclusions.rejectIfExcluded(time.from(), time.to());
     }
 
-    private List<AppSession> overlapping(Instant from, Instant to, Long except) {
+    private List<AppSession> overlapping(Instant from, Instant to) {
         return sessions.findSessionsOverlapping(from, to).stream()
-            .filter(session -> !session.getId().equals(except))
             .sorted(Comparator.comparing(AppSession::getStartedAt)).toList();
     }
 
-    private List<TimeRange> cutBreaks(EntryRequest request, List<AppSession> known) {
+    /** Cuts the breaks only where work is inserted, and answers them as they were. */
+    private List<TimeRange> cutBreaks(List<AppSession> known, List<TimeRange> gaps) {
         List<TimeRange> breaks = new ArrayList<>();
         for (AppSession idle : known) {
             if (!"idle".equals(idle.getKind()) || idle.getEndedAt() == null) continue;
-            breaks.add(new TimeRange(idle.getStartedAt(), idle.getEndedAt()));
+            TimeRange whole = timeOf(idle);
+            if (gaps.stream().noneMatch(gap -> gap.shared(whole).isPresent())) continue;
+            breaks.add(whole);
             sessions.delete(idle);
-            keepBreak(idle.getStartedAt(), request.from());
-            keepBreak(request.to(), idle.getEndedAt());
+            Instant at = whole.from();
+            for (TimeRange gap : gaps) {
+                keepBreak(at, gap.from().isBefore(whole.to()) ? gap.from() : whole.to());
+                if (gap.to().isAfter(at)) at = gap.to();
+            }
+            keepBreak(at, whole.to());
         }
         return breaks;
     }
@@ -183,9 +208,9 @@ public class EntryService {
             .filter(gap -> Duration.between(gap.from(), gap.to()).toMinutes() >= 1).toList();
     }
 
-    private static AppSession offlineWork(String title, Instant from, Instant to) {
-        AppSession work = new AppSession(BreakService.OFFLINE_APP, BreakService.OFFLINE_ID, title, from);
-        work.setEndedAt(to);
+    private static AppSession offlineWork(String title, TimeRange time) {
+        AppSession work = new AppSession(BreakService.OFFLINE_APP, BreakService.OFFLINE_ID, title, time.from());
+        work.setEndedAt(time.to());
         return work;
     }
 

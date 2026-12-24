@@ -8,6 +8,7 @@ import com.abhinavgpt.server.entity.ClientRule;
 import com.abhinavgpt.server.repository.BilledPeriodRepository;
 import com.abhinavgpt.server.repository.ClientBlockRepository;
 import com.abhinavgpt.server.repository.ClientRuleRepository;
+import com.abhinavgpt.server.repository.InvoiceRepository;
 import com.abhinavgpt.server.repository.ProjectRateRepository;
 import com.abhinavgpt.server.service.ActivityTimeService.Span;
 import org.springframework.http.HttpStatus;
@@ -34,9 +35,12 @@ public class BillingService {
     private final ActivityTimeService activities;
     private final ClientProfileService profiles;
     private final ProjectRateRepository projectRates;
+    private final InvoiceRepository invoices;
 
     public BillingService(BilledPeriodRepository billed, ClientBlockRepository blocks, ClientRuleRepository rules,
-                          ActivityTimeService activities, ClientProfileService profiles, ProjectRateRepository projectRates) {
+                          ActivityTimeService activities, ClientProfileService profiles, ProjectRateRepository projectRates,
+                          InvoiceRepository invoices) {
+        this.invoices = invoices;
         this.profiles = profiles;
         this.projectRates = projectRates;
         this.billed = billed;
@@ -105,7 +109,15 @@ public class BillingService {
 
     @Transactional
     public void reopen(long id, Instant now) {
+        invoices.findNumberOf(id).ifPresent(number -> {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Invoice " + number + " holds this period. Cancel it first.");
+        });
         billed.save(find(id).reopened(now));
+    }
+
+    /** For an invoice that goes. A period that is gone already needs nothing. */
+    void release(long id, Instant now) {
+        billed.findById(id).ifPresent(period -> billed.save(period.reopened(now)));
     }
 
     /** Fixes the same minutes again, not the ones that match the rules of today. */
@@ -113,22 +125,30 @@ public class BillingService {
     public BilledPeriod restore(long id) {
         BilledPeriod period = find(id);
         if (period.reopenedAt() == null) return period;
+        if (!isUnchanged(period)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "time in this period changed since it was reopened. Mark it as billed again.");
+        }
+        return billed.save(period.reopened(null));
+    }
+
+    boolean canRestore(long id) {
+        return billed.findById(id).filter(period -> period.reopenedAt() == null || isUnchanged(period)).isPresent();
+    }
+
+    /** Its hours are still free for it, and its blocks still give the same time. */
+    private boolean isUnchanged(BilledPeriod period) {
         boolean isTaken = billed.findOverlapping(period.startedAt(), period.endedAt()).stream()
             .anyMatch(other -> other.client().equals(period.client())
                 && (other.project() == null || period.project() == null || other.project().equals(period.project())));
+        List<ClientBlock> own = blocks.findByBilledId(period.id());
         List<ClientBlock> edited = blocks.findOverlapping(period.startedAt(), period.endedAt());
-        boolean isEdited = blocks.findByBilledId(id).stream().anyMatch(block -> edited.stream()
+        boolean isEdited = own.stream().anyMatch(block -> edited.stream()
             .anyMatch(other -> other.startedAt().isBefore(block.endedAt()) && other.endedAt().isAfter(block.startedAt())));
-        if (isTaken || isEdited) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "time in this period changed since it was reopened. Mark it as billed again.");
-        }
-        BilledPeriod restored = billed.save(period.reopened(null));
-        long seconds = ActivityTimeService.sum(activities.spans(activities.load(period.startedAt(), period.endedAt()), period.startedAt(), period.endedAt(), period.endedAt()).stream()
+        if (isTaken || isEdited) return false;
+        ActivityTimeService.Recorded recorded = activities.load(period.startedAt(), period.endedAt()).with(period.reopened(null), own);
+        long seconds = ActivityTimeService.sum(activities.spans(recorded, period.startedAt(), period.endedAt(), period.endedAt()).stream()
             .filter(span -> period.holds(span.activity().client(), span.activity().project())).toList()) / 1000;
-        if (seconds != period.seconds()) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "time in this period changed since it was reopened. Mark it as billed again.");
-        }
-        return restored;
+        return seconds == period.seconds();
     }
 
     private BilledPeriod find(long id) {

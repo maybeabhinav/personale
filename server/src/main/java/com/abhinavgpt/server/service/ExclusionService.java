@@ -18,6 +18,9 @@ import java.util.List;
 @Service
 public class ExclusionService {
 
+    /** The part of an exclusion that lies in one day. */
+    record Stretch(Exclusion whole, Instant from, Instant to, long seconds) {}
+
     private static final int MAX_REASON = 200;
     private static final int MAX_DAYS = 31;
     private static final Instant FIRST = Instant.parse("0001-01-01T00:00:00Z");
@@ -42,7 +45,8 @@ public class ExclusionService {
         rejectIfExcluded(request.from(), request.to());
         blocks.rejectIfBilled(request.from(), request.to(), null, null);
         if (recordedSeconds(request.from(), request.to(), now) == 0) throw conflict("No work is recorded at this time");
-        return describe(exclusions.save(new Exclusion(null, request.from(), request.to(), reason, now)), request.from(), request.to(), now);
+        Exclusion saved = exclusions.save(new Exclusion(null, request.from(), request.to(), reason, now));
+        return new ExclusionResponse(saved.id(), request.from(), request.to(), reason, recordedSeconds(request.from(), request.to(), now));
     }
 
     public ExclusionPreview preview(Instant from, Instant to, Instant now) {
@@ -64,10 +68,12 @@ public class ExclusionService {
     }
 
     /** The excluded stretches of a day, cut to that day. */
-    List<ExclusionResponse> during(Instant start, Instant end, Instant now) {
-        return exclusions.findOverlapping(start, end).stream().map(exclusion -> describe(exclusion,
-            exclusion.startedAt().isBefore(start) ? start : exclusion.startedAt(),
-            exclusion.endedAt().isAfter(end) ? end : exclusion.endedAt(), now)).toList();
+    List<Stretch> during(Instant start, Instant end, Instant now) {
+        return exclusions.findOverlapping(start, end).stream().map(exclusion -> {
+            Instant from = exclusion.startedAt().isBefore(start) ? start : exclusion.startedAt();
+            Instant to = exclusion.endedAt().isAfter(end) ? end : exclusion.endedAt();
+            return new Stretch(exclusion, from, to, recordedSeconds(from, to, now));
+        }).toList();
     }
 
     List<Exclusion> overlapping(Instant from, Instant to) {
@@ -76,10 +82,6 @@ public class ExclusionService {
 
     void rejectIfExcluded(Instant from, Instant to) {
         if (!overlapping(from, to).isEmpty()) throw conflict("A part of this time is excluded. Restore it first.");
-    }
-
-    private ExclusionResponse describe(Exclusion exclusion, Instant from, Instant to, Instant now) {
-        return new ExclusionResponse(exclusion.id(), from, to, exclusion.reason(), recordedSeconds(from, to, now));
     }
 
     private long recordedSeconds(Instant from, Instant to, Instant now) {

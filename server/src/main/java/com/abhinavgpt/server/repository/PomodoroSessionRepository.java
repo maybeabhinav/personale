@@ -7,6 +7,7 @@ import org.springframework.data.repository.query.Param;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 
 public interface PomodoroSessionRepository extends CrudRepository<PomodoroSession, Long> {
 
@@ -17,4 +18,10 @@ public interface PomodoroSessionRepository extends CrudRepository<PomodoroSessio
         """)
     List<PomodoroSession> findByStartedAtBetween(@Param("start") Instant start,
                                                  @Param("end") Instant end);
+
+    @Query("SELECT * FROM pomodoro_sessions WHERE status = 'running' FOR UPDATE")
+    Optional<PomodoroSession> lockRunning();
+
+    @Query("SELECT * FROM pomodoro_sessions WHERE id = :id FOR UPDATE")
+    Optional<PomodoroSession> lock(@Param("id") Long id);
 }

@@ -12,15 +12,18 @@ public interface ClientProfileRepository extends CrudRepository<ClientProfile, S
 
     @Modifying
     @Query("""
-        INSERT INTO client_profiles (client, rate, monthly_hours, archived, address, currency)
-        VALUES (:client, :rate, :monthlyHours, :archived, :address, :currency)
+        INSERT INTO client_profiles (client, rate, monthly_hours, archived, address, currency, tax_percent, due_days, invoice_note, invoice_layout)
+        VALUES (:client, :rate, :monthlyHours, :archived, :address, :currency, :taxPercent, :dueDays, :invoiceNote, :invoiceLayout)
         ON CONFLICT (client) DO UPDATE
         SET rate = excluded.rate, monthly_hours = excluded.monthly_hours, archived = excluded.archived,
-            address = excluded.address, currency = excluded.currency
+            address = excluded.address, currency = excluded.currency, tax_percent = excluded.tax_percent,
+            due_days = excluded.due_days, invoice_note = excluded.invoice_note, invoice_layout = excluded.invoice_layout
         """)
     void upsert(@Param("client") String client, @Param("rate") BigDecimal rate,
                 @Param("monthlyHours") BigDecimal monthlyHours, @Param("archived") boolean archived,
-                @Param("address") String address, @Param("currency") String currency);
+                @Param("address") String address, @Param("currency") String currency,
+                @Param("taxPercent") BigDecimal taxPercent, @Param("dueDays") Integer dueDays,
+                @Param("invoiceNote") String invoiceNote, @Param("invoiceLayout") String invoiceLayout);
 
     @Modifying
     @Query("UPDATE client_profiles SET client = :to WHERE client = :from")

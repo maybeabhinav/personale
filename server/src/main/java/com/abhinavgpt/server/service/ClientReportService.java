@@ -13,6 +13,7 @@ import com.abhinavgpt.server.dto.ClientRulePreviewRequest;
 import com.abhinavgpt.server.dto.ClientRuleRequest;
 import com.abhinavgpt.server.entity.ClientRule;
 import com.abhinavgpt.server.repository.ClientRuleRepository;
+import com.abhinavgpt.server.repository.EntryBreakRepository;
 import com.abhinavgpt.server.service.ActivityTimeService.Activity;
 import com.abhinavgpt.server.service.ActivityTimeService.Span;
 import org.springframework.http.HttpStatus;
@@ -63,8 +64,11 @@ public class ClientReportService {
     private final ClientRuleRepository rules;
     private final ExclusionService exclusions;
     private final ClientOwners owners;
+    private final EntryBreakRepository entryBreaks;
 
-    ClientReportService(ActivityTimeService activities, ClientRuleRepository rules, ExclusionService exclusions, ClientOwners owners) {
+    ClientReportService(ActivityTimeService activities, ClientRuleRepository rules, ExclusionService exclusions, ClientOwners owners,
+                        EntryBreakRepository entryBreaks) {
+        this.entryBreaks = entryBreaks;
         this.owners = owners;
         this.activities = activities;
         this.exclusions = exclusions;
@@ -188,22 +192,30 @@ public class ClientReportService {
             else joined.add(new LogRow(span, millis));
         }
         DateTimeFormatter time = DateTimeFormatter.ofPattern("HH:mm:ss").withZone(zone);
+        Map<Long, EntryBreakRepository.Entry> entries = entryBreaks.findEntries(joined.stream().map(LogRow::span)
+            .filter(span -> span.activity() != null && isOffline(span.activity())).map(Span::sessionId).distinct().toList());
         List<ActivitySpan> log = joined.stream().map(row -> {
             Span span = row.span();
             Activity a = span.activity();
             long seconds = row.millis() / 1000;
-            if (a == null) return new ActivitySpan(time.format(span.from()), span.from(), span.to(), true, null, null, null, null, null, null, null, false, span.sessionId(), seconds, null, null, null, null);
+            if (a == null) return new ActivitySpan(time.format(span.from()), span.from(), span.to(), true, null, null, null, null, null, null, null, false, span.sessionId(), seconds, null, null, null);
             Optional<ClientRule> owner = ownerOf.apply(a);
             return new ActivitySpan(time.format(span.from()), span.from(), span.to(), false, a.appName(), a.bundleId(), a.domain(), a.detail(),
                 activities.categoryOf(a), owner.map(ClientRule::client).orElse(null), owner.map(ClientRule::project).orElse(null), a.client() != null,
-                isOffline(a) ? span.sessionId() : null, seconds, isOffline(a) ? span.sessionId() : null, null, null,
+                isOffline(a) ? span.sessionId() : null, seconds, isOffline(a) ? entryOf(span, entries.get(span.sessionId())) : null, null,
                 a.isBilled() ? true : null);
         }).toList();
         Stream<ActivitySpan> excluded = exclusions.during(ActivityTimeService.startOf(date, zone, dayStartHour),
                 ActivityTimeService.startOf(date.plusDays(1), zone, dayStartHour), now).stream()
-            .map(stretch -> new ActivitySpan(time.format(stretch.from()), stretch.from(), stretch.to(), false, null, null, null, stretch.reason(),
-                null, null, null, false, null, stretch.seconds(), null, true, stretch.id(), null));
+            .map(stretch -> new ActivitySpan(time.format(stretch.from()), stretch.from(), stretch.to(), false, null, null, null, stretch.whole().reason(),
+                null, null, null, false, null, stretch.seconds(), null,
+                new ActivitySpan.Exclusion(true, stretch.whole().id(), stretch.whole().startedAt(), stretch.whole().endedAt()), null));
         return Stream.concat(log.stream(), excluded).sorted(Comparator.comparing(ActivitySpan::from)).toList();
+    }
+
+    private static ActivitySpan.Entry entryOf(Span span, EntryBreakRepository.Entry entry) {
+        return entry == null ? new ActivitySpan.Entry(span.sessionId(), span.from(), span.to(), null)
+            : new ActivitySpan.Entry(entry.id(), entry.from(), entry.to(), entry.fromBreak() ? true : null);
     }
 
     private static boolean isOffline(Activity activity) {
@@ -280,7 +292,7 @@ public class ClientReportService {
     }
 
     /** The parts of a time that no client has. */
-    public List<ClientBlockRequest> openRanges(Instant from, Instant to, String client) {
+    public List<ClientBlockRequest> openRanges(Instant from, Instant to, String client, String project) {
         Function<Activity, Optional<ClientRule>> ownerOf = owners.now();
         List<ClientBlockRequest> open = new ArrayList<>();
         for (Span span : activities.spans(activities.load(from, to), from, to, to)) {
@@ -288,7 +300,7 @@ public class ClientReportService {
             ClientBlockRequest last = open.isEmpty() ? null : open.getLast();
             boolean continues = last != null && last.to().equals(span.from());
             if (continues) open.removeLast();
-            open.add(new ClientBlockRequest(continues ? last.from() : span.from(), span.to(), client, null));
+            open.add(new ClientBlockRequest(continues ? last.from() : span.from(), span.to(), client, project));
         }
         return open;
     }

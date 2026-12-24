@@ -113,6 +113,13 @@ public class ActivityTimeService {
             return new Recorded(sessions, pages, titles, blocks, billed, List.of());
         }
 
+        /** As if this period were billed with these blocks. */
+        Recorded with(BilledPeriod period, List<ClientBlock> own) {
+            return new Recorded(sessions, pages, titles,
+                Stream.concat(blocks.stream(), own.stream()).sorted(Comparator.comparing(ClientBlock::startedAt)).toList(),
+                Stream.concat(billed.stream(), Stream.of(period)).toList(), exclusions);
+        }
+
         List<AppSession> countedSessions() {
             return counted(sessions, exclusions);
         }
