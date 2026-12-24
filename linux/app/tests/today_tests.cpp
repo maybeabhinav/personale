@@ -582,6 +582,17 @@ private slots:
         m_server.notes = {};
     }
 
+    void aTimeOnTheTimelineChoosesItsItem() {
+        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "today"));
+        QTRY_VERIFY(evaluate("list?.rows?.length > 1").toBool());
+        evaluate("view.pick(Qt.formatTime(new Date('2026-01-05T07:45:00Z'), 'HH:mm:ss'))");
+        QCOMPARE(evaluate("page + ' ' + item?.detail").toString(), "today notes");
+        press(Qt::Key_Escape);
+        evaluate("view.pick(Qt.formatTime(new Date('2026-01-05T09:05:00Z'), 'HH:mm:ss'))");
+        QCOMPARE(evaluate("page").toString(), "activity");
+        evaluate("list.leave()");
+    }
+
     void itemsThatDifferOnlyInTheirProgramKeepTheirOwnTime() {
         m_server.newItem = R"({"app":"foot","bundleId":"foot-2","domain":null,"detail":"notes","category":"Code","seconds":500},)";
         QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "today"));

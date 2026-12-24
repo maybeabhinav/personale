@@ -96,7 +96,7 @@ BarWidget {
   function dayTimeOf(instant) { return new Date(instant).toLocaleString(Qt.locale(Commons.I18n.formatLocale), "d MMM HH:mm") }
 
   function firstDay(name) {
-    const day = new Date(Date.now() - dayStartHour * 3600000)
+    const day = Logic.dayAt(new Date(), dayStartHour)
     if (name === "week") day.setDate(day.getDate() - (day.getDay() + 6) % 7)
     if (name === "month") day.setDate(1)
     return [day.getFullYear(), day.getMonth() + 1, day.getDate()].map(part => String(part).padStart(2, "0")).join("-")

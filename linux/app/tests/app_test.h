@@ -97,6 +97,8 @@ public:
     /** What another client has in any range, with the parts that are free. */
     QJsonObject rangePreview{{"seconds", 600}, {"conflicts", QJsonArray()}, {"apart", QJsonArray()}};
     QJsonArray places;
+    /** A time without input, as the server lists it, and whose answer it keeps. */
+    QJsonObject untouched;
     /** Fields that the preview of a rule for a project has besides its figures. */
     QJsonObject projectFigures;
 
@@ -262,6 +264,14 @@ private:
             }
             return QJsonDocument(answers).toJson();
         }
+        if (path == "/api/clients/no-input")
+            return QJsonDocument(untouched.isEmpty() ? QJsonArray() : QJsonArray{untouched}).toJson();
+        if (path.startsWith("/api/clients/no-input/")) {
+            const QJsonObject before{{"id", untouched["id"]}, {"answer", untouched["answer"]}};
+            untouched["answer"] = QJsonDocument::fromJson(request.body)["answer"];
+            untouched["review"] = untouched["answer"].isNull();
+            return QJsonDocument(before).toJson();
+        }
         if (path == "/api/clients/blocks/preview")
             return QJsonDocument(rangePreview).toJson();
         if (path == "/api/clients/places")
@@ -378,8 +388,14 @@ private:
             for (const QJsonValue &row : QJsonDocument::fromJson(R"([{"time":"09:00:00","from":"2026-01-05T09:00:00Z","to":"2026-01-05T09:10:00Z","assigned":false,"away":false,"app":"foot","bundleId":"foot","domain":null,"detail":"notes","category":"Code","client":"Globex","seconds":600},
                 {"time":"09:10:00","from":"2026-01-05T09:10:00Z","to":"2026-01-05T09:20:00Z","assigned":false,"away":true,"app":null,"bundleId":null,"domain":null,"detail":null,"category":null,"client":null,"breakId":5,"seconds":600}])").array())
                 log << row;
-            for (const QJsonValue &row : std::as_const(addedTime))
-                log << row;
+            for (const QJsonValue &row : std::as_const(addedTime)) {
+                QJsonObject entry = row.toObject();
+                if (QJsonObject part = entry["noInput"][0].toObject(); untouched["answer"].isString() && !part.isEmpty()) {
+                    part["answer"] = untouched["answer"];
+                    entry["noInput"] = QJsonArray{part};
+                }
+                log << entry;
+            }
             for (QJsonValueRef row : log)
                 if (QJsonObject entry = row.toObject(); !billedPeriod.isEmpty() && entry["client"].toString() == "Globex") {
                     entry["billed"] = true;

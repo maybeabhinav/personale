@@ -135,6 +135,11 @@ TestCase {
     compare(Logic.clientChoices(report, names, null), [])
   }
 
+  function test_the_day_begins_at_the_hour_of_the_wall_clock() {
+    const day = instant => Qt.formatDate(Logic.dayAt(new Date(instant), 4), "yyyy-MM-dd")
+    compare(["2026-03-29T01:59:59Z", "2026-03-29T02:00:00Z", "2026-10-25T02:30:00Z", "2026-10-25T03:00:00Z"].map(day), ["2026-03-28", "2026-03-29", "2026-10-24", "2026-10-25"])
+  }
+
   function test_the_tracker_answer() {
     const end = Date.parse("2026-12-24T12:00:00Z")
     const read = (tracker, timer, now) => Logic.readTracker("Id=t.service\nLoadState=loaded\nActiveState=" + tracker + "\n\nId=r.timer\nActiveState="

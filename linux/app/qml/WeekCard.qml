@@ -71,32 +71,16 @@ Card {
                     text: Qt.formatDate(Format.parse(day.modelData.date), "ddd d")
                     color: day.checked ? Theme.text : Theme.muted
                 }
-                Rectangle {
-                    id: track
+                Shares {
                     Layout.fillWidth: true
-                    implicitHeight: Theme.bar
-                    radius: height / 2
                     color: day.checked ? Theme.hover : Theme.secondary
-                    Row {
-                        Repeater {
-                            model: [...day.modelData.parts,
-                                {
-                                    color: Theme.strongBorder,
-                                    seconds: day.modelData.openSeconds
-                                }
-                            ]
-                            Rectangle {
-                                required property var modelData
-                                width: track.width * modelData.seconds / root.most
-                                height: track.height
-                                radius: height / 2
-                                color: modelData.color
-                                Split {
-                                    visible: !!parent.modelData.isSplit
-                                }
-                            }
+                    whole: root.most
+                    parts: [...day.modelData.parts,
+                        {
+                            color: Theme.strongBorder,
+                            seconds: day.modelData.openSeconds
                         }
-                    }
+                    ]
                 }
                 Label {
                     Layout.preferredWidth: Theme.sized(60)

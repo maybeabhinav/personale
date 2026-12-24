@@ -4,6 +4,7 @@ import QtQuick.Layouts
 Page {
     id: root
     readonly property bool wide: width > 860
+    maximumWidth: 1720
     readonly property bool isRoomy: width > Theme.sized(760)
     readonly property bool isTight: width < Theme.sized(400)
     readonly property bool isToday: Session.date === Session.today
@@ -32,6 +33,21 @@ Page {
     }
     function toggleWhole() {
         timeline.toggleWhole()
+    }
+    /** Unassigned time shows its item, and other time its row in Activity. */
+    function pick(time) {
+        const hour = timeline.offset(time)
+        const item = day.known.find(item => item.times.some(range => {
+                const span = timeline.spanOf(range.from, range.to)
+                return span.start <= hour && span.end > hour
+            }))
+        if (item)
+            work.showItem(item)
+        else
+            Session.momentRequested(Session.date, time)
+    }
+    function rangesOf(item) {
+        return (item.times ?? (item.from ? [item] : [])).map(range => Object.assign({}, item, range))
     }
     readonly property string target: {
         const missing = Settings.targetHours * 3600 - total
@@ -83,7 +99,7 @@ Page {
                 }
                 Label {
                     Layout.fillWidth: true
-                    text: (root.isToday ? "recorded so far" : "recorded") + root.target
+                    text: (root.isToday ? "recorded so far" : "recorded") + (day.clientSeconds && timeline.isLanes && root.byClient ? ", " + Format.duration(day.clientSeconds) + " for clients" : "") + root.target
                     color: Theme.muted
                 }
             }
@@ -120,7 +136,8 @@ Page {
             Layout.fillWidth: true
             log: day.log
             pickedLane: work.client || undefined
-            onPicked: time => Session.momentRequested(Session.date, time)
+            marked: [].concat(...(work.marks.items.length ? work.marks.items : [work.selected].filter(item => item)).map(root.rangesOf))
+            onPicked: time => root.pick(time)
             onOpened: (from, to) => Session.stretchRequested(Session.date, from, to)
             onLanePicked: lane => {
                 if (!byClient || lane.isMore)
@@ -195,7 +212,7 @@ Page {
                 Layout.fillWidth: true
                 report: root.report
                 items: day.known
-                others: [...day.breaks, ...day.points]
+                dayWork: day
                 shortest: day.shortestItem
                 isSettled: day.isSettled
                 limit: 8
@@ -223,11 +240,10 @@ Page {
             spacing: Theme.gap
             Card {
                 Layout.fillWidth: true
-                visible: !Session.hasNoRules
+                visible: !Session.hasNoRules && (!timeline.isLanes || !root.byClient)
                 title: "Recorded time"
                 DaySums {
                     dayWork: day
-                    showsClients: !timeline.isLanes || !root.byClient
                     canPick: true
                     selected: work.client
                     onPicked: client => work.show(client, undefined)

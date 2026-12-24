@@ -195,13 +195,23 @@ QtObject {
         return "Shared: " + why + ". " + (item?.threadId ? "The thread decides." : "The title or the time decides.")
     }
 
+    /** A project cannot count for one client while its name is a rule of another. */
+    function refusalText(answer) {
+        const other = answer?.conflict
+        return other ? "“" + other.keyword + "” already belongs to " + Session.fullName(other.client, other.project) : ""
+    }
+
+    function isFree(answer) {
+        return !answer.shared && !answer.conflict
+    }
+
     function narrowest(answers) {
         return [...answers].filter(answer => answer.seconds > 0).sort((a, b) => a.seconds - b.seconds)[0]
     }
 
     /** A project, a folder or a thread says more than words, but it never takes time from another client unasked. */
     function best(answers) {
-        const free = answers.filter(answer => !answer.shared)
+        const free = answers.filter(isFree)
         return free.find(answer => answer.scope && answer.seconds > 0 && !takes(answer)) ?? narrowest(free)
     }
 

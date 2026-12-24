@@ -16,7 +16,7 @@ Item {
 
     readonly property bool isShown: isMany || !!entry
     readonly property bool isMany: (marks?.items.length ?? 0) > 0
-    readonly property var item: isMany || !entry || entry.away || entry.excluded || entry.point || entry.visits || entry.group ? null : entry
+    readonly property var item: isMany || !entry || entry.away || entry.excluded || entry.point || entry.visits || entry.untouched || entry.group ? null : entry
     readonly property string itemKey: item ? [Rules.itemKey(item), item.from].join("\n") : ""
     readonly property bool isTimed: !!item && Rules.isTimed(item)
     /** A row of many days that has no rule. Its days are in Activity. */
@@ -33,6 +33,8 @@ Item {
     /** What can count always, from the whole project to the words. A goes through them. */
     property var rules: []
     property var shared: null
+    /** Why the server would refuse a rule that this row could have. */
+    property string refusal
     property int asked: 0
     readonly property string scope: !item ? "" : always ? "always" + (rule ? ", " + Rules.figures(rule) + "," : "") : Format.duration(item.seconds) + " " + Session.dayName()
     readonly property string text: {
@@ -44,6 +46,8 @@ Item {
             return ""
         if (entry.excluded)
             return Entries.excludedText(entry)
+        if (entry.untouched)
+            return (entry.client ? "It counts for " + Session.fullName(entry.client, entry.project) + ". " : "It counts, but for nobody yet. ") + "If it was a break, " + Format.duration(entry.seconds) + " will not count"
         if (entry.point)
             return "Activity at " + Format.timeOf(entry.from) + ", time not measured"
         return entry.away ? "Away " + Entries.timesOf(entry) + ", not in recorded time" : Format.plural(entry.count, "short visit", "short visits") + ", " + Format.duration(entry.seconds) + " in total"
@@ -76,6 +80,7 @@ Item {
 
     function loadRules() {
         const choices = item && isTimed && (isReview || always) ? Rules.narrowChoices(item) : []
+        refusal = ""
         const request = ++asked
         rule = null
         rules = []
@@ -87,10 +92,11 @@ Item {
                 if (request !== asked)
                     return
                 const best = Rules.best(answers)
-                const known = answers.filter(answer => answer.scope && !answer.shared && answer.seconds > 0)
+                const known = answers.filter(answer => answer.scope && Rules.isFree(answer) && answer.seconds > 0)
                 rules = known.length ? known : best ? [best] : []
                 rule = best ?? null
                 shared = answers.find(answer => answer.shared)?.shared ?? null
+                refusal = Rules.refusalText(answers.find(answer => answer.conflict))
             })
     }
 
@@ -127,7 +133,10 @@ Item {
                 once: false,
                 choice: rule
             }) : item)
-        else if (entry.away)
+        else if (entry.untouched) {
+            Entries.answerInput(entry, "there")
+            given()
+        } else if (entry.away)
             Session.breakRequested(entry)
         else if (entry.point)
             Session.pointRequested(entry)
@@ -195,7 +204,7 @@ Item {
         sourceComponent: ColumnLayout {
             spacing: root.isReview ? Theme.gap : Theme.snug
             Label {
-                visible: !root.isReview || !!root.item
+                visible: !root.isReview || !!root.item || !!root.entry?.untouched
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap
                 maximumLineCount: 3
@@ -245,7 +254,7 @@ Item {
                     Layout.fillWidth: true
                     visible: text !== ""
                     wrapMode: Text.WordWrap
-                    text: root.shared ? Rules.sharedText(root.shared, root.item) : ""
+                    text: [root.shared ? Rules.sharedText(root.shared, root.item) : "", root.refusal].filter(part => part).join("\n")
                     color: Theme.muted
                     font.pixelSize: Theme.small
                 }
@@ -320,14 +329,14 @@ Item {
                     visible: !root.isMany && !!root.entry && (!root.item || root.isByHand)
                     keys: "Enter"
                     variant: root.isReview && !root.entry?.visits ? "primary" : ""
-                    text: root.isByHand ? "Show in Activity" : root.entry?.away ? "Say what you did" : root.entry?.point ? "Add time…" : root.entry?.excluded ? "Restore" : "Show them"
+                    text: root.isByHand ? "Show in Activity" : root.entry?.untouched ? "I was there" : root.entry?.away ? "Say what you did" : root.entry?.point ? "Add time…" : root.entry?.excluded ? "Restore" : "Show them"
                     onClicked: root.accept()
                 }
                 Choice {
                     visible: root.canFinish
                     keys: "0"
                     variant: root.isReview && root.entry?.visits ? "primary" : ""
-                    text: root.entry?.away ? "It was a break" : root.entry?.point ? "Leave it without a time" : "Not client work"
+                    text: root.entry?.away || root.entry?.untouched ? "It was a break" : root.entry?.point ? "Leave it without a time" : "Not client work"
                     onClicked: root.finish()
                 }
                 Choice {

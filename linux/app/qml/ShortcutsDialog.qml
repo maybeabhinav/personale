@@ -16,7 +16,7 @@ Dialog {
         },
         {
             title: "Time",
-            keys: [["N", "Add time"], ["R", "Review the day"], ["S", "Skip in the review, also J"], ["K", "Back to the skipped item"], ["Shift Enter", "Accept all suggestions"], ["Ctrl Enter", "Start or end a focus session"], ["Ctrl Shift Enter", "Work for a client, or stop"]]
+            keys: [["N", "Add time"], ["R", "Review the day"], ["S", "Skip in the review, also J"], ["K", "Back to the skipped item"], ["Enter 0", "Time without input: I was there, or a break"], ["Shift Enter", "Accept all suggestions"], ["Ctrl Enter", "Start or end a focus session"], ["Ctrl Shift Enter", "Work for a client, or stop"]]
         },
         {
             title: "Timeline",
@@ -72,13 +72,4 @@ Dialog {
             }
         }
     }
-    buttons: [
-        Item {
-            Layout.fillWidth: true
-        },
-        AppButton {
-            text: "Close"
-            onClicked: root.close()
-        }
-    ]
 }

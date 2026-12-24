@@ -1,11 +1,15 @@
 import QtQuick
 import QtQuick.Layouts
 
-/** One line. What does not fit is a number, and its hint names all. */
+/** Up to 4 names wrap. More are one line that begins with the unassigned time. What does not fit is a number, and its hint names all. */
 Item {
     id: root
     property var entries: []
+    readonly property bool wraps: entries.length <= 4
+    readonly property var ordered: wraps ? entries : [...entries.filter(entry => entry.owner === ""), ...entries.filter(entry => entry.owner !== "")]
     readonly property int shown: {
+        if (wraps)
+            return items.count
         for (let at = 0; at < items.count; ++at) {
             const item = items.itemAt(at)
             if (!item || item.x + item.width > width - (at < items.count - 1 ? 40 : 0))
@@ -15,14 +19,15 @@ Item {
     }
     visible: entries.length > 0
     Layout.fillWidth: true
-    implicitHeight: row.implicitHeight
-    clip: true
-    Row {
-        id: row
-        spacing: Theme.pad
+    implicitHeight: flow.implicitHeight
+    clip: !wraps
+    Flow {
+        id: flow
+        width: root.wraps ? root.width : 9999
+        spacing: root.wraps ? Theme.gap : Theme.pad
         Repeater {
             id: items
-            model: root.entries
+            model: root.ordered
             Row {
                 id: entry
                 required property var modelData

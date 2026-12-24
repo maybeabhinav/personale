@@ -68,12 +68,27 @@ private slots:
     void aPrivateBrowserIsAlsoPrivateOnTheServer() {
         evaluate("Apps.ignoreApp({ app: 'Brave', bundleId: 'brave-browser' }, true)");
         QTRY_COMPARE(evaluate("Settings.ignoredApps.length").toInt(), 1);
-        QCOMPARE(m_server.writes.size(), 1);
+        QTRY_COMPARE(m_server.writes.size(), 1);
         QCOMPARE(m_server.writes[0].path, "/api/tracking-rules/browsers");
         QTest::qWait(50);
         press(Qt::Key_Z, Qt::ControlModifier);
         QTRY_COMPARE(evaluate("Settings.ignoredApps.length").toInt(), 0);
         QCOMPARE(QJsonDocument::fromJson(m_server.writes[1].body)["enabled"].toBool(), true);
+    }
+
+    /** The tracker reads the file at once. The server hears it when it is back. */
+    void aBrowserBecomesPrivateWhileTheServerIsDown() {
+        m_server.lostWrite = "brave";
+        evaluate("Apps.ignoreApp({ app: 'Brave', bundleId: 'brave-browser' }, true)");
+        QCOMPARE(evaluate("Settings.ignoredApps.join()").toString(), "brave-browser");
+        QTRY_COMPARE(evaluate("Api.writes").toInt(), 0);
+        QCOMPARE(evaluate("toast.message").toString(), "Brave is no longer recorded");
+        m_server.lostWrite.clear();
+        m_server.writes.clear();
+        QTRY_COMPARE(m_server.writes.size(), 1);
+        QCOMPARE(m_server.writes[0].path + m_server.writes[0].body, "/api/tracking-rules/browsers{\"browser\":\"brave\",\"enabled\":false}");
+        evaluate("Settings.ignoredApps = []");
+        warnings.clear();
     }
 
     void addedTimeIsSentWithItsDateAndClient() {

@@ -32,7 +32,7 @@ Page {
         if (filter.text)
             filter.text = ""
         else
-            Session.show("settings")
+            Session.show(Session.categoriesFrom)
     }
     function focusFilter() {
         part = "apps"
@@ -57,8 +57,8 @@ Page {
     header: PageHeader {
         title: "Categories"
         detail: root.part === "apps" ? "Last 30 days" : ""
-        origin: "Settings"
-        onReturned: Session.show("settings")
+        origin: Format.sentence(Session.categoriesFrom)
+        onReturned: Session.show(Session.categoriesFrom)
         Segmented {
             options: [["apps", "Apps and websites"], ["focus", "Focus categories"]].map(([value, label]) => ({
                         value,

@@ -15,12 +15,8 @@ T.Popup {
     property string searched
     property int asked: 0
     readonly property var matches: {
-        const words = field.text.trim().toLowerCase().split(/\s+/)
-        const found = options.filter(option => {
-            const text = (option.label + " " + (option.detail ?? "") + " " + (option.keys ?? "")).toLowerCase()
-            return words.every(word => text.includes(word))
-        })
         const typed = field.text.trim()
+        const found = typed ? ranked(typed.toLowerCase()) : [...options]
         if (createLabel && typed && !options.some(option => option.label.toLowerCase() === typed.toLowerCase()))
             found.push({
                 label: createLabel.arg(typed),
@@ -37,6 +33,29 @@ T.Popup {
                 glyph: "calendar"
             })
         return found
+    }
+
+    /** The name itself, then the start of a name, the start of its words, any part of it, and last the detail and other words. */
+    function ranked(typed) {
+        const words = typed.split(/\s+/)
+        const rankOf = option => {
+            const name = option.label.toLowerCase()
+            const starts = name.split(/[^\w\u00c0-\uffff]+/)
+            if (name === typed)
+                return 0
+            if (name.startsWith(typed))
+                return 1
+            if (words.every(word => starts.some(start => start.startsWith(word))))
+                return 2
+            if (words.every(word => name.includes(word)))
+                return 3
+            return Format.hasWords([name, option.detail, option.keys, option.also].join(" "), typed) ? 4 : 5
+        }
+        return options.map((option, at) => ({
+                    option: option,
+                    at: at,
+                    rank: rankOf(option)
+                })).filter(entry => entry.rank < 5).sort((a, b) => a.rank - b.rank || a.at - b.at).map(entry => entry.option)
     }
 
     parent: T.Overlay.overlay
@@ -174,7 +193,7 @@ T.Popup {
                 required property var modelData
                 required property int index
                 readonly property string group: field.text.trim() === "" && root.matches[index - 1]?.group !== modelData.group ? modelData.group ?? "" : ""
-                width: ListView.view.width
+                width: ListView.view.width - (list.contentHeight > list.height ? Theme.gap : 0)
                 Label {
                     visible: option.group !== ""
                     width: parent.width

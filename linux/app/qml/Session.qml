@@ -5,7 +5,7 @@ Item {
     id: session
 
     property string page: "today"
-    readonly property string today: Format.iso(new Date(clock.getTime() - Settings.dayStartHour * 3600000))
+    readonly property string today: dayOf(clock)
     property string date: today
     property bool followToday: true
     property date clock: new Date()
@@ -176,8 +176,13 @@ Item {
         clock = new Date()
     }
 
+    /** The day begins at an hour of the clock on the wall, also when it has 23 or 25 hours. */
     function dayOf(instant) {
-        return Format.iso(new Date(Date.parse(instant) - Settings.dayStartHour * 3600000))
+        const time = new Date(instant)
+        const date = Format.iso(time)
+        const start = Format.parse(date)
+        start.setHours(Settings.dayStartHour)
+        return time < start ? Format.addDays(date, -1) : date
     }
 
     function recentDaysPath() {
@@ -232,7 +237,11 @@ Item {
         date = next > today ? today : next
     }
 
+    /** The page that opened Categories. */
+    property string categoriesFrom: "settings"
     function show(name) {
+        if (name === "categories" && ["settings", "insights"].includes(page))
+            categoriesFrom = page
         page = name === "billing" && !Settings.billing ? "clients" : name
     }
 
@@ -357,7 +366,7 @@ Item {
         problemFound((count > 1 ? count + " changes are not saved: " : "Not saved: " + what + ". ") + reason + ". " + (answer.unsure ? "Look at the day first. Enter on the item tries again." : count > 1 ? "The items are back in the list. Enter on each tries again." : "It is back in the list. Enter on it tries again."))
     }
 
-    readonly property var subjects: [["/api/clients/rules/preview", "The time of a rule could not be calculated"], ["/api/clients/rules", "The rule was not changed"], ["/api/clients/blocks", "The time was not assigned"], ["/api/clients/places", "The place was not changed"], ["/api/clients/work", "The work for a client was not changed"], ["/api/clients/entries", "The added time was not changed"], ["/api/clients/exclusions", "The excluded time was not changed"], ["/api/clients/breaks", "The break was not changed"], ["/api/clients/name", "The name was not changed"], ["/api/clients/profiles", "The client was not saved"], ["/api/clients/timesheet", "The description was not saved"], ["/api/categories", "The category was not changed"], ["/api/tracking-rules", "The privacy setting was not changed"], ["/api/pomodoro", "The focus session was not changed"], ["/api/reviews", "The session was not saved"], ["/api/insights/narrative", "The summary was not written"], ["/api/clients/search", "The search did not work"], ["/api/backup", "The backup was not made"], ["/api/invoices", "The invoice was not changed"]]
+    readonly property var subjects: [["/api/clients/rules/preview", "The time of a rule could not be calculated"], ["/api/clients/rules", "The rule was not changed"], ["/api/clients/blocks", "The time was not assigned"], ["/api/clients/places", "The place was not changed"], ["/api/clients/work", "The work for a client was not changed"], ["/api/clients/entries", "The added time was not changed"], ["/api/clients/exclusions", "The excluded time was not changed"], ["/api/clients/no-input", "The time without input was not changed"], ["/api/clients/breaks", "The break was not changed"], ["/api/clients/name", "The name was not changed"], ["/api/clients/profiles", "The client was not saved"], ["/api/clients/timesheet", "The description was not saved"], ["/api/categories", "The category was not changed"], ["/api/tracking-rules", "The privacy setting was not changed"], ["/api/pomodoro", "The focus session was not changed"], ["/api/reviews", "The session was not saved"], ["/api/insights/narrative", "The summary was not written"], ["/api/clients/search", "The search did not work"], ["/api/backup", "The backup was not made"], ["/api/invoices", "The invoice was not changed"]]
 
     function failureText(path, isWrite, answer) {
         if (answer.lost)

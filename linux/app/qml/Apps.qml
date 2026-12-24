@@ -102,30 +102,54 @@ QtObject {
         return Settings.ignoredApps.includes(item.bundleId || item.app)
     }
 
-    function setIgnored(apps, browser, recorded, done) {
-        const save = () => {
-            Settings.ignoredApps = apps
-            done(Settings.ignoredApps.join() === apps.join())
-        }
-        if (!browser)
-            save()
-        else
-            Api.send("PUT", "/api/tracking-rules/browsers", {
-                browser: browser,
-                enabled: recorded
-            }, (ok, answer) => ok ? save() : done(false, answer))
+    /** The browser of its own, and not a web app in a window of it. */
+    function browserOf(id) {
+        return /^(brave|chrome|chromium|msedge)-.+__/.test(id) ? "" : extensionBrowser(id)
     }
 
+    function tellBrowser(browser, recorded, done, quiet) {
+        Api.send("PUT", "/api/tracking-rules/browsers", {
+            browser: browser,
+            enabled: recorded
+        }, done, quiet)
+    }
+
+    /** The server drops the pages of a private browser, so it hears what was chosen while it was down. */
+    function tellIgnored() {
+        const browsers = [...new Set(Settings.ignoredApps.map(browserOf))].filter(browser => browser)
+        if (browsers.length)
+            Api.ask("GET", "/api/tracking-rules", undefined, (ok, rules) => {
+                if (ok)
+                    browsers.filter(browser => !rules.some(rule => rule.source === "browser-app" && rule.appName === browser)).forEach(browser => tellBrowser(browser, false, undefined, true))
+            }, true)
+    }
+
+    function saveIgnored(apps) {
+        Settings.ignoredApps = apps
+        return Settings.ignoredApps.join() === apps.join()
+    }
+
+    /** The tracker reads the settings file, so a private app needs no server. */
     function ignoreApp(item, ignored) {
         const id = item.bundleId || item.app
         if (isIgnored(item) === ignored)
             return
         const before = [...Settings.ignoredApps]
         const after = ignored ? [...before, id] : before.filter(other => other !== id)
-        const browser = /^(brave|chrome|chromium|msedge)-.+__/.test(id) ? "" : extensionBrowser(id)
-        setIgnored(after, browser, !ignored, ok => {
+        const browser = browserOf(id)
+        const record = (apps, done) => !browser ? done(saveIgnored(apps)) : tellBrowser(browser, true, (ok, answer) => done(ok && saveIgnored(apps), answer))
+        const hide = (apps, done) => {
+            done(saveIgnored(apps))
+            if (browser)
+                tellBrowser(browser, false, (ok, answer) => {
+                    if (!ok && answer.status)
+                        Session.problemFound(Session.outcomeOf(answer))
+                }, true)
+        }
+        const [change, undo] = ignored ? [hide, record] : [record, hide]
+        change(after, ok => {
             if (ok)
-                Session.toast(ignored ? Session.appName(item) + " is no longer recorded" : Session.appName(item) + " is recorded again", done => setIgnored(before, browser, ignored, done))
+                Session.toast(ignored ? Session.appName(item) + " is no longer recorded" : Session.appName(item) + " is recorded again", done => undo(before, done))
         })
     }
 }

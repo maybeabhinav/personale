@@ -19,7 +19,7 @@ Page {
     /** The end is shown only when every change is saved and the server's answers hold it. */
     readonly property int shownNext: wide ? 10 : 5
     readonly property bool isDone: isThrough && day.isSettled
-    readonly property bool isItem: !!entry && !entry.away && !entry.visits && !entry.point
+    readonly property bool isItem: !!entry && !entry.away && !entry.visits && !entry.point && !entry.untouched
     readonly property int unsettled: day.open.length - queue.length
     readonly property var suggestions: queue.filter(entry => entry.times?.length && !entry.visits && Rules.offerOf(entry))
     readonly property alias bar: assignBar
@@ -58,8 +58,10 @@ Page {
     function keepShown() {
         const isProposal = !hasStarted && passed.length === 0 && !assignBar.always
         hasStarted = hasStarted || isConfirmed
-        if (isProposal || !queue.some(entry => day.keyOf(entry) === shown))
-            shown = queue.length ? day.keyOf(queue[0]) : ""
+        if (isProposal || !queue.some(entry => day.keyOf(entry) === shown)) {
+            const measured = queue.find(entry => entry.times?.some(time => "point" + time.from === shown))
+            shown = queue.length ? day.keyOf(measured ?? queue[0]) : ""
+        }
     }
 
     onVisibleChanged: if (!visible)
@@ -168,7 +170,7 @@ Page {
             byClient: true
             log: day.log
             isLanes: false
-            marked: !root.entry ? [] : root.entry.away || root.entry.point ? [root.entry] : root.entry.times
+            marked: !root.entry ? [] : root.entry.away || root.entry.point || root.entry.untouched ? [root.entry] : root.entry.times
             onPicked: time => Session.momentRequested(Session.date, time)
             onOpened: (from, to) => Session.stretchRequested(Session.date, from, to)
         }
@@ -218,7 +220,7 @@ Page {
                 Label {
                     Layout.fillWidth: true
                     readonly property int count: root.entry?.times?.length ?? 0
-                    text: !root.entry ? "" : root.entry.point ? "Activity at " + Format.timeOf(root.entry.from) + ", time not measured  ·  " + Session.appName(root.entry) : Format.duration(root.entry.seconds) + (root.entry.visits ? " in total, each item under 2 minutes" : root.entry.away ? ", not in your recorded time" : (count > 1 ? " in " + count + " parts" : "") + "  ·  " + Session.appName(root.entry))
+                    text: !root.entry ? "" : root.entry.point ? "Activity at " + Format.timeOf(root.entry.from) + ", time not measured  ·  " + Session.appName(root.entry) : Format.duration(root.entry.seconds) + (root.entry.visits ? " in total, each item under 2 minutes" : root.entry.away ? ", not in your recorded time" : root.entry.untouched ? " without input  ·  " + Session.nameOf(root.entry) : (count > 1 ? " in " + count + " parts" : "") + "  ·  " + Session.appName(root.entry))
                     color: Theme.soft
                 }
                 Label {

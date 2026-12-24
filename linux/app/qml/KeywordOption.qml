@@ -19,6 +19,8 @@ RowButton {
             border.color: option.checked ? Theme.primaryText : Theme.strongBorder
         }
         KeyCap {
+            Layout.alignment: Qt.AlignTop
+            Layout.topMargin: (Theme.rowHeight - height) / 2
             text: option.keys
         }
         GridLayout {

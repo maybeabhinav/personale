@@ -16,7 +16,8 @@ Timeline {
     readonly property string awayKey: "\nAway"
     readonly property string excludedKey: "\nExcluded"
     readonly property var blocks: [...ownedBlocks(), ...otherBlocks(log.filter(entry => entry.away && entry.seconds >= Entries.shortestAway), awayKey, "Away"), ...otherBlocks(log.filter(entry => entry.excluded), excludedKey, "Excluded")].sort((a, b) => Date.parse(a.from) - Date.parse(b.from))
-    owners: {
+    owners: ownersOf(log)
+    function ownersOf(log) {
         const sums = {}
         for (const entry of log.filter(entry => !entry.away && !entry.excluded))
             sums[ownerOf(entry)] = (sums[ownerOf(entry)] ?? 0) + (entry.point ? 0 : entry.seconds)
@@ -111,12 +112,14 @@ Timeline {
             if (last?.owner === owner && Date.parse(entry.from) - Date.parse(last.to) < longestSeam) {
                 last.to = entry.to
                 last.durationSeconds += entry.seconds
+                last.noInput.push(...(entry.noInput ?? []))
             } else
                 blocks.push(last = {
                     owner: owner,
                     from: entry.from,
                     to: entry.to,
-                    durationSeconds: entry.seconds
+                    durationSeconds: entry.seconds,
+                    noInput: [...(entry.noInput ?? [])]
                 })
         }
         return blocks.map(block => Object.assign({
@@ -124,7 +127,8 @@ Timeline {
                 endTime: Format.timeOf(block.to),
                 name: nameOf(block.owner),
                 color: colorOf(block.owner),
-                isSplit: isSplit(block.owner)
+                isSplit: isSplit(block.owner),
+                untouched: Entries.untouchedIn(block)
             }, block))
     }
 }

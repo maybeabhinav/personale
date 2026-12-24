@@ -81,29 +81,27 @@ Item {
                     anchors.margins: 0
                 }
             }
-            Rectangle {
+            Column {
                 id: whole
                 x: (bar.width - width) / 2
                 y: root.plot - height
-                width: bar.barWidth
-                height: bar.heightOf(bar.modelData.total)
-                visible: height >= 1
-                radius: Math.min(Theme.innerRadius, width / 2)
-                color: Theme.strongBorder
-            }
-            Column {
-                x: whole.x
-                y: root.plot - height
                 Repeater {
-                    model: bar.modelData.parts
+                    model: [
+                        {
+                            color: Theme.strongBorder,
+                            seconds: bar.modelData.total - bar.modelData.parts.reduce((sum, part) => sum + part.seconds, 0)
+                        },
+                        ...bar.modelData.parts]
                     Item {
                         id: part
                         required property var modelData
+                        visible: height >= 1
                         width: bar.barWidth
                         height: bar.heightOf(modelData.seconds)
                         Rectangle {
+                            anchors.bottom: parent.bottom
                             width: parent.width
-                            height: Math.max(0, parent.height - 1)
+                            height: Math.max(1, parent.height - 1)
                             radius: Math.min(Theme.innerRadius, width / 2)
                             color: part.modelData.color
                             Split {

@@ -37,13 +37,17 @@ Item {
     readonly property bool ready: reportQuery.ready && logQuery.ready
     readonly property bool confirmed: reportQuery.confirmed && logQuery.confirmed
     /** Every change of this day is saved, and the answers on screen hold it. */
-    readonly property bool isSettled: ready && confirmed && !error && !Given.isWaiting(Session.date, Math.min(reportQuery.revision, logQuery.revision))
-    readonly property string error: reportQuery.error || logQuery.error
+    readonly property bool isSettled: ready && confirmed && !error && (!inputQuery.path || inputQuery.confirmed) && !Given.isWaiting(Session.date, Math.min(reportQuery.revision, logQuery.revision))
+    readonly property string error: reportQuery.error || logQuery.error || inputQuery.error
     readonly property var log: day.log
     readonly property var openLog: day.openLog
     readonly property var known: day.known
     readonly property var items: known.filter(item => item.seconds >= shortestItem)
     readonly property var breaks: log.filter(entry => entry.away && entry.seconds >= shortestBreak && !answered.includes(keyOf(entry)))
+    /** Time that counts although nobody touched the computer for so long that the server wants an answer. */
+    readonly property var untouched: (inputQuery.data ?? []).filter(time => time.review && !Given.isAnswered(time.id, inputQuery.revision)).map(time => Object.assign({
+            untouched: true
+        }, time))
     /** What was done on another device once. Its time is not known, so it is in no sum. */
     readonly property var points: log.filter(entry => entry.point && !answered.includes(keyOf(entry)))
     readonly property var answered: Settings.answered[Session.date] ?? []
@@ -63,7 +67,10 @@ Item {
             rows: known.filter(item => item.seconds < shortestItem)
         }
     }
-    readonly property var open: [...items, ...breaks, ...points, ...(visits.count > 0 && visits.seconds > 0 ? [visits] : [])]
+    /** What is not an item of unassigned time. */
+    readonly property var others: [...untouched, ...breaks, ...points]
+    readonly property string othersText: textOf([[untouched.length, "time without input", "times without input"], [breaks.length, "break", "breaks"], [points.length, "action without a time", "actions without a time"]])
+    readonly property var open: [...items, ...others, ...(visits.count > 0 && visits.seconds > 0 ? [visits] : [])]
 
     readonly property real totalSeconds: report?.totalSeconds ?? 0
     readonly property real openSeconds: report?.unmatchedSeconds ?? 0
@@ -79,7 +86,7 @@ Item {
                 name: name,
                 seconds: seconds
             }, extra)
-        const openItems = [[items.length, "item", "items"], [visits.count, "short visit", "short visits"]].filter(part => part[0] > 0).map(part => Format.plural(...part)).join(", ")
+        const openItems = textOf([[items.length, "item", "items"], [visits.count, "short visit", "short visits"]])
         return [line("Recorded", totalSeconds, {
                 isStrong: true
             }), line("Client time", clientSeconds), ...Session.inOrder(Object.keys(seconds)).filter(name => name !== Session.internalClient).map(name => line(name, seconds[name], {
@@ -90,20 +97,28 @@ Item {
                         detail: "not in recorded time"
                     })] : [])]
     }
-    readonly property string openText: [[items.length, "item", "items"], [visits.count, "short visit", "short visits"], [breaks.length, "break", "breaks"], [points.length, "action without a time", "actions without a time"]].filter(part => part[0] > 0).map(part => Format.plural(...part)).join(", ")
+    readonly property string openText: [textOf([[items.length, "item", "items"], [visits.count, "short visit", "short visits"]]), othersText].filter(part => part).join(", ")
 
     visible: false
+
+    function textOf(counts) {
+        return counts.filter(count => count[0] > 0).map(count => Format.plural(...count)).join(", ")
+    }
 
     function sum(entries) {
         return entries.reduce((sum, entry) => sum + entry.seconds, 0)
     }
 
     function nameOf(entry) {
-        return entry.visits ? Format.plural(entry.count, "short visit", "short visits") : entry.away ? "Away " + Entries.timesOf(entry) : Session.nameOf(entry)
+        return entry.visits ? Format.plural(entry.count, "short visit", "short visits") : entry.away ? "Away " + Entries.timesOf(entry) : entry.untouched ? "No input " + Entries.timesOf(entry) : Session.nameOf(entry)
     }
 
     /** A break that was a break, or an action that stays without a time. */
     function settle(entry) {
+        if (entry.untouched) {
+            Entries.answerInput(entry, "break")
+            return
+        }
         const [date, key] = [Session.date, keyOf(entry)]
         Entries.answer(key)
         Session.toast(entry.away ? "It was a break" : "It stays without a time", done => {
@@ -113,7 +128,7 @@ Item {
     }
 
     function keyOf(entry) {
-        return entry.visits ? "visits" : entry.away ? "away" + entry.from : entry.point ? "point" + entry.from : Rules.itemKey(entry)
+        return entry.visits ? "visits" : entry.away ? "away" + entry.from : entry.point ? "point" + entry.from : entry.untouched ? "untouched" + entry.id : Rules.itemKey(entry)
     }
 
     Query {
@@ -127,5 +142,11 @@ Item {
         id: logQuery
         live: Session.date === Session.today
         path: Session.day("/api/clients/log")
+    }
+    Query {
+        id: inputQuery
+        live: Session.date === Session.today
+        waits: !Session.hasStarted
+        path: root.log.some(entry => entry.noInput?.some(part => !part.answer)) ? Session.range("/api/clients/no-input", Session.date, Session.date) : ""
     }
 }

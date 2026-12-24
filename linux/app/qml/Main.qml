@@ -54,8 +54,7 @@ T.ApplicationWindow {
     }
 
     function openBreak(start) {
-        const date = Format.iso(new Date(start.getTime() - Settings.dayStartHour * 3600000))
-        Session.date = date
+        Session.date = Session.dayOf(start)
         Session.show("activity")
         Api.ask("GET", Session.day("/api/clients/log"), undefined, (ok, entries) => {
             const entry = ok ? entries.find(entry => entry.away && Math.abs(Date.parse(entry.from) - start) < 60000) : undefined
@@ -228,10 +227,11 @@ T.ApplicationWindow {
         const inGroup = (group, options) => options.map(option => Object.assign({
                     group: group
                 }, option))
-        const go = (label, page, keys, glyph) => ({
+        const go = (label, page, keys, glyph, also) => ({
                     label: label,
                     keys: keys,
                     glyph: glyph,
+                    also: also ?? "",
                     value: () => Session.show(page)
                 })
         const onRow = item ? [
@@ -258,6 +258,7 @@ T.ApplicationWindow {
         ] : []
         const tracking = !Desktop.installed || !Api.online ? [] : [Desktop.trackerRunning ? {
                 label: "Pause tracking",
+                also: "stop",
                 glyph: "pause",
                 value: () => Session.pauseRequested()
             } : {
@@ -271,6 +272,7 @@ T.ApplicationWindow {
         const timesheets = [].concat(...Session.sortedClients.filter(name => Session.activeClients.includes(name)).map(client => months.map(month => ({
                         label: (Settings.billing ? "Timesheet: " : "Hours: ") + client + ", " + month.name,
                         detail: month.period,
+                        also: "export timesheet csv copy report",
                         glyph: "calendar",
                         value: () => Session.timesheetRequested(client, undefined, month.from, month.to, month.period, false)
                     }))))
@@ -291,7 +293,7 @@ T.ApplicationWindow {
         chooser.get().choose({
             placeholder: "Search clients, pages, dates and actions",
             dateLabel: "Go to %1",
-            options: [...inGroup("Selected row", onRow), ...inGroup("Pages", [go("Today", "today", "Ctrl 1", "house"), go("Activity", "activity", "Ctrl 2", "activity"), go("Clients", "clients", "Ctrl 3", "briefcase"), go("Focus", "focus", "Ctrl 4", "timer"), go("Insights", "insights", "Ctrl 5", "sparkles"), go("Settings", "settings", "Ctrl ,", "settings"), go("Rules", "rules", "", "briefcase"), go("Categories", "categories", "", "tag")]), ...inGroup("Actions", [go("Review day", "review", "R", "check"),
+            options: [...inGroup("Selected row", onRow), ...inGroup("Pages", [go("Today", "today", "Ctrl 1", "house"), go("Activity", "activity", "Ctrl 2", "activity"), go("Clients", "clients", "Ctrl 3", "briefcase", "customers"), go("Focus", "focus", "Ctrl 4", "timer", "pomodoro"), go("Insights", "insights", "Ctrl 5", "sparkles", "statistics report"), go("Settings", "settings", "Ctrl ,", "settings", "preferences options billing invoices"), go("Rules", "rules", "", "briefcase", "keywords always"), go("Categories", "categories", "", "tag")]), ...inGroup("Actions", [go("Export" + (Settings.billing ? "" : " hours"), "clients", "", "calendar", "csv copy report"), go("Review day", "review", "R", "check", "unassigned"),
                     {
                         label: FocusTimer.active ? "End the focus session" : "Start a focus session, " + Settings.focusMinutes + " min",
                         keys: "Ctrl Enter",
@@ -301,6 +303,7 @@ T.ApplicationWindow {
                     ...recorded, ...tracking,
                     {
                         label: "Add time",
+                        also: "manual entry call meeting",
                         keys: "N",
                         glyph: "plus",
                         value: () => breakDialog.get().add()
@@ -336,7 +339,16 @@ T.ApplicationWindow {
                                 detail: ""
                             })
                     },
-                    go("Keyboard shortcuts", "shortcuts", "?", "keyboard")]), ...inGroup("Clients", Session.sortedClients.map(name => ({
+                    go("Keyboard shortcuts", "shortcuts", "?", "keyboard")]), ...inGroup("Settings", [["Tracking", "idle away breaks remind t3 code remote"], ["Privacy", "do not record hide titles ignore exclude private"], ["Day", "day starts target goal"], ["System", "backup extension browser login autostart colors theme dark light server address"]].map(([name, words]) => ({
+                            label: "Settings: " + name,
+                            also: words,
+                            glyph: "settings",
+                            value: () => {
+                                Session.show("settings")
+                                view.back()
+                                view.section = name
+                            }
+                        }))), ...inGroup("Clients", Session.sortedClients.map(name => ({
                             label: name,
                             detail: "Client",
                             color: Session.clientColor(name),
@@ -391,6 +403,9 @@ T.ApplicationWindow {
     }
     onFocusedChanged: if (focused && view?.holds?.(focused))
         view.reveal(focused)
+    readonly property bool isAnswered: Session.isAnswered
+    onIsAnsweredChanged: if (isAnswered)
+        Apps.tellIgnored()
     onClosing: close => {
         if (quitting)
             return

@@ -263,9 +263,28 @@ private slots:
         QTest::qWait(100);
         QCOMPARE(pieceAt("2026-01-05T10:30:00Z"), "Globex");
         QCOMPARE(pieceAt("2026-01-05T11:30:00Z"), "Globex");
-        for (const char *instant : {"2026-01-05T11:00:15Z", "2026-01-05T13:00:30Z", "2026-01-05T13:30:10Z", "2026-01-05T13:59:30Z"})
+        QCOMPARE(pieceAt("2026-01-05T11:00:15Z"), "Acme");
+        for (const char *instant : {"2026-01-05T13:00:30Z", "2026-01-05T13:30:10Z", "2026-01-05T13:59:30Z"})
             QCOMPARE(pieceAt(instant), "mixed");
+        const QString wide = "JSON.stringify(" + m_bar + ".piecesOf([['a', 0, 1], ['b', 1, 1.0001], ['c', 1.0001, 1.0002], ['a', 1.0002, 2]].map(([owner, start, end]) => ({ start, end, block: { owner, name: owner, durationSeconds: 1 } })), 0).filter(piece => !piece.isCrowded).map(piece => [piece.start, piece.end]))";
+        QCOMPARE(evaluate(wide).toString(), "[[0,1],[1.0002,2]]");
         QVERIFY(!hasGlobex(pointAt("2026-01-05T11:00:15Z"), 15));
+    }
+
+    /** Two hours of work that ended at 09:54 have most of the width at any time of the day. */
+    void anEveningWithoutWorkDoesNotSqueezeTheMorning() {
+        const auto hours = [this](double now, double first, double last) {
+            return evaluate(QString("(bar => { const range = bar.fitted(%2, %3, %1); return range.start + ' ' + range.end })(%4)").arg(now).arg(first).arg(last).arg(m_bar)).toString();
+        };
+        QCOMPARE(hours(19.97, 3.9, 5.9), "3.75 6.4");
+        QCOMPARE(hours(6.8, 3.9, 5.9), "3.75 7");
+        QCOMPARE(hours(6.95, 3.9, 5.9), "3.75 6.4");
+        QCOMPARE(hours(0, 3.9, 5.9), "3.75 6");
+        QCOMPARE(hours(23.9, 23.4, 23.8), "23 24");
+        for (double first = 0; first < 20; first += 0.07) {
+            const QStringList range = hours(first + 4, first, first + 2).split(' ');
+            QVERIFY(2 / (range[1].toDouble() - range[0].toDouble()) >= 0.7);
+        }
     }
 
     void theTimelineFitsTheHoursWithTime() {

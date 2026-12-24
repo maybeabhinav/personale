@@ -44,7 +44,7 @@ Dialog {
         ] : []
         const known = item.isPlace ? Rules.evidenceOf(item) : [...own, ...Rules.evidenceOf(item), ...[...Rules.keywords(item), wholeApp].filter(word => word.length >= 2).map(wordsOf)]
         choices = known.filter((choice, at) => known.findIndex(other => idOf(other) === idOf(choice)) === at)
-        choice = choices.find(known => item.choice && idOf(known) === idOf(item.choice)) ?? choices.find(choice => !isShared(choice)) ?? wordsOf("")
+        choice = choices.find(known => item.choice && idOf(known) === idOf(item.choice)) ?? choices.find(choice => !isRefused(choice)) ?? wordsOf("")
         split = null
         saving = false
         customField.text = ""
@@ -115,6 +115,10 @@ Dialog {
     function isShared(choice) {
         return !editing && choice.scope === "project" && !!(preview[idOf(choice)]?.shared ?? item.place?.shared)
     }
+    /** The server would not save this rule. */
+    function isRefused(choice) {
+        return isShared(choice) || !!preview[idOf(choice)]?.conflict
+    }
 
     function loadPreview() {
         const candidates = [...choices, wordsOf(customField.text.trim())].filter((choice, at, all) => choice.keyword.length >= 2 && all.findIndex(other => idOf(other) === idOf(choice)) === at)
@@ -131,10 +135,10 @@ Dialog {
                 }, answer))
             preview = found
             problem = ""
-            if (picked && !isShared(choice) || customField.text || editing)
+            if (picked && !isRefused(choice) || customField.text || editing)
                 return
             const own = item.keyword ? choices.find(choice => choice.keyword === item.keyword) : undefined
-            choice = own ?? Rules.best(answers.filter(answer => answer.scope || answer.keyword !== wholeApp)) ?? choices.find(choice => !isShared(choice)) ?? choice
+            choice = own ?? Rules.best(answers.filter(answer => answer.scope || answer.keyword !== wholeApp)) ?? choices.find(choice => !isRefused(choice)) ?? choice
         })
     }
 
@@ -142,6 +146,8 @@ Dialog {
         const answer = preview[idOf(choice)]
         if (isShared(choice))
             return Rules.sharedText(answer?.shared ?? {}, item)
+        if (answer?.conflict)
+            return Rules.refusalText(answer)
         if (!answer)
             return ""
         if (item.keyword && choice.keyword !== item.keyword && answer.seconds === 0 && answer.matchedSeconds === 0)
@@ -193,7 +199,7 @@ Dialog {
                 askRange(range)
             return
         }
-        if (isShared(choice)) {
+        if (isRefused(choice)) {
             problem = effect(choice)
             return
         }
@@ -208,11 +214,6 @@ Dialog {
         if (JSON.stringify(shown?.rule) !== JSON.stringify(wanted)) {
             problem = "Wait until the time it covers is shown"
             loadPreview()
-            return
-        }
-        const other = editing ? Session.clientRules.find(saved => saved.id !== editing.id && Rules.sameRule(saved, wanted)) : undefined
-        if (other) {
-            problem = "This word already counts for " + Session.label(other.client)
             return
         }
         saving = true
@@ -412,6 +413,7 @@ Dialog {
         Layout.fillWidth: true
         spacing: 0
         RowLayout {
+            visible: root.choices.length > 0
             Layout.fillWidth: true
             Layout.bottomMargin: Theme.tight
             Label {
@@ -431,7 +433,7 @@ Dialog {
                 required property var modelData
                 text: modelData.keyword === root.wholeApp && !modelData.scope ? "Time in " + Session.appName(root.item) + " without a more exact rule" : modelData.scope || !root.hasEvidence ? Format.sentence(Rules.textOf(modelData, root.item)) : "The words " + Rules.textOf(modelData)
                 effect: root.effect(modelData)
-                enabled: !root.isShared(modelData)
+                enabled: !root.isRefused(modelData)
                 checked: root.idOf(root.choice) === root.idOf(modelData)
                 onClicked: {
                     root.picked = true
@@ -442,7 +444,7 @@ Dialog {
         FormField {
             visible: root.hasWords
             Layout.topMargin: root.choices.length ? Theme.snug : 0
-            label: root.choices.length ? "Other words" : "Words"
+            label: root.choices.length ? "Other words" : "When the title or address contains"
             note: customField.text ? root.effect(root.wordsOf(customField.text.trim())) : ""
             Field {
                 id: customField
@@ -544,7 +546,7 @@ Dialog {
             visible: !root.split
             text: root.editing ? "Save" : root.isNewClient ? "Create and assign" : "Assign"
             variant: "primary"
-            enabled: Api.online && !root.saving
+            enabled: Api.online && !root.saving && (root.once || !root.isRefused(root.choice))
             busy: root.saving
             onClicked: root.save()
         }

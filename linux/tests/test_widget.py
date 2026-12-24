@@ -63,7 +63,7 @@ class Answers(BaseHTTPRequestHandler):
 class WidgetTest(unittest.TestCase):
     def run_qml(self, path):
         result = subprocess.run([RUNNER, "-input", path], capture_output=True, text=True, timeout=60,
-                                env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "DBUS_SESSION_BUS_ADDRESS": "disabled:"})
+                                env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "DBUS_SESSION_BUS_ADDRESS": "disabled:", "TZ": "Europe/Berlin"})
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_the_logic_of_the_bar_widget(self):

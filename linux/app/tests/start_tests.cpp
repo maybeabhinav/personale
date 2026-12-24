@@ -5,6 +5,23 @@ class StartTests : public AppTest {
     Q_OBJECT
 
 private slots:
+    /** The clock goes from 2 to 3 on 29 March and from 3 to 2 on 25 October. */
+    void theDayBeginsAtTheHourOfTheWallClock() {
+        const QByteArray zone = qgetenv("TZ");
+        const auto dayIn = [this](const char *name, const char *instant) {
+            qputenv("TZ", name);
+            tzset();
+            evaluate("Date.timeZoneUpdated()");
+            return evaluate(QString("Session.dayOf('%1')").arg(instant)).toString();
+        };
+        for (const auto &[name, instant, day] : {std::tuple{"Europe/Berlin", "2026-03-29T01:59:59Z", "2026-03-28"}, {"Europe/Berlin", "2026-03-29T02:00:00Z", "2026-03-29"}, {"Europe/Berlin", "2026-03-29T02:59:00Z", "2026-03-29"},
+                 {"Europe/Berlin", "2026-10-25T02:30:00Z", "2026-10-24"}, {"Europe/Berlin", "2026-10-25T03:00:00Z", "2026-10-25"}, {"Asia/Kolkata", "2026-03-28T22:29:59Z", "2026-03-28"}, {"Asia/Kolkata", "2026-03-28T22:30:00Z", "2026-03-29"}})
+            QCOMPARE(dayIn(name, instant), day);
+        zone.isNull() ? qunsetenv("TZ") : qputenv("TZ", zone);
+        tzset();
+        evaluate("Date.timeZoneUpdated(); Session.tick()");
+    }
+
     void eachPathIsRequestedOnceAtStart() {
         QTRY_VERIFY(evaluate("Session.clientsReady && !view.isBlank").toBool());
         QTest::qWait(200);

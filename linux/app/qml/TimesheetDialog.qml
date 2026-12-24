@@ -318,15 +318,6 @@ Dialog {
 
     heading: invoicing ? "Invoice" : Settings.billing ? "Timesheet" : "Hours"
     detail: client + (project === undefined ? "" : " · " + (project || "No project")) + ", " + period
-    tools: AppButton {
-        glyph: "x"
-        variant: "quiet"
-        hint: "Close"
-        hintKeys: "Esc"
-        compact: true
-        onClicked: root.close()
-    }
-
     GridLayout {
         id: options
         visible: Settings.billing && !root.invoicing
@@ -393,7 +384,7 @@ Dialog {
     }
     TimesheetLines {
         id: lines
-        readonly property real rest: headHeight + [options, titlesRow, emptyRow].filter(row => row.visible).reduce((sum, row) => sum + row.implicitHeight + Theme.pad, 0) + closing.implicitHeight + 96
+        readonly property real rest: headHeight + [options, titlesRow, emptyRow].filter(row => row.visible).reduce((sum, row) => sum + row.implicitHeight + Theme.pad, 0) + closing.implicitHeight + 3 * Theme.loose + 2 * Theme.pad
         visible: !root.invoicing
         Layout.fillWidth: true
         Layout.preferredHeight: Math.min(contentHeight, Math.max(108, root.parent.height - rest))
@@ -542,7 +533,7 @@ Dialog {
                 enabled: root.rows.length > 0
                 onClicked: root.whenReady(() => {
                     Desktop.copy(root.table(false))
-                    Session.toast("Copied the timesheet of " + root.client, undefined)
+                    Session.toast("Copied the " + (Settings.billing ? "timesheet" : "hours") + " of " + root.client, undefined)
                 })
             }
             AppButton {

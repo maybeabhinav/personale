@@ -5,6 +5,7 @@ Card {
     id: root
     property var session
     property var review
+    property var shares: null
     readonly property bool writing: Session.writingSession !== ""
     signal closed
 
@@ -76,6 +77,7 @@ Card {
         Layout.fillWidth: true
         spacing: Theme.gap
         Swatch {
+            visible: !root.shares
             tint: Theme.category(root.session?.name ?? "")
         }
         Label {
@@ -108,6 +110,9 @@ Card {
         text: root.session ? root.session.startTime + " – " + root.session.endTime + "  ·  " + Format.duration(root.session.durationSeconds) : ""
         color: Theme.muted
         Layout.topMargin: -Theme.gap
+    }
+    Legend {
+        entries: root.shares ?? []
     }
 
     ColumnLayout {
@@ -164,6 +169,7 @@ Card {
                         seconds: modelData.totalSeconds
                     })
                 share: modelData.percent / 100
+                tint: root.shares ? Theme.muted : Theme.category(modelData.category)
                 onPicked: Session.menuRequested(item)
                 onActivated: Session.menuRequested(item)
             }
@@ -187,6 +193,7 @@ Card {
                         category: modelData.category,
                         seconds: modelData.seconds
                     })
+                tint: root.shares ? Theme.muted : Theme.category(modelData.category)
                 onPicked: Session.menuRequested(item)
                 onActivated: Session.menuRequested(item)
             }

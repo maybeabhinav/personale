@@ -243,7 +243,6 @@ Page {
                             text: "Add"
                             hint: "Choose an app"
                             glyph: "plus"
-                            enabled: recent.ready
                             onClicked: Session.privacyRequested("Which app is not recorded from now on?", "Do not record the app “%1”", root.apps.filter(app => Apps.canExclude(app) && !Apps.isIgnored(app)).map(app => ({
                                         label: Session.appName(app),
                                         glyph: "monitor-off",

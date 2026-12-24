@@ -11,6 +11,12 @@ const LONGEST_GAP_MS = 90000
 /** A timer that is this late did not start the tracker. */
 const GRACE_MS = 30000
 
+/** The day begins at an hour of the clock on the wall, also when it has 23 or 25 hours. */
+function dayAt(now, startHour) {
+  const start = new Date(now.getFullYear(), now.getMonth(), now.getDate(), startHour)
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate() - (now < start ? 1 : 0))
+}
+
 function readJson(text) {
   try { return JSON.parse(text) } catch (error) { return null }
 }

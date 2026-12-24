@@ -273,7 +273,9 @@ Page {
 
         Card {
             id: mix
-            readonly property var rows: (root.overview?.categoryBreakdown ?? []).slice(0, 7)
+            readonly property var all: root.overview?.categoryBreakdown ?? []
+            property bool showsAll: false
+            readonly property var rows: showsAll || all.length <= 8 ? all : all.slice(0, 7)
             readonly property var before: {
                 const map = {}
                 for (const entry of root.overview?.categoryBreakdownPriorPeriod ?? [])
@@ -323,6 +325,14 @@ Page {
                         color: Theme.soft
                     }
                 }
+            }
+            AppButton {
+                visible: mix.all.length > 8
+                Layout.fillWidth: true
+                variant: "quiet"
+                compact: true
+                text: mix.showsAll ? "Show less" : "Show all " + mix.all.length
+                onClicked: mix.showsAll = !mix.showsAll
             }
             Item {
                 Layout.fillHeight: true

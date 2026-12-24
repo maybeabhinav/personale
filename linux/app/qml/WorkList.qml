@@ -18,12 +18,8 @@ Card {
     /** Nothing is chosen until the owner chooses a row. */
     property int index: -1
     property string chosen
-    /** Breaks and actions without a time, after the items. */
-    property var others: []
-    readonly property string othersText: {
-        const breaks = others.filter(entry => entry.away).length
-        return [[breaks, "break", "breaks"], [others.length - breaks, "action without a time", "actions without a time"]].filter(part => part[0] > 0).map(part => Format.plural(...part)).join(", ")
-    }
+    /** The day of the list. Its breaks, times without input and actions without a time come after the items. */
+    property DayWork dayWork: null
 
     readonly property var known: client ? matched.data ?? [] : items
     /** The list of one day keeps its short visits behind a row, as the review does. */
@@ -49,9 +45,9 @@ Card {
         keyOf: root.keyOf
         enabled: root.client === ""
     }
-    readonly property var entries: client ? rows : [...rows, ...others]
+    readonly property var entries: client || !dayWork ? rows : [...rows, ...dayWork.others]
     readonly property var selected: entries[index] ?? null
-    readonly property var current: selected?.away || selected?.point ? null : selected
+    readonly property var current: isOther(selected) ? null : selected
     readonly property Item currentRow: index >= 0 && index < repeater.count ? repeater.itemAt(index) : null
     /** A row was clicked, so its actions can appear below the pointer. */
     signal clicked
@@ -59,7 +55,7 @@ Card {
     property alias summary: summaryColumn.data
 
     title: client ? Session.label(client) + (project === undefined ? "" : " · " + (project || "No project")) : isOneDay ? "Needs review" : "Unassigned"
-    hint: [total ? Format.duration(total) + (isOneDay && !client ? " unassigned" : "") : "", total && showsSmall && rest >= 60 ? Format.duration(rest) + " not shown" : "", !client && others.length ? othersText : ""].filter(part => part).join("  ·  ")
+    hint: [total ? Format.duration(total) + (isOneDay && !client ? " unassigned" : "") : "", total && showsSmall && rest >= 60 ? Format.duration(rest) + " not shown" : "", client ? "" : dayWork?.othersText].filter(part => part).join("  ·  ")
 
     Query {
         id: matched
@@ -73,10 +69,13 @@ Card {
     }
     spacing: 0
 
-    /** After an edit that removed the row, the next one is chosen. */
+    /** After an edit that removed the row, the next one is chosen. An action that gets its time is still the same row, also when its item comes a moment later. */
     onEntriesChanged: {
-        const at = entries.findIndex(row => keyOf(row) === chosen)
-        select(at >= 0 ? at : index)
+        const at = entries.findIndex(row => keyOf(row) === chosen || row.times?.some(time => "point" + time.from === chosen))
+        if (at < 0 && /^point\d/.test(chosen) && !dayWork?.answered.includes(chosen))
+            index = -1
+        else
+            select(at >= 0 ? at : index)
     }
 
     function ruleText(row) {
@@ -88,8 +87,11 @@ Card {
     function isByHand(row) {
         return root.client !== "" && !row?.ruleId
     }
+    function isOther(row) {
+        return !!(row?.away || row?.point || row?.untouched)
+    }
     function keyOf(row) {
-        return !row ? "" : row.away || row.point ? row.from : Rules.itemKey(row)
+        return !row ? "" : isOther(row) ? dayWork?.keyOf(row) ?? "" : Rules.itemKey(row)
     }
     function select(at) {
         index = Math.max(-1, Math.min(entries.length - 1, at))
@@ -103,6 +105,12 @@ Card {
         select(at)
         clicked()
         Qt.callLater(() => page.reveal(repeater.itemAt(index)))
+    }
+    /** Opens the short visits if the item is one of them. */
+    function showItem(item) {
+        client = ""
+        showsSmall = showsSmall || !rows.some(row => keyOf(row) === keyOf(item))
+        pick(entries.findIndex(row => keyOf(row) === keyOf(item)))
     }
     function leave() {
         select(-1)
@@ -197,20 +205,20 @@ Card {
     Repeater {
         id: repeater
         model: Rows {
-            keys: ["app", "bundleId", "domain", "detail", "folder", "threadId", "ruleId", "from"]
+            keys: ["app", "bundleId", "domain", "detail", "folder", "threadId", "ruleId", "from", "untouched"]
             items: root.entries
         }
         ItemRow {
             required property var modelData
             required property int index
             item: modelData
-            readonly property bool isOther: !!modelData.away || !!modelData.point
-            heading: modelData.away ? "Away " + Entries.timesOf(modelData) : Session.nameOf(modelData)
-            subheading: modelData.away ? "Not in recorded time" : modelData.point ? "Activity at " + Format.timeOf(modelData.from) + ", time not measured" : Session.appName(modelData) + (modelData.ruleId ? "  ·  " + root.ruleText(modelData) + (modelData.project ? " → " + modelData.project : "") : Session.isBilled(modelData) ? "  ·  billed" : root.client ? "  ·  assigned by hand" : suggestion ? "  ·  " + suggestion : "")
+            readonly property bool isOther: root.isOther(modelData)
+            heading: isOther ? root.dayWork?.nameOf(modelData) ?? "" : Session.nameOf(modelData)
+            subheading: modelData.away ? "Not in recorded time" : modelData.untouched ? "Counts for " + (Session.label(modelData.client) || "nobody yet") + "  ·  " + Session.nameOf(modelData) : modelData.point ? "Activity at " + Format.timeOf(modelData.from) + ", time not measured" : Session.appName(modelData) + (modelData.ruleId ? "  ·  " + root.ruleText(modelData) + (modelData.project ? " → " + modelData.project : "") : Session.isBilled(modelData) ? "  ·  billed" : root.client ? "  ·  assigned by hand" : suggestion ? "  ·  " + suggestion : "")
             trailing: modelData.point ? "–" : Format.duration(modelData.seconds)
-            glyph: modelData.away ? "timer" : ""
+            glyph: modelData.away ? "timer" : modelData.untouched ? "keyboard" : ""
             readonly property string suggestion: isOther ? "" : Rules.evidence(modelData)
-            verb: modelData.away ? "Check" : modelData.point ? "Add time" : root.isByHand(modelData) ? "Show" : root.client ? "Change" : Rules.suggested(modelData) && modelData.times?.length ? "Assign to " + Rules.offerOf(modelData).client : "Assign"
+            verb: modelData.away ? "Check" : modelData.untouched ? "I was there" : modelData.point ? "Add time" : root.isByHand(modelData) ? "Show" : root.client ? "Change" : Rules.suggested(modelData) && modelData.times?.length ? "Assign to " + Rules.offerOf(modelData).client : "Assign"
             tint: Theme.muted
             assignable: true
             current: root.index === index

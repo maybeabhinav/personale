@@ -13,6 +13,9 @@ Item {
     /** Moments without a length. */
     property var points: []
     property var marked: []
+    readonly property var untouched: [].concat(...lanes.map((lane, at) => [].concat(...lane.blocks.map(block => (block.untouched ?? []).map(part => Object.assign({
+                    lane: at
+                }, spanOf(part.from, part.to)))))))
     /** One chosen range has the outline, and the other marked ranges only keep their color. */
     property bool isChosen: false
     property int barHeight: 44
@@ -53,9 +56,8 @@ Item {
     readonly property int pitch: laneHeight + (isLanes ? Theme.tight : 0)
     readonly property int barsHeight: pitch * Math.max(1, lanes.length) - (pitch - laneHeight)
     readonly property int barsTop: isLanes ? Theme.loose : 0
-    /** In pixels: a narrower visit cannot show its color, and the mark of a mixed stretch has this width. */
+    /** In pixels: several narrower visits in a row are one mark. */
     readonly property int thinnest: 2
-    readonly property int markWidth: 6
     readonly property real pixel: (glide.running ? wantedHours : hours) / plotWidth
     /** The first layout goes through several widths. The blocks are made once, for the last one, and still in the first frame. */
     property bool isPlaced: false
@@ -66,17 +68,21 @@ Item {
             root.isPlaced = true
         }
     }
-    readonly property var pieces: [].concat(...spans.map((spans, lane) => cut(spans, crowdedStretches(spans, pixel), pixel, lane))).sort((a, b) => a.start - b.start || a.lane - b.lane)
+    readonly property var pieces: [].concat(...spans.map((spans, lane) => piecesOf(spans, lane))).sort((a, b) => a.start - b.start || a.lane - b.lane)
     readonly property real now: isToday ? Math.floor(hourOf(Session.clock) * 60 + 0.01) / 60 : 0
     readonly property var pointHours: points.map(point => hourOf(point.from))
     readonly property var active: {
         const all = [].concat(...spans)
         const starts = [...all.map(span => span.start), ...pointHours]
         const ends = [...all.map(span => span.end), ...pointHours]
-        const start = Math.floor(2 * (starts.length ? Math.min(...starts) : isToday ? now : offset("09:00"))) / 2
+        return fitted(starts.length ? Math.min(...starts) : isToday ? now : offset("09:00"), Math.max(...ends), now)
+    }
+    /** The hours with time. Now belongs to them until an hour after the last entry. */
+    function fitted(first, last, now) {
+        const start = Math.floor(4 * first) / 4
         return {
             start: Math.min(23, start),
-            end: Math.min(24, Math.max(start + 1, Math.ceil(2 * Math.max(now, ...ends)) / 2))
+            end: Math.min(24, Math.max(start + 1, now - last > 1 ? last + 0.5 : Math.ceil(2 * Math.max(now, last)) / 2))
         }
     }
     readonly property real first: isWhole ? 0 : active.start
@@ -100,7 +106,7 @@ Item {
         return at >= 0 && isInView(pieces[at]) ? at : pieces.findIndex(isInView)
     }
 
-    implicitHeight: Theme.loose + Math.min(mostHeight, barsHeight) + (legend.visible ? Theme.loose : 0)
+    implicitHeight: Theme.loose + Math.min(mostHeight, barsHeight) + (legend.visible ? legend.height + Theme.snug : 0)
     onChosenStartChanged: Qt.callLater(showChosen)
 
     function offset(time) {
@@ -117,81 +123,56 @@ Item {
             end: end < start ? end + 24 : end
         }
     }
-    /** The stretches with visits that are too narrow to show: several of one owner, or one beside the time of another owner. */
-    function crowdedStretches(spans, pixel) {
-        const found = []
+    /** Several visits in a row that are too narrow to show. One alone or a wider block keeps its place and its color. */
+    function crowdedRuns(spans) {
         const least = thinnest * pixel
-        const isThin = span => span.end - span.start < least
-        const hasOneOwner = spans.every(span => span.block.owner === spans[0].block.owner)
-        spans.forEach((span, at) => {
-            if (!isThin(span))
-                return
-            const [middle, half] = [(span.start + span.end) / 2, (hasOneOwner ? thinnest : markWidth) * pixel / 2]
-            let [start, end] = [middle - half, middle + half]
-            const [before, after] = [spans[at - 1], spans[at + 1]]
-            if (before && before.end > start && start - before.start < least)
-                start = Math.min(start, before.start)
-            if (after && after.start < end && after.end - end < least)
-                end = Math.max(end, after.end)
-            const last = found[found.length - 1]
-            if (last && start - last.end < least)
-                last.end = Math.max(last.end, end)
+        const runs = []
+        let run = []
+        for (const span of spans) {
+            if (span.end - span.start >= least) {
+                run = []
+                continue
+            }
+            if (run.length && span.start - run[run.length - 1].end < least)
+                run.push(span)
             else
-                found.push({
-                    start: start,
-                    end: end
-                })
-        })
-        return found.map(stretch => {
-            const parts = spans.filter(span => span.end > stretch.start && span.start < stretch.end && (!hasOneOwner || isThin(span)))
-            return Object.assign({
-                parts: parts,
-                isMixed: parts.some(part => part.block.owner !== parts[0].block.owner)
-            }, stretch)
-        }).filter(stretch => stretch.isMixed || hasOneOwner && stretch.parts.length > 1)
+                run = [span]
+            if (run.length === 2)
+                runs.push(run)
+        }
+        return runs
     }
 
-    /** What is drawn: the blocks without their crowded stretches, and one mark for each of these. */
-    function cut(spans, stretches, pixel, lane) {
-        const pieces = stretches.map(stretch => ({
-                    start: stretch.start,
-                    end: stretch.end,
+    /** What is drawn in a lane: one mark for each crowded run, and the other blocks. */
+    function piecesOf(spans, lane) {
+        const runs = crowdedRuns(spans)
+        const crowded = new Set([].concat(...runs))
+        return [...runs.map(run => {
+                const isMixed = run.some(span => span.block.owner !== run[0].block.owner)
+                return {
+                    start: run[0].start,
+                    end: run[run.length - 1].end,
                     lane: lane,
                     isCrowded: true,
-                    isMixed: stretch.isMixed,
-                    count: stretch.parts.length,
-                    color: stretch.isMixed ? Theme.muted : stretch.parts[0].block.color ?? Theme.muted,
-                    summary: crowdedText(stretch)
-                }))
-        for (const span of spans) {
-            let start = span.start
-            const add = end => {
-                if (end - start > pixel / 10)
-                    pieces.push({
-                        start: start,
-                        end: end,
+                    isMixed: isMixed,
+                    color: isMixed ? Theme.muted : run[0].block.color ?? Theme.muted,
+                    summary: crowdedText(run, isMixed)
+                }
+            }), ...spans.filter(span => !crowded.has(span)).map(span => ({
+                        start: span.start,
+                        end: Math.max(span.end, span.start + pixel),
                         lane: lane,
                         block: span.block
-                    })
-            }
-            for (const stretch of stretches)
-                if (stretch.end > start && stretch.start < span.end) {
-                    add(stretch.start)
-                    start = stretch.end
-                }
-            if (start === span.start || start < span.end)
-                add(Math.max(span.end, start === span.start ? start + pixel : 0))
-        }
-        return pieces
+                    }))]
     }
 
-    function crowdedText(stretch) {
+    function crowdedText(run, isMixed) {
         const sums = {}
-        for (const part of stretch.parts) {
-            const share = (Math.min(part.end, stretch.end) - Math.max(part.start, stretch.start)) / Math.max(1 / 3600, part.end - part.start)
-            sums[part.block.name] = (sums[part.block.name] ?? 0) + part.block.durationSeconds * share
-        }
-        return [timeAt(stretch.start) + " – " + timeAt(stretch.end) + "   " + (stretch.isMixed ? "Mixed, " : "") + Format.plural(stretch.parts.length, "visit", "visits"), ...Object.entries(sums).sort((a, b) => b[1] - a[1]).map(([name, seconds]) => name + "  " + Format.duration(seconds)), "Click to see its parts"].join("\n")
+        for (const {
+            block
+        } of run)
+            sums[block.name] = (sums[block.name] ?? 0) + block.durationSeconds
+        return [timeAt(run[0].start) + " – " + timeAt(run[run.length - 1].end) + "   " + (isMixed ? "Mixed, " : "") + Format.plural(run.length, "visit", "visits"), ...Object.entries(sums).sort((a, b) => b[1] - a[1]).map(([name, seconds]) => name + "  " + Format.duration(seconds)), "Click to see its parts"].join("\n")
     }
 
     function at(hour) {
@@ -355,11 +336,29 @@ Item {
         model: root.ticks.length
         Label {
             required property int index
+            visible: !laterNow.visible || x + width < laterNow.x
             x: Math.max(root.plotLeft, Math.min(root.plotLeft + root.plotWidth - width, root.at(root.ticks[index] ?? 0) - width / 2))
             y: root.isLanes ? 0 : root.barHeight + Theme.snug
             text: root.timeAt(root.ticks[index] ?? 0)
             color: Theme.muted
             font.pixelSize: Theme.small
+        }
+    }
+    Row {
+        id: laterNow
+        visible: root.isFitted && root.now > root.last
+        x: root.plotLeft + root.plotWidth - width
+        y: root.isLanes ? 0 : root.barHeight + Theme.snug
+        Label {
+            text: "now " + root.timeAt(root.now)
+            color: Theme.accent
+            font.pixelSize: Theme.small
+        }
+        Icon {
+            anchors.verticalCenter: parent.verticalCenter
+            name: "chevron-right"
+            size: Theme.smallIcon
+            color: Theme.accent
         }
     }
     Label {
@@ -479,7 +478,7 @@ Item {
                 readonly property var excluded: block.excluded
                 readonly property bool isPlain: !excluded && !away && !isCrowded
                 readonly property bool isDimmed: root.marked.length > 0
-                readonly property string summary: isCrowded ? modelData.summary : away ? "Away " + block.startTime + " – " + block.endTime + "  ·  Click to say what you did" : excluded ? Entries.excludedText(excluded) : block.startTime + " – " + block.endTime + "   " + block.name + "   " + Format.duration(block.durationSeconds)
+                readonly property string summary: isCrowded ? modelData.summary : away ? "Away " + block.startTime + " – " + block.endTime + "  ·  Click to say what you did" : excluded ? Entries.excludedText(excluded) : block.startTime + " – " + block.endTime + "   " + block.name + "   " + Format.duration(block.durationSeconds) + (block.untouched?.length ? "\nNo input " + Entries.partsText(block.untouched) : "")
                 readonly property color tint: isPlain ? block.color ?? Theme.clear : Theme.clear
                 readonly property color ink: isPlain ? Theme.inkOn(tint) : Theme.muted
                 x: Math.min(root.plotLeft + root.plotWidth - root.thinnest, root.edge(modelData.start))
@@ -506,35 +505,19 @@ Item {
                         anchors.fill: parent
                         active: !span.isPlain && !span.away || span.visualFocus || !!span.block.isSplit || !root.isLanes && span.width >= 44
                         sourceComponent: Item {
-                            id: marks
-                            readonly property bool hasCount: !!span.modelData.isMixed && count.implicitWidth + 2 * Theme.tight <= width
-                            Repeater {
-                                model: span.isCrowded ? 4 : 0
-                                Rectangle {
-                                    required property int index
-                                    y: Math.round((index + 0.5) * parent.height / 4 - height / 2)
-                                    width: parent.width
-                                    height: Theme.ring
-                                    visible: !marks.hasCount || index % 3 === 0
-                                    color: span.isDimmed ? Theme.dimmed(span.modelData.color) : span.modelData.color
-                                }
-                            }
-                            Label {
-                                id: count
-                                readonly property real middle: (span.modelData.start + span.modelData.end) / 2
-                                readonly property real half: (implicitWidth / 2 + Theme.tight) * root.pixel
-                                visible: marks.hasCount && !root.markedSpans.some(mark => mark.end > middle - half && mark.start < middle + half)
-                                anchors.centerIn: parent
-                                text: !span.isCrowded ? "" : span.modelData.count + (span.width > Theme.sized(70) ? " visits" : "")
-                                color: Theme.soft
-                                font.pixelSize: Theme.small
+                            Pattern {
+                                anchors.topMargin: Math.round(parent.height / 4)
+                                anchors.bottomMargin: anchors.topMargin
+                                name: span.isCrowded ? "visits" : ""
+                                size: 4
+                                color: span.isDimmed ? Theme.dimmed(span.modelData.color ?? Theme.muted) : span.modelData.color ?? Theme.muted
                             }
                             Split {
                                 visible: !!span.excluded || span.isPlain && !!span.block.isSplit
                                 color: span.excluded ? Theme.strongBorder : Theme.card
                             }
                             Label {
-                                visible: !root.isLanes && span.width >= 44 && span.isPlain && !span.isDimmed && implicitWidth <= width
+                                visible: !root.isLanes && span.width >= 44 && span.isPlain && !span.isDimmed && !span.block.untouched?.length && implicitWidth <= width
                                 x: Theme.snug
                                 width: parent.width - 2 * Theme.snug
                                 anchors.verticalCenter: parent.verticalCenter
@@ -598,7 +581,7 @@ Item {
                 required property int index
                 span: root.markedSpans[index] ?? root.spanOf(modelData.from, modelData.to)
                 lane: root.laneOf(modelData)
-                color: room < (root.isChosen ? root.thinnest : 7) ? Theme.text : modelData.away || modelData.excluded ? Theme.clear : root.tintOf(modelData)
+                color: modelData.away || modelData.excluded || modelData.untouched ? Theme.clear : root.tintOf(modelData)
                 Outline {
                     visible: !root.isChosen
                 }
@@ -611,6 +594,21 @@ Item {
                 }
             }
         }
+        Repeater {
+            model: root.untouched
+            Mark {
+                required property var modelData
+                span: modelData
+                lane: modelData.lane
+                isShown: room >= Theme.tight
+                Pattern {
+                    name: "hatch"
+                    opacity: 0.6
+                    size: Theme.dot
+                    color: Theme.raised
+                }
+            }
+        }
         Mark {
             span: ({
                     start: root.chosenStart,
@@ -618,7 +616,6 @@ Item {
                 })
             lane: root.chosenLane
             isShown: root.isChosen && root.chosenStart >= 0
-            color: width < 7 ? Theme.text : Theme.clear
             Outline {}
         }
         Rectangle {
@@ -719,16 +716,24 @@ Item {
         property bool isShown: true
         readonly property real room: root.edge(span.end) - x
         visible: isShown && root.isInView(span)
-        x: Math.min(root.plotLeft + root.plotWidth - 3, root.edge(span.start))
+        x: Math.min(root.plotLeft + root.plotWidth - root.thinnest, root.edge(span.start))
         y: Math.max(0, lane) * root.pitch
-        width: Math.max(root.isChosen ? 3 : root.thinnest, room)
+        width: Math.max(root.thinnest, room)
         height: lane < 0 ? root.barsHeight : root.laneHeight
         radius: Math.min(Theme.innerRadius, width / 2)
+        color: Theme.clear
     }
-    /** Seen on a block of any color, because a line of the card is on each side of it. */
+    component Pattern: Icon {
+        anchors.fill: parent
+        fillMode: Image.Tile
+        horizontalAlignment: Image.AlignLeft
+        verticalAlignment: Image.AlignTop
+    }
+    /** Around a block and never on it, with a line of the card on each side. */
     component Outline: Rectangle {
         anchors.fill: parent
-        radius: parent.radius
+        anchors.margins: -border.width
+        radius: parent.radius + border.width
         color: Theme.clear
         border.width: Theme.ring + 2 * Theme.line
         border.color: Theme.card

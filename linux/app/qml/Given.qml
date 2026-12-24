@@ -24,6 +24,7 @@ Item {
         const change = {
             date: Session.date,
             moves: moves,
+            kind: kind,
             isRule: kind === "rule",
             revision: Infinity,
             problem: "",
@@ -79,6 +80,10 @@ Item {
 
     function isWaiting(date, revision) {
         return changes.some(change => change.date === date && change.revision > revision)
+    }
+
+    function isAnswered(id, revision) {
+        return changes.some(change => change.kind === "input" + id && !change.isTakenBack && change.revision > revision)
     }
 
     function movesSince(revision) {

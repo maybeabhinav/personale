@@ -295,6 +295,36 @@ private slots:
         QCOMPARE(evaluate("Settings.ignoredApps.length").toInt(), 0);
     }
 
+    void eachDialogHasACloseButton() {
+        for (const char *show : {"profile.get().show('Globex')", "shortcuts.get().open()", "assignDialog.get().show({ app: 'foot', detail: 'notes' })", "breakDialog.get().add()",
+                 "excludeDialog.get().show({ from: '2026-01-05T09:00:00Z', to: '2026-01-05T09:10:00Z' })", "timesheet.get().show('Globex', undefined, '2026-01-01', '2026-01-31', 'January 2026', false)"}) {
+            evaluate(show);
+            const QString dialog = QString(show).section('.', 0, 0) + ".get()";
+            QTRY_VERIFY2(evaluate(dialog + ".opened").toBool(), show);
+            QTest::qWait(80);
+            const QPointF at = evaluate("(() => { const find = item => { if (!item.visible) return null; if (item.glyph === 'x' && item.hint === 'Close') return item; for (const child of item.children) { const found = find(child); if (found) return found } return null }; const button = find(" + dialog + ".contentItem); return button ? button.mapToItem(null, button.width / 2, button.height / 2) : Qt.point(-1, -1) })()").toPointF();
+            QVERIFY2(at.x() > 0, show);
+            QTest::mouseClick(m_window, Qt::LeftButton, {}, at.toPoint());
+            QTRY_VERIFY2(!evaluate("hasPopup").toBool(), show);
+        }
+    }
+
+    void theSearchRanksNamesBeforeOtherWords() {
+        evaluate("chooser.get().choose({ placeholder: '', options: [['Undo', 'about hours'], ['Rush hours'], ['After-hours work'], ['Hours of a client'], ['Hours'], ['Add time', '', 'log hours']].map(([label, detail, also]) => ({ label, detail, also, value: '' })), handler: () => {} })");
+        QTRY_VERIFY(evaluate("chooser.get().opened").toBool());
+        type("hours");
+        QCOMPARE(evaluate("chooser.get().matches.map(option => option.label).join()").toString(), "Hours,Hours of a client,Rush hours,After-hours work,Undo,Add time");
+        closeMenu();
+        press(Qt::Key_K, Qt::ControlModifier);
+        QTRY_VERIFY(evaluate("chooser.get().opened").toBool());
+        for (const auto &[typed, found] : {std::pair{"export hours", "Export hours"}, {"today", "Today"}, {"theme", "Settings: System"}, {"pomodoro", "Focus"}, {"csv", "Export hours"}}) {
+            evaluate("chooser.get().contentItem.children[1].text = ''");
+            type(typed);
+            QCOMPARE(evaluate("chooser.get().matches[0].label").toString(), found);
+        }
+        closeMenu();
+    }
+
     void aMenuHasAHeadingAndTakesTheArrows() {
         evaluate("Session.choiceRequested('Acme, November 2026', [{ label: 'One', value: () => toast.show('one') }, { label: 'Two', value: () => toast.show('two') }])");
         QTRY_VERIFY(evaluate("chooser.get().opened").toBool());
@@ -334,7 +364,7 @@ private slots:
         evaluate("view.anchor = '2026-01-06'");
         QTRY_VERIFY(!evaluate("view.isBlank").toBool());
         QTest::qWait(60);
-        const QStringList bars = evaluate("(() => { const found = []; const walk = item => { if (item.barWidth !== undefined) found.push([...item.children].some(child => child.visible && child.width === item.barWidth && child.radius === 4)); for (const child of item.children) walk(child) }; walk(view); return found.map(String) })()").toStringList();
+        const QStringList bars = evaluate("(() => { const found = []; const walk = item => { if (item.barWidth !== undefined) found.push([...item.children].some(child => child.width === item.barWidth && child.height >= 1)); for (const child of item.children) walk(child) }; walk(view); return found.map(String) })()").toStringList();
         QCOMPARE(bars.size(), 30);
         QCOMPARE(bars.mid(28), (QStringList{"true", "false"}));
         evaluate("view.anchor = ''; if (view.passed) view.passed = []");

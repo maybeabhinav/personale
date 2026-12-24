@@ -86,13 +86,55 @@ Item {
         return Format.timeOf(range.from) + " – " + Format.timeOf(range.to)
     }
 
+    /** The parts of a row in which nobody touched the computer, as long as the owner did not say what they were. */
+    function untouchedIn(row) {
+        const found = []
+        for (const part of (row.noInput ?? []).filter(part => !part.answer)) {
+            const [from, to] = [Math.max(Date.parse(part.from), Date.parse(row.from)), Math.min(Date.parse(part.to), Date.parse(row.to))]
+            const last = found[found.length - 1]
+            if (last?.id === part.id && from - last.to < 60000)
+                last.to = to
+            else if (from < to)
+                found.push({
+                    id: part.id,
+                    from: from,
+                    to: to
+                })
+        }
+        return found.filter(part => part.to - part.from >= 60000)
+    }
+
+    function partsText(parts) {
+        return parts.map(timesOf).join(", ")
+    }
+
+    /** "there" keeps the time and "break" excludes it. One undo puts the answer back that it had. */
+    function answerInput(time, answer) {
+        const put = (value, done) => Api.send("PUT", "/api/clients/no-input/" + time.id, {
+                answer: value
+            }, done)
+        let before = null
+        const undo = done => {
+            change.isTakenBack = true
+            Given.put([], finish => Given.afterwards(change, () => change.revision < 0 ? finish(true) : put(before, finish)), done, "undo")
+        }
+        const change = Given.put([], finish => put(answer, (ok, data) => {
+                before = ok ? data.answer : null
+                finish(ok, data)
+            }), ok => {
+            if (!ok && !change.isTakenBack)
+                Session.takenOff(undo)
+        }, "input" + time.id)
+        Session.toast(timesOf(time) + (answer === "break" ? " was a break  ·  " + Format.duration(time.seconds) + " does not count" : " stays in your recorded time"), undo)
+    }
+
     function longestOf(entry) {
         return entry.times?.length ? [...entry.times].sort((a, b) => Date.parse(b.to) - Date.parse(b.from) - Date.parse(a.to) + Date.parse(a.from))[0] : entry
     }
 
     /** The clients that are at most 15 minutes away from the longest time of an item. */
     function nearTo(entry, log) {
-        if (!entry || entry.visits || entry.group || entry.excluded)
+        if (!entry || entry.visits || entry.group || entry.excluded || entry.untouched)
             return ""
         const main = longestOf(entry)
         const isNear = (from, to) => Date.parse(to) >= Date.parse(from) && Date.parse(to) - Date.parse(from) <= 900000
@@ -105,7 +147,7 @@ Item {
 
     function placeOf(entry, log) {
         const near = nearTo(entry, log)
-        if (!entry || entry.visits || entry.away || entry.point)
+        if (!entry || entry.visits || entry.away || entry.point || entry.untouched)
             return Format.sentence(near)
         return [(entry.times?.length > 1 ? "Longest " : "") + timesOf(longestOf(entry)), near].filter(part => part).join(", ")
     }

@@ -5,8 +5,6 @@ import QtQuick.Layouts
 ColumnLayout {
     id: root
     required property DayWork dayWork
-    /** Each client has its own line. */
-    property bool showsClients: true
     property bool canPick: false
     property string selected
     signal picked(string client)
@@ -15,7 +13,7 @@ ColumnLayout {
     Repeater {
         model: Rows {
             keys: ["name"]
-            items: root.dayWork.totals.filter(line => root.showsClients || !line.client)
+            items: root.dayWork.totals
         }
         RowButton {
             id: line

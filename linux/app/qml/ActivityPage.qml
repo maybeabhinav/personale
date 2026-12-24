@@ -22,16 +22,22 @@ Item {
                 entry: entry,
                 text: [entry.away ? "Away" : entry.excluded ? "Excluded" : Session.appName(entry), entry.app, entry.detail, entry.folder, Session.label(entry.client)].join(" ").toLowerCase()
             })) : null
+    /** The entries between two moments, cut at both. */
+    function entriesIn(session, entries) {
+        const [start, end] = [Date.parse(session.startedAt), Date.parse(session.endedAt)]
+        return entries.filter(entry => Date.parse(entry.to) > start && Date.parse(entry.from) < end).map(entry => Given.part(entry, start, end))
+    }
+    /** With clients on the page a color is a client, also for a session. */
+    function sharesOf(session) {
+        return timeline.byClient && session ? timeline.ownersOf(entriesIn(session, recorded)) : null
+    }
     readonly property var log: {
         if (!searchable && !session && !onlyOpen && !lane)
             return grouped(entries).reverse()
         const words = filter.text.trim().toLowerCase().split(/\s+/)
-        const start = session ? Date.parse(session.startedAt) : -Infinity
-        const end = session ? Date.parse(session.endedAt) : Infinity
         const named = searchable ? searchable.filter(row => words.every(word => row.text.includes(word))).map(row => row.entry) : entries
-        const found = named.filter(entry => !(onlyOpen && (entry.away || entry.excluded || entry.point || entry.client)) && !(lane && !lane.names.includes(timeline.keyOf(entry))) && (!session || Date.parse(entry.to) > start && Date.parse(entry.from) < end))
-        const shown = session ? found.map(entry => Given.part(entry, start, end)) : found
-        return shown.reverse()
+        const found = named.filter(entry => !(onlyOpen && (entry.away || entry.excluded || entry.point || entry.client)) && !(lane && !lane.names.includes(timeline.keyOf(entry))))
+        return (session ? entriesIn(session, found) : found).reverse()
     }
     property bool onlyOpen: false
     /** The row of the timeline whose time the log shows. */
@@ -82,7 +88,8 @@ Item {
             if (isSame)
                 rows[rows.length - 1] = Object.assign({}, last, {
                     to: entry.to,
-                    seconds: last.seconds + entry.seconds
+                    seconds: last.seconds + entry.seconds,
+                    noInput: [...(last.noInput ?? []), ...(entry.noInput ?? [])]
                 })
             else
                 rows.push(entry)
@@ -104,6 +111,7 @@ Item {
                     group: key,
                     count: run.length,
                     entries: run,
+                    noInput: [].concat(...run.map(entry => entry.noInput ?? [])),
                     away: false,
                     time: run[0].time,
                     from: key,
@@ -530,6 +538,7 @@ Item {
                         readonly property string owner: suggestion ? suggestion + "?" : conflict || Session.fullName(modelData.client, modelData.project) || "Unassigned"
                         readonly property var item: isQuiet || isGroup || isPoint ? null : modelData
                         readonly property string why: isQuiet || isGroup ? "" : Rules.evidence(modelData) || [Session.fullName(modelData.client, modelData.project), Rules.reasonText(modelData.reason)].filter(part => part).join(", ")
+                        readonly property string untouched: isQuiet ? "" : Entries.partsText(Entries.untouchedIn(modelData))
                         readonly property string place: isPoint ? "activity, time not measured" : isQuiet ? "" : isGroup ? modelData.names : [Session.appName(modelData), timeline.byClient ? "" : modelData.category || "Other", owner, root.width > 640 ? Rules.reasonText(modelData.reason) : ""].filter(part => part).join("  ·  ")
                         width: ListView.view.width
                         height: Theme.tallRowHeight
@@ -592,7 +601,7 @@ Item {
                                 Label {
                                     id: times
                                     Layout.fillWidth: true
-                                    text: [entry.isPoint ? Format.timeOf(entry.modelData.from) : Entries.timesOf(entry.modelData), entry.place].filter(part => part).join("  ·  ")
+                                    text: [entry.isPoint ? Format.timeOf(entry.modelData.from) : Entries.timesOf(entry.modelData), entry.untouched ? "no input " + entry.untouched : "", entry.place].filter(part => part).join("  ·  ")
                                     color: Theme.muted
                                     font.pixelSize: Theme.small
                                 }
@@ -699,9 +708,10 @@ Item {
                         required property var modelData
                         required property int index
                         width: ListView.view.width
-                        rightPadding: Theme.gap
+                        rightPadding: Theme.pad
                         session: modelData
                         heading: Session.headingOf(modelData, root.reviews)
+                        shares: root.sharesOf(modelData)
                         onVisualFocusChanged: if (visualFocus)
                             sessionList.positionViewAtIndex(index, ListView.Contain)
                         onActivated: {
@@ -741,6 +751,7 @@ Item {
                         Layout.fillWidth: true
                         session: root.session
                         review: root.review
+                        shares: root.sharesOf(root.session)
                         onClosed: root.selected = ""
                     }
                 }

@@ -54,6 +54,7 @@ private slots:
         m_server.addedTime = {};
         m_server.newItem.clear();
         m_server.projectFigures = {};
+        m_server.untouched = {};
         evaluate("toast.history = []; Given.changes = []; Session.date = Session.today; Api.changed()");
         QTest::qWait(60);
         warnings.clear();
@@ -169,6 +170,83 @@ private slots:
         m_server.rules.removeLast();
     }
 
+    /** The words of the project are a rule of Globex, so a rule for the whole project cannot be saved for another client. */
+    void aRuleThatTheServerWouldRefuseIsNotOffered() {
+        m_server.projectFigures = {{"conflict", QJsonObject{{"client", "Globex"}, {"project", QJsonValue()}, {"keyword", "website"}, {"ruleId", 1}}}};
+        const QString why = QString::fromUtf8("“website” already belongs to Globex");
+        addItem(thread(false));
+        openItem();
+        QTRY_COMPARE(evaluate("view.bar.rule?.keyword ?? ''").toString(), "thread-7");
+        QCOMPARE(evaluate("view.bar.rules.length").toInt(), 1);
+        QTest::qWait(60);
+        QVERIFY(!shownTexts().filter(why).isEmpty());
+
+        QJsonObject item = row("10:00", "10:20", "website / Fix cart", 1200, thread(false));
+        item["once"] = false;
+        item["newClient"] = "Acme";
+        show(item);
+        QTRY_VERIFY(dialogTexts().contains(why));
+        QCOMPARE(evaluate("assignDialog.get().choice.scope").toString(), "thread");
+        const QString canSave = "(() => { const find = item => { if (/ssign$/.test(item.text) && item.variant === 'primary') return item; for (const child of item.children) { const found = find(child); if (found) return found } return null }; return find(assignDialog.get().contentItem).enabled })()";
+        QVERIFY(evaluate(canSave).toBool());
+        evaluate("assignDialog.get().choice = assignDialog.get().choices[0]");
+        QVERIFY(!evaluate(canSave).toBool());
+        evaluate("assignDialog.get().save()");
+        QVERIFY(m_server.writes.isEmpty());
+        closeDialog();
+    }
+
+    void timeWithoutInputIsOneItemWithTwoAnswers() {
+        const auto local = [](const char *time) { return QDateTime(QDate(2026, 1, 5), QTime::fromString(time, "HH:mm"), QTimeZone::UTC).toLocalTime().toString("HH:mm"); };
+        const QString times = local("10:05") + QString::fromUtf8(" – ") + local("10:45");
+        const QJsonObject part{{"id", 5}, {"from", "2026-01-05T10:05:00Z"}, {"to", "2026-01-05T10:45:00Z"}};
+        m_server.addedTime = {row("10:00", "11:00", "globex call", 3600, {{"client", "Globex"}, {"noInput", QJsonArray{part}}})};
+        m_server.untouched = {{"id", 5}, {"date", "2026-01-05"}, {"from", part["from"]}, {"to", part["to"]}, {"seconds", 2400}, {"answer", QJsonValue()}, {"review", true}, {"app", "T3 Code"}, {"detail", "globex call"}, {"client", "Globex"}, {"project", QJsonValue()}};
+        const QString hatched = "(() => { const find = item => { if (item.draggable) return item; for (const child of item.children) { const found = find(child); if (found) return found } return null }; return find(view) })().untouched.length";
+        openLog();
+        evaluate("Api.changed()");
+        QTRY_COMPARE(evaluate(hatched).toInt(), 1);
+        QVERIFY(!shownTexts().filter("no input " + times).isEmpty());
+
+        const auto isAsked = [this] { return evaluate("view.queue.some(entry => entry.untouched)").toBool(); };
+        const auto answer = [&](Qt::Key key, const QByteArray &wanted) {
+            evaluate("view.shown = 'untouched5'");
+            QTest::qWait(60);
+            QVERIFY(shownTexts().contains("No input " + times) && shownTexts().contains("It counts for Globex. If it was a break, 40m will not count"));
+            press(Qt::Key_1);
+            QVERIFY(m_server.writes.isEmpty());
+            press(key);
+            QVERIFY(!isAsked());
+            QTRY_COMPARE(m_server.writes.size(), 1);
+            QCOMPARE(m_server.writes[0].path + " " + m_server.writes[0].body, "/api/clients/no-input/5 {\"answer\":\"" + wanted + "\"}");
+            QTRY_COMPARE(evaluate("Api.writes").toInt(), 0);
+            QTest::qWait(100);
+            QVERIFY(!isAsked());
+            press(Qt::Key_Z, Qt::ControlModifier);
+            QTRY_COMPARE(m_server.writes.size(), 2);
+            QCOMPARE(m_server.writes[1].body, QByteArray("{\"answer\":null}"));
+            QTRY_VERIFY(isAsked());
+            m_server.writes.clear();
+        };
+        openReview();
+        QTRY_VERIFY(isAsked());
+        answer(Qt::Key_Return, "there");
+        answer(Qt::Key_0, "break");
+
+        m_server.brokenWrite = "there";
+        evaluate("view.shown = 'untouched5'");
+        press(Qt::Key_Return);
+        QTRY_VERIFY(evaluate("toast.message").toString().startsWith("The time without input was not changed"));
+        QTRY_VERIFY(isAsked());
+        m_server.brokenWrite.clear();
+
+        m_server.untouched["answer"] = "there";
+        openLog();
+        evaluate("Api.changed()");
+        QTRY_COMPARE(evaluate(hatched).toInt(), 0);
+        QVERIFY(shownTexts().filter("no input").isEmpty());
+    }
+
     void aPlaceIsMarkedAsSharedWithUndo() {
         m_server.places = {QJsonObject{{"name", "website"}, {"state", "open"}, {"why", QJsonValue()}, {"client", QJsonValue()}, {"project", QJsonValue()}, {"ruleId", QJsonValue()}, {"seconds", 5400}, {"openSeconds", 5400}, {"clients", QJsonArray()}}};
         QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "rules"));
@@ -199,7 +277,7 @@ private slots:
         openLog();
         selectInLog("row.app === 'T3 Code'");
         QTest::qWait(60);
-        QVERIFY(shownTexts().contains("Two rules match. Assign 20m on 5 Jan to"));
+        QTRY_VERIFY(shownTexts().contains("Two rules match. Assign 20m on 5 Jan to"));
         QVERIFY(shownTexts().contains(QString::fromUtf8("Acme  “cart”")) && shownTexts().contains(QString::fromUtf8("Globex · Shop  “shop”")));
         QCOMPARE(evaluate("Rules.suggested(item)").toString(), "");
         press(Qt::Key_Return);
@@ -269,6 +347,33 @@ private slots:
         press(Qt::Key_Z, Qt::ControlModifier);
         QTRY_VERIFY(evaluate("view.queue.some(entry => entry.point)").toBool());
         evaluate("Settings.answered = {}");
+    }
+
+    /** The second action gives the first one its time. The chosen row stays the same one, and nothing of the dot is left. */
+    void aPointThatGetsItsTimeIsOneRow() {
+        const QJsonObject point = row("12:00", "12:00", "website / Reply", 0, {{"point", true}, {"threadId", "thread-9"}});
+        for (const char *page : {"today", "review"}) {
+            m_server.newItem.clear();
+            m_server.addedTime = {point};
+            QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, page));
+            evaluate("Session.date = '2026-01-05'; Api.changed()");
+            const bool isReview = page == QByteArray("review");
+            if (isReview) {
+                QTRY_VERIFY(evaluate("view.queue.some(entry => entry.point)").toBool());
+                evaluate("view.moveOn(); view.shown = 'point2026-01-05T12:00:00Z'");
+            } else {
+                QTRY_VERIFY(evaluate("list.entries.some(entry => entry.point)").toBool());
+                evaluate("list.select(list.entries.findIndex(entry => entry.point))");
+            }
+            const QJsonObject item = row("12:00", "12:09", "website / Reply", 540, {{"threadId", "thread-9"}});
+            m_server.addedTime = {item};
+            m_server.newItem = QJsonDocument(item).toJson(QJsonDocument::Compact) + ",";
+            evaluate("Api.changed()");
+            QTRY_COMPARE(evaluate(isReview ? "view.queue.filter(entry => entry.detail === 'website / Reply').length" : "list.entries.filter(entry => entry.detail === 'website / Reply').length").toInt(), 1);
+            QTRY_COMPARE(evaluate("view.bar.dayWork.points.length").toInt(), 0);
+            if (!isReview)
+                QTRY_COMPARE(evaluate("item?.detail ?? ''").toString(), "website / Reply");
+        }
     }
 
     void aRangeKeepsTheTimeOfOthersApart() {
