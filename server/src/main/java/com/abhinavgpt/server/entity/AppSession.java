@@ -18,6 +18,7 @@ public class AppSession {
     private Instant startedAt;
     private Instant endedAt;
     private Integer maxSeconds;
+    private boolean endGuessed;
 
     public AppSession() {}
 
@@ -41,6 +42,7 @@ public class AppSession {
         part.enrichedContext = enrichedContext;
         part.kind = kind;
         part.endedAt = to;
+        part.maxSeconds = maxSeconds;
         return part;
     }
 
@@ -70,4 +72,7 @@ public class AppSession {
 
     public Integer getMaxSeconds() { return maxSeconds; }
     public void setMaxSeconds(Integer maxSeconds) { this.maxSeconds = maxSeconds; }
+
+    public boolean isEndGuessed() { return endGuessed; }
+    public void setEndGuessed(boolean endGuessed) { this.endGuessed = endGuessed; }
 }

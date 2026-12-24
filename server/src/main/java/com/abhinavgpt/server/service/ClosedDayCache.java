@@ -149,7 +149,7 @@ public class ClosedDayCache {
         forget((kind, days) -> days.keySet().removeIf(day -> day.end().isAfter(start)));
     }
 
-    private void forgetAll() {
+    void forgetAll() {
         forget((kind, days) -> days.clear());
     }
 

@@ -1,4 +1,5 @@
 import contextlib
+import datetime
 import http.server
 import io
 import json
@@ -48,35 +49,47 @@ class CaptureTest(unittest.TestCase):
         self.tracker.stop(2000)
         self.assertEqual(self.sent[-1], ("idle", {"startedAt": pt.iso(1000), "endedAt": pt.iso(2000)}))
 
-    def test_the_last_prompt_on_this_machine_does_not_end_a_call(self):
+    def test_a_prompt_from_another_device_does_not_end_a_call(self):
         idle = SimpleNamespace(PRESENCE=1, INPUT=2, has_input=True, changes=lambda: [(2, True)])
-        remote = SimpleNamespace(actions_since=lambda since: [a for a in [(1000.05, "work / acme")] if a[0] > since])
-        presence = pt.Presence(self.tracker, idle, remote)
-        self.tracker.tick(1000, ("call", "Acme weekly"))
-        for now in range(1010, 1190, 10):
+        prompts = [(1000.05, "work / acme"), (3999, "work / acme")]
+        presence = pt.Presence(self.tracker, idle, SimpleNamespace(actions_since=lambda since: [a for a in prompts if a[0] > since]))
+        for now in range(1000, 8201, 10):
             self.tracker.tick(now, ("call", "Acme weekly"))
-        presence.update(1000 + pt.IDLE_SECONDS)
-        presence.check_remote(1000 + pt.IDLE_SECONDS)
-        self.assertEqual(self.kinds(), ["events"])
+            if now == 1000 + pt.IDLE_SECONDS:
+                presence.update(now)
+            presence.check_remote(now)
+        self.tracker.close(8200)
+        self.assertEqual({p["bundleId"] for _, p in self.sent}, {"call"})
+        self.assertEqual((self.kinds().count("close"), self.sent[-1][1]["timestamp"]), (1, pt.iso(8200)))
 
+    def test_input_after_a_sleep_and_before_the_first_look_is_one_away_time(self):
+        for now in range(1000, 1200, 10):
+            self.tracker.tick(now, ("editor", "acme"))
+        self.tracker.idled(1000)
+        for now in range(1200, 2800, 10):
+            self.tracker.tick(now, None)
+        self.tracker.resumed(8200)
+        self.tracker.tick(8200, ("editor", "acme"))
+        self.assertEqual([p for kind, p in self.sent if kind == "idle"], [{"startedAt": pt.iso(1000), "endedAt": pt.iso(8200)}])
 
     def test_no_time_counts_after_the_last_input_when_the_window_was_reported_again(self):
+        """The repeated report comes 240 seconds after the start, at the first look after that."""
         for now in range(1000, 1791, 10):
             self.tracker.tick(now, ("editor", "acme"))
         self.tracker.idled(1790 - pt.IDLE_SECONDS)
         self.tracker.resumed(2500)
         self.assertEqual(self.sent[-2:], [
-            ("close", {"timestamp": pt.iso(1610), "bundleId": "editor", "sessionStartedAt": pt.iso(1610)}),
+            ("close", {"timestamp": pt.iso(1610), "bundleId": "editor", "sessionStartedAt": pt.iso(1750)}),
             ("idle", {"startedAt": pt.iso(1610), "endedAt": pt.iso(2500)})])
-        for now in range(2500, 3171, 10):
-            self.tracker.tick(now, ("editor", "acme"))
-        self.tracker.idled(3170 - pt.IDLE_SECONDS)
-        self.assertEqual(self.sent[-1], ("close", {"timestamp": pt.iso(2990), "bundleId": "editor", "sessionStartedAt": pt.iso(3110)}))
 
-    def test_a_tracker_without_a_window_says_that_it_is_alive(self):
-        for now in range(1000, 2300, 10):
-            self.tracker.tick(now, None)
-        self.assertEqual([p for _, p in self.sent], [{"timestamp": pt.iso(at)} for at in (1000, 1610, 2220)])
+    def test_a_live_tracker_is_never_silent_for_the_longest_time(self):
+        for window in (None, ("editor", "acme")):
+            self.sent.clear()
+            for now in range(1000, 5000, pt.QUIET_POLL_SECONDS):
+                self.tracker.tick(now, window)
+            times = [datetime.datetime.fromisoformat(p["timestamp"]).timestamp() for _, p in self.sent]
+            self.assertGreater(len(times), 10)
+            self.assertLess(max(b - a for a, b in zip(times, times[1:])), pt.LONGEST_SILENCE_SECONDS - pt.SUSPEND_GAP_SECONDS)
 
     def test_the_folder_is_sent_with_the_window_and_when_it_changes(self):
         for now, folder in ((1000, "acme-shop: ~/code/acme-shop"), (1010, "acme-shop: ~/code/acme-shop"), (1020, "~/notes"), (1030, None)):
@@ -173,21 +186,21 @@ class FolderTest(unittest.TestCase):
         self.enterContext(mock.patch.object(pt, "TERMINALS", {own_name}))
         self.folders = pt.Folders()
 
-    def shell(self, folder):
+    def shell(self, folder, command="exec sleep 60"):
         os.makedirs(f"{self.home}/{folder}", exist_ok=True)
         pid, terminal = pty.fork()
         if pid == 0:
             os.chdir(f"{self.home}/{folder}")
-            os.execvp("sleep", ["sleep", "60"])
+            os.execvp("sh", ["sh", "-c", command])
         self.addCleanup(os.close, terminal)
         self.addCleanup(os.waitpid, pid, 0)
         self.addCleanup(os.kill, pid, signal.SIGKILL)
-        while pt.process_name(pid) != "sleep":
+        while pt.process_name(pid) not in ("sh", "sleep"):
             time.sleep(0.01)
         return pid
 
-    def folder(self, title, address="0x1"):
-        return self.folders.of({"address": address, "pid": os.getpid()}, title)
+    def folder(self, title):
+        return self.folders.of({"pid": os.getpid()}, title)
 
     def test_the_repository_and_the_folder_of_the_one_shell(self):
         os.makedirs(f"{self.home}/code/acme-shop/.git")
@@ -198,14 +211,47 @@ class FolderTest(unittest.TestCase):
         self.shell("")
         self.assertIsNone(self.folder("zsh"))
 
-    def test_windows_of_one_process_are_told_apart_by_their_titles_or_not_at_all(self):
-        self.shell("code/shop")
+    def test_of_several_shells_only_a_path_in_the_title_is_certain(self):
+        self.shell("clients/acme/website")
+        self.shell("clients/globex/site")
+        self.assertEqual(self.folder("~/clients/acme/website"), "~/clients/acme/website")
+        for title in ("Fix login", "zsh", "website", "~/clients/acme/website-old", "~/clients/acme/website/docs", "/mnt/~/clients/acme/website",
+                      "diff ~/clients/acme/website ~/clients/globex/site"):
+            self.assertIsNone(self.folder(title), title)
+        self.assertEqual(self.folder("vim (~/clients/globex/site)"), "~/clients/globex/site")
+
+    def test_a_new_folder_under_the_same_title_is_seen(self):
+        os.makedirs(f"{self.home}/globex")
+        self.shell("acme", f"sleep 0.3; cd {self.home}/globex; exec sleep 60")
+        self.assertEqual(self.folder("zsh"), "~/acme")
+        deadline = time.monotonic() + 5
+        while self.folder("zsh") == "~/acme" and time.monotonic() < deadline:
+            time.sleep(0.02)
+        self.assertEqual(self.folder("zsh"), "~/globex")
+
+    def test_a_drive_that_does_not_answer_delays_nothing(self):
         self.shell("code/acme-shop")
+        answers = threading.Event()
+        exists = os.path.exists
+        with mock.patch.object(os.path, "exists", side_effect=lambda path: answers.wait(5) and exists(path)):
+            started = time.monotonic()
+            self.assertEqual([self.folder("zsh") for _ in range(5)], [None] * 5)
+            self.assertLess(time.monotonic() - started, 2 * pt.FOLDER_SECONDS)
+            answers.set()
+            deadline = time.monotonic() + 5
+            while self.folder("zsh") is None and time.monotonic() < deadline:
+                time.sleep(0.01)
+            self.assertEqual(self.folder("zsh"), "~/code/acme-shop")
+
+    def test_a_folder_that_was_deleted_says_nothing(self):
+        self.shell("code/gone")
+        os.rmdir(f"{self.home}/code/gone")
         self.assertIsNone(self.folder("zsh"))
-        self.assertEqual(self.folder("~/code/acme-shop"), "~/code/acme-shop")
-        self.assertEqual(self.folder("nvim"), "~/code/acme-shop")
-        self.assertIsNone(self.folder("nvim", address="0x2"))
-        self.assertEqual(self.folder("shop", address="0x2"), "~/code/shop")
+
+    def test_a_repository_inside_a_folder_of_the_same_name_is_sent_without_its_subfolder(self):
+        os.makedirs(f"{self.home}/acme/x/acme/.git")
+        self.shell("acme/x/acme/api")
+        self.assertEqual(self.folder("zsh"), "acme: ~/acme/x/acme")
 
     def test_other_programs_are_not_read(self):
         self.shell("code/acme-shop")

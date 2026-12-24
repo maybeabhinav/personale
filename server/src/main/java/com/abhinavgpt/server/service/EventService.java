@@ -36,104 +36,115 @@ public class EventService {
         this.titlePolicy = titlePolicy;
     }
 
-    // Cap recovered orphan sessions at this duration past their start.
-    // Real focus sessions rarely exceed 4h without an app switch; anything
-    // beyond is almost certainly a crashed Swift app that never closed.
-    // The Linux tracker repeats an unchanged window and says how long that can take.
+    /** A session without a longest time comes from a tracker that sends nothing while a window stays in front. */
     private static final Duration MAX_ACTIVE_SESSION = Duration.ofHours(4);
-    // Fallback duration applied to an orphan when we have no signal of real activity.
-    /** The Linux tracker reports an unchanged window every 10 minutes. A younger session is still alive after a server restart. */
-    private static final Duration LONGEST_SILENCE = Duration.ofMinutes(15);
-    private static final Duration ORPHAN_RECOVERY_DURATION = Duration.ofMinutes(5);
+    private static final Duration YOUNG_SESSION = Duration.ofMinutes(15);
+    /** The length of a session whose end nobody knows, so a crash adds at most this time. */
+    private static final Duration UNKNOWN_END = Duration.ofMinutes(5);
+    private static final long DEDUPE_WINDOW_SECONDS = 2;
+    private static final long MIN_AWAY_SECONDS = 60;
 
-    private static Instant cappedEnd(AppSession active, Instant proposedEnd) {
-        if (proposedEnd.isBefore(active.getStartedAt())) return active.getStartedAt();
-        return isTooLong(active, proposedEnd) ? active.getStartedAt().plus(ORPHAN_RECOVERY_DURATION) : proposedEnd;
-    }
-
-    private static boolean isTooLong(AppSession active, Instant end) {
-        Duration longest = active.getMaxSeconds() == null ? MAX_ACTIVE_SESSION : Duration.ofSeconds(active.getMaxSeconds());
-        return Duration.between(active.getStartedAt(), end).compareTo(longest) > 0;
-    }
-
+    private final Instant listeningSince = Instant.now();
     /** Null until the first event after a server start. */
     private volatile Instant lastEventAt;
 
+    private static Instant cappedEnd(AppSession session, Instant proposedEnd) {
+        if (proposedEnd.isBefore(session.getStartedAt())) return session.getStartedAt();
+        return isTooLong(session, proposedEnd) ? unknownEnd(session) : proposedEnd;
+    }
+
+    private static Instant unknownEnd(AppSession session) {
+        return session.getStartedAt().plus(UNKNOWN_END);
+    }
+
+    private static boolean isTooLong(AppSession session, Instant end) {
+        Duration longest = session.getMaxSeconds() == null ? MAX_ACTIVE_SESSION : Duration.ofSeconds(session.getMaxSeconds());
+        return Duration.between(session.getStartedAt(), end).compareTo(longest) > 0;
+    }
+
+    /** Called after the commit, so an event that was not stored does not count. */
+    public void heard() {
+        lastEventAt = Instant.now();
+    }
+
+    /** While the server was down it could hear nothing, so the silence starts with the server at the earliest. */
     public TrackingState state(Instant now) {
         Instant last = lastEventAt != null ? lastEventAt : repository.findLastTrackerEvent().orElse(null);
-        return new TrackingState(last == null ? null : last.truncatedTo(ChronoUnit.MILLIS), last == null ? null : Math.max(0, Duration.between(last, now).getSeconds()),
-            repository.readActiveSession().isPresent());
+        boolean isOpen = repository.readActiveSession().isPresent();
+        if (last == null) return new TrackingState(null, null, isOpen);
+        Instant silentSince = last.isAfter(listeningSince) ? last : listeningSince;
+        return new TrackingState(last.truncatedTo(ChronoUnit.MILLIS), Math.max(0, Duration.between(silentSince, now).getSeconds()), isOpen);
     }
 
-    /** A live tracker sends what happened while the server was down, so only a session without a longest time ends here. */
     @PostConstruct
-    @Transactional
     public void closeOrphanedSessions() {
-        repository.findActiveSession().ifPresent(orphan -> {
-            Instant now = Instant.now();
-            if (orphan.getMaxSeconds() != null || Duration.between(orphan.getStartedAt(), now).compareTo(LONGEST_SILENCE) < 0) return;
-            Instant end = orphan.getStartedAt().plus(ORPHAN_RECOVERY_DURATION);
-            orphan.setEndedAt(end);
-            repository.save(orphan);
-            log.info("Closed orphaned session on startup: {} (started {}, capped at {})",
-                orphan.getAppName(), orphan.getStartedAt(), end);
-        });
+        Instant now = Instant.now();
+        repository.readActiveSession().filter(orphan -> orphan.getMaxSeconds() != null ? isTooLong(orphan, now)
+            : Duration.between(orphan.getStartedAt(), now).compareTo(YOUNG_SESSION) >= 0).ifPresent(this::guessEnd);
     }
 
-    /** Runs every 5 min. Caps an active session that is too long while no events arrive;
-     *  protects against Swift AppTracker crashing/sleeping without sending close. */
-    @Scheduled(fixedDelay = 5 * 60 * 1000L, initialDelay = 5 * 60 * 1000L)
+    /** Ends a session whose tracker crashed or sleeps. */
+    @Scheduled(fixedDelay = 60_000, initialDelay = 60_000)
     @Transactional
     public void capStaleActiveSessions() {
         Instant now = Instant.now();
         if (lastEventAt != null && lastEventAt.isAfter(now.minus(Duration.ofMinutes(1)))) return;
-        repository.findActiveSession().ifPresent(active -> {
-            if (!isTooLong(active, now)) return;
-            Instant end = active.getStartedAt().plus(ORPHAN_RECOVERY_DURATION);
-            active.setEndedAt(end);
-            repository.save(active);
-            log.warn("Auto-capped stale active session {} (started {}, age {}) → ended {}",
-                active.getAppName(), active.getStartedAt(), Duration.between(active.getStartedAt(), now), end);
-        });
+        repository.findActiveSession().filter(active -> active.getEndedAt() == null && isTooLong(active, now)).ifPresent(this::guessEnd);
     }
 
-    /** The tracker learns some minutes later that the last input was before the session, so what it reported since then does not count. */
+    /** What the Linux tracker sends later about this session is exact and wins. */
+    private void guessEnd(AppSession session) {
+        session.setEndedAt(unknownEnd(session));
+        session.setEndGuessed(session.getMaxSeconds() != null);
+        repository.save(session);
+        log.warn("The end of {} (started {}) is not known, ended at {}", session.getAppName(), session.getStartedAt(), session.getEndedAt());
+    }
+
+    /** Time that was added after a guessed end stays as it is. */
+    private void end(AppSession session, Instant proposedEnd) {
+        Instant end = cappedEnd(session, proposedEnd);
+        session.setEndedAt(session.isEndGuessed() ? repository.findNextStart(session.getStartedAt()).filter(end::isAfter).orElse(end) : end);
+        session.setEndGuessed(false);
+        repository.save(session);
+    }
+
+    /**
+     * The tracker learns some minutes later that the last input was before the session, so what it reported since then does not count.
+     * It names the session that it closes. A close without a name for a tracked session comes from a tracker that has just started after a crash.
+     */
     @Transactional
     public void closeActiveSession(Instant closedAt, String bundleId, Instant sessionStartedAt) {
-        lastEventAt = Instant.now();
         repository.findActiveSession().ifPresent(active -> {
-            // If both identity fields are provided, verify they match the active session
-            if (bundleId != null && sessionStartedAt != null) {
-                boolean bundleMatch = bundleId.equals(active.getBundleId());
-                boolean startMatch = sessionStartedAt.equals(active.getStartedAt());
-                if (!bundleMatch || !startMatch) {
-                    log.info("Rejecting stale close for {} (started {}) — active is {} (started {})",
-                        bundleId, sessionStartedAt, active.getBundleId(), active.getStartedAt());
-                    return;
-                }
+            boolean isNamed = bundleId != null && sessionStartedAt != null;
+            if (isNamed && !(bundleId.equals(active.getBundleId()) && sessionStartedAt.equals(active.getStartedAt()))) {
+                log.info("Rejecting stale close for {} (started {}), active is {} (started {})",
+                    bundleId, sessionStartedAt, active.getBundleId(), active.getStartedAt());
+                return;
             }
             if (closedAt.isBefore(active.getStartedAt())) {
                 if (sessionStartedAt == null) return;
-                repository.findTrackedAfter(closedAt).forEach(earlier -> {
-                    earlier.setEndedAt(cappedEnd(earlier, closedAt));
-                    repository.save(earlier);
-                });
+                repository.findTrackedBetween(closedAt, active.getStartedAt()).forEach(earlier -> end(earlier, closedAt));
             }
-            Instant endTime = cappedEnd(active, closedAt);
-            active.setEndedAt(endTime);
-            repository.save(active);
-            log.info("Closed active session: {} at {}", active.getAppName(), endTime);
+            boolean isUnknown = !isNamed && active.getMaxSeconds() != null && closedAt.isAfter(unknownEnd(active));
+            end(active, isUnknown ? unknownEnd(active) : closedAt);
+            log.info("Closed active session: {} at {}", active.getAppName(), active.getEndedAt());
         });
     }
 
+    /** Only the parts that no away time covers yet. Away time that became offline work is still the same away time. */
     @Transactional
-    public AppSession recordIdleBlock(Instant start, Instant end) {
-        lastEventAt = Instant.now();
-        if (Duration.between(start, end).getSeconds() < 60) {
-            log.debug("Skipping idle block shorter than 60s: {} → {}", start, end);
-            return null;
+    public void recordIdleBlock(Instant start, Instant end) {
+        Instant at = start;
+        for (AppSession known : repository.findSessionsOverlapping(start, end)) {
+            if (!BreakService.isBreak(known) || known.getEndedAt() == null) continue;
+            saveIdle(at, known.getStartedAt());
+            at = ClientBlockService.latest(at, known.getEndedAt());
         }
-        return repository.hasAwayTime(start) ? null : repository.save(AppSession.idleBlock(start, end));
+        saveIdle(at, end);
+    }
+
+    private void saveIdle(Instant start, Instant end) {
+        if (Duration.between(start, end).getSeconds() >= MIN_AWAY_SECONDS) repository.save(AppSession.idleBlock(start, end));
     }
 
     @Transactional
@@ -142,62 +153,42 @@ public class EventService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "bundleId and timestamp are required");
         }
         Instant at = Instant.parse(event.timestamp());
-        lastEventAt = Instant.now();
         if (titlePolicy.hidesApp(event.appName(), event.bundleId())) return;
         titleEvents.save(new TitleEvent(null, event.bundleId(), event.windowTitle(), event.enrichedContext(), at));
     }
 
-    private static final long DEDUPE_WINDOW_SECONDS = 2;
-
+    /** The same event sent twice counts once. */
     @Transactional
     public AppSession saveEvent(AppSwitchEvent event) {
         Instant eventTime = Instant.parse(event.timestamp());
-        lastEventAt = Instant.now();
-
-        // Idempotency: skip if same bundle and timestamp within 2s of active session
+        checkLongest(event.maxSeconds());
         var existing = repository.findActiveSession();
         if (repository.hasSession(event.bundleId(), eventTime)) return existing.orElse(null);
         if (existing.isPresent()) {
             AppSession active = existing.get();
-            boolean sameBundleId = event.bundleId() != null
-                && event.bundleId().equals(active.getBundleId());
-            boolean tooClose = Math.abs(
-                Duration.between(active.getStartedAt(), eventTime).getSeconds()
-            ) <= DEDUPE_WINDOW_SECONDS;
-            if (sameBundleId && tooClose) {
-                log.debug("Skipping duplicate event: {} at {} (active since {})",
-                    event.appName(), eventTime, active.getStartedAt());
-                return active;
-            }
-
-            // Close the currently active session, capping orphan ages so a crashed
-            // tracker doesn't produce multi-day fake sessions on resume.
-            Instant endTime = cappedEnd(active, eventTime);
-            active.setEndedAt(endTime);
-            repository.save(active);
+            boolean sameBundleId = event.bundleId() != null && event.bundleId().equals(active.getBundleId());
+            boolean tooClose = Math.abs(Duration.between(active.getStartedAt(), eventTime).getSeconds()) <= DEDUPE_WINDOW_SECONDS;
+            if (sameBundleId && tooClose) return active;
+            end(active, eventTime);
         }
 
-        // Open a new session — retry once if a concurrent request just inserted an active session
         boolean hideTitle = titlePolicy.hidesApp(event.appName(), event.bundleId());
-        AppSession session = new AppSession(
-            event.appName(),
-            event.bundleId(),
-            hideTitle ? null : event.windowTitle(),
-            eventTime
-        );
+        AppSession session = new AppSession(event.appName(), event.bundleId(), hideTitle ? null : event.windowTitle(), eventTime);
         session.setEnrichedContext(hideTitle ? null : event.enrichedContext());
         session.setMaxSeconds(event.maxSeconds());
         try {
             return repository.save(session);
         } catch (DuplicateKeyException e) {
-            // Another concurrent request created an active session; close it first, then retry
             log.warn("Concurrent active session detected, closing and retrying: {}", event.appName());
-            repository.findActiveSession().ifPresent(stale -> {
-                Instant endTime = cappedEnd(stale, eventTime);
-                stale.setEndedAt(endTime);
-                repository.save(stale);
-            });
+            repository.findActiveSession().ifPresent(stale -> end(stale, eventTime));
             return repository.save(session);
+        }
+    }
+
+    private static void checkLongest(Integer maxSeconds) {
+        if (maxSeconds != null && (maxSeconds < UNKNOWN_END.toSeconds() || maxSeconds > MAX_ACTIVE_SESSION.toSeconds())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                "maxSeconds must be " + UNKNOWN_END.toSeconds() + " to " + MAX_ACTIVE_SESSION.toSeconds());
         }
     }
 }

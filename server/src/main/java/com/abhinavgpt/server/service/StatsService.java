@@ -412,7 +412,7 @@ public class StatsService {
 
     // ── Interruptors: small raw sessions that fragment longer ones ──
 
-    /** Small (< 2 min) app sessions that likely interrupted longer focus work. */
+    /** Small (< 2 min) app sessions that likely interrupted longer focus work. A repeated report of the same window is no interruption. */
     public List<InterruptorEntry> getInterruptors(LocalDate date, ZoneId zone, Instant now, int dayStartHour) {
         return signals(date, zone, now, dayStartHour).interruptors();
     }
@@ -425,8 +425,11 @@ public class StatsService {
         Map<String, String> bundleByKey = new LinkedHashMap<>();
         Map<String, String> catByKey = new LinkedHashMap<>();
 
+        AppSession last = null;
         for (AppSession s : ctx.sessions()) {
-            if (isIdle(s)) continue;
+            boolean isRepeated = last != null && s.getMaxSeconds() != null && s.getStartedAt().equals(last.getEndedAt()) && Objects.equals(s.getBundleId(), last.getBundleId());
+            last = s;
+            if (isIdle(s) || isRepeated) continue;
             Instant effStart = SessionMergeService.effectiveStart(s, ctx.startOfDay());
             Instant effEnd = SessionMergeService.effectiveEnd(s, ctx.endOfDay(), now);
             long secs = Math.max(0, Duration.between(effStart, effEnd).getSeconds());

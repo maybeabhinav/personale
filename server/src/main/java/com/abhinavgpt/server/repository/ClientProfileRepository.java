@@ -7,6 +7,7 @@ import org.springframework.data.repository.CrudRepository;
 import org.springframework.data.repository.query.Param;
 
 import java.math.BigDecimal;
+import java.util.Set;
 
 public interface ClientProfileRepository extends CrudRepository<ClientProfile, String> {
 
@@ -24,6 +25,9 @@ public interface ClientProfileRepository extends CrudRepository<ClientProfile, S
                 @Param("address") String address, @Param("currency") String currency,
                 @Param("taxPercent") BigDecimal taxPercent, @Param("dueDays") Integer dueDays,
                 @Param("invoiceNote") String invoiceNote, @Param("invoiceLayout") String invoiceLayout);
+
+    @Query("SELECT client FROM client_profiles WHERE archived")
+    Set<String> findArchived();
 
     @Modifying
     @Query("UPDATE client_profiles SET client = :to WHERE client = :from")

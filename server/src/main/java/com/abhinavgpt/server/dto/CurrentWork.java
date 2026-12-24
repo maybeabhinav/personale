@@ -5,7 +5,7 @@ import com.fasterxml.jackson.annotation.JsonUnwrapped;
 
 import java.time.Instant;
 
-public record CurrentWork(@JsonUnwrapped ClientActivity activity, Reason reason, Instant since, Instant lastEventAt, ClientWork work) {
+public record CurrentWork(@JsonUnwrapped ClientActivity activity, @JsonInclude(JsonInclude.Include.NON_NULL) String folder, Reason reason, Instant since, Instant lastEventAt, ClientWork work) {
 
     /** Why the activity has its client. */
     @JsonInclude(JsonInclude.Include.NON_NULL)

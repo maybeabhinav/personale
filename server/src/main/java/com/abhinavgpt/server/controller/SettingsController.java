@@ -2,6 +2,7 @@ package com.abhinavgpt.server.controller;
 
 import com.abhinavgpt.server.entity.CategoryMapping;
 import com.abhinavgpt.server.repository.CategoryMappingRepository;
+import com.abhinavgpt.server.service.BillingSwitch;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -15,8 +16,10 @@ import java.util.Map;
 public class SettingsController {
 
     private final CategoryMappingRepository categoryRepo;
+    private final BillingSwitch billing;
 
-    public SettingsController(CategoryMappingRepository categoryRepo) {
+    public SettingsController(CategoryMappingRepository categoryRepo, BillingSwitch billing) {
+        this.billing = billing;
         this.categoryRepo = categoryRepo;
     }
 
@@ -25,6 +28,20 @@ public class SettingsController {
         Map<String, String> mappings = new LinkedHashMap<>();
         categoryRepo.findAll().forEach(m -> mappings.put(m.getBundleId(), m.getCategory()));
         return ResponseEntity.ok(Map.of("mappings", mappings));
+    }
+
+    public record BillingSetting(Boolean enabled) {}
+
+    @GetMapping("/billing")
+    public BillingSetting billing() {
+        return new BillingSetting(billing.isOn());
+    }
+
+    @PutMapping("/billing")
+    public BillingSetting turnBilling(@RequestBody BillingSetting wanted) {
+        if (wanted.enabled() == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "enabled is true or false");
+        billing.turn(wanted.enabled());
+        return billing();
     }
 
     public record MappingUpsertRequest(String bundleId, String category) {}

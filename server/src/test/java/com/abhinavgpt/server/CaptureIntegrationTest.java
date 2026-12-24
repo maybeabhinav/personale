@@ -80,7 +80,7 @@ class CaptureIntegrationTest {
         send("POST", "/api/events/close", "{\"timestamp\":\"%s\",\"bundleId\":\"browser\",\"sessionStartedAt\":\"%s\"}".formatted(at(10, 9), at(10, 12)));
         idle(at(10, 9), at(11, 0));
         openFor(900, "editor", at(11, 0));
-        close(at(11, 5));
+        closeOf("editor", at(11, 0), at(11, 5));
         assertThat(totalSeconds()).isEqualTo(9 * 60 + 5 * 60);
     }
 
@@ -89,8 +89,137 @@ class CaptureIntegrationTest {
     void aTrackerThatStoppedWithoutACloseLeavesNoLongSession() throws Exception {
         openFor(900, "editor", at(10, 0));
         openFor(900, "editor", at(11, 0));
-        close(at(11, 10));
+        closeOf("editor", at(11, 0), at(11, 10));
         assertThat(totalSeconds()).isEqualTo(300 + 600);
+    }
+
+    /** The power failed at 10:01 and the tracker is back at 10:14. The second case is work on another device, which can be silent for longer. */
+    @Test
+    void aCrashAddsAtMostFiveMinutes() throws Exception {
+        openFor(300, "editor", at(10, 0));
+        openFor(300, "editor", at(10, 14));
+        closeOf("editor", at(10, 14), at(10, 15));
+        assertThat(totalSeconds()).isEqualTo(300 + 60);
+        openFor(900, "t3code-remote", at(12, 0));
+        close(at(12, 14));
+        openFor(300, "editor", at(12, 14));
+        closeOf("editor", at(12, 14), at(12, 15));
+        assertThat(totalSeconds()).isEqualTo(2 * (300 + 60));
+    }
+
+    /** Sleep at 10:09 or at 10:01. The server wakes up first and ends the session at a guess. */
+    @Test
+    void aLateCloseCorrectsTheGuessOfTheServer() throws Exception {
+        for (int minute : new int[]{9, 1}) {
+            setUp();
+            openFor(900, "editor", at(10, 0));
+            events.closeOrphanedSessions();
+            assertThat(totalSeconds()).isEqualTo(300);
+            closeOf("editor", at(10, 0), at(10, minute));
+            idle(at(10, minute), at(18, 0));
+            assertThat(totalSeconds()).isEqualTo(minute * 60);
+        }
+    }
+
+    @Test
+    void aLateEventContinuesAGuessedSessionButNeverOverAddedTime() throws Exception {
+        openFor(900, "editor", at(10, 0));
+        events.closeOrphanedSessions();
+        openFor(900, "browser", at(10, 3));
+        closeOf("browser", at(10, 3), at(10, 10));
+        assertThat(totalSeconds()).isEqualTo(600);
+        openFor(900, "editor", at(11, 0));
+        events.closeOrphanedSessions();
+        send("POST", "/api/clients/entries", "{\"title\":\"Call\",\"client\":\"Acme\",\"from\":\"%s\",\"to\":\"%s\"}".formatted(at(11, 6), at(11, 30)));
+        closeOf("editor", at(11, 0), at(11, 9));
+        assertThat(totalSeconds()).isEqualTo(600 + 1800);
+    }
+
+    @Test
+    void aDeadSessionEndsBeforeTheFirstRead() throws Exception {
+        openFor(300, "editor", at(10, 0));
+        events.closeOrphanedSessions();
+        assertThat(JsonPath.<Boolean>read(get("/api/tracking/state"), "$.openSession")).isFalse();
+        assertThat(totalSeconds()).isEqualTo(300);
+    }
+
+    @Test
+    void aRepeatedWindowIsNoInterruption() throws Exception {
+        openFor(300, "editor", at(10, 0));
+        openFor(300, "editor", at(10, 4));
+        openFor(300, "chat", at(10, 5));
+        closeOf("chat", at(10, 5), at(10, 6));
+        assertThat(JsonPath.<List<String>>read(get("/api/stats/interruptors?date=2026-03-07"), "$[*].appName")).containsExactly("chat");
+    }
+
+    @Test
+    void overlappingAwayTimeCountsOnce() throws Exception {
+        idle(at(10, 30), at(12, 0));
+        idle(at(10, 0), at(12, 0));
+        idle(at(10, 30), at(12, 0));
+        assertThat(JsonPath.<List<Integer>>read(get(LOG), "$[*].seconds")).containsExactly(1800, 5400);
+        idle(at(13, 0), at(14, 0));
+        long id = JsonPath.<List<Integer>>read(get(LOG), "$[*].breakId").getLast();
+        send("PUT", "/api/clients/breaks/" + id, "{\"title\":\"Call\"}");
+        idle(at(12, 30), at(14, 0));
+        assertThat(totalSeconds()).isEqualTo(3600);
+        assertThat(JsonPath.<List<Integer>>read(get(LOG), "$[*].seconds")).containsExactly(1800, 5400, 1800, 3600);
+    }
+
+    /** The clock was one hour fast until 10:30. */
+    @Test
+    void idleTimeTakesNothingFromSessionsInTheFuture() throws Exception {
+        openFor(300, "editor", at(11, 0));
+        openFor(900, "browser", at(11, 4));
+        closeOf("browser", at(11, 4), at(11, 15));
+        openFor(300, "editor", at(10, 30));
+        openFor(300, "editor", at(10, 34));
+        closeOf("editor", at(10, 34), at(10, 32));
+        assertThat(totalSeconds()).isEqualTo(15 * 60 + 2 * 60);
+    }
+
+    @Test
+    void aLongestTimeOutsideTheLimitsIsRefused() throws Exception {
+        for (int seconds : new int[]{-1, 0, 1, 299, 14_401}) {
+            var answer = mockMvc.perform(request(HttpMethod.POST, "/api/events").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"appName\":\"a\",\"bundleId\":\"a\",\"timestamp\":\"%s\",\"maxSeconds\":%d}".formatted(at(10, 0), seconds))).andReturn().getResponse();
+            assertThat(answer.getStatus()).as("" + seconds).isEqualTo(400);
+        }
+        assertThat(database.sql("SELECT COUNT(*) FROM app_sessions").query(Integer.class).single()).isZero();
+    }
+
+    @Test
+    void foldersWithOneNameAreTwoThings() throws Exception {
+        for (int day = 5; day < 7; day++) {
+            openIn("foot", "zsh", "portal: ~/clients/acme/portal", on(day, 10, 0));
+            openIn("foot", "zsh", "portal: ~/clients/globex/portal", on(day, 10, 40));
+            close(on(day, 11, 40));
+            give("Acme", on(day, 10, 0), on(day, 10, 40));
+        }
+        openIn("foot", "zsh", "portal: ~/clients/acme/portal/api", at(10, 0));
+        openIn("foot", "zsh", "portal: ~/clients/globex/portal", at(10, 20));
+        close(at(11, 0));
+        assertThat(JsonPath.<List<String>>read(get(LOG), "$[*].folder")).containsExactly("acme/portal", "globex/portal");
+        assertThat(JsonPath.<List<String>>read(get(LOG), "$[*].suggestion.why")).containsExactly("repo acme/portal");
+        assertThat(JsonPath.<List<String>>read(get(REPORT), "$.unmatched[*].folder")).containsExactly("globex/portal", "acme/portal");
+        String preview = send("POST", "/api/clients/rules/preview", ("{\"from\":\"2026-03-07\",\"to\":\"2026-03-07\",\"dayStartHour\":0,\"rules\":["
+            + "{\"client\":\"Acme\",\"keyword\":\"acme/portal\"},{\"client\":\"Acme\",\"keyword\":\"portal\"}]}"));
+        assertThat(JsonPath.<List<Integer>>read(preview, "$[*].seconds")).containsExactly(1200, 3600);
+        assertThat(JsonPath.<List<List<String>>>read(preview, "$[*].folders")).containsExactly(List.of("acme/portal"), List.of("globex/portal", "acme/portal"));
+    }
+
+    @Test
+    void anAfternoonInAGeneralFolderSuggestsNothing() throws Exception {
+        openIn("foot", "zsh", "~/Downloads", at(10, 0));
+        close(at(11, 0));
+        give("Acme", at(10, 0), at(10, 40));
+        assertThat(get(REPORT)).as("one day").doesNotContain("suggestion");
+        openIn("foot", "zsh", "~/Downloads", on(6, 10, 0));
+        close(on(6, 11, 0));
+        give("Acme", on(6, 10, 0), on(6, 10, 10));
+        assertThat(get(REPORT)).as("less than half").doesNotContain("suggestion");
+        give("Acme", on(6, 10, 0), on(6, 10, 40));
+        assertThat(JsonPath.<String>read(get(REPORT), "$.unmatched[0].suggestion.why")).isEqualTo("folder ~/Downloads");
     }
 
     @Test
@@ -100,7 +229,7 @@ class CaptureIntegrationTest {
         events.closeOrphanedSessions();
         openFor(900, "editor", start.plusSeconds(605).toString());
         openFor(900, "browser", start.plusSeconds(1210).toString());
-        close(start.plusSeconds(1800).toString());
+        closeOf("browser", start.plusSeconds(1210).toString(), start.plusSeconds(1800).toString());
         assertThat(database.sql("SELECT SUM(duration_seconds) FROM app_sessions").query(Integer.class).single()).isEqualTo(1800);
     }
 
@@ -149,14 +278,16 @@ class CaptureIntegrationTest {
         close(at(11, 30));
         assertThat(get(REPORT)).doesNotContain("suggestion");
         give("Acme", at(10, 0), at(10, 40));
+        assertThat(get(REPORT)).as("less than half").doesNotContain("suggestion");
+        give("Acme", at(10, 0), at(10, 50));
         for (String path : List.of("$.unmatched[0].suggestion", "$.unmatched[1].suggestion")) {
             assertThat(JsonPath.<Object>read(get(REPORT), path).toString())
-                .isEqualTo("{client=Acme, project=null, why=repo website, days=1, seconds=2400}");
+                .isEqualTo("{client=Acme, project=null, why=repo website, days=1, seconds=3000}");
         }
         assertThat(JsonPath.<List<String>>read(get(LOG), "$[*].suggestion.client")).containsExactly("Acme", "Acme");
-        give("Globex", at(10, 40), at(10, 50));
+        give("Globex", at(10, 50), at(11, 0));
         assertThat(get(REPORT)).as("split between two clients").doesNotContain("suggestion");
-        give("Acme", at(10, 40), at(10, 50));
+        give("Acme", at(10, 50), at(11, 0));
         send("PUT", "/api/clients/profiles", "{\"client\":\"Acme\",\"archived\":true}");
         assertThat(get(REPORT)).as("archived client").doesNotContain("suggestion");
     }
@@ -177,9 +308,10 @@ class CaptureIntegrationTest {
     @Test
     void whatIsTrackedNowSaysSinceWhenAndWhy() throws Exception {
         Instant start = Instant.now().minus(Duration.ofMinutes(25)).truncatedTo(ChronoUnit.SECONDS);
-        for (int part = 0; part < 3; part++) openIn("foot", "acme", null, start.plusSeconds(part * 600).toString());
+        for (int part = 0; part < 3; part++) openIn("foot", "acme", "~/lab/x", start.plusSeconds(part * 600).toString());
         String now = get("/api/clients/current");
         assertThat(JsonPath.<Object>read(now, "$.reason")).isNull();
+        assertThat(JsonPath.<String>read(now, "$.folder")).isEqualTo("~/lab/x");
         assertThat(JsonPath.<String>read(now, "$.since")).isEqualTo(start.toString());
         assertThat(JsonPath.<String>read(now, "$.lastEventAt")).isGreaterThan(start.toString());
         send("POST", "/api/clients/work", "{\"client\":\"Globex\"}");
@@ -222,7 +354,11 @@ class CaptureIntegrationTest {
     }
 
     private static String at(int hour, int minute) {
-        return LocalDate.of(2026, 3, 7).atTime(LocalTime.of(hour, minute)).atZone(ZoneId.systemDefault()).toInstant().toString();
+        return on(7, hour, minute);
+    }
+
+    private static String on(int day, int hour, int minute) {
+        return LocalDate.of(2026, 3, day).atTime(LocalTime.of(hour, minute)).atZone(ZoneId.systemDefault()).toInstant().toString();
     }
 
     private void open(String app, String time) throws Exception {
@@ -236,6 +372,10 @@ class CaptureIntegrationTest {
 
     private void close(String time) throws Exception {
         send("POST", "/api/events/close", "{\"timestamp\":\"%s\"}".formatted(time));
+    }
+
+    private void closeOf(String app, String startedAt, String time) throws Exception {
+        send("POST", "/api/events/close", "{\"timestamp\":\"%s\",\"bundleId\":\"%s\",\"sessionStartedAt\":\"%s\"}".formatted(time, app, startedAt));
     }
 
     private void idle(String from, String to) throws Exception {

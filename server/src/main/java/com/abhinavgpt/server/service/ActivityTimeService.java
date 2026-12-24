@@ -9,7 +9,6 @@ import com.abhinavgpt.server.entity.ClientRule;
 import com.abhinavgpt.server.entity.Exclusion;
 import com.abhinavgpt.server.entity.TitleEvent;
 import com.abhinavgpt.server.repository.AppSessionRepository;
-import com.abhinavgpt.server.repository.BilledPeriodRepository;
 import com.abhinavgpt.server.repository.BrowserEventRepository;
 import com.abhinavgpt.server.repository.ClientBlockRepository;
 import com.abhinavgpt.server.repository.ExclusionRepository;
@@ -33,7 +32,6 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -46,7 +44,6 @@ public class ActivityTimeService {
     private static final Duration LONGEST_SESSION = Duration.ofHours(4);
     private static final Pattern LEADING_NOISE = Pattern.compile("^(?:[^\\p{L}\\p{N}(]+|\\(\\d+\\+?\\)\\s*)+");
 
-    private static final Pattern FOLDER = Pattern.compile("(?:(.+): )?([~/].*)");
     private static final Duration LONGEST_ACTIVITY = Duration.ofHours(12);
 
     public record BilledKey(String client, String project) {}
@@ -94,7 +91,11 @@ public class ActivityTimeService {
         }
 
         String text() {
-            return Stream.of(appName, title, context, domain, pageTitle, url)
+            return textWith(context);
+        }
+
+        private String textWith(String place) {
+            return Stream.of(appName, title, place, domain, pageTitle, url)
                 .filter(Objects::nonNull).collect(Collectors.joining("\n"));
         }
 
@@ -102,20 +103,19 @@ public class ActivityTimeService {
             return Stream.of(appName, bundleId, domain).filter(Objects::nonNull).toList();
         }
 
-        String folder() {
-            return folderOf(context);
+        ProjectFolder folder() {
+            return ProjectFolder.of(context);
+        }
+
+        Optional<ClientRule> ownerBy(ClientMatcher matcher) {
+            ProjectFolder folder = folder();
+            return matcher.match(folder == null ? text() : textWith(null), folder, apps()).filter(this::isOpenFor);
         }
 
         String detail() {
             return Stream.of(domain, pageTitle != null ? pageTitle : title)
                 .filter(Objects::nonNull).collect(Collectors.joining(" - "));
         }
-    }
-
-    /** The repository of a terminal or editor window, or else its folder. */
-    static String folderOf(String context) {
-        Matcher folder = context == null ? null : FOLDER.matcher(context);
-        return folder == null || !folder.matches() ? null : folder.group(1) != null ? folder.group(1) : folder.group(2);
     }
 
     public record Span(Activity activity, Long sessionId, Instant from, Instant to) {}
@@ -161,20 +161,20 @@ public class ActivityTimeService {
     private final BrowserEventRepository pages;
     private final TitleEventRepository titles;
     private final ClientBlockRepository blocks;
-    private final BilledPeriodRepository billed;
+    private final BillingSwitch billing;
     private final ExclusionRepository exclusions;
     private final CategoryResolver categories;
     private final ClosedDayCache closedDays;
 
     public ActivityTimeService(AppSessionRepository sessions, BrowserEventRepository pages,
-                               TitleEventRepository titles, ClientBlockRepository blocks, BilledPeriodRepository billed,
+                               TitleEventRepository titles, ClientBlockRepository blocks, BillingSwitch billing,
                                ExclusionRepository exclusions, CategoryResolver categories,
                                ClosedDayCache closedDays) {
         this.sessions = sessions;
         this.pages = pages;
         this.titles = titles;
         this.blocks = blocks;
-        this.billed = billed;
+        this.billing = billing;
         this.exclusions = exclusions;
         this.categories = categories;
         this.closedDays = closedDays;
@@ -276,7 +276,7 @@ public class ActivityTimeService {
         Instant eventsFrom = start.minus(LONGEST_SESSION);
         return new Recorded(daySessions.stream().sorted(Comparator.comparing(AppSession::getStartedAt)).toList(),
             pages.findByStartedAtBetween(eventsFrom, end), titles.findInWindow(eventsFrom, end),
-            blocks.findOverlapping(start, end), billed.findOverlapping(start, end), exclusions.findOverlapping(start, end));
+            blocks.findOverlapping(start, end), billing.periodsDuring(start, end), exclusions.findOverlapping(start, end));
     }
 
     public List<Span> spans(Recorded recorded, Instant start, Instant end, Instant now) {

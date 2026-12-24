@@ -1,6 +1,7 @@
 package com.abhinavgpt.server.service;
 
 import com.abhinavgpt.server.dto.AppSwitchEvent;
+import com.abhinavgpt.server.dto.TrackingState;
 import com.abhinavgpt.server.entity.AppSession;
 import com.abhinavgpt.server.repository.AppSessionRepository;
 import com.abhinavgpt.server.repository.TitleEventRepository;
@@ -240,5 +241,14 @@ class EventServiceTest {
         ArgumentCaptor<AppSession> captor = ArgumentCaptor.forClass(AppSession.class);
         verify(repository).save(captor.capture());
         assertThat(captor.getValue().getEndedAt()).isEqualTo(Instant.parse("2026-03-07T15:00:00Z"));
+    }
+
+    @Test
+    void aServerRestartIsNoSilenceOfTheTracker() {
+        Instant now = Instant.now();
+        when(repository.findLastTrackerEvent()).thenReturn(Optional.of(now.minusSeconds(7200)));
+        assertThat(eventService.state(now.plusSeconds(20)).trackerSilentSeconds()).isBetween(15L, 25L);
+        when(repository.findLastTrackerEvent()).thenReturn(Optional.empty());
+        assertThat(eventService.state(now)).isEqualTo(new TrackingState(null, null, false));
     }
 }

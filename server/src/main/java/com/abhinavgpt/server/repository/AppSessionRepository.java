@@ -11,7 +11,11 @@ import java.util.Optional;
 
 public interface AppSessionRepository extends CrudRepository<AppSession, Long> {
 
-    @Query("SELECT * FROM app_sessions WHERE ended_at IS NULL ORDER BY started_at DESC LIMIT 1 FOR UPDATE")
+    /** The session that the next event of the tracker ends: the open one, or else the one whose end the server guessed. */
+    @Query("""
+        SELECT * FROM app_sessions WHERE ended_at IS NULL OR end_guessed
+        ORDER BY (ended_at IS NULL) DESC, started_at DESC LIMIT 1 FOR UPDATE
+        """)
     Optional<AppSession> findActiveSession();
 
     @Query("SELECT * FROM app_sessions WHERE ended_at IS NULL ORDER BY started_at DESC LIMIT 1")
@@ -47,15 +51,18 @@ public interface AppSessionRepository extends CrudRepository<AppSession, Long> {
         """)
     boolean hasSession(@Param("bundleId") String bundleId, @Param("start") Instant start);
 
-    @Query("SELECT * FROM app_sessions WHERE ended_at > :end AND kind = 'active' AND max_seconds IS NOT NULL")
-    List<AppSession> findTrackedAfter(@Param("end") Instant end);
+    /** Sessions before the given one. A clock that was fast leaves later ones, which stay. */
+    @Query("SELECT * FROM app_sessions WHERE ended_at > :end AND ended_at <= :before AND kind = 'active' AND max_seconds IS NOT NULL")
+    List<AppSession> findTrackedBetween(@Param("end") Instant end, @Param("before") Instant before);
 
-    /** An away time that became offline work is still the same away time. */
+    @Query("SELECT MIN(started_at) FROM app_sessions WHERE started_at > :start")
+    Optional<Instant> findNextStart(@Param("start") Instant start);
+
     @Query("""
-        SELECT EXISTS (SELECT 1 FROM app_sessions
-        WHERE started_at = :start AND (kind = 'idle' OR bundle_id = 'offline'))
+        SELECT enriched_context FROM app_sessions WHERE enriched_context IS NOT NULL
+        UNION SELECT enriched_context FROM title_events WHERE enriched_context IS NOT NULL
         """)
-    boolean hasAwayTime(@Param("start") Instant start);
+    List<String> findContexts();
 
     /** Added time does not come from the tracker. */
     @Query("""

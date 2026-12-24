@@ -67,6 +67,7 @@ class ClosedDayCacheIntegrationTest {
     void recordADay() throws Exception {
         for (String table : List.of("invoices", "session_reviews", "timesheet_notes", "exclusions", "app_sessions", "title_events", "browser_events",
             "client_rules", "client_blocks", "billed_periods", "client_profiles", "pomodoro_sessions", "client_work")) database.sql("DELETE FROM " + table).update();
+        send("PUT", "/api/settings/billing", "{\"enabled\":true}");
         send("PUT", "/api/categories/assignments", "[{\"kind\":\"app\",\"name\":\"editor\",\"category\":\"Code\"}]");
         send("POST", "/api/clients/rules", "[{\"client\":\"Acme\",\"keyword\":\"acme\"},{\"client\":\"Globex\",\"keyword\":\"globex\"}]");
         open("editor", "acme cart", at(10, 0));

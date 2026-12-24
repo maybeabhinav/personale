@@ -8,6 +8,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.function.Predicate;
 
 public final class ClientMatcher {
 
@@ -24,12 +25,20 @@ public final class ClientMatcher {
             .toList();
     }
 
-    public Optional<ClientRule> match(String text, Collection<String> apps) {
+    /** A match in the text or in the name of the project wins against a longer one that is only in the folders around it, also when the title shows the path. */
+    Optional<ClientRule> match(String text, ProjectFolder folder, Collection<String> apps) {
         String folded = fold(text);
         List<String> foldedApps = apps.stream().map(ClientMatcher::fold).toList();
+        if (folder == null) return first(foldedApps, keyword -> containsWord(folded, keyword));
+        String withoutPath = folded.replace(fold(folder.path()), "");
+        return first(foldedApps, keyword -> containsWord(withoutPath, keyword) || folder.isNamed(keyword))
+            .or(() -> first(foldedApps, keyword -> containsWord(folded, keyword) || folder.isInside(keyword)));
+    }
+
+    private Optional<ClientRule> first(List<String> apps, Predicate<String> isFound) {
         return entries.stream()
-            .filter(e -> e.app() == null || foldedApps.stream().anyMatch(a -> isSameApp(a, e.app())))
-            .filter(e -> containsWord(folded, e.keyword()))
+            .filter(e -> e.app() == null || apps.stream().anyMatch(a -> isSameApp(a, e.app())))
+            .filter(e -> isFound.test(e.keyword()))
             .map(Entry::rule)
             .findFirst();
     }
@@ -38,7 +47,7 @@ public final class ClientMatcher {
         return app.equals(wanted) || app.endsWith("." + wanted);
     }
 
-    private static boolean containsWord(String text, String word) {
+    static boolean containsWord(String text, String word) {
         for (int at = text.indexOf(word); at >= 0; at = text.indexOf(word, at + 1)) {
             int end = at + word.length();
             boolean startsClean = at == 0 || !Character.isLetterOrDigit(text.codePointBefore(at));
@@ -48,7 +57,7 @@ public final class ClientMatcher {
         return false;
     }
 
-    private static String fold(String value) {
+    static String fold(String value) {
         return Normalizer.normalize(value, Normalizer.Form.NFC).toLowerCase(Locale.ROOT);
     }
 }

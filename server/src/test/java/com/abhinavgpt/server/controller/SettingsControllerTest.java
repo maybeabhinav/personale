@@ -29,6 +29,9 @@ class SettingsControllerTest {
     private MockMvc mockMvc;
 
     @MockitoBean
+    private com.abhinavgpt.server.service.BillingSwitch billing;
+
+    @MockitoBean
     private CategoryMappingRepository categoryRepo;
 
     @Test

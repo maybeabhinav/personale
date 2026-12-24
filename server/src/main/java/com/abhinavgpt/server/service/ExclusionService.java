@@ -4,7 +4,6 @@ import com.abhinavgpt.server.dto.ExclusionPreview;
 import com.abhinavgpt.server.dto.ExclusionRequest;
 import com.abhinavgpt.server.dto.ExclusionResponse;
 import com.abhinavgpt.server.entity.Exclusion;
-import com.abhinavgpt.server.repository.BilledPeriodRepository;
 import com.abhinavgpt.server.repository.ExclusionRepository;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -26,13 +25,13 @@ public class ExclusionService {
     private static final Instant FIRST = Instant.parse("0001-01-01T00:00:00Z");
 
     private final ExclusionRepository exclusions;
-    private final BilledPeriodRepository billed;
+    private final BillingSwitch billing;
     private final ClientBlockService blocks;
     private final ActivityTimeService activities;
 
-    public ExclusionService(ExclusionRepository exclusions, BilledPeriodRepository billed, ClientBlockService blocks, ActivityTimeService activities) {
+    public ExclusionService(ExclusionRepository exclusions, BillingSwitch billing, ClientBlockService blocks, ActivityTimeService activities) {
         this.exclusions = exclusions;
-        this.billed = billed;
+        this.billing = billing;
         this.blocks = blocks;
         this.activities = activities;
     }
@@ -61,7 +60,7 @@ public class ExclusionService {
         Exclusion exclusion = exclusions.findById(id)
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "no excluded time with id " + id));
         blocks.rejectIfBilled(exclusion.startedAt(), exclusion.endedAt(), null, null);
-        billed.findOverlapping(exclusion.startedAt(), exclusion.endedAt()).stream()
+        billing.periodsDuring(exclusion.startedAt(), exclusion.endedAt()).stream()
             .filter(period -> period.billedAt().isAfter(exclusion.createdAt())).findFirst()
             .ifPresent(period -> { throw ClientBlockService.isBilledNow(period); });
         exclusions.delete(exclusion);

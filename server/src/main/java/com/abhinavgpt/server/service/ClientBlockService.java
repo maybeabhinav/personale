@@ -33,13 +33,16 @@ public class ClientBlockService {
     private final ClientBlockRepository blocks;
     private final ClientRuleRepository rules;
     private final BilledPeriodRepository billed;
+    private final BillingSwitch billing;
     private final ClientProfileRepository profiles;
     private final TimesheetNoteRepository notes;
     private final ClientNameRepository names;
     private final InvoiceRepository invoices;
 
     public ClientBlockService(AppSessionRepository sessions, ClientBlockRepository blocks, ClientRuleRepository rules, BilledPeriodRepository billed,
-                              ClientProfileRepository profiles, TimesheetNoteRepository notes, ClientNameRepository names, InvoiceRepository invoices) {
+                              ClientProfileRepository profiles, TimesheetNoteRepository notes, ClientNameRepository names, InvoiceRepository invoices,
+                              BillingSwitch billing) {
+        this.billing = billing;
         this.invoices = invoices;
         this.names = names;
         this.notes = notes;
@@ -131,13 +134,13 @@ public class ClientBlockService {
     }
 
     void rejectIfBilled(Instant from, Instant to, String newClient, String newProject) {
-        billed.findOverlapping(from, to).stream().filter(period -> holdsTime(period, from, to)
+        billing.periodsDuring(from, to).stream().filter(period -> holdsTime(period, from, to)
             || newClient != null && period.holds(ClientNames.clean(newClient), newProject)).findFirst()
             .ifPresent(period -> { throw isBilledNow(period); });
     }
 
     boolean isBilled(Instant from, Instant to) {
-        return billed.findOverlapping(from, to).stream().anyMatch(period -> holdsTime(period, from, to));
+        return billing.periodsDuring(from, to).stream().anyMatch(period -> holdsTime(period, from, to));
     }
 
     private boolean holdsTime(BilledPeriod period, Instant from, Instant to) {

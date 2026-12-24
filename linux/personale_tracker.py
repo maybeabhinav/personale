@@ -9,6 +9,7 @@ import glob
 import http.client
 import json
 import os
+import queue
 import re
 import select
 import shutil
@@ -84,8 +85,9 @@ REMOTE_POLL_SECONDS = 10
 SUSPEND_GAP_SECONDS = 30
 MIN_OPEN_SECONDS = 15 * 60
 RETRY_SECONDS = 5 * 60
-HEARTBEAT_SECONDS = 10 * 60
-LONGEST_SILENCE_SECONDS = 15 * 60
+HEARTBEAT_SECONDS = 4 * 60
+LONGEST_SILENCE_SECONDS = 5 * 60
+FOLDER_SECONDS = 0.5
 LOCAL_ACTION_SECONDS = 5
 MAX_PENDING_EVENTS = 20_000
 MAX_EVENTS_PER_FLUSH = 200
@@ -273,6 +275,7 @@ class Tracker:
         self.returned(self.idle_since, now)
         self.away_until(now)
         self.idle_since = None
+        self.last_tick = now
 
     def away_until(self, now):
         self.send("/api/events/idle", {"startedAt": iso(self.idle_since), "endedAt": iso(now)})
@@ -435,7 +438,7 @@ def working_folder(pid):
         folder = os.readlink(f"/proc/{pid}/cwd")
     except OSError:
         return None
-    return folder if os.path.isdir(folder) else None
+    return folder if folder.startswith("/") and not folder.endswith(" (deleted)") else None
 
 
 def short_path(folder):
@@ -446,77 +449,73 @@ def short_path(folder):
 def repository(folder):
     while short_path(folder) not in ("~", "/"):
         if os.path.exists(os.path.join(folder, ".git")):
-            return os.path.basename(folder)
+            return folder
         folder = os.path.dirname(folder)
     return None
 
 
 def describe_folder(folder):
-    if folder is None or short_path(folder) in ("~", "/"):
-        return None
-    name = repository(folder)
-    return f"{name}: {short_path(folder)}" if name else short_path(folder)
+    """The name of a repository is in its path once, so that the server knows where the repository starts."""
+    root = repository(folder)
+    if root is None:
+        return None if short_path(folder) in ("~", "/") else short_path(folder)
+    name = os.path.basename(root)
+    return f"{name}: {short_path(root if folder.split('/').count(name) > 1 else folder)}"
 
 
 class Folders:
     """The project folder of a terminal or editor window: where its shells work. It reads no arguments and no files of the user."""
 
     def __init__(self):
-        self.seen = None
-        self.folder = None
-        self.shells = {}
+        self.answers = {}
 
     def of(self, window, title):
-        seen = window.get("address"), window.get("pid"), title
-        if seen != self.seen:
-            self.seen = seen
-            self.folder = describe_folder(self.find(*seen))
-        return self.folder
+        folder = self.find(window.get("pid"), title)
+        return self.describe(folder) if folder else None
 
-    def find(self, address, pid, title):
+    def describe(self, folder):
+        """A drive that does not answer has no folder. The next look takes the late answer and does not wait again."""
+        is_new = folder not in self.answers
+        if is_new:
+            answer = self.answers[folder] = queue.SimpleQueue()
+            threading.Thread(target=lambda: answer.put(describe_folder(folder)), daemon=True).start()
+        try:
+            found = self.answers[folder].get(timeout=FOLDER_SECONDS if is_new else 0)
+        except queue.Empty:
+            return None
+        del self.answers[folder]
+        return found
+
+    def find(self, pid, title):
+        """The folder that all shells of a terminal share, or else the one whose path is in the title. Editors can have windows without a shell."""
         program = process_name(pid)
-        if program not in TERMINALS and program not in EDITORS:
+        if program not in TERMINALS and (program not in EDITORS or "/" not in title):
             return None
         folders = self.shell_folders(pid)
-        shell = self.named_shell(folders, title)
-        if program in EDITORS:
-            return folders.get(shell)
-        if shell:
-            self.shells[address] = shell
-        elif self.shells.get(address) in folders:
-            shell = self.shells[address]
-        elif len(set(folders.values())) == 1:
-            shell = next(iter(folders))
-        return folders.get(shell)
+        if program in TERMINALS and len(folders) == 1:
+            return next(iter(folders))
+        named = [folder for folder in folders if folder and self.is_named(folder, title)]
+        return named[0] if len(named) == 1 else None
+
+    @staticmethod
+    def is_named(folder, title):
+        return re.search(rf"(?<![\w./~-]){re.escape(short_path(folder))}(?![\w./-])", title)
 
     @staticmethod
     def shell_folders(pid):
-        folders, waiting = {}, collections.deque([pid])
+        """None stands for a shell whose folder is not known."""
+        folders, waiting = set(), collections.deque([pid])
         for _ in range(MAX_PROCESSES):
             if not waiting:
-                break
+                return folders
             for child in child_processes(waiting.popleft()):
                 session, terminal, foreground = terminal_state(child)
                 if session == child and terminal:
                     is_unknown = process_name(foreground).startswith(MULTIPLEXERS)
-                    folders[child] = None if is_unknown else working_folder(foreground) or working_folder(child)
+                    folders.add(None if is_unknown else working_folder(foreground) or working_folder(child))
                 else:
                     waiting.append(child)
-        return folders
-
-    @staticmethod
-    def named_shell(folders, title):
-        """The shell whose path, or else whose folder or repository name, is in the title. The longest one wins, a tie has no winner."""
-        for names_of in (lambda folder: [short_path(folder)], lambda folder: [os.path.basename(folder), repository(folder)]):
-            found = {}
-            for shell, folder in folders.items():
-                for name in filter(None, names_of(folder) if folder else []):
-                    if re.search(rf"(?<!\w){re.escape(name)}(?!\w)", title):
-                        found.setdefault(len(name), {})[shell] = folder
-            if found:
-                best = found[max(found)]
-                return next(iter(best)) if len(set(best.values())) == 1 else None
-        return None
+        return set()
 
 
 class Hyprland:
@@ -657,7 +656,8 @@ def remote_source():
 
 
 class Presence:
-    """Combines local input, idle inhibitors and remote work into one timeline."""
+    """Combines local input, idle inhibitors and remote work into one timeline. Remote work counts only while this machine is idle, so no second
+    counts twice and a prompt from a phone never ends a call."""
 
     def __init__(self, tracker, idle, remote):
         self.tracker = tracker
@@ -701,14 +701,10 @@ class Presence:
             return []
 
     def check_remote(self, now):
-        if self.no_input_since is None or now < self.next_remote_check:
+        if self.no_input_since is None or self.tracker.idle_since is None or now < self.next_remote_check:
             return
         self.next_remote_check = now + REMOTE_POLL_SECONDS
-        actions = self.remote_actions()
-        if actions:
-            self.tracker.idled(max(self.no_input_since, self.tracker.started_at or 0))
-        if self.tracker.idle_since is not None:
-            self.tracker.remote(now, actions)
+        self.tracker.remote(now, self.remote_actions())
 
 
 def stop(*_):
@@ -743,6 +739,7 @@ def main():
     signal.signal(signal.SIGINT, stop)
     lock = only_tracker()
     outbox = Outbox(BASE_URL, PENDING_PATH)
+    outbox.add("/api/events/close", {"timestamp": iso(time.time())})
     tracker = Tracker(outbox.add, ask_about)
     reminder = Reminder(outbox.open_seconds, path=REMINDED_PATH)
     desktop = Hyprland()

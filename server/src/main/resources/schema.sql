@@ -15,9 +15,11 @@ CREATE TABLE IF NOT EXISTS app_sessions (
 ALTER TABLE app_sessions ADD COLUMN IF NOT EXISTS enriched_context TEXT;
 ALTER TABLE app_sessions ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'active';
 ALTER TABLE app_sessions ADD COLUMN IF NOT EXISTS max_seconds INT;
+ALTER TABLE app_sessions ADD COLUMN IF NOT EXISTS end_guessed BOOLEAN NOT NULL DEFAULT FALSE;
 
 CREATE UNIQUE INDEX IF NOT EXISTS idx_single_active ON app_sessions ((true)) WHERE (ended_at IS NULL);
 CREATE INDEX IF NOT EXISTS idx_sessions_active ON app_sessions (started_at) WHERE (ended_at IS NULL);
+CREATE INDEX IF NOT EXISTS idx_sessions_guessed ON app_sessions (started_at) WHERE (end_guessed);
 CREATE INDEX IF NOT EXISTS idx_sessions_range ON app_sessions (started_at, ended_at);
 CREATE INDEX IF NOT EXISTS idx_sessions_ended ON app_sessions (ended_at, started_at) WHERE (ended_at IS NOT NULL);
 CREATE INDEX IF NOT EXISTS idx_sessions_time ON app_sessions USING gist (tstzrange(started_at, ended_at, '[]'));
@@ -339,6 +341,11 @@ ALTER TABLE billed_periods ADD COLUMN IF NOT EXISTS rate NUMERIC(10, 2);
 ALTER TABLE billed_periods ADD COLUMN IF NOT EXISTS rounding INT;
 ALTER TABLE billed_periods ADD COLUMN IF NOT EXISTS reopened_at TIMESTAMPTZ;
 ALTER TABLE billed_periods ADD COLUMN IF NOT EXISTS currency TEXT;
+
+CREATE TABLE IF NOT EXISTS server_settings (
+    name   TEXT PRIMARY KEY,
+    value  TEXT NOT NULL
+);
 
 CREATE TABLE IF NOT EXISTS invoices (
     id          BIGSERIAL PRIMARY KEY,

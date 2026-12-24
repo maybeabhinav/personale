@@ -36,6 +36,7 @@ public class EventController {
             event.appName(),
             event.bundleId());
         eventService.saveEvent(event);
+        eventService.heard();
         return ResponseEntity.ok().build();
     }
 
@@ -47,12 +48,14 @@ public class EventController {
         Instant sessionStartedAt = request.sessionStartedAt() != null
             ? Instant.parse(request.sessionStartedAt()) : null;
         eventService.closeActiveSession(closedAt, request.bundleId(), sessionStartedAt);
+        eventService.heard();
         return ResponseEntity.ok().build();
     }
 
     @PostMapping("/events/title")
     public ResponseEntity<Void> titleChange(@RequestBody TitleChangeEvent event) {
         eventService.saveTitleChange(event);
+        eventService.heard();
         return ResponseEntity.ok().build();
     }
 
@@ -61,6 +64,7 @@ public class EventController {
         Instant startedAt = Instant.parse(request.startedAt());
         Instant endedAt = Instant.parse(request.endedAt());
         eventService.recordIdleBlock(startedAt, endedAt);
+        eventService.heard();
         return ResponseEntity.ok().build();
     }
 

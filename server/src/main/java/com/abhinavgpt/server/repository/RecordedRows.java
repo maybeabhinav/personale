@@ -24,6 +24,7 @@ final class RecordedRows {
             session.setEnrichedContext(row.getString("enriched_context"));
             session.setKind(row.getString("kind"));
             session.setEndedAt(instant(row, "ended_at"));
+            session.setMaxSeconds(row.getObject("max_seconds", Integer.class));
             return session;
         }
     }

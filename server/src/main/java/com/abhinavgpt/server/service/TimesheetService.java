@@ -4,7 +4,6 @@ import com.abhinavgpt.server.dto.FocusSessionEntry;
 import com.abhinavgpt.server.dto.TimesheetNote;
 import com.abhinavgpt.server.dto.TimesheetRow;
 import com.abhinavgpt.server.entity.ClientRule;
-import com.abhinavgpt.server.repository.BilledPeriodRepository;
 import com.abhinavgpt.server.repository.TimesheetNoteRepository;
 import com.abhinavgpt.server.service.ActivityTimeService.Activity;
 import com.abhinavgpt.server.service.ActivityTimeService.Span;
@@ -47,11 +46,11 @@ public class TimesheetService {
     private final ClientOwners owners;
     private final SessionReviewService reviews;
     private final TimesheetNoteRepository notes;
-    private final BilledPeriodRepository billed;
+    private final BillingSwitch billing;
 
     TimesheetService(ActivityTimeService activities, ClientOwners owners,
-                            SessionReviewService reviews, TimesheetNoteRepository notes, BilledPeriodRepository billed) {
-        this.billed = billed;
+                            SessionReviewService reviews, TimesheetNoteRepository notes, BillingSwitch billing) {
+        this.billing = billing;
         this.notes = notes;
         this.activities = activities;
         this.owners = owners;
@@ -109,7 +108,7 @@ public class TimesheetService {
         if (request.client() == null || request.date() == null || request.note() != null && request.note().length() > MAX_NOTE) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "a description needs a client, a date and at most " + MAX_NOTE + " characters");
         }
-        boolean isBilled = billed.findAllSorted().stream().anyMatch(period -> period.holds(request.client(), request.project())
+        boolean isBilled = billing.periods().stream().anyMatch(period -> period.holds(request.client(), request.project())
             && period.touches(request.date(), request.date()));
         if (isBilled) throw new ResponseStatusException(HttpStatus.CONFLICT, "This day is billed. Reopen the period to change its text.");
         String text = request.note() == null ? "" : request.note().strip();

@@ -1,10 +1,11 @@
 package com.abhinavgpt.server.dto;
 
+/** The context is the project folder. After more than maxSeconds without a next event the tracker had stopped. */
 public record AppSwitchEvent(
     String appName,
     String bundleId,
     String windowTitle,
-    String enrichedContext,    // optional — app-specific extras (git branch, cwd, etc.)
+    String enrichedContext,
     String timestamp,
-    Integer maxSeconds         // optional — the longest time without a next event; longer means that the tracker stopped
+    Integer maxSeconds
 ) {}

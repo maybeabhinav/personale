@@ -107,14 +107,14 @@ class TrackerTest(unittest.TestCase):
 
     def test_idle_closes_at_the_last_input_and_reopens_after(self):
         self.tracker.tick(1000, ("editor", "acme"))
-        for now in range(1002, 1300, 2):
+        for now in range(1002, 1200, 2):
             self.tracker.tick(now, ("editor", "acme"))
-        self.tracker.idled(1300 - pt.IDLE_SECONDS)
-        self.tracker.tick(1302, ("editor", "acme"))
-        self.tracker.resumed(1310)
-        self.tracker.tick(1312, ("editor", "acme"))
+        self.tracker.idled(1200 - pt.IDLE_SECONDS)
+        self.tracker.tick(1202, ("editor", "acme"))
+        self.tracker.resumed(1210)
+        self.tracker.tick(1212, ("editor", "acme"))
         self.assertEqual(self.kinds(), ["events", "close", "idle", "events"])
-        self.assertEqual(self.sent[1][1]["timestamp"], pt.iso(1300 - pt.IDLE_SECONDS))
+        self.assertEqual(self.sent[1][1]["timestamp"], pt.iso(1200 - pt.IDLE_SECONDS))
 
     def test_idle_shortly_after_a_switch_never_ends_before_the_start(self):
         self.tracker.tick(1000, ("editor", "acme"))
@@ -189,15 +189,15 @@ class TrackerTest(unittest.TestCase):
 
     def test_remote_work_fills_the_away_time_without_overlap(self):
         self.away_from(1000)
-        self.tracker.remote(2000, [(1500, "work / acme"), (1600, "work / globex"), (1900, "work / globex")])
-        self.tracker.remote(2010, [(1500, "work / acme"), (1600, "work / globex"), (1900, "work / globex")])
+        self.tracker.remote(2000, [(1500, "work / acme"), (1600, "work / globex"), (1700, "work / globex")])
+        self.tracker.remote(2010, [(1500, "work / acme"), (1600, "work / globex"), (1700, "work / globex")])
         self.tracker.resumed(3000)
         self.assertEqual(self.times(), [
             ("idle", pt.iso(1000), pt.iso(1500)),
             ("events", pt.iso(1500), None),
             ("title", pt.iso(1600), None),
-            ("close", pt.iso(1900), None),
-            ("idle", pt.iso(1900), pt.iso(3000)),
+            ("close", pt.iso(1700), None),
+            ("idle", pt.iso(1700), pt.iso(3000)),
         ])
 
     def test_a_long_gap_between_remote_actions_is_not_work(self):
@@ -267,27 +267,21 @@ class PresenceTest(unittest.TestCase):
         return spans
 
     def test_a_video_counts_until_it_ends(self):
-        self.watch(1000, 1400)
-        self.idle(1398 + pt.IDLE_SECONDS, self.PRESENCE, True)
+        self.watch(1000, 1200)
+        self.idle(1198 + pt.IDLE_SECONDS, self.PRESENCE, True)
         self.idle(2000, self.INPUT, False)
-        self.assertEqual(self.spans(), [("player", pt.iso(1000), pt.iso(1398)), ("idle", pt.iso(1398), pt.iso(2000))])
+        self.assertEqual(self.spans(), [("player", pt.iso(1000), pt.iso(1198)), ("idle", pt.iso(1198), pt.iso(2000))])
 
-    def test_remote_work_ends_a_short_video_at_the_last_local_input(self):
-        self.watch(1000, 1390)
-        self.actions = [(1391, "work / acme"), (1450, "work / acme")]
-        self.presence.check_remote(1460)
-        self.idle(1500, self.INPUT, False)
-        self.assertEqual(self.spans(), [
-            ("idle", pt.iso(1000), pt.iso(1391)), ("t3code-remote", pt.iso(1391), pt.iso(1450)), ("idle", pt.iso(1450), pt.iso(1500))])
-
-    def test_remote_work_after_a_long_video_never_overlaps_it(self):
-        self.watch(1000, 1000 + pt.HEARTBEAT_SECONDS + 50)
-        self.actions = [(1500, "work / acme"), (1700, "work / acme"), (1800, "work / acme")]
-        self.presence.check_remote(1810)
+    def test_a_video_counts_as_local_time_until_it_ends_and_then_remote_work_does(self):
+        self.actions = [(1391, "work / acme"), (1450, "work / acme"), (1700, "work / acme"), (1800, "work / acme")]
+        self.watch(1000, 1652)
+        self.idle(1650 + pt.IDLE_SECONDS, self.PRESENCE, True)
+        self.presence.check_remote(1650 + pt.IDLE_SECONDS)
         self.idle(1900, self.INPUT, False)
-        self.assertEqual(self.spans(), [
-            ("player", pt.iso(1000), pt.iso(1602)), ("idle", pt.iso(1602), pt.iso(1700)),
-            ("t3code-remote", pt.iso(1700), pt.iso(1800)), ("idle", pt.iso(1800), pt.iso(1900))])
+        spans = self.spans()
+        self.assertEqual({span[0] for span in spans[:-3]}, {"player"})
+        self.assertEqual((spans[0][1], spans[-3:]), (pt.iso(1000), [
+            ("idle", pt.iso(1650), pt.iso(1700)), ("t3code-remote", pt.iso(1700), pt.iso(1800)), ("idle", pt.iso(1800), pt.iso(1900))]))
 
     def test_remote_work_right_after_a_window_switch_never_overlaps_it(self):
         self.tracker.tick(1000, ("editor", "acme"))
@@ -307,6 +301,7 @@ class PresenceTest(unittest.TestCase):
 
     def test_an_unreadable_database_still_ends_remote_work(self):
         self.watch(1000, 1200)
+        self.idle(1200, self.PRESENCE, True)
         self.actions = [(1200, "work / acme"), (1300, "work / acme")]
         self.presence.check_remote(1310)
 

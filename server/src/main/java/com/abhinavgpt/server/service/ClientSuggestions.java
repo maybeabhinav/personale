@@ -1,7 +1,6 @@
 package com.abhinavgpt.server.service;
 
 import com.abhinavgpt.server.dto.Suggestion;
-import com.abhinavgpt.server.entity.ClientProfile;
 import com.abhinavgpt.server.entity.ClientRule;
 import com.abhinavgpt.server.repository.ClientProfileRepository;
 import com.abhinavgpt.server.service.ActivityTimeService.Activity;
@@ -31,17 +30,23 @@ class ClientSuggestions {
     private static final int DAYS = 60;
     private static final int MAX_KNOWN = 8;
     private static final int MIN_WORD = 4;
-    private static final int MIN_DAYS_OF_A_WORD = 2;
+    private static final int MIN_DAYS_IF_GENERAL = 2;
     private static final long MIN_MILLIS = 15 * 60 * 1000;
     private static final Pattern BETWEEN_WORDS = Pattern.compile("[^\\p{L}\\p{N}]+");
     private static final Pattern NUMBER = Pattern.compile("\\d+");
 
-    private enum Kind { FOLDER, TITLE, WORD, SITE }
+    private enum Kind {
+        REPOSITORY, FOLDER, TITLE, WORD, SITE;
+
+        /** A general folder like ~/Downloads and a single word can fit several clients. */
+        boolean isGeneral() {
+            return this == FOLDER || this == WORD;
+        }
+    }
 
     private record Key(Kind kind, String app, String value) {
         String why() {
-            String name = kind == Kind.FOLDER && !value.startsWith("~") && !value.startsWith("/") ? "repo" : kind.name().toLowerCase(Locale.ROOT);
-            return name + " " + value;
+            return kind.name().toLowerCase(Locale.ROOT) + " " + value;
         }
     }
 
@@ -91,9 +96,11 @@ class ClientSuggestions {
 
     private final ActivityTimeService activities;
     private final ClientProfileRepository profiles;
+    private final FolderNames folders;
     private final Map<Window, Known> known = new ConcurrentHashMap<>();
 
-    ClientSuggestions(ActivityTimeService activities, ClientProfileRepository profiles) {
+    ClientSuggestions(ActivityTimeService activities, ClientProfileRepository profiles, FolderNames folders) {
+        this.folders = folders;
         this.activities = activities;
         this.profiles = profiles;
     }
@@ -103,17 +110,23 @@ class ClientSuggestions {
                                          Function<Activity, Optional<ClientRule>> ownerOf) {
         return new Function<>() {
             private Known evidence;
+            private Set<String> archived;
 
             @Override
             public Suggestion apply(Activity activity) {
-                if (evidence == null) evidence = evidence(new Window(last, zone, dayStartHour), lastDay, now, ownerOf);
-                return evidence.of(activity).filter(found -> !activity.isBilled(found.client(), found.project()) && !isArchived(found.client())).orElse(null);
+                if (evidence == null) {
+                    evidence = evidence(new Window(last, zone, dayStartHour), lastDay, now, ownerOf);
+                    archived = profiles.findArchived();
+                }
+                return evidence.of(activity).filter(found -> !activity.isBilled(found.client(), found.project()) && !archived.contains(found.client()))
+                    .map(found -> activity.folder() == null ? found : withName(found, activity.folder())).orElse(null);
             }
         };
     }
 
-    private boolean isArchived(String client) {
-        return profiles.findById(client).filter(ClientProfile::archived).isPresent();
+    private Suggestion withName(Suggestion found, ProjectFolder folder) {
+        String why = (folder.repository() == null ? "folder " : "repo ") + folders.of(folder);
+        return new Suggestion(found.client(), found.project(), why, found.days(), found.seconds());
     }
 
     private Known evidence(Window window, Map<Activity, Long> lastDay, Instant now, Function<Activity, Optional<ClientRule>> ownerOf) {
@@ -143,7 +156,7 @@ class ClientSuggestions {
             ? best.stream().max((a, b) -> Long.compare(a.seconds(), b.seconds())) : Optional.empty();
     }
 
-    /** One client must have nine tenths of the time that has a client, and, except for a folder, half of all time. */
+    /** One client must have nine tenths of the time that has a client, and half of all time. */
     private static Optional<Suggestion> clientOf(Key key, List<Evidence> evidence) {
         Map<Optional<Owner>, Time> times = new HashMap<>();
         evidence.forEach(part -> part.found().getOrDefault(key, Map.of())
@@ -153,9 +166,8 @@ class ClientSuggestions {
         Map<String, Time> clients = new HashMap<>();
         times.forEach((owner, time) -> owner.ifPresent(o -> clients.computeIfAbsent(o.client(), c -> new Time()).add(time.days, time.millis)));
         return clients.entrySet().stream()
-            .filter(client -> client.getValue().millis >= MIN_MILLIS && isMost(client.getValue().millis, all - open))
-            .filter(client -> key.kind() == Kind.FOLDER || client.getValue().millis * 2 >= all)
-            .filter(client -> key.kind() != Kind.WORD || Long.bitCount(client.getValue().days) >= MIN_DAYS_OF_A_WORD)
+            .filter(client -> client.getValue().millis >= MIN_MILLIS && isMost(client.getValue().millis, all - open) && client.getValue().millis * 2 >= all)
+            .filter(client -> !key.kind().isGeneral() || Long.bitCount(client.getValue().days) >= MIN_DAYS_IF_GENERAL)
             .findFirst().map(client -> {
                 String project = times.entrySet().stream().filter(time -> time.getKey().filter(o -> o.client().equals(client.getKey())).isPresent()
                     && isMost(time.getValue().millis, client.getValue().millis)).findFirst().flatMap(Map.Entry::getKey).map(Owner::project).orElse(null);
@@ -169,8 +181,8 @@ class ClientSuggestions {
 
     /** A known folder says more than the title of its window, which is often only the name of the shell. */
     private static List<Key> keysOf(Activity activity) {
-        String folder = activity.folder();
-        if (folder != null) return List.of(new Key(Kind.FOLDER, null, folder));
+        ProjectFolder folder = activity.folder();
+        if (folder != null) return List.of(new Key(folder.repository() == null ? Kind.FOLDER : Kind.REPOSITORY, null, folder.root()));
         List<Key> keys = new ArrayList<>();
         String app = Objects.requireNonNullElse(activity.appName(), "");
         String title = Objects.requireNonNullElse(activity.pageTitle() != null ? activity.pageTitle() : activity.title(), "").strip();

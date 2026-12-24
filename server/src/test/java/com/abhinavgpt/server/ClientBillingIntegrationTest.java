@@ -47,6 +47,7 @@ class ClientBillingIntegrationTest {
         rules.deleteAll();
         blocks.deleteAll();
         billed.deleteAll();
+        send("PUT", "/api/settings/billing", "{\"enabled\":true}");
         send("POST", "/api/clients/rules", "[{\"client\":\"Acme\",\"project\":\"Shop\",\"keyword\":\"acme\"}]");
         record("editor", "acme cart", 10, 0);
         record("editor", "acme notes", 10, 30);

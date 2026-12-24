@@ -139,4 +139,12 @@ class EventControllerTest {
             Instant.parse("2026-03-07T10:00:00Z"),
             Instant.parse("2026-03-07T10:05:00Z"));
     }
+
+    @Test
+    void anEventThatWasNotStoredIsNotHeard() throws Exception {
+        String event = "{\"appName\":\"a\",\"bundleId\":\"a\",\"timestamp\":\"2026-03-07T10:00:00Z\"}";
+        when(eventService.saveEvent(any())).thenThrow(new org.springframework.dao.DataAccessResourceFailureException("down"));
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> mockMvc.perform(post("/api/events").contentType(MediaType.APPLICATION_JSON).content(event)));
+        verify(eventService, org.mockito.Mockito.never()).heard();
+    }
 }

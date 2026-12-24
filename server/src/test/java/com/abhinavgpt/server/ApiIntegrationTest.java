@@ -27,9 +27,14 @@ abstract class ApiIntegrationTest {
     @Autowired private MockMvc mockMvc;
     @Autowired protected JdbcClient database;
 
-    void clear() {
+    void clear() throws Exception {
+        billing(true);
         for (String table : List.of("invoices", "session_reviews", "timesheet_notes", "exclusions", "app_sessions", "title_events", "browser_events",
             "client_rules", "client_blocks", "billed_periods", "client_profiles", "pomodoro_sessions", "client_work", "client_work_ended")) database.sql("DELETE FROM " + table).update();
+    }
+
+    void billing(boolean enabled) throws Exception {
+        call(200, "PUT", "/api/settings/billing", "{\"enabled\":" + enabled + "}");
     }
 
     String call(int status, String method, String path, String body) throws Exception {

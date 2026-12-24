@@ -10,7 +10,6 @@ import com.abhinavgpt.server.dto.Statement;
 import com.abhinavgpt.server.dto.StatementRequest;
 import com.abhinavgpt.server.dto.TimesheetRow;
 import com.abhinavgpt.server.entity.BilledPeriod;
-import com.abhinavgpt.server.repository.BilledPeriodRepository;
 import com.abhinavgpt.server.repository.InvoiceRepository;
 import com.abhinavgpt.server.repository.ProjectRateRepository;
 import com.abhinavgpt.server.service.TimesheetService.ClientRow;
@@ -118,16 +117,16 @@ public class StatementService {
     private final TimesheetService timesheets;
     private final ClientReportService reports;
     private final ClientProfileService profiles;
-    private final BilledPeriodRepository billed;
+    private final BillingSwitch billing;
     private final ProjectRateRepository projectRates;
     private final InvoiceRepository invoices;
 
     public StatementService(TimesheetService timesheets, ClientReportService reports, ClientProfileService profiles,
-                            BilledPeriodRepository billed, ProjectRateRepository projectRates, InvoiceRepository invoices) {
+                            BillingSwitch billing, ProjectRateRepository projectRates, InvoiceRepository invoices) {
         this.timesheets = timesheets;
         this.reports = reports;
         this.profiles = profiles;
-        this.billed = billed;
+        this.billing = billing;
         this.projectRates = projectRates;
         this.invoices = invoices;
     }
@@ -143,7 +142,7 @@ public class StatementService {
         check(terms);
         List<InvoiceItem> items = priced(Objects.requireNonNullElse(request.items(), List.of()));
         ActivityTimeService.checkRange(from, to);
-        List<BilledPeriod> periods = periodsOf(client, billed.findAllSorted(), from, to);
+        List<BilledPeriod> periods = periodsOf(client, billing.periods(), from, to);
         Days days = new Days(from, to, Math.clamp(Objects.requireNonNullElse(request.dayStartHour(), 0), 0, 23));
         List<Invoice> sent = sent();
         List<InvoiceItem> extras = invoiceOfExactly(periods, request.project(), from, to, sent).map(known -> invoices.findItems(known.id())).orElse(items);
@@ -188,7 +187,7 @@ public class StatementService {
         Days days = new Days(from, to, dayStartHour);
         Function<Days, List<ClientRow>> rowsOf = reader(null, zone, now);
         Map<String, ClientSettings> settings = profiles.list().stream().collect(Collectors.toMap(ClientSettings::client, Function.identity()));
-        List<BilledPeriod> periods = billed.findAllSorted().stream().filter(period -> period.touches(from, to)).toList();
+        List<BilledPeriod> periods = billing.periods().stream().filter(period -> period.touches(from, to)).toList();
         return Stream.concat(rowsOf.apply(days).stream().map(ClientRow::client), periods.stream().map(BilledPeriod::client))
             .distinct().sorted().map(client -> clientBill(work(client, days, periodsOf(client, periods, from, to), sent,
                 settings.getOrDefault(client, ClientProfileService.unknown(client)), terms, zone, rowsOf), from, to))
@@ -196,7 +195,7 @@ public class StatementService {
     }
 
     public List<DeliveredWork> day(LocalDate date, ZoneId zone, Instant now, int dayStartHour) {
-        List<BilledPeriod> periods = billed.findAllSorted();
+        List<BilledPeriod> periods = billing.periods();
         return timesheets.rows(date, date, zone, now, dayStartHour).stream().map(entry -> {
             TimesheetRow row = entry.row();
             boolean isBilled = periods.stream().anyMatch(period -> period.holds(entry.client(), row.project()) && period.touches(date, date));

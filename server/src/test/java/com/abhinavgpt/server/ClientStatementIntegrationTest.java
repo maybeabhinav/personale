@@ -70,6 +70,7 @@ class ClientStatementIntegrationTest {
         blocks.deleteAll();
         billed.deleteAll();
         profiles.deleteAll();
+        send("PUT", "/api/settings/billing", "{\"enabled\":true}");
         send("POST", "/api/clients/rules", """
             [{"client":"Acme","keyword":"acme"},{"client":"Acme","project":"Shop","keyword":"acme cart"},{"client":"Globex","keyword":"globex"}]""");
         record("acme cart", 10, 0);
