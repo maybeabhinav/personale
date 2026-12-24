@@ -82,13 +82,21 @@ Page {
     }
 
     function showWork() {
-        if (!wide && work.client)
+        if (!wide)
             Qt.callLater(() => contentY = Math.max(0, Math.min(contentHeight - height, work.mapToItem(contentItem, 0, 0).y - 20)))
     }
 
     function openClient(client) {
         work.project = undefined
         work.client = client
+        showWork()
+    }
+    function openMonth(month) {
+        span = "month"
+        anchor = month === start(Session.today) ? "" : month
+        work.project = undefined
+        work.client = ""
+        landing.start()
         showWork()
     }
     function back() {
@@ -101,36 +109,12 @@ Page {
         filter.forceActiveFocus()
     }
 
-    function hours(seconds) {
-        return (seconds / 3600).toFixed(2)
+    onContentHeightChanged: if (landing.running)
+        showWork()
+    Timer {
+        id: landing
+        interval: 800
     }
-
-    function copyTotals() {
-        const lines = billable.map(entry => [entry.client, entry.project ?? "", hours(entry.seconds)].join("\t"))
-        Desktop.copy(["Client\tProject\tHours", ...lines].join("\n"))
-        Session.toast("Copied exact hours, " + Format.plural(lines.length, "row", "rows") + ", " + period, undefined)
-    }
-
-    function copyDays() {
-        const client = work.client
-        const project = work.project
-        Api.ask("GET", Session.range("/api/clients/days", from, to), undefined, (ok, days) => {
-            if (!ok)
-                return
-            const sums = {}
-            const share = day => {
-                const key = day.client + "\n" + (day.project ?? "")
-                const before = sums[key] ?? 0
-                sums[key] = before + day.seconds
-                return hours(Math.round(sums[key] / 36) * 36 - Math.round(before / 36) * 36)
-            }
-            const lines = days.filter(day => client ? client !== Session.internalClient && day.client === client && (project === undefined || (day.project ?? "") === project) : day.client && day.client !== Session.internalClient).map(day => [day.date, day.client, day.project ?? "", share(day)].join("\t"))
-            const filled = lines.filter(line => !line.endsWith("\t0.00"))
-            Desktop.copy(["Date\tClient\tProject\tHours", ...filled].join("\n"))
-            Session.toast("Copied exact hours, " + Format.plural(filled.length, "row", "rows") + (client ? " for " + client : "") + ", " + period, undefined)
-        })
-    }
-
     Connections {
         target: Session
         function onClientRenamed(from, to) {
@@ -149,19 +133,14 @@ Page {
     PageHeader {
         title: "Clients"
         detail: root.period
-        AppButton {
-            visible: root.billable.length > 0
-            text: "Copy totals"
-            quiet: true
-            hint: "For a spreadsheet or an invoice"
-            onClicked: root.copyTotals()
-        }
-        AppButton {
+        ViewSwitch {}
+        ExportButton {
             visible: root.billable.length > 0 && work.client !== Session.internalClient
-            text: "Copy days"
-            quiet: true
-            hint: work.client ? "Hours of " + work.client + " per day" : "Hours per day and client"
-            onClicked: root.copyDays()
+            from: root.from
+            to: root.to
+            period: root.period
+            client: work.client
+            project: work.project
         }
         Segmented {
             options: [
@@ -256,19 +235,12 @@ Page {
                 to: root.to
                 onPicked: (client, project) => {
                     work.show(client, project)
-                    root.showWork()
+                    if (work.client)
+                        root.showWork()
                 }
             }
-            OpenHours {
-                Layout.fillWidth: true
-                Layout.alignment: Qt.AlignTop
-                onPicked: (client, month) => {
-                    root.span = "month"
-                    root.anchor = month
-                    root.openClient(client)
-                }
-            }
-            InvoicesCard {
+            OpenMonths {
+                visible: Session.clients.length > 0
                 Layout.fillWidth: true
             }
         }
@@ -353,7 +325,7 @@ Page {
                         quiet: true
                         implicitHeight: 26
                         implicitWidth: 26
-                        hint: "Name, rate, hours per month, archive"
+                        hint: "Name, rates, hours per month, archive"
                         onClicked: Session.profileRequested(group.modelData.client)
                     }
                     Label {

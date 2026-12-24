@@ -7,7 +7,7 @@ T.ApplicationWindow {
     property string page: "today"
     property bool leaving: false
     property real refreshedAt: Date.now()
-    readonly property var pages: ["today", "activity", "clients", "focus", "insights", "settings", "categories", "review"]
+    readonly property var pages: ["today", "activity", "clients", "billing", "focus", "insights", "settings", "categories", "review"]
     readonly property bool typing: activeFocusItem instanceof TextInput || activeFocusItem instanceof TextEdit || hasPopup
     readonly property bool hasPopup: [chooser, assignDialog, breakDialog, timesheet, profile, shortcuts, menu].some(popup => popup.visible)
     readonly property T.Control control: activeFocusItem as T.Control
@@ -205,6 +205,15 @@ T.ApplicationWindow {
                 glyph: "play",
                 value: () => Desktop.startTracker()
             }]
+        const months = [["last month", -1], ["this month", 0]].map(([name, shift]) => Object.assign({
+                name: name
+            }, Session.monthSpan(Format.month(Session.today, shift))))
+        const timesheets = [].concat(...Session.sortedClients.filter(name => Session.activeClients.includes(name)).map(client => months.map(month => ({
+                        label: "Timesheet: " + client + ", " + month.name,
+                        detail: month.period,
+                        glyph: "calendar",
+                        value: () => Session.timesheetRequested(client, undefined, month.from, month.to, month.period, false)
+                    }))))
         chooser.get().choose({
             placeholder: "Search clients, pages, dates and actions",
             dateLabel: "Go to %1",
@@ -220,7 +229,13 @@ T.ApplicationWindow {
                             detail: "Client",
                             color: Session.clientColor(name),
                             value: () => win.openClient(name)
-                        })),
+                        })), ...timesheets,
+                {
+                    label: "Close " + Qt.formatDate(Format.parse(months[0].from), "MMMM"),
+                    detail: "Billing",
+                    glyph: "circle-check",
+                    value: () => Session.billingRequested(months[0].from)
+                },
                 {
                     label: "Add time",
                     detail: "N",
@@ -377,8 +392,16 @@ T.ApplicationWindow {
         function onProfileRequested(client) {
             profile.get().show(client)
         }
-        function onTimesheetRequested(client, project, from, to, period) {
-            timesheet.get().show(client, project, from, to, period)
+        function onTimesheetRequested(client, project, from, to, period, asInvoice) {
+            timesheet.get().show(client, project, from, to, period, asInvoice)
+        }
+        function onBillingRequested(month) {
+            Session.show("billing")
+            win.view.month = month === Format.month(Session.today, -1) ? "" : month
+        }
+        function onMonthRequested(month) {
+            Session.show("clients")
+            win.view.openMonth(month)
         }
         function onRangeAdded(from, to) {
             breakDialog.get().addAt(from, to)
@@ -588,8 +611,8 @@ T.ApplicationWindow {
     }
     Shortcut {
         sequences: ["M", "Menu", "Shift+F10"]
-        enabled: !win.typing && !!win.item
-        onActivated: win.openMenu()
+        enabled: !win.typing && (!!win.item || !!win.list?.openMenu)
+        onActivated: win.list.openMenu ? win.list.openMenu() : win.openMenu()
     }
     Shortcut {
         sequences: ["/", "Ctrl+F"]

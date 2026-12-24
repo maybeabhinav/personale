@@ -29,7 +29,7 @@ qmlformat -i qml/*.qml    # format, settings are in .qmlformat.ini
 | C, G | Choose a client, choose a category |
 | N | Add time that no device recorded |
 | R, S | Review the day, skip an item |
-| M | Menu of the selected row |
+| M | Menu of the selected row. In Billing: timesheet, invoice, billed, paid, reopen |
 | Esc | Close an open session or client |
 | Tab, Enter | Move to a control, press it. In the timeline and the charts, ← → move between items |
 | / | Filter |
@@ -50,7 +50,15 @@ The colors, spacing and icons follow `design-system/`. These points differ from 
 - **The review ends with the truth.** It says "Finished" only when nothing is open. Skipped items stay open and can be shown again. The skipped items are kept until you change the date or close the app.
 - **"What did you deliver?" is optional.** The text goes to the timesheet line of that day and project. Window titles are never suggested as this text. "Show activity" shows them for you only.
 - **A client opens to its time.** Select a client to see each activity and the rule that matched it.
-- **Client time has calendar periods.** Go back to last month for an invoice, then copy the totals or the hours per day.
+- **Clients has two views.** Time shows who got the time. Billing closes a month: one table with the hours, the amount and the state of each client and project. It opens on the last completed month.
+- **The server calculates all hours and money.** The app shows, prints and exports the numbers of `/api/clients/billing` and `/api/clients/statement`. It adds up recorded seconds only. Net and tax of an invoice are shown side by side, because no answer holds their sum.
+- **Money is only in Billing.** Time shows no amounts. "Not billed yet" there is a pointer: it asks for the last 3 completed months, and for 12 after "Earlier months".
+- **A client that is billed in parts has no amount of its own.** Its projects show theirs, and the whole client cannot enter an invoice.
+- **Amounts of different currencies are never added.** Each currency has its own total. An invoice keeps the currency it was made with.
+- **One Export button.** It names its period, client and rounding, and gives totals or hours per day, with the recorded seconds.
+- **The timesheet has two steps.** First the hours, the descriptions and the direct exports. Then the invoice with its number, dates, rate, tax and a draft. The final PDF is made from the stored invoice.
+- **A rate typed for an invoice counts only there.** Gray text in these fields is the value that is used when you type nothing. The lasting rates are in the client settings, also per project.
+- **The pace compares with the calendar.** The mark on the bar is the share of the month that is over today. More than 10% of the monthly hours away from it is over or under pace.
 - **Time away can become work.** Select an Away row in Activity and say what you did, for whom, and in which part of the break. It counts like other time.
 - **A client keeps its number key and its color.** New clients come last. Client colors are lighter than category colors, so a purple block never looks like a client.
 - **A rule is checked against the last 12 months**, because it changes past time too.

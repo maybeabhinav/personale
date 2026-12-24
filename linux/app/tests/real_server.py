@@ -98,7 +98,7 @@ class RealServerTest(unittest.TestCase):
         blocked.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
         blocked.chmod(0o755)
         environment = {key: value for key, value in os.environ.items() if key != "HYPRLAND_INSTANCE_SIGNATURE"}
-        environment |= {"XDG_CONFIG_HOME": self.folder.name, "PERSONALE_BASE_URL": self.url, "QT_QPA_PLATFORM": "offscreen",
+        environment |= {"HOME": self.folder.name, "XDG_CONFIG_HOME": self.folder.name, "PERSONALE_BASE_URL": self.url, "QT_QPA_PLATFORM": "offscreen",
                         "PATH": f"{self.folder.name}:{os.environ['PATH']}", "OMARCHY_LOOK_KEYS": keys,
                         "OMARCHY_LOOK_SCREENSHOT": str(pathlib.Path(self.folder.name, "page.png"))}
         subprocess.run([APP / "build/personale-app", page], env=environment, check=True, timeout=40)
@@ -164,6 +164,32 @@ class RealServerTest(unittest.TestCase):
         self.request("POST", "/api/events/close", {"timestamp": stamp()})
         rows = [row for row in self.get(f"/api/clients/log?date={TODAY}") if row["app"] == "paint"]
         self.assertIn("Globex", [row["client"] for row in rows])
+
+    def test_a_month_is_invoiced_paid_and_opened_again(self):
+        last = TODAY.replace(day=1) - datetime.timedelta(days=1)
+        start = datetime.datetime.combine(last.replace(day=10), datetime.time(9)).astimezone(datetime.timezone.utc)
+        for minutes, title in ((0, "acme cart"), (4, "acme checkout"), (8, "acme cart")):
+            stamp = (start + datetime.timedelta(minutes=minutes)).strftime("%Y-%m-%dT%H:%M:%SZ")
+            self.request("POST", "/api/events", {"appName": "editor", "bundleId": "editor", "windowTitle": title, "timestamp": stamp})
+        self.request("POST", "/api/events/close", {"timestamp": (start + datetime.timedelta(minutes=11)).strftime("%Y-%m-%dT%H:%M:%SZ")})
+        profile = {"client": "Acme", "rate": 90, "archived": False, "projectRates": {}}
+        self.request("PUT", "/api/clients/profiles", profile)
+        self.addCleanup(self.request, "PUT", "/api/clients/profiles", profile | {"rate": None})
+        row = lambda: self.get(f"/api/clients/billing?from={last.replace(day=1)}&to={last}&dayStartHour=0")["rows"][0]
+        amount = row()["amount"]
+        self.assertGreater(amount, 0)
+
+        self.press("billing", "M Down Return " + "Tab " * 8 + "Return F5 F5")
+        invoice = row()["invoice"]
+        self.assertEqual((invoice["net"], invoice["paidOn"]), (amount, None))
+        self.assertTrue(pathlib.Path(self.folder.name, "Documents", f"Invoice {invoice['number']} Acme.pdf").exists())
+        self.press("billing", "M Down Down Return F5")
+        self.assertEqual(row()["invoice"]["paidOn"], str(TODAY))
+        self.press("billing", "M Down Down Down Return F5")
+        self.assertEqual((row()["billed"], row()["invoice"]), (None, None))
+        self.press("billing", "M Down Down Return F5")
+        self.assertIsNotNone(row()["billed"])
+        self.assertIsNone(row()["invoice"])
 
     def test_one_block_of_time(self):
         row = next(row for row in self.get(f"/api/clients/log?date={TODAY}") if row["client"] == "Globex")

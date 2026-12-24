@@ -77,7 +77,7 @@ Rectangle {
                 label: modelData.label
                 glyph: modelData.glyph
                 keys: "Ctrl " + (index + 1)
-                checked: Session.page === modelData.name || modelData.name === "today" && Session.page === "review"
+                checked: Session.page === modelData.name || modelData.name === "today" && Session.page === "review" || modelData.name === "clients" && Session.page === "billing"
                 onClicked: Session.show(modelData.name)
             }
         }

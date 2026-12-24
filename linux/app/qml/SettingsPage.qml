@@ -285,7 +285,7 @@ Page {
         spacing: 16
         SettingRow {
             label: "Currency"
-            help: "For hourly rates in timesheets."
+            help: "For clients without a currency of their own. Old invoices keep theirs."
             Field {
                 implicitWidth: 70
                 text: Settings.currency

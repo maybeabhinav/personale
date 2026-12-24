@@ -35,6 +35,12 @@ QtObject {
         return Format.iso(date)
     }
 
+    /** The first day of the month that is this many months away. */
+    function month(iso, shift) {
+        const date = parse(iso)
+        return Format.iso(new Date(date.getFullYear(), date.getMonth() + shift, 1))
+    }
+
     function timeOf(instant) {
         return Qt.formatTime(new Date(instant), "HH:mm")
     }
@@ -86,9 +92,9 @@ QtObject {
         return Qt.formatDate(parse(iso), "d MMM" + yearOf(iso))
     }
 
-    function money(value) {
+    function money(value, currency) {
         const text = value.toFixed(2).replace(/\B(?=(\d{3})+(?!\d)\.)/g, ",")
-        return Settings.decimalComma ? text.replace(/[.,]/g, mark => mark === "." ? "," : ".") + " " + Settings.currency : Settings.currency + " " + text
+        return Settings.decimalComma ? text.replace(/[.,]/g, mark => mark === "." ? "," : ".") + " " + currency : currency + " " + text
     }
 
     function plain(text) {
@@ -97,6 +103,11 @@ QtObject {
 
     function decimal(value) {
         return Settings.decimalComma ? value.toFixed(2).replace(".", ",") : value.toFixed(2)
+    }
+
+    function table(rows, isFile) {
+        const cell = value => isFile ? "\"" + String(value).replace(/"/g, "\"\"") + "\"" : String(value).replace(/\s+/g, " ")
+        return rows.map(row => row.map(cell).join(isFile ? "," : "\t") + "\n").join("")
     }
 
     function hours(time) {

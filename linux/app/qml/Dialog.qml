@@ -6,6 +6,7 @@ T.Dialog {
     id: dialog
     default property alias body: column.data
     property alias buttons: foot.data
+    property T.AbstractButton primary: null
     parent: T.Overlay.overlay
     x: Math.round((parent.width - width) / 2)
     y: Math.round(Math.min(120, (parent.height - height) / 2))
@@ -16,7 +17,9 @@ T.Dialog {
     height: Math.min(column.implicitHeight + (foot.children.length ? foot.implicitHeight + 16 : 0) + topPadding + bottomPadding, parent.height - 24)
     contentItem: ColumnLayout {
         id: pane
+        focus: true
         readonly property T.AbstractButton focused: Window.activeFocusItem as T.AbstractButton
+        readonly property bool isTyping: Window.activeFocusItem instanceof TextInput || Window.activeFocusItem instanceof TextEdit
         Keys.onReturnPressed: dialog.press()
         Keys.onEnterPressed: dialog.press()
         spacing: 16
@@ -46,8 +49,9 @@ T.Dialog {
         radius: 12
     }
     function press() {
-        if (pane.focused?.visualFocus)
-            pane.focused.click()
+        const button = pane.focused?.visualFocus ? pane.focused : pane.isTyping ? null : primary
+        if (button?.enabled)
+            button.click()
     }
     T.Overlay.modal: Rectangle {
         color: "#99000000"

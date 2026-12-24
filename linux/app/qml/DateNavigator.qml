@@ -3,11 +3,12 @@ import QtQuick
 Row {
     id: root
     required property bool isNow
+    property bool isHome: isNow
     property string nowLabel: "Today"
     signal stepped(int direction)
     spacing: 4
     AppButton {
-        visible: !root.isNow
+        visible: !root.isHome
         text: root.nowLabel
         quiet: true
         hint: "T"

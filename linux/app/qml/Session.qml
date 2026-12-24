@@ -54,7 +54,9 @@ Item {
     signal timeRequested
     signal rangeAdded(string from, string to)
     signal profileRequested(string client)
-    signal timesheetRequested(string client, var project, string from, string to, string period)
+    signal timesheetRequested(string client, var project, string from, string to, string period, bool asInvoice)
+    signal billingRequested(string month)
+    signal monthRequested(string month)
 
     Query {
         id: namesQuery
@@ -153,6 +155,36 @@ Item {
             to: to,
             dayStartHour: Settings.dayStartHour
         }, extra))
+    }
+
+    function monthSpan(first) {
+        const last = Format.addDays(Format.month(first, 1), -1)
+        return {
+            from: first,
+            to: last > today ? today : last,
+            period: Qt.formatDate(Format.parse(first), "MMMM yyyy")
+        }
+    }
+
+    function billingPath(from, to) {
+        return range("/api/clients/billing", from, to, terms())
+    }
+
+    /** No project means all projects of the client, an empty one means the time without a project. */
+    function statementPath(client, project, from, to, extra) {
+        return range("/api/clients/statement", from, to, Object.assign({
+            client: client
+        }, project === undefined ? {} : {
+            project: project
+        }, terms(), extra))
+    }
+
+    function terms() {
+        return {
+            rounding: Settings.rounding,
+            taxPercent: Settings.taxPercent,
+            currency: Settings.currency
+        }
     }
 
     function stepDate(direction, days) {
@@ -285,7 +317,9 @@ Item {
             rate: null,
             monthlyHours: null,
             archived: false,
-            address: null
+            address: null,
+            currency: null,
+            projectRates: {}
         }
     }
 
@@ -317,10 +351,6 @@ Item {
         return billedPeriods(client, project, from, to).find(period => (period.project === null || period.project === project) && period.fromDate <= from && period.toDate >= to)
     }
 
-    function amount(client, seconds) {
-        return seconds / 3600 * (profileOf(client).rate ?? 0)
-    }
-
     property var waiting: []
 
     /** Runs an action after the writes that are on their way, so it never works on older text or rates. */
@@ -341,16 +371,22 @@ Item {
         }
     }
 
-    function bill(client, project, from, to, period, rate) {
-        Api.send("POST", "/api/clients/billed", {
+    /** Without a rate the server uses the rates of the client and its projects. */
+    function billOf(client, project, from, to, rounding, rate) {
+        return Object.assign({
             client: client,
             project: project ?? null,
             from: from,
             to: to,
             dayStartHour: Settings.dayStartHour,
-            rate: rate ?? profileOf(client).rate,
-            rounding: Settings.rounding
-        }, (ok, saved) => {
+            rounding: rounding
+        }, rate === undefined ? {} : {
+            rate: rate
+        })
+    }
+
+    function bill(client, project, from, to, period, rate) {
+        Api.send("POST", "/api/clients/billed", billOf(client, project, from, to, Settings.rounding, rate), (ok, saved) => {
             if (ok)
                 session.toast(client + (project ? " · " + project : "") + ", " + period + " is billed. Its " + Format.duration(saved.seconds) + " cannot change now", done => Api.send("DELETE", "/api/clients/billed/" + saved.id, undefined, done))
         })
@@ -541,19 +577,37 @@ Item {
         })
     }
 
-    function printInvoice(invoice) {
+    function saveInvoicePage(invoice, done) {
         Api.ask("GET", "/api/invoices/" + invoice.id + "/page", undefined, (ok, answer) => {
             const path = ok ? Desktop.savePdf("Invoice " + invoice.number + " " + invoice.client + ".pdf", answer.page) : ""
-            if (path) {
-                session.toast("Saved in Documents", undefined)
-                Desktop.openUrl("file://" + path)
-            }
+            if (path)
+                done(path)
         })
     }
 
-    function roundedHours(seconds, rounding) {
-        const step = rounding * 60
-        return Math.round((step ? Math.ceil(Math.round(seconds) / step) * step : seconds) / 36) / 100
+    function printInvoice(invoice) {
+        saveInvoicePage(invoice, path => {
+            session.toast("Saved in Documents", undefined)
+            Desktop.openUrl("file://" + path)
+        })
+    }
+
+    function invoiceState(invoice) {
+        return invoice.canceled ? "Canceled" : invoice.paidOn ? "Paid" : invoice.dueOn < today ? "Overdue" : "Due " + Format.shortDate(invoice.dueOn)
+    }
+
+    function invoiceOptions(invoice) {
+        const option = (label, glyph, value) => ({
+                    label: label,
+                    glyph: glyph,
+                    value: value
+                })
+        const paid = option(invoice.paidOn ? "Mark as not paid" : "Mark as paid", "circle-check", () => changeInvoice(invoice, invoice.paidOn ? null : today, false))
+        return [option("Save the invoice PDF again", "briefcase", () => printInvoice(invoice)), ...(invoice.canceled ? [] : [paid]), option(invoice.canceled ? "Use this invoice again" : "Cancel this invoice and reopen its hours", "x", () => changeInvoice(invoice, null, !invoice.canceled))]
+    }
+
+    function chooseForInvoice(invoice) {
+        choiceRequested("Invoice " + invoice.number + ", " + invoice.client, invoiceOptions(invoice))
     }
 
     function projectsOf(client) {
@@ -687,7 +741,7 @@ Item {
         if (item.client === client)
             return
         if (item.billed) {
-            toast("This time is billed. Reopen its period on Clients to change it", undefined)
+            toast("This time is billed. Reopen its period in Clients, Billing to change it", undefined)
             return
         }
         if (item.client && !item.ruleId && item.lastDate) {

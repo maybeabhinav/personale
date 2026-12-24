@@ -11,7 +11,7 @@ Dialog {
         },
         {
             title: "Assign",
-            keys: [["J K", "Move in the list"], ["Enter", "Assign the selected row"], ["1 – 9", "To client 1 to 9"], ["0", "Not client work"], ["A", "Always, with a rule"], ["C", "Choose a client"], ["G", "Change the category"], ["M", "Menu of the row"], ["X", "Select several rows"], ["Shift J K", "Select the next rows"]]
+            keys: [["J K", "Move in the list"], ["Enter", "Assign the selected row"], ["1 – 9", "To client 1 to 9"], ["0", "Not client work"], ["A", "Always, with a rule"], ["C", "Choose a client"], ["G", "Change the category"], ["M", "Menu of the row, also in Billing"], ["X", "Select several rows"], ["Shift J K", "Select the next rows"]]
         },
         {
             title: "Time",
