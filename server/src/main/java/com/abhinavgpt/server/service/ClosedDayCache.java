@@ -29,7 +29,6 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BiConsumer;
 import java.util.function.BiFunction;
-import java.util.function.Supplier;
 
 @Component
 public class ClosedDayCache {
@@ -54,16 +53,6 @@ public class ClosedDayCache {
     private final AtomicLong version = new AtomicLong();
     private final Object filling = new Object();
     private final Object storing = new Object();
-
-    public <T> T get(String kind, LocalDate date, ZoneId zone, int dayStartHour, Instant now, Supplier<T> compute) {
-        Day day = new Day(date, zone, dayStartHour);
-        T known = find(kind, day);
-        if (known != null) return known;
-        long before = version.get();
-        T result = compute.get();
-        keep(kind, day, result, now, before);
-        return result;
-    }
 
     /** The results of several days. The missing ones are computed from a few large reads instead of several reads per day. */
     public <S, T> Map<LocalDate, T> days(String kind, List<LocalDate> dates, ZoneId zone, int dayStartHour, Instant now,

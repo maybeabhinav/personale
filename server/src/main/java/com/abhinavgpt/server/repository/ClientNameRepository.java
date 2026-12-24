@@ -1,6 +1,8 @@
 package com.abhinavgpt.server.repository;
 
 import com.abhinavgpt.server.dto.ClientProject;
+import com.abhinavgpt.server.dto.NowChanged;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
@@ -10,8 +12,10 @@ import java.util.List;
 public class ClientNameRepository {
 
     private final JdbcClient database;
+    private final ApplicationEventPublisher events;
 
-    public ClientNameRepository(JdbcClient database) {
+    public ClientNameRepository(JdbcClient database, ApplicationEventPublisher events) {
+        this.events = events;
         this.database = database;
     }
 
@@ -31,6 +35,7 @@ public class ClientNameRepository {
     }
 
     public void renameTimers(String from, String to) {
+        events.publishEvent(new NowChanged());
         database.sql("UPDATE client_work SET client = ? WHERE client = ?").params(to, from).update();
         database.sql("UPDATE pomodoro_sessions SET client = ? WHERE client = ?").params(to, from).update();
     }

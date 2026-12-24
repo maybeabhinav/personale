@@ -1,8 +1,10 @@
 package com.abhinavgpt.server.service;
 
 import com.abhinavgpt.server.dto.ClientRuleRequest;
+import com.abhinavgpt.server.dto.NowChanged;
 import com.abhinavgpt.server.entity.ClientRule;
 import com.abhinavgpt.server.repository.ClientRuleRepository;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -22,8 +24,10 @@ public class ClientRuleService {
     private final ClientRuleRepository repo;
     private final ClientPlaces places;
     private final ThreadTitles threads;
+    private final ApplicationEventPublisher events;
 
-    ClientRuleService(ClientRuleRepository repo, ClientPlaces places, ThreadTitles threads) {
+    ClientRuleService(ClientRuleRepository repo, ClientPlaces places, ThreadTitles threads, ApplicationEventPublisher events) {
+        this.events = events;
         this.places = places;
         this.threads = threads;
         this.repo = repo;
@@ -48,6 +52,7 @@ public class ClientRuleService {
             if (rule.scope() != null && isCovered(rule)) continue;
             repo.upsert(rule.client(), rule.project(), rule.keyword(), rule.app(), rule.scope(), rule.label());
         }
+        events.publishEvent(new NowChanged());
         return list();
     }
 

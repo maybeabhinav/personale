@@ -144,11 +144,11 @@ class ClosedDayCacheIntegrationTest {
         LocalDate day = LocalDate.of(2026, 3, 7);
         AppSession session = new AppSession("editor", "editor", "x", Instant.parse(at(10, 0)));
         AtomicInteger source = new AtomicInteger();
-        Supplier<Integer> activities = () -> cache.get("activities", day, ZoneOffset.UTC, 0, Instant.now(), source::get);
-        Supplier<Integer> range = () -> cache.get("range", day, ZoneOffset.UTC, 0, Instant.now(), activities);
+        Supplier<Integer> activities = () -> cached("activities", day, source::get);
+        Supplier<Integer> range = () -> cached("range", day, activities);
         try (var writer = Executors.newSingleThreadExecutor()) {
             for (int round = 0; round < 300; round++) {
-                for (int kind = 0; kind < 200; kind++) cache.get("filler" + kind, day, ZoneOffset.UTC, 0, Instant.now(), Object::new);
+                for (int kind = 0; kind < 200; kind++) cached("filler" + kind, day, Object::new);
                 activities.get();
                 var write = writer.submit(() -> {
                     source.incrementAndGet();
@@ -159,6 +159,10 @@ class ClosedDayCacheIntegrationTest {
                 assertThat(range.get()).as("round " + round).isEqualTo(source.get());
             }
         }
+    }
+
+    private <T> T cached(String kind, LocalDate day, Supplier<T> compute) {
+        return cache.days(kind, List.of(day), ZoneOffset.UTC, 0, Instant.now(), (first, last) -> compute, (date, source) -> source.get()).get(day);
     }
 
     private interface Write {

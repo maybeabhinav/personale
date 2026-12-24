@@ -1,7 +1,9 @@
 package com.abhinavgpt.server.repository;
 
 import com.abhinavgpt.server.dto.ClientBlockRequest;
+import com.abhinavgpt.server.dto.NowChanged;
 import com.abhinavgpt.server.dto.TimeRange;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
@@ -21,8 +23,10 @@ public class ClientWorkRepository {
     private static final String ENDED = "SELECT id, client, project, started_at, ended_at, ends_at FROM client_work_ended ";
 
     private final JdbcClient database;
+    private final ApplicationEventPublisher events;
 
-    public ClientWorkRepository(JdbcClient database) {
+    public ClientWorkRepository(JdbcClient database, ApplicationEventPublisher events) {
+        this.events = events;
         this.database = database;
     }
 
@@ -32,11 +36,13 @@ public class ClientWorkRepository {
 
     /** False when another one started at the same moment. */
     public boolean start(Running work) {
+        events.publishEvent(new NowChanged());
         return database.sql("INSERT INTO client_work (client, project, started_at, ends_at) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING")
             .params(work.client(), work.project(), Timestamp.from(work.startedAt()), Timestamp.from(work.endsAt())).update() == 1;
     }
 
     public void delete() {
+        events.publishEvent(new NowChanged());
         database.sql("DELETE FROM client_work").update();
     }
 

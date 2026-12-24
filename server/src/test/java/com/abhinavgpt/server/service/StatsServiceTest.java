@@ -28,6 +28,7 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -862,8 +863,7 @@ class StatsServiceTest {
         safari.setEndedAt(Instant.parse("2026-03-08T14:30:00Z"));
 
         when(repository.findSessionsOverlapping(any(), any()))
-            .thenReturn(List.of(xcode))   // day 1
-            .thenReturn(List.of(safari));  // day 2
+            .thenReturn(List.of(xcode, safari));
         when(categoryRepo.findAll()).thenReturn(List.of(
             new CategoryMapping("com.apple.dt.Xcode", "Code"),
             new CategoryMapping("com.apple.Safari", "Browsing")
@@ -871,6 +871,7 @@ class StatsServiceTest {
 
         RangeResponse response = statsService.getRange(from, to, UTC, now, 0);
 
+        verify(repository).findSessionsOverlapping(any(), any());
         assertThat(response.days()).hasSize(2);
         assertThat(response.days().get(0).date()).isEqualTo("2026-03-07");
         assertThat(response.days().get(0).totalTrackedSeconds()).isEqualTo(3600);
@@ -915,9 +916,7 @@ class StatsServiceTest {
         d3.setEndedAt(Instant.parse("2026-03-09T11:00:00Z"));
 
         when(repository.findSessionsOverlapping(any(), any()))
-            .thenReturn(List.of(d1))     // day 1
-            .thenReturn(List.of())        // day 2
-            .thenReturn(List.of(d3));     // day 3
+            .thenReturn(List.of(d1, d3));
         when(categoryRepo.findAll()).thenReturn(List.of(
             new CategoryMapping("com.apple.dt.Xcode", "Code"),
             new CategoryMapping("com.apple.Safari", "Browsing")

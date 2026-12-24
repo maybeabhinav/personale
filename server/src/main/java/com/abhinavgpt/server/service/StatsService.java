@@ -561,16 +561,15 @@ public class StatsService {
     // ── Range queries ──
 
     public RangeResponse getRange(LocalDate from, LocalDate to, ZoneId zone, Instant now, int dayStartHour) {
-        List<RangeDayBreakdown> days = from.datesUntil(to.plusDays(1))
-            .map(date -> closedDays.get("range", date, zone, dayStartHour, now,
-                () -> loadRangeDay(date, zone, now, dayStartHour)))
-            .toList();
-        return new RangeResponse(from.toString(), to.toString(), days);
+        Map<LocalDate, RangeDayBreakdown> days = closedDays.days("range", from.datesUntil(to.plusDays(1)).toList(), zone, dayStartHour, now,
+            (first, last) -> activities.millisPerDay(first, last, zone, now, dayStartHour),
+            (date, recorded) -> rangeDay(date, recorded.get(date)));
+        return new RangeResponse(from.toString(), to.toString(), List.copyOf(days.values()));
     }
 
-    private RangeDayBreakdown loadRangeDay(LocalDate date, ZoneId zone, Instant now, int dayStartHour) {
+    private RangeDayBreakdown rangeDay(LocalDate date, Map<ActivityTimeService.Activity, Long> recorded) {
         Map<String, Long> timeByCategory = new LinkedHashMap<>();
-        activities.millis(date, date, zone, now, dayStartHour).forEach((activity, ms) ->
+        recorded.forEach((activity, ms) ->
             timeByCategory.merge(activities.categoryOf(activity), ms, Long::sum));
 
         long dayTotal = timeByCategory.values().stream().mapToLong(Long::longValue).sum() / 1000;

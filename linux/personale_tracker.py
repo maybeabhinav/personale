@@ -5,6 +5,7 @@ import collections
 import contextlib
 import datetime
 import fcntl
+import functools
 import glob
 import http.client
 import json
@@ -81,7 +82,7 @@ def apply_settings(settings):
 apply_settings(read_settings() or {})
 POLL_SECONDS = 2
 QUIET_POLL_SECONDS = 10
-MIN_CHECK_SECONDS = 1
+MIN_CHECK_SECONDS = 0.25
 REMOTE_POLL_SECONDS = 10
 SUSPEND_GAP_SECONDS = 30
 MIN_OPEN_SECONDS = 15 * 60
@@ -460,8 +461,11 @@ def working_folder(pid):
     return folder if folder.startswith("/") and not folder.endswith(" (deleted)") else None
 
 
+real_path = functools.cache(os.path.realpath)
+
+
 def short_path(folder):
-    home = os.path.realpath(os.path.expanduser("~"))
+    home = real_path(os.path.expanduser("~"))
     return "~" + folder[len(home):] if (folder + "/").startswith(home + "/") else folder
 
 
@@ -576,21 +580,26 @@ class Hyprland:
         self.events = None
         self.folders = Folders()
 
-    @staticmethod
-    def connect(name):
+    @classmethod
+    def connect(cls, name):
         """To the own instance first. A crashed one can leave its socket behind."""
         root = os.path.join(os.environ["XDG_RUNTIME_DIR"], "hypr")
-        own = os.path.join(root, os.environ.get("HYPRLAND_INSTANCE_SIGNATURE", "-"), name)
+        own = cls.connect_to(os.path.join(root, os.environ.get("HYPRLAND_INSTANCE_SIGNATURE", "-"), name))
+        if own is not None:
+            return own
         others = sorted(glob.glob(os.path.join(root, "*", name)), key=os.path.getmtime, reverse=True)
-        for path in dict.fromkeys([own, *others]):
-            connection = socket.socket(socket.AF_UNIX)
-            connection.settimeout(2)
-            try:
-                connection.connect(path)
-                return connection
-            except (FileNotFoundError, ConnectionRefusedError):
-                connection.close()
-        return None
+        return next(filter(None, map(cls.connect_to, others)), None)
+
+    @staticmethod
+    def connect_to(path):
+        connection = socket.socket(socket.AF_UNIX)
+        connection.settimeout(2)
+        try:
+            connection.connect(path)
+            return connection
+        except (FileNotFoundError, ConnectionRefusedError):
+            connection.close()
+            return None
 
     def event_sockets(self):
         if self.events is None:

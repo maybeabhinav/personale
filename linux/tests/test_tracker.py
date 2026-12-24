@@ -334,6 +334,30 @@ class T3CodeTest(unittest.TestCase):
             self.assertEqual(t3code.T3Code(Path(folder) / "missing").actions_since(0), [])
             self.assertEqual(t3code.T3Code(Path(folder) / "missing").thread_of("work / opened", 0), None)
 
+    def test_the_database_is_read_only_after_a_change_and_a_change_can_be_in_the_wal_file_alone(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "state.sqlite"
+            with closing(sqlite3.connect(path)) as db:
+                db.executescript("""
+                    PRAGMA journal_mode = WAL;
+                    CREATE TABLE projection_projects (project_id TEXT, title TEXT);
+                    CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT, payload_json TEXT);
+                    CREATE TABLE orchestration_v2_projection_messages
+                        (thread_id TEXT, role TEXT, created_at TEXT, updated_at TEXT, payload_json TEXT);
+                """)
+                source = t3code.T3Code(path)
+                with mock.patch.object(source, "connect", wraps=source.connect) as reads:
+                    self.assertEqual([source.actions_since(1900) for _ in range(3)], [[]] * 3)
+                    self.assertEqual(reads.call_count, 1)
+                    before = path.stat()
+                    db.execute("INSERT INTO orchestration_v2_projection_threads VALUES ('t', ?)", (json.dumps(
+                        {"title": "footer", "createdAt": "1970-01-01T00:10:00Z", "opens": {"openedAt": 2000_000}}),))
+                    db.commit()
+                    after = path.stat()
+                    self.assertEqual((before.st_mtime_ns, before.st_size), (after.st_mtime_ns, after.st_size))
+                    self.assertEqual([source.actions_since(1900) for _ in range(3)], [[(2000.0, "footer", "t")]] * 3)
+                    self.assertEqual(reads.call_count, 2)
+
     def test_agents_that_run_alone_add_no_time_and_the_thread_of_a_window_is_known(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "state.sqlite"
