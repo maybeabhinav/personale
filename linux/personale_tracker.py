@@ -2,8 +2,11 @@
 """Linux activity tracker for Personale. Supports Hyprland. Standard library only."""
 
 import collections
+import contextlib
 import datetime
+import fcntl
 import glob
+import http.client
 import json
 import os
 import re
@@ -24,6 +27,7 @@ import t3code
 
 BASE_URL = os.environ.get("PERSONALE_BASE_URL", f"http://localhost:{os.environ.get('PERSONALE_PORT', '8696')}")
 PENDING_PATH = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "personale/unsent.jsonl")
+LOCK_PATH = os.path.join(os.path.dirname(PENDING_PATH), "tracker.lock")
 REMINDED_PATH = os.path.join(os.path.dirname(PENDING_PATH), "reminded")
 SETTINGS_PATH = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "personale/settings.json")
 
@@ -81,11 +85,19 @@ SUSPEND_GAP_SECONDS = 30
 MIN_OPEN_SECONDS = 15 * 60
 RETRY_SECONDS = 5 * 60
 HEARTBEAT_SECONDS = 10 * 60
+LONGEST_SILENCE_SECONDS = 15 * 60
+LOCAL_ACTION_SECONDS = 5
 MAX_PENDING_EVENTS = 20_000
 MAX_EVENTS_PER_FLUSH = 200
+MAX_PROCESSES = 100
+TERMINALS = frozenset(("foot", "kitty", "alacritty", "ghostty", "wezterm-gui", "konsole", "gnome-terminal-", "kgx", "ptyxis", "ptyxis-agent",
+                       "xterm", "urxvt", "st", "tilix", "terminator", "xfce4-terminal", "rio", "warp", "contour"))
+EDITORS = frozenset(("code", "code-oss", "codium", "cursor", "windsurf", "zed", "zed-editor", "sublime_text", "emacs", "gvim", "neovide"))
+MULTIPLEXERS = ("tmux", "zellij", "screen")
 
 REVERSE_DNS = re.compile(r"^(?:com|org|net|io|dev|app)\.(?:[^.]+\.)*?([^.]+)(?:\.(?i:desktop|client|app))?$")
 WEB_APP = re.compile(r"^(?:brave|chrome|chromium|msedge)-(.+?)__")
+TITLE_COUNTER = re.compile(r"\d{1,2}(?::\d{2}){1,2}|\d{1,3}(?:[.,]\d+)?\s?%")
 TITLE_NOISE = re.compile(r"^(?:[^\w#@\"'(\[]+|\(\d+\+?\)\s*)+")
 
 
@@ -98,6 +110,11 @@ def app_name(window_class):
 
 def clean_title(title):
     return TITLE_NOISE.sub("", title).strip() or title.strip()
+
+
+def steady(window):
+    """A clock or a percentage that runs in a title does not make another title."""
+    return TITLE_COUNTER.sub("", window[1]), *window[2:]
 
 
 def iso(timestamp):
@@ -165,7 +182,7 @@ class Reminder:
             return
         try:
             seconds = self.load((moment - datetime.timedelta(hours=DAY_START_HOUR)).date())
-        except (OSError, ValueError, KeyError) as error:
+        except (OSError, http.client.HTTPException, ValueError, KeyError) as error:
             print(f"cannot read the day: {error}", file=sys.stderr, flush=True)
             self.next_try = now + RETRY_SECONDS
             return
@@ -184,22 +201,38 @@ class Tracker:
         self.last_tick = None
         self.remote_at = None
         self.closed_at = 0
+        self.counts_from = None
+        self.alive_at = 0
 
     def tick(self, now, window):
-        if self.idle_since is not None:
-            self.last_tick = now
+        if self.idle_since is None:
+            self.follow(now, window)
+        self.last_tick = now
+        self.report_alive(now)
+
+    def report_alive(self, now):
+        if self.window is None and not 0 <= now - self.alive_at <= HEARTBEAT_SECONDS:
+            self.send("/api/events/close", {"timestamp": iso(now)})
+        elif self.window is None:
             return
+        self.alive_at = now
+
+    def follow(self, now, window):
+        if self.counts_from is None:
+            self.counts_from = now
         if self.last_tick is not None and now - self.last_tick > SUSPEND_GAP_SECONDS:
             self.close(self.last_tick)
             if now - self.last_tick >= IDLE_SECONDS:
                 self.idle_since = max(self.last_tick, self.closed_at)
                 self.resumed(now)
-        self.last_tick = now
+        elif self.last_tick is not None and self.last_tick - now > SUSPEND_GAP_SECONDS:
+            self.close(self.last_tick)
+            self.closed_at, self.counts_from = 0, now
         if window is None:
             self.close(now)
         elif self.window is None or window[0] != self.window[0] or now - self.started_at > HEARTBEAT_SECONDS:
             self.open(now, window)
-        elif window[1] != self.window[1]:
+        elif steady(window) != steady(self.window):
             self.retitle(now, window)
 
     def retitle(self, now, window):
@@ -210,23 +243,26 @@ class Tracker:
         if self.window is not None:
             self.closed_at = now
         self.window, self.started_at = window, now
-        self.send("/api/events", self.describe(now))
+        remote_gap = REMOTE_GAP_SECONDS if window[0] == t3code.WINDOW_CLASS else 0
+        self.send("/api/events", {**self.describe(now), "maxSeconds": LONGEST_SILENCE_SECONDS + remote_gap})
 
     def describe(self, now):
-        window_class, title = self.window
-        return {"appName": app_name(window_class), "bundleId": window_class, "windowTitle": title, "timestamp": iso(now)}
+        window_class, title, *folder = self.window
+        event = {"appName": app_name(window_class), "bundleId": window_class, "windowTitle": title, "timestamp": iso(now)}
+        return {**event, "enrichedContext": folder[0]} if any(folder) else event
 
     def close(self, at):
         if self.window is None:
             return
-        self.closed_at = max(at, self.started_at)
+        self.closed_at = at
         self.send("/api/events/close", {"timestamp": iso(self.closed_at), "bundleId": self.window[0],
                                         "sessionStartedAt": iso(self.started_at)})
         self.window = None
 
     def idled(self, since):
+        """The window can have changed after the last input. The server ends every session at the time of the close."""
         if self.idle_since is None:
-            at = min(since, self.last_tick or since)
+            at = max(min(since, self.last_tick or since), self.counts_from or 0)
             self.close(at)
             self.idle_since = max(at, self.closed_at)
 
@@ -240,7 +276,7 @@ class Tracker:
 
     def away_until(self, now):
         self.send("/api/events/idle", {"startedAt": iso(self.idle_since), "endedAt": iso(now)})
-        self.idle_since = now
+        self.idle_since = self.counts_from = now
 
     def remote(self, now, actions):
         for at, title in actions:
@@ -271,6 +307,8 @@ class Tracker:
     def stop(self, now):
         self.end_remote()
         self.close(now)
+        if self.idle_since is not None:
+            self.away_until(now)
 
 
 class Outbox:
@@ -282,6 +320,8 @@ class Outbox:
         self.on_disk = bool(self.pending)
         self.changed = False
         self.online = True
+        self.flushing = threading.Lock()
+        self.wake = threading.Event()
 
     def load(self):
         if self.path is None:
@@ -308,43 +348,48 @@ class Outbox:
     def save(self):
         if self.path is None or not self.changed or not (self.pending or self.on_disk):
             return
+        self.changed = False
+        unsent = list(self.pending)
         try:
-            if self.pending:
+            if unsent:
                 os.makedirs(os.path.dirname(self.path), exist_ok=True)
                 new = os.open(self.path + ".new", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
                 with open(new, "w", encoding="utf-8") as file:
-                    file.writelines(json.dumps([path, body.decode()]) + "\n" for path, body in self.pending)
+                    file.writelines(json.dumps([path, body.decode()]) + "\n" for path, body in unsent)
                     file.flush()
                     os.fsync(file.fileno())
                 os.replace(self.path + ".new", self.path)
             else:
                 os.unlink(self.path)
-            self.on_disk = bool(self.pending)
-            self.changed = False
+            self.on_disk = bool(unsent)
         except OSError as error:
+            self.changed = True
             print(f"cannot keep unsent events: {error}", file=sys.stderr, flush=True)
 
     def add(self, path, payload):
         self.pending.append((path, json.dumps(payload).encode()))
         self.changed = True
+        self.wake.set()
 
     def flush(self, limit=MAX_EVENTS_PER_FLUSH):
-        self.send(limit)
-        self.save()
+        with self.flushing:
+            self.send(limit)
+            self.save()
 
     def send(self, limit):
         for _ in range(min(limit, len(self.pending))):
-            path, body = self.pending[0]
+            event = path, body = self.pending[0]
             request = urllib.request.Request(self.base_url + path, body, {"Content-Type": "application/json"})
             try:
                 self.http.open(request, timeout=2).close()
             except urllib.error.HTTPError as error:
-                if error.code >= 500:
+                if error.code != 400:
                     return self.report(False)
                 print(f"backend rejected {path}: HTTP {error.code}", file=sys.stderr, flush=True)
-            except OSError:
+            except (OSError, http.client.HTTPException):
                 return self.report(False)
-            self.pending.popleft()
+            if self.pending[0] is event:
+                self.pending.popleft()
             self.changed = True
             self.report(True)
 
@@ -359,27 +404,148 @@ class Outbox:
         self.online = online
 
 
+def process_name(pid):
+    try:
+        with open(f"/proc/{pid}/comm", encoding="utf-8", errors="replace") as file:
+            return file.read().strip()
+    except OSError:
+        return ""
+
+
+def child_processes(pid):
+    children = []
+    for path in glob.glob(f"/proc/{pid}/task/*/children"):
+        with contextlib.suppress(OSError), open(path, encoding="ascii") as file:
+            children += map(int, file.read().split())
+    return children
+
+
+def terminal_state(pid):
+    """The session of a process, the number of its terminal and the process group that works in it."""
+    try:
+        with open(f"/proc/{pid}/stat", encoding="utf-8", errors="replace") as file:
+            _, _, _, session, terminal, foreground = file.read().rpartition(")")[2].split()[:6]
+        return int(session), int(terminal), int(foreground)
+    except (OSError, ValueError):
+        return 0, 0, 0
+
+
+def working_folder(pid):
+    try:
+        folder = os.readlink(f"/proc/{pid}/cwd")
+    except OSError:
+        return None
+    return folder if os.path.isdir(folder) else None
+
+
+def short_path(folder):
+    home = os.path.realpath(os.path.expanduser("~"))
+    return "~" + folder[len(home):] if (folder + "/").startswith(home + "/") else folder
+
+
+def repository(folder):
+    while short_path(folder) not in ("~", "/"):
+        if os.path.exists(os.path.join(folder, ".git")):
+            return os.path.basename(folder)
+        folder = os.path.dirname(folder)
+    return None
+
+
+def describe_folder(folder):
+    if folder is None or short_path(folder) in ("~", "/"):
+        return None
+    name = repository(folder)
+    return f"{name}: {short_path(folder)}" if name else short_path(folder)
+
+
+class Folders:
+    """The project folder of a terminal or editor window: where its shells work. It reads no arguments and no files of the user."""
+
+    def __init__(self):
+        self.seen = None
+        self.folder = None
+        self.shells = {}
+
+    def of(self, window, title):
+        seen = window.get("address"), window.get("pid"), title
+        if seen != self.seen:
+            self.seen = seen
+            self.folder = describe_folder(self.find(*seen))
+        return self.folder
+
+    def find(self, address, pid, title):
+        program = process_name(pid)
+        if program not in TERMINALS and program not in EDITORS:
+            return None
+        folders = self.shell_folders(pid)
+        shell = self.named_shell(folders, title)
+        if program in EDITORS:
+            return folders.get(shell)
+        if shell:
+            self.shells[address] = shell
+        elif self.shells.get(address) in folders:
+            shell = self.shells[address]
+        elif len(set(folders.values())) == 1:
+            shell = next(iter(folders))
+        return folders.get(shell)
+
+    @staticmethod
+    def shell_folders(pid):
+        folders, waiting = {}, collections.deque([pid])
+        for _ in range(MAX_PROCESSES):
+            if not waiting:
+                break
+            for child in child_processes(waiting.popleft()):
+                session, terminal, foreground = terminal_state(child)
+                if session == child and terminal:
+                    is_unknown = process_name(foreground).startswith(MULTIPLEXERS)
+                    folders[child] = None if is_unknown else working_folder(foreground) or working_folder(child)
+                else:
+                    waiting.append(child)
+        return folders
+
+    @staticmethod
+    def named_shell(folders, title):
+        """The shell whose path, or else whose folder or repository name, is in the title. The longest one wins, a tie has no winner."""
+        for names_of in (lambda folder: [short_path(folder)], lambda folder: [os.path.basename(folder), repository(folder)]):
+            found = {}
+            for shell, folder in folders.items():
+                for name in filter(None, names_of(folder) if folder else []):
+                    if re.search(rf"(?<!\w){re.escape(name)}(?!\w)", title):
+                        found.setdefault(len(name), {})[shell] = folder
+            if found:
+                best = found[max(found)]
+                return next(iter(best)) if len(set(best.values())) == 1 else None
+        return None
+
+
 class Hyprland:
     WINDOW_EVENTS = (b"activewindow", b"windowtitle", b"closewindow")
 
     def __init__(self):
         self.events = None
+        self.folders = Folders()
 
-    def socket_path(self, name=".socket.sock"):
+    @staticmethod
+    def connect(name):
+        """To the own instance first. A crashed one can leave its socket behind."""
         root = os.path.join(os.environ["XDG_RUNTIME_DIR"], "hypr")
         own = os.path.join(root, os.environ.get("HYPRLAND_INSTANCE_SIGNATURE", "-"), name)
-        if os.path.exists(own):
-            return own
-        return max(glob.glob(os.path.join(root, "*", name)), key=os.path.getmtime, default=None)
-
-    def event_sockets(self):
-        if self.events is None and (path := self.socket_path(".socket2.sock")):
+        others = sorted(glob.glob(os.path.join(root, "*", name)), key=os.path.getmtime, reverse=True)
+        for path in dict.fromkeys([own, *others]):
             connection = socket.socket(socket.AF_UNIX)
+            connection.settimeout(2)
             try:
                 connection.connect(path)
-                self.events = connection
-            except OSError:
+                return connection
+            except (FileNotFoundError, ConnectionRefusedError):
                 connection.close()
+        return None
+
+    def event_sockets(self):
+        if self.events is None:
+            with contextlib.suppress(OSError):
+                self.events = self.connect(".socket2.sock")
         return [self.events] if self.events else []
 
     def window_changed(self):
@@ -394,18 +560,20 @@ class Hyprland:
         return any(line.startswith(self.WINDOW_EVENTS) for line in data.split(b"\n"))
 
     def active_window(self):
-        path = self.socket_path()
-        if path is None:
+        connection = self.connect(".socket.sock")
+        if connection is None:
             return None
-        with socket.socket(socket.AF_UNIX) as connection:
-            connection.settimeout(2)
-            connection.connect(path)
+        with connection:
             connection.sendall(b"j/activewindow")
             reply = b"".join(iter(lambda: connection.recv(65536), b""))
-        window = json.loads(reply)
-        if not window.get("class") or window["class"].casefold() in IGNORED_APPS:
+        window = json.loads(reply.decode(errors="replace"), strict=False)
+        if not window:
             return None
-        return window["class"], clean_title(window.get("title", ""))
+        name = window.get("class") or window.get("initialClass") or process_name(window.get("pid")) or "unknown"
+        if name.casefold() in IGNORED_APPS:
+            return None
+        title = window.get("title", "")
+        return name, clean_title(title), self.folders.of(window, title)
 
 
 class WaylandIdle:
@@ -523,7 +691,7 @@ class Presence:
 
     def remote_actions(self):
         try:
-            actions = self.remote.actions_since(self.no_input_since)
+            actions = self.remote.actions_since(self.no_input_since + LOCAL_ACTION_SECONDS)
             self.last_error = None
             return actions
         except sqlite3.Error as error:
@@ -538,7 +706,7 @@ class Presence:
         self.next_remote_check = now + REMOTE_POLL_SECONDS
         actions = self.remote_actions()
         if actions:
-            self.tracker.idled(self.no_input_since)
+            self.tracker.idled(max(self.no_input_since, self.tracker.started_at or 0))
         if self.tracker.idle_since is not None:
             self.tracker.remote(now, actions)
 
@@ -547,9 +715,33 @@ def stop(*_):
     raise SystemExit(0)
 
 
+def only_tracker(path=LOCK_PATH):
+    """Two trackers would count away time twice and overwrite each other's unsent events, so the second one waits."""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    lock = open(path, "w", encoding="utf-8")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        print("another tracker is running, waiting for its end", flush=True)
+        fcntl.flock(lock, fcntl.LOCK_EX)
+    return lock
+
+
+def deliver(outbox, reminder, is_present):
+    """Runs beside the main loop, so a slow server never delays what the tracker sees."""
+    while True:
+        outbox.flush()
+        if outbox.online and is_present():
+            reminder.check(time.time())
+        if not (outbox.online and outbox.pending):
+            outbox.wake.wait(None if outbox.online else POLL_SECONDS)
+        outbox.wake.clear()
+
+
 def main():
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
+    lock = only_tracker()
     outbox = Outbox(BASE_URL, PENDING_PATH)
     tracker = Tracker(outbox.add, ask_about)
     reminder = Reminder(outbox.open_seconds, path=REMINDED_PATH)
@@ -557,6 +749,8 @@ def main():
     settings_seen = settings_version()
     presence = Presence(tracker, WaylandIdle(IDLE_SECONDS), remote_source())
     print(f"tracking to {BASE_URL}, idle after {IDLE_SECONDS}s", flush=True)
+    sender = threading.Thread(target=deliver, args=(outbox, reminder, lambda: tracker.window is not None and tracker.idle_since is None), daemon=True)
+    sender.start()
     try:
         checked_at = 0
         check_at = 0
@@ -578,16 +772,17 @@ def main():
             try:
                 window = desktop.active_window() if tracker.idle_since is None else None
             except (OSError, ValueError):
-                window = None
+                window = tracker.window
             tracker.tick(time.time(), window)
-            outbox.flush()
-            if window and outbox.online:
-                reminder.check(time.time())
+            outbox.wake.set()
+            if not sender.is_alive():
+                raise RuntimeError("sending has stopped")
             checked_at = time.monotonic()
-            check_at = checked_at + (QUIET_POLL_SECONDS if events and outbox.online else POLL_SECONDS)
+            check_at = checked_at + (QUIET_POLL_SECONDS if events else POLL_SECONDS)
     finally:
         tracker.stop(time.time())
         outbox.flush(limit=MAX_PENDING_EVENTS)
+        lock.close()
 
 
 if __name__ == "__main__":

@@ -30,6 +30,16 @@ The same commands work on Linux with Hyprland. You need Docker, Java 25 and Pyth
 
 The tracker follows the Hyprland event socket and stops counting after 3 minutes without input. Change that in the app settings. Other compositors need a window reader like `Hyprland` in `linux/personale_tracker.py`.
 
+For the window in front the tracker records:
+
+- The app and the window title. A clock or a percentage that runs in a title does not count as a new title.
+- The site of a web app window, as its app name.
+- The folder and the git repository name of a terminal or editor window, for example `acme-shop: ~/code/acme-shop`. It takes the working directory of the shells in the window from `/proc`, only when the window or its title changes. It never reads command line arguments or file contents. When several shells are possible and the title does not name one, it records no folder. It does not see folders inside `tmux`, `zellij` or `screen`.
+
+An app that is ignored in the settings is not read at all. When titles of an app are off, the server stores neither title nor folder. Folders never go to Anthropic.
+
+Time ends at the last input. It also ends when the computer sleeps, and a crash of the tracker or a power cut adds at most 5 minutes. Only one tracker sends at a time, a second one waits.
+
 #### Linux app
 
 ```bash
@@ -63,7 +73,7 @@ open ../personal/personal.xcodeproj            # Xcode → Cmd+R
 
 ## Time per client
 
-A client rule says: when the app name, window title, page title or address contains a keyword, the time belongs to a client. Rules also apply to time that is already recorded, and they stay in your local database.
+A client rule says: when the app name, window title, page title, address, project folder or repository name contains a keyword, the time belongs to a client. The keyword `acme-shop` matches a terminal in `~/code/acme-shop` whatever its title is. The whole folder path counts, so `acme` also matches `~/clients/acme/website`. Rules also apply to time that is already recorded, and they stay in your local database.
 
 ### With Claude Code
 
@@ -120,8 +130,10 @@ The macOS app has a settings page (gear icon in sidebar):
 
 The backend listens on 127.0.0.1 only, because the API has no login. Set `PERSONALE_BIND_ADDRESS` to change that.
 
-- `POST /api/events` — Record an app switch
-- `POST /api/events/close` — Close the active session (sleep/idle)
+- `POST /api/events` — Record an app switch. `enrichedContext` is the project folder. `maxSeconds` is the longest time until the next event: a session that gets longer had a tracker that stopped, and ends 5 minutes after its start. The same event sent twice counts once.
+- `POST /api/events/close` — Close the active session (sleep/idle). With `bundleId` and `sessionStartedAt` the time can be before the session: then tracked time after it is taken back.
+- `POST /api/events/idle` — Record time away
+- `GET /api/tracking/state` — `lastEventAt`, `trackerSilentSeconds` and `openSession`. The Linux tracker sends something at least every 10 minutes and a few seconds, also while nobody uses the computer. Remote T3 Code work can be silent for longer.
 - `POST /api/events/browser` — Record a browser tab change
 - `POST /api/events/title` — Record a title change inside the active app
 - `GET /api/clients/rules` — List client rules
@@ -132,15 +144,15 @@ The backend listens on 127.0.0.1 only, because the API has no login. Set `PERSON
 - `PUT /api/clients/blocks` — Give exact time ranges to a client, against the rules. A range without a client clears it. It returns the ranges it replaced, for undo.
 - `PUT /api/clients/breaks/{id}` — Turn a break, or a part of it, into offline work. Without a title it is a break again. It returns the replaced blocks.
 - `PUT /api/clients/name` — Rename a client
-- `GET /api/clients/log?date=` — Everything recorded on a day, with the client of each entry
+- `GET /api/clients/log?date=` — Everything recorded on a day, with the client of each entry, or a `suggestion` as in the report
 - `GET /api/clients/activities?client=&from=&to=` — The activities of a client and the rule that matched each one
 - `GET /api/clients/days?from=&to=` — Time per day and client
 - `GET /api/clients/apps?from=&to=` — Time per app and website, with its category
 - `PUT /api/tracking-rules/browsers` — Stop or start the storage of pages from one browser (`brave`, `chrome` or `edge`)
 - `PUT /api/categories/assignments` — Set the category of apps and websites
-- `GET /api/clients/report?from=&to=` — Time per client, and the largest activities without a client
+- `GET /api/clients/report?from=&to=` — Time per client, and the largest activities without a client. `folder` is the repository or folder. `suggestion` is the client that got the same repository, title, title words or website in the last 60 days, with its days and seconds. It is there only when the evidence is clear.
 - `GET /api/clients/search?text=&from=&to=` — Recorded activities that contain all words, with the last day of each
-- `GET /api/clients/current` — What is recorded now, for which client, and the running work for a client
+- `GET /api/clients/current` — What is recorded now, `since` when, for which client, the `reason` (`rule` with its keyword, `block`, `focus` or `work`), and the running work for a client. For `focus` and `work` the client gets the time when the session or the work ends, so `client` is still empty.
 - `GET /api/clients/work` — "I work for this client now", or null. `POST` starts it and ends a running one. `DELETE` ends it: time that no rule and no block gives to a client goes to this client, and the answer has the ranges. It ends by itself at the next day start.
 - `GET /api/clients/work/last` — The work that ended last, with the time it gave, or null. `POST /api/clients/work/{id}/undo` clears the given time that still belongs to that client. `POST /api/clients/work/{id}/resume` makes ended work run again from its start, or answers 409 while other work runs.
 - `GET /api/clients/projects` — Each client and project known from rules, exact times, rates and descriptions

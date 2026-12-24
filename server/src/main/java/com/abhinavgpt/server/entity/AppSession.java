@@ -17,6 +17,7 @@ public class AppSession {
     private String kind = "active";
     private Instant startedAt;
     private Instant endedAt;
+    private Integer maxSeconds;
 
     public AppSession() {}
 
@@ -66,4 +67,7 @@ public class AppSession {
 
     public Instant getEndedAt() { return endedAt; }
     public void setEndedAt(Instant endedAt) { this.endedAt = endedAt; }
+
+    public Integer getMaxSeconds() { return maxSeconds; }
+    public void setMaxSeconds(Integer maxSeconds) { this.maxSeconds = maxSeconds; }
 }

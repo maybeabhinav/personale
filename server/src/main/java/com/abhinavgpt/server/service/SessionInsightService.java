@@ -205,7 +205,8 @@ public class SessionInsightService {
             if (s.getWindowTitle() != null && titles.get(app) == null) {
                 titles.put(app, s.getWindowTitle());
             }
-            if (s.getEnrichedContext() != null && !s.getEnrichedContext().isBlank()) {
+            boolean isFolder = ActivityTimeService.folderOf(s.getEnrichedContext()) != null;
+            if (s.getEnrichedContext() != null && !s.getEnrichedContext().isBlank() && !isFolder) {
                 contextsPerApp
                     .computeIfAbsent(app, k -> new java.util.LinkedHashSet<>())
                     .add(s.getEnrichedContext().trim());

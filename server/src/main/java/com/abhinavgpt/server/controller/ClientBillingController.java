@@ -2,7 +2,6 @@ package com.abhinavgpt.server.controller;
 
 import com.abhinavgpt.server.dto.BillRequest;
 import com.abhinavgpt.server.dto.BillingOverview;
-import com.abhinavgpt.server.dto.ClientActivity;
 import com.abhinavgpt.server.dto.ClientBlockRequest;
 import com.abhinavgpt.server.dto.ClientProject;
 import com.abhinavgpt.server.dto.ClientSettings;
@@ -25,9 +24,9 @@ import com.abhinavgpt.server.entity.BilledPeriod;
 import com.abhinavgpt.server.repository.ClientNameRepository;
 import com.abhinavgpt.server.service.BillingService;
 import com.abhinavgpt.server.service.ClientProfileService;
-import com.abhinavgpt.server.service.ClientReportService;
 import com.abhinavgpt.server.service.ClientWorkService;
 import com.abhinavgpt.server.service.EntryService;
+import com.abhinavgpt.server.service.EventService;
 import com.abhinavgpt.server.service.ExclusionService;
 import com.abhinavgpt.server.service.StatementService;
 import com.abhinavgpt.server.service.TimesheetService;
@@ -58,7 +57,7 @@ public class ClientBillingController {
     private final BillingService billing;
     private final TimesheetService timesheets;
     private final EntryService entries;
-    private final ClientReportService reports;
+    private final EventService events;
     private final ClientProfileService profiles;
     private final StatementService statements;
     private final ExclusionService exclusions;
@@ -66,7 +65,7 @@ public class ClientBillingController {
     private final ClientWorkService work;
 
     public ClientBillingController(BillingService billing, TimesheetService timesheets, EntryService entries,
-                                   ClientReportService reports, ClientProfileService profiles, ClientNameRepository names,
+                                   EventService events, ClientProfileService profiles, ClientNameRepository names,
                                    StatementService statements, ExclusionService exclusions, ClientWorkService work) {
         this.work = work;
         this.statements = statements;
@@ -75,7 +74,7 @@ public class ClientBillingController {
         this.billing = billing;
         this.timesheets = timesheets;
         this.entries = entries;
-        this.reports = reports;
+        this.events = events;
         this.profiles = profiles;
     }
 
@@ -194,9 +193,8 @@ public class ClientBillingController {
 
     @GetMapping("/current")
     public CurrentWork current() {
-        ClientActivity activity = reports.current(Instant.now())
-            .orElse(new ClientActivity(null, null, null, null, null, null, null, null, null, null, false, 0));
-        return new CurrentWork(activity, work.running().orElse(null));
+        Instant now = Instant.now();
+        return work.current(now, events.state(now).lastEventAt());
     }
 
     @GetMapping("/work")

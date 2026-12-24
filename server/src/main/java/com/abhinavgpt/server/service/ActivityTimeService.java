@@ -33,6 +33,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -45,6 +46,9 @@ public class ActivityTimeService {
     private static final Duration LONGEST_SESSION = Duration.ofHours(4);
     private static final Pattern LEADING_NOISE = Pattern.compile("^(?:[^\\p{L}\\p{N}(]+|\\(\\d+\\+?\\)\\s*)+");
 
+    private static final Pattern FOLDER = Pattern.compile("(?:(.+): )?([~/].*)");
+    private static final Duration LONGEST_ACTIVITY = Duration.ofHours(12);
+
     public record BilledKey(String client, String project) {}
 
     public record Activity(String appName, String bundleId, String title, String context,
@@ -56,12 +60,12 @@ public class ActivityTimeService {
                 null, null, null, null, null, Set.of());
         }
 
-        Activity withTitle(String newTitle) {
+        Activity withTitle(String newTitle, String newContext) {
             String page = pageTitle == null ? "" : LEADING_NOISE.matcher(pageTitle).replaceFirst("").strip();
             boolean samePage = !page.isEmpty() && newTitle != null && newTitle.contains(page);
             return samePage
-                ? new Activity(appName, bundleId, newTitle, null, domain, pageTitle, url, client, project, billed)
-                : new Activity(appName, bundleId, newTitle, null, null, null, null, client, project, billed);
+                ? new Activity(appName, bundleId, newTitle, newContext, domain, pageTitle, url, client, project, billed)
+                : new Activity(appName, bundleId, newTitle, newContext, null, null, null, client, project, billed);
         }
 
         Activity withPage(BrowserEvent e) {
@@ -98,10 +102,20 @@ public class ActivityTimeService {
             return Stream.of(appName, bundleId, domain).filter(Objects::nonNull).toList();
         }
 
+        String folder() {
+            return folderOf(context);
+        }
+
         String detail() {
             return Stream.of(domain, pageTitle != null ? pageTitle : title)
                 .filter(Objects::nonNull).collect(Collectors.joining(" - "));
         }
+    }
+
+    /** The repository of a terminal or editor window, or else its folder. */
+    static String folderOf(String context) {
+        Matcher folder = context == null ? null : FOLDER.matcher(context);
+        return folder == null || !folder.matches() ? null : folder.group(1) != null ? folder.group(1) : folder.group(2);
     }
 
     public record Span(Activity activity, Long sessionId, Instant from, Instant to) {}
@@ -226,7 +240,7 @@ public class ActivityTimeService {
         return spans.stream().mapToLong(span -> Duration.between(span.from(), span.to()).toMillis()).sum();
     }
 
-    private static Map<Activity, Long> millisPerActivity(List<Span> spans) {
+    static Map<Activity, Long> millisPerActivity(List<Span> spans) {
         Map<Activity, Long> millis = new LinkedHashMap<>();
         spans.forEach(span -> millis.merge(span.activity(), Duration.between(span.from(), span.to()).toMillis(), Long::sum));
         return millis;
@@ -358,10 +372,14 @@ public class ActivityTimeService {
         return parts.stream();
     }
 
-    public Optional<Activity> current(Instant now) {
-        return sessions.readActiveSession().filter(session -> !"idle".equals(session.getKind()))
-            .map(session -> spans(load(List.of(session), session.getStartedAt(), now.plusSeconds(1)), session.getStartedAt(), now.plusSeconds(1), now.plusSeconds(1)))
-            .filter(spans -> !spans.isEmpty()).map(spans -> spans.getLast().activity());
+    /** The last hours up to what is recorded now. Empty when nothing is recorded now. */
+    List<Span> untilNow(Instant now) {
+        Optional<AppSession> active = sessions.readActiveSession().filter(session -> !"idle".equals(session.getKind()));
+        if (active.isEmpty()) return List.of();
+        Instant end = now.plusSeconds(1);
+        Instant start = Stream.of(active.get().getStartedAt(), now.minus(LONGEST_ACTIVITY)).min(Comparator.naturalOrder()).get();
+        List<Span> spans = spans(load(start, end), start, end, end);
+        return spans.isEmpty() || !active.get().getId().equals(spans.getLast().sessionId()) ? List.of() : spans;
     }
 
     private List<Change> changesDuring(AppSession session, Instant from, Instant to, Recorded recorded) {
@@ -373,7 +391,7 @@ public class ActivityTimeService {
         }
         for (TitleEvent e : between(recorded.titles(), TitleEvent::timestamp, from, to)) {
             if (Objects.equals(e.bundleId(), session.getBundleId())) {
-                changes.add(new Change(e.timestamp(), a -> a.withTitle(e.title())));
+                changes.add(new Change(e.timestamp(), a -> a.withTitle(e.title(), e.enrichedContext())));
             }
         }
         if (categories.isBrowserBundle(session.getBundleId())) {

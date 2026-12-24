@@ -41,6 +41,31 @@ public interface AppSessionRepository extends CrudRepository<AppSession, Long> {
     @Query("SELECT COUNT(*) FROM app_sessions WHERE started_at >= :since")
     long countSessionsStartedSince(@Param("since") Instant since);
 
+    @Query("""
+        SELECT EXISTS (SELECT 1 FROM app_sessions
+        WHERE started_at = :start AND kind = 'active' AND bundle_id IS NOT DISTINCT FROM CAST(:bundleId AS text))
+        """)
+    boolean hasSession(@Param("bundleId") String bundleId, @Param("start") Instant start);
+
+    @Query("SELECT * FROM app_sessions WHERE ended_at > :end AND kind = 'active' AND max_seconds IS NOT NULL")
+    List<AppSession> findTrackedAfter(@Param("end") Instant end);
+
+    /** An away time that became offline work is still the same away time. */
+    @Query("""
+        SELECT EXISTS (SELECT 1 FROM app_sessions
+        WHERE started_at = :start AND (kind = 'idle' OR bundle_id = 'offline'))
+        """)
+    boolean hasAwayTime(@Param("start") Instant start);
+
+    /** Added time does not come from the tracker. */
+    @Query("""
+        SELECT GREATEST(
+            (SELECT started_at FROM app_sessions WHERE bundle_id IS DISTINCT FROM 'offline' ORDER BY started_at DESC LIMIT 1),
+            (SELECT ended_at FROM app_sessions WHERE ended_at IS NOT NULL AND bundle_id IS DISTINCT FROM 'offline' ORDER BY ended_at DESC LIMIT 1),
+            (SELECT timestamp FROM title_events ORDER BY timestamp DESC LIMIT 1))
+        """)
+    Optional<Instant> findLastTrackerEvent();
+
     @Query("SELECT MAX(ended_at) FROM app_sessions")
     Optional<Instant> findMostRecentEndedAt();
 }

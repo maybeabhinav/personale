@@ -74,8 +74,9 @@ class EventSocketTest(unittest.TestCase):
     def test_events_a_lost_socket_and_a_reconnect(self):
         desktop = pt.Hyprland()
         with tempfile.TemporaryDirectory() as folder, socket.socket(socket.AF_UNIX) as server, \
-                mock.patch.object(desktop, "socket_path", lambda name: f"{folder}/events"):
-            server.bind(f"{folder}/events")
+                mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": folder}):
+            os.makedirs(f"{folder}/hypr/one")
+            server.bind(f"{folder}/hypr/one/.socket2.sock")
             server.listen()
             for _ in range(2):
                 self.assertEqual(len(desktop.event_sockets()), 1)
@@ -174,8 +175,9 @@ class TrackerTest(unittest.TestCase):
         self.tracker.tick(1002, ("editor", "acme"))
         self.tracker.idled(9000 - pt.IDLE_SECONDS)
         self.tracker.tick(9000, ("editor", "acme"))
-        self.assertEqual(self.kinds(), ["events", "close"])
+        self.assertEqual(self.kinds(), ["events", "close", "close"])
         self.assertEqual(self.sent[1][1]["timestamp"], pt.iso(1002))
+        self.assertEqual(self.sent[2][1], {"timestamp": pt.iso(9000)})
 
     def away_from(self, now):
         self.tracker.tick(now, ("editor", "acme"))

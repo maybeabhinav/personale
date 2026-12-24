@@ -5,5 +5,6 @@ public record AppSwitchEvent(
     String bundleId,
     String windowTitle,
     String enrichedContext,    // optional — app-specific extras (git branch, cwd, etc.)
-    String timestamp
+    String timestamp,
+    Integer maxSeconds         // optional — the longest time without a next event; longer means that the tracker stopped
 ) {}

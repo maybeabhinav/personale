@@ -1,0 +1,248 @@
+import contextlib
+import http.server
+import io
+import json
+import os
+import pty
+import signal
+import socket
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import personale_tracker as pt
+
+
+class CaptureTest(unittest.TestCase):
+    def setUp(self):
+        self.sent = []
+        self.tracker = pt.Tracker(lambda path, payload: self.sent.append((path.rsplit("/", 1)[-1], payload)))
+
+    def kinds(self):
+        return [kind for kind, _ in self.sent]
+
+    def test_a_clock_that_is_set_back_keeps_the_time_before(self):
+        self.tracker.tick(10000, ("editor", "acme"))
+        self.tracker.tick(10010, ("editor", "acme"))
+        self.tracker.tick(6410, ("browser", "news"))
+        self.assertEqual([(kind, p["timestamp"]) for kind, p in self.sent],
+                         [("events", pt.iso(10000)), ("close", pt.iso(10010)), ("events", pt.iso(6410))])
+
+    def test_a_title_with_a_running_clock_is_one_title(self):
+        for now in range(1000, 1060):
+            self.tracker.tick(now, ("player", f"Demo {now // 60 % 60}:{now % 60:02} / 1:02:03 ({now % 100}%)"))
+        self.tracker.tick(1060, ("player", "Ticket 124"))
+        self.tracker.tick(1061, ("player", "Ticket 125"))
+        self.assertEqual(self.kinds(), ["events", "title", "title"])
+
+    def test_a_stop_while_away_keeps_the_away_time(self):
+        self.tracker.tick(1000, ("editor", "acme"))
+        self.tracker.idled(1000)
+        self.tracker.stop(2000)
+        self.assertEqual(self.sent[-1], ("idle", {"startedAt": pt.iso(1000), "endedAt": pt.iso(2000)}))
+
+    def test_the_last_prompt_on_this_machine_does_not_end_a_call(self):
+        idle = SimpleNamespace(PRESENCE=1, INPUT=2, has_input=True, changes=lambda: [(2, True)])
+        remote = SimpleNamespace(actions_since=lambda since: [a for a in [(1000.05, "work / acme")] if a[0] > since])
+        presence = pt.Presence(self.tracker, idle, remote)
+        self.tracker.tick(1000, ("call", "Acme weekly"))
+        for now in range(1010, 1190, 10):
+            self.tracker.tick(now, ("call", "Acme weekly"))
+        presence.update(1000 + pt.IDLE_SECONDS)
+        presence.check_remote(1000 + pt.IDLE_SECONDS)
+        self.assertEqual(self.kinds(), ["events"])
+
+
+    def test_no_time_counts_after_the_last_input_when_the_window_was_reported_again(self):
+        for now in range(1000, 1791, 10):
+            self.tracker.tick(now, ("editor", "acme"))
+        self.tracker.idled(1790 - pt.IDLE_SECONDS)
+        self.tracker.resumed(2500)
+        self.assertEqual(self.sent[-2:], [
+            ("close", {"timestamp": pt.iso(1610), "bundleId": "editor", "sessionStartedAt": pt.iso(1610)}),
+            ("idle", {"startedAt": pt.iso(1610), "endedAt": pt.iso(2500)})])
+        for now in range(2500, 3171, 10):
+            self.tracker.tick(now, ("editor", "acme"))
+        self.tracker.idled(3170 - pt.IDLE_SECONDS)
+        self.assertEqual(self.sent[-1], ("close", {"timestamp": pt.iso(2990), "bundleId": "editor", "sessionStartedAt": pt.iso(3110)}))
+
+    def test_a_tracker_without_a_window_says_that_it_is_alive(self):
+        for now in range(1000, 2300, 10):
+            self.tracker.tick(now, None)
+        self.assertEqual([p for _, p in self.sent], [{"timestamp": pt.iso(at)} for at in (1000, 1610, 2220)])
+
+    def test_the_folder_is_sent_with_the_window_and_when_it_changes(self):
+        for now, folder in ((1000, "acme-shop: ~/code/acme-shop"), (1010, "acme-shop: ~/code/acme-shop"), (1020, "~/notes"), (1030, None)):
+            self.tracker.tick(now, ("foot", "zsh", folder))
+        self.assertEqual([(kind, p.get("enrichedContext")) for kind, p in self.sent],
+                         [("events", "acme-shop: ~/code/acme-shop"), ("title", "~/notes"), ("title", None)])
+
+
+class Answers:
+    """A server for one kind of answer. None never answers."""
+
+    def __init__(self, answer):
+        self.got = []
+        test = self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                test.got.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
+                if answer is None:
+                    test.stopped.wait(5)
+                elif isinstance(answer, bytes):
+                    self.wfile.write(answer)
+                else:
+                    self.send_response(answer)
+                    self.end_headers()
+
+            def log_message(self, *_):
+                pass
+
+        self.stopped = threading.Event()
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.url = f"http://127.0.0.1:{self.server.server_port}"
+
+    def __enter__(self):
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        return self
+
+    def __exit__(self, *_):
+        self.stopped.set()
+        self.server.shutdown()
+        self.server.server_close()
+
+
+class SendingTest(unittest.TestCase):
+    def left_after(self, answer):
+        with Answers(answer) as server, contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            outbox = pt.Outbox(server.url)
+            outbox.add("/api/events", {"appName": "editor"})
+            outbox.flush()
+            return len(outbox.pending)
+
+    def test_only_an_event_that_the_server_can_never_take_is_dropped(self):
+        for answer, left in ((200, 0), (400, 0), (500, 1), (404, 1), (403, 1), (b"not http\r\n\r\n", 1)):
+            with self.subTest(answer=answer):
+                self.assertEqual(self.left_after(answer), left)
+
+
+    def test_a_server_that_hangs_delays_nothing_and_loses_nothing(self):
+        with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()):
+            path = f"{folder}/unsent.jsonl"
+            with Answers(None) as server:
+                outbox = pt.Outbox(server.url, path)
+                threading.Thread(target=pt.deliver, args=(outbox, None, lambda: False), daemon=True).start()
+                started = time.monotonic()
+                for number in range(50):
+                    outbox.add("/api/events", {"number": number})
+                self.assertLess(time.monotonic() - started, 0.5)
+            with Answers(200) as server:
+                outbox.base_url = server.url
+                deadline = time.monotonic() + 10
+                while outbox.pending and time.monotonic() < deadline:
+                    time.sleep(0.05)
+                self.assertEqual([event["number"] for event in server.got], list(range(50)))
+
+    def test_a_second_tracker_waits_for_the_first(self):
+        with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()):
+            first = pt.only_tracker(f"{folder}/lock")
+            second = threading.Thread(target=lambda: pt.only_tracker(f"{folder}/lock").close(), daemon=True)
+            second.start()
+            second.join(0.2)
+            self.assertTrue(second.is_alive())
+            first.close()
+            second.join(5)
+            self.assertFalse(second.is_alive())
+
+
+class FolderTest(unittest.TestCase):
+    """The test process is the terminal. Its shells are real processes with a real terminal each."""
+
+    def setUp(self):
+        self.home = os.path.realpath(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(mock.patch.dict(os.environ, {"HOME": self.home}))
+        own_name = pt.process_name(os.getpid())
+        self.enterContext(mock.patch.object(pt, "TERMINALS", {own_name}))
+        self.folders = pt.Folders()
+
+    def shell(self, folder):
+        os.makedirs(f"{self.home}/{folder}", exist_ok=True)
+        pid, terminal = pty.fork()
+        if pid == 0:
+            os.chdir(f"{self.home}/{folder}")
+            os.execvp("sleep", ["sleep", "60"])
+        self.addCleanup(os.close, terminal)
+        self.addCleanup(os.waitpid, pid, 0)
+        self.addCleanup(os.kill, pid, signal.SIGKILL)
+        while pt.process_name(pid) != "sleep":
+            time.sleep(0.01)
+        return pid
+
+    def folder(self, title, address="0x1"):
+        return self.folders.of({"address": address, "pid": os.getpid()}, title)
+
+    def test_the_repository_and_the_folder_of_the_one_shell(self):
+        os.makedirs(f"{self.home}/code/acme-shop/.git")
+        self.shell("code/acme-shop/api")
+        self.assertEqual(self.folder("zsh"), "acme-shop: ~/code/acme-shop/api")
+
+    def test_the_home_folder_says_nothing(self):
+        self.shell("")
+        self.assertIsNone(self.folder("zsh"))
+
+    def test_windows_of_one_process_are_told_apart_by_their_titles_or_not_at_all(self):
+        self.shell("code/shop")
+        self.shell("code/acme-shop")
+        self.assertIsNone(self.folder("zsh"))
+        self.assertEqual(self.folder("~/code/acme-shop"), "~/code/acme-shop")
+        self.assertEqual(self.folder("nvim"), "~/code/acme-shop")
+        self.assertIsNone(self.folder("nvim", address="0x2"))
+        self.assertEqual(self.folder("shop", address="0x2"), "~/code/shop")
+
+    def test_other_programs_are_not_read(self):
+        self.shell("code/acme-shop")
+        with mock.patch.object(pt, "TERMINALS", {"foot"}), mock.patch.object(pt, "child_processes", side_effect=AssertionError):
+            self.assertIsNone(self.folder("zsh"))
+
+
+class WindowTest(unittest.TestCase):
+    def window(self, reply, name=".socket.sock"):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": folder, "HYPRLAND_INSTANCE_SIGNATURE": "old"}):
+            for instance in ("old", "new"):
+                os.makedirs(f"{folder}/hypr/{instance}")
+            with socket.socket(socket.AF_UNIX) as dead, socket.socket(socket.AF_UNIX) as server:
+                dead.bind(f"{folder}/hypr/old/{name}")
+                dead.close()
+                server.bind(f"{folder}/hypr/new/{name}")
+                server.listen()
+
+                def answer():
+                    peer, _ = server.accept()
+                    with peer:
+                        peer.recv(100)
+                        peer.sendall(reply)
+
+                threading.Thread(target=answer, daemon=True).start()
+                return pt.Hyprland().active_window()
+
+    def test_a_crashed_compositor_leaves_a_dead_socket_behind(self):
+        self.assertEqual(self.window(b'{"class": "foot", "title": "notes, a\\nb"}')[:2], ("foot", "notes, a\nb"))
+
+    def test_no_window_has_no_time_and_a_window_without_a_class_has(self):
+        self.assertIsNone(self.window(b"{}"))
+        self.assertEqual(self.window(b'{"address": "0x1", "class": "", "initialClass": "", "title": "Setup"}')[:2], ("unknown", "Setup"))
+
+    def test_a_title_that_is_not_valid_text_still_counts(self):
+        self.assertEqual(self.window(b'{"class": "foot", "title": "caf\xe9"}')[0], "foot")
+
+
+if __name__ == "__main__":
+    unittest.main()

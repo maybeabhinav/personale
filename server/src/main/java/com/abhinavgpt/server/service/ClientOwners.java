@@ -17,8 +17,10 @@ class ClientOwners {
 
     private static final int MAX_KNOWN = 40_000;
 
-    private record Known(List<ClientRule> rules, ClientMatcher matcher, Map<Activity, Optional<ClientRule>> owners) {
-        Optional<ClientRule> of(Activity activity) {
+    private record Known(List<ClientRule> rules, ClientMatcher matcher, Map<Activity, Optional<ClientRule>> owners)
+        implements Function<Activity, Optional<ClientRule>> {
+        @Override
+        public Optional<ClientRule> apply(Activity activity) {
             Optional<ClientRule> known = owners.get(activity);
             if (known != null) return known;
             if (owners.size() >= MAX_KNOWN) owners.clear();
@@ -35,6 +37,7 @@ class ClientOwners {
         this.rules = rules;
     }
 
+    /** The same object as long as the rules are the same. */
     Function<Activity, Optional<ClientRule>> now() {
         List<ClientRule> saved = rules.findAllSorted();
         Known known = last;
@@ -42,6 +45,6 @@ class ClientOwners {
             known = new Known(saved, new ClientMatcher(saved), new ConcurrentHashMap<>());
             last = known;
         }
-        return known::of;
+        return known;
     }
 }

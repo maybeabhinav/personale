@@ -3,11 +3,13 @@ package com.abhinavgpt.server.controller;
 import com.abhinavgpt.server.dto.AppSwitchEvent;
 import com.abhinavgpt.server.dto.CloseSessionRequest;
 import com.abhinavgpt.server.dto.TitleChangeEvent;
+import com.abhinavgpt.server.dto.TrackingState;
 import com.abhinavgpt.server.service.EventService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -60,6 +62,11 @@ public class EventController {
         Instant endedAt = Instant.parse(request.endedAt());
         eventService.recordIdleBlock(startedAt, endedAt);
         return ResponseEntity.ok().build();
+    }
+
+    @GetMapping("/tracking/state")
+    public TrackingState trackingState() {
+        return eventService.state(Instant.now());
     }
 
     private record IdleBlockRequest(String startedAt, String endedAt) {}

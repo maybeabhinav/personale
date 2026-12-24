@@ -41,7 +41,8 @@ final class RecordedRows {
     static final class Titles implements RowMapper<TitleEvent> {
         @Override
         public TitleEvent mapRow(ResultSet row, int number) throws SQLException {
-            return new TitleEvent(row.getLong("id"), row.getString("bundle_id"), row.getString("title"), instant(row, "timestamp"));
+            return new TitleEvent(row.getLong("id"), row.getString("bundle_id"), row.getString("title"),
+                row.getString("enriched_context"), instant(row, "timestamp"));
         }
     }
 

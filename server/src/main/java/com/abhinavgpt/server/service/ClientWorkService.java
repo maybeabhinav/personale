@@ -1,8 +1,12 @@
 package com.abhinavgpt.server.service;
 
+import com.abhinavgpt.server.dto.ClientActivity;
 import com.abhinavgpt.server.dto.ClientBlockRequest;
 import com.abhinavgpt.server.dto.ClientWork;
 import com.abhinavgpt.server.dto.ClientWorkRequest;
+import com.abhinavgpt.server.dto.CurrentWork;
+import com.abhinavgpt.server.dto.CurrentWork.Reason;
+import com.abhinavgpt.server.dto.PomodoroSessionResponse;
 import com.abhinavgpt.server.dto.TimeRange;
 import com.abhinavgpt.server.repository.ClientWorkRepository;
 import com.abhinavgpt.server.repository.ClientWorkRepository.Ended;
@@ -40,6 +44,17 @@ public class ClientWorkService {
     @Transactional
     public Optional<ClientWork> running() {
         return stillRunning().map(running -> new ClientWork(running.client(), running.project(), running.startedAt(), null));
+    }
+
+    public CurrentWork current(Instant now, Instant lastEventAt) {
+        Optional<ClientWork> running = running();
+        Optional<ClientReportService.Current> current = reports.current(now);
+        ClientActivity row = current.map(ClientReportService.Current::row)
+            .orElse(new ClientActivity(null, null, null, null, null, null, null, null, null, null, false, 0));
+        Reason reason = current.flatMap(c -> c.reason().or(() -> focus.active().map(PomodoroSessionResponse::client)
+                .filter(client -> !c.activity().isBilled(client, null)).map(client -> Reason.of(Reason.Kind.focus)))
+            .or(() -> running.filter(w -> !c.activity().isBilled(w.client(), w.project())).map(w -> Reason.of(Reason.Kind.work)))).orElse(null);
+        return new CurrentWork(row, reason, current.map(ClientReportService.Current::since).orElse(null), lastEventAt, running.orElse(null));
     }
 
     @Transactional

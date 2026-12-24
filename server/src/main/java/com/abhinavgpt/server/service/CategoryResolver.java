@@ -136,6 +136,10 @@ public class CategoryResolver {
         return overrides.get(source + ":" + key.toLowerCase());
     }
 
+    public static boolean isWebApp(String bundleId) {
+        return bundleId != null && WEB_APP.matcher(bundleId).find();
+    }
+
     public boolean isBrowserBundle(String bundleId) {
         if (bundleId == null) return false;
         return BROWSERS.contains(bundleId.toLowerCase(Locale.ROOT)) || BROWSER_CATEGORY.equals(categoryForBundle(bundleId));

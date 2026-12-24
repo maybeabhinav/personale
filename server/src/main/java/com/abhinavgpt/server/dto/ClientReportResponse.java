@@ -1,5 +1,7 @@
 package com.abhinavgpt.server.dto;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+
 import java.util.List;
 
 public record ClientReportResponse(
@@ -13,5 +15,7 @@ public record ClientReportResponse(
     public record ClientTime(String client, String project, long seconds, double percent) {}
 
     public record UnmatchedActivity(String app, String bundleId, String domain, String detail, String category,
-                                    String lastDate, long seconds) {}
+                                    String lastDate, long seconds,
+                                    @JsonInclude(JsonInclude.Include.NON_NULL) String folder,
+                                    @JsonInclude(JsonInclude.Include.NON_NULL) Suggestion suggestion) {}
 }

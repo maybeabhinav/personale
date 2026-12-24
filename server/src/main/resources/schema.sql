@@ -14,6 +14,7 @@ CREATE TABLE IF NOT EXISTS app_sessions (
 );
 ALTER TABLE app_sessions ADD COLUMN IF NOT EXISTS enriched_context TEXT;
 ALTER TABLE app_sessions ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'active';
+ALTER TABLE app_sessions ADD COLUMN IF NOT EXISTS max_seconds INT;
 
 CREATE UNIQUE INDEX IF NOT EXISTS idx_single_active ON app_sessions ((true)) WHERE (ended_at IS NULL);
 CREATE INDEX IF NOT EXISTS idx_sessions_active ON app_sessions (started_at) WHERE (ended_at IS NULL);
@@ -422,6 +423,7 @@ CREATE TABLE IF NOT EXISTS title_events (
     title       TEXT,
     timestamp   TIMESTAMPTZ NOT NULL
 );
+ALTER TABLE title_events ADD COLUMN IF NOT EXISTS enriched_context TEXT;
 CREATE INDEX IF NOT EXISTS idx_title_events_timestamp ON title_events (timestamp, id);
 
 -- Browser navigation events (enriches "Browsing" app sessions with per-site detail)
