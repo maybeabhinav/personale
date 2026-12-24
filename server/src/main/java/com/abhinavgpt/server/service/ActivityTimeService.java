@@ -26,6 +26,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -124,6 +125,10 @@ public class ActivityTimeService {
         }
     }
 
+    interface DayWork<T> {
+        T of(LocalDate date, Recorded recorded, Instant start, Instant end);
+    }
+
     private record Change(Instant at, Function<Activity, Activity> apply) {}
 
     private final AppSessionRepository sessions;
@@ -150,38 +155,34 @@ public class ActivityTimeService {
     }
 
     public Map<Activity, Long> millis(LocalDate from, LocalDate to, ZoneId zone, Instant now, int dayStartHour) {
-        checkRange(from, to);
-        prepare(from, to, zone, now, dayStartHour);
         Map<Activity, Long> millis = new HashMap<>();
-        from.datesUntil(to.plusDays(1)).forEach(date -> closedDays.get("activities", date, zone, dayStartHour, now, () ->
-            millisPerActivity(spans(date, zone, now, dayStartHour)))
-            .forEach((activity, ms) -> millis.merge(activity, ms, Long::sum)));
+        millisPerDay(from, to, zone, now, dayStartHour).values()
+            .forEach(day -> day.forEach((activity, ms) -> millis.merge(activity, ms, Long::sum)));
         return millis;
     }
 
-    void prepare(LocalDate from, LocalDate to, ZoneId zone, Instant now, int dayStartHour) {
-        closedDays.fill("activities", from, to, zone, dayStartHour, now,
-            (first, last) -> load(startOf(first, zone, dayStartHour), startOf(last.plusDays(1), zone, dayStartHour)),
-            (date, recorded) -> {
-                Instant start = startOf(date, zone, dayStartHour);
-                Instant end = startOf(date.plusDays(1), zone, dayStartHour);
-                return millisPerActivity(spans(recorded.during(start, end), start, end, now));
-            });
+    /** The activities of each day in the order they first appear. */
+    Map<LocalDate, Map<Activity, Long>> millisPerDay(LocalDate from, LocalDate to, ZoneId zone, Instant now, int dayStartHour) {
+        checkRange(from, to);
+        return perDay("activities", from.datesUntil(to.plusDays(1)).toList(), zone, now, dayStartHour,
+            (date, recorded, start, end) -> millisPerActivity(spans(recorded, start, end, now)));
     }
 
-    Map<LocalDate, List<Span>> spansPerDay(LocalDate from, LocalDate to, ZoneId zone, Instant now, int dayStartHour) {
-        Map<LocalDate, List<Span>> days = new HashMap<>();
-        for (LocalDate first = from; !first.isAfter(to); first = first.plusDays(ClosedDayCache.DAYS_PER_READ)) {
-            LocalDate next = first.plusDays(ClosedDayCache.DAYS_PER_READ);
-            LocalDate end = next.isAfter(to) ? to.plusDays(1) : next;
-            Recorded recorded = load(startOf(first, zone, dayStartHour), startOf(end, zone, dayStartHour));
-            first.datesUntil(end).forEach(date -> {
-                Instant start = startOf(date, zone, dayStartHour);
-                Instant stop = startOf(date.plusDays(1), zone, dayStartHour);
-                days.put(date, spans(recorded.during(start, stop), start, stop, now));
+    /** The recorded time of each day in order. A break has no activity. */
+    Map<LocalDate, List<Span>> spansPerDay(List<LocalDate> dates, ZoneId zone, Instant now, int dayStartHour) {
+        return perDay("spans", dates, zone, now, dayStartHour, (date, recorded, start, end) -> withBreaks(recorded, start, end, now));
+    }
+
+    /** One result per day, kept for closed days under the name of its kind. */
+    <T> Map<LocalDate, T> perDay(String kind, List<LocalDate> dates, ZoneId zone, Instant now, int dayStartHour, DayWork<T> work) {
+        int shift = Math.clamp(dayStartHour, 0, 23);
+        return closedDays.days(kind, dates, zone, shift, now,
+            (first, last) -> load(startOf(first, zone, shift), startOf(last.plusDays(1), zone, shift)),
+            (date, recorded) -> {
+                Instant start = startOf(date, zone, shift);
+                Instant end = startOf(date.plusDays(1), zone, shift);
+                return work.of(date, recorded.during(start, end), start, end);
             });
-        }
-        return days;
     }
 
     static Instant startOf(LocalDate date, ZoneId zone, int dayStartHour) {
@@ -206,22 +207,25 @@ public class ActivityTimeService {
     }
 
     private static Map<Activity, Long> millisPerActivity(List<Span> spans) {
-        Map<Activity, Long> millis = new HashMap<>();
+        Map<Activity, Long> millis = new LinkedHashMap<>();
         spans.forEach(span -> millis.merge(span.activity(), Duration.between(span.from(), span.to()).toMillis(), Long::sum));
         return millis;
     }
 
-    public List<Span> dayWithBreaks(LocalDate date, ZoneId zone, Instant now, int dayStartHour) {
-        Instant start = date.atStartOfDay(zone).plusHours(dayStartHour).toInstant();
-        Instant end = date.plusDays(1).atStartOfDay(zone).plusHours(dayStartHour).toInstant();
-        List<Span> all = new ArrayList<>(spans(date, zone, now, dayStartHour));
-        for (AppSession session : sessions.findSessionsOverlapping(start, end)) {
+    private List<Span> withBreaks(Recorded recorded, Instant start, Instant end, Instant now) {
+        Map<Activity, Activity> shared = new HashMap<>();
+        List<Span> all = new ArrayList<>();
+        for (Span span : spans(recorded, start, end, now)) {
+            Activity known = shared.putIfAbsent(span.activity(), span.activity());
+            all.add(known == null ? span : new Span(known, span.sessionId(), span.from(), span.to()));
+        }
+        for (AppSession session : recorded.sessions()) {
             if ("idle".equals(session.getKind())) {
                 add(all, null, session.getId(), SessionMergeService.effectiveStart(session, start), SessionMergeService.effectiveEnd(session, end, now));
             }
         }
         all.sort(Comparator.comparing(Span::from));
-        return all;
+        return List.copyOf(all);
     }
 
     public List<Span> spans(LocalDate date, ZoneId zone, Instant now, int dayStartHour) {
@@ -239,10 +243,6 @@ public class ActivityTimeService {
         return new Recorded(daySessions.stream().sorted(Comparator.comparing(AppSession::getStartedAt)).toList(),
             pages.findByStartedAtBetween(eventsFrom, end), titles.findInWindow(eventsFrom, end),
             blocks.findOverlapping(start, end), billed.findOverlapping(start, end), exclusions.findOverlapping(start, end));
-    }
-
-    public List<Span> spans(List<AppSession> daySessions, Instant start, Instant end, Instant now) {
-        return spans(load(daySessions, start, end), start, end, now);
     }
 
     public List<Span> spans(Recorded recorded, Instant start, Instant end, Instant now) {

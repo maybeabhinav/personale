@@ -64,6 +64,6 @@ if [[ "$(uname -s)" == Linux ]]; then
         ./gradlew --no-daemon -q bootJar
     fi
     export PERSONALE_DAILY_BACKUP="${PERSONALE_DAILY_BACKUP:-true}"
-    exec java -Xmx256m -XX:+UseSerialGC -jar "$jar"
+    exec java -Xms32m -Xmx256m -XX:+UseSerialGC -XX:TieredStopAtLevel=1 -jar "$jar"
 fi
 exec ./gradlew --no-daemon bootRun

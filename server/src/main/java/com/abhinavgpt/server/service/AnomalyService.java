@@ -44,6 +44,7 @@ public class AnomalyService {
                 insufficientMetric("focusSeconds", target.focusSeconds()),
                 insufficientMetric("interruptorCount", target.interruptorCount())));
         }
+        statsService.prepareSignals(date.minusDays(days), date.minusDays(1), zone, now, dayStartHour);
         List<DayMetrics> baseline = new ArrayList<>();
         for (int i = 1; i <= days; i++) {
             DayMetrics metrics = loadMetrics(date.minusDays(i), zone, now, dayStartHour, focusCategories);

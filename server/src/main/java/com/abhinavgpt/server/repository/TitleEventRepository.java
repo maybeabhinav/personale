@@ -10,6 +10,6 @@ import java.util.List;
 
 public interface TitleEventRepository extends CrudRepository<TitleEvent, Long> {
 
-    @Query("SELECT * FROM title_events WHERE timestamp >= :start AND timestamp < :end ORDER BY timestamp, id")
+    @Query(value = "SELECT * FROM title_events WHERE timestamp >= :start AND timestamp < :end ORDER BY timestamp, id", rowMapperClass = RecordedRows.Titles.class)
     List<TitleEvent> findInWindow(@Param("start") Instant start, @Param("end") Instant end);
 }

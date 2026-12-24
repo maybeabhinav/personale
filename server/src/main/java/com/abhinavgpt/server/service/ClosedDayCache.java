@@ -15,10 +15,13 @@ import org.springframework.data.relational.core.mapping.event.AfterDeleteEvent;
 import org.springframework.data.relational.core.mapping.event.AfterSaveEvent;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionalEventListener;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -30,63 +33,88 @@ import java.util.function.Supplier;
 @Component
 public class ClosedDayCache {
 
-    private static final int MAX_ENTRIES = 4_000;
-    static final int DAYS_PER_READ = 31;
-    private static final Set<String> WITHOUT_THRESHOLDS = Set.of("activities", "range");
+    /** Two years, so that a year can be compared with the year before. */
+    private static final int MAX_DAYS_PER_KIND = 750;
+    private static final int DAYS_PER_READ = 31;
+    private static final Set<String> WITHOUT_THRESHOLDS = Set.of("activities", "spans", "range");
     private static final Set<Class<?>> TIMED = Set.of(
         AppSession.class, BrowserEvent.class, TitleEvent.class, ClientBlock.class,
         BilledPeriod.class, Exclusion.class);
     private static final Set<Class<?>> CATEGORY_SETTINGS = Set.of(
         CategoryMapping.class, DomainCategoryMapping.class, CategoryThreshold.class, TrackingRule.class);
 
-    private record Key(String kind, LocalDate date, ZoneId zone, int dayStartHour) {
+    private record Day(LocalDate date, ZoneId zone, int dayStartHour) {
         Instant end() {
             return date.plusDays(1).atStartOfDay(zone).plusHours(dayStartHour).toInstant();
         }
     }
 
-    private final Map<Key, Object> results = new ConcurrentHashMap<>();
+    private final Map<String, Map<Day, Object>> results = new ConcurrentHashMap<>();
     private final AtomicLong version = new AtomicLong();
     private final Object filling = new Object();
 
-    @SuppressWarnings("unchecked")
     public <T> T get(String kind, LocalDate date, ZoneId zone, int dayStartHour, Instant now, Supplier<T> compute) {
-        Key key = new Key(kind, date, zone, dayStartHour);
-        if (now.isBefore(key.end())) return compute.get();
-        Object known = results.get(key);
-        if (known != null) return (T) known;
+        Day day = new Day(date, zone, dayStartHour);
+        T known = find(kind, day);
+        if (known != null) return known;
         long before = version.get();
         T result = compute.get();
-        keep(key, result, before);
+        keep(kind, day, result, now, before);
         return result;
     }
 
-    /** Computes all missing closed days of a range from a few large reads instead of several reads per day. */
-    public <S, T> void fill(String kind, LocalDate from, LocalDate to, ZoneId zone, int dayStartHour, Instant now,
-                            BiFunction<LocalDate, LocalDate, S> load, BiFunction<LocalDate, S, T> compute) {
-        if (missing(kind, from, to, zone, dayStartHour, now).size() < 2) return;
-        synchronized (filling) {
-            List<LocalDate> missing = missing(kind, from, to, zone, dayStartHour, now);
-            for (int at = 0; at < missing.size(); at += DAYS_PER_READ) {
-                List<LocalDate> part = missing.subList(at, Math.min(missing.size(), at + DAYS_PER_READ));
+    /** The results of several days. The missing ones are computed from a few large reads instead of several reads per day. */
+    public <S, T> Map<LocalDate, T> days(String kind, List<LocalDate> dates, ZoneId zone, int dayStartHour, Instant now,
+                                         BiFunction<LocalDate, LocalDate, S> load, BiFunction<LocalDate, S, T> compute) {
+        Map<LocalDate, T> found = new LinkedHashMap<>();
+        Runnable complete = () -> {
+            dates.forEach(date -> found.put(date, find(kind, new Day(date, zone, dayStartHour))));
+            for (List<LocalDate> part : parts(dates.stream().filter(date -> found.get(date) == null).toList())) {
                 long before = version.get();
                 S loaded = load.apply(part.getFirst(), part.getLast());
-                part.forEach(date -> keep(new Key(kind, date, zone, dayStartHour), compute.apply(date, loaded), before));
+                for (LocalDate date : part) {
+                    T result = compute.apply(date, loaded);
+                    found.put(date, result);
+                    keep(kind, new Day(date, zone, dayStartHour), result, now, before);
+                }
+            }
+        };
+        long missing = dates.stream().filter(date -> find(kind, new Day(date, zone, dayStartHour)) == null).count();
+        if (missing < 2 || isInTransaction()) {
+            complete.run();
+        } else {
+            synchronized (filling) {
+                complete.run();
             }
         }
+        return found;
     }
 
-    private List<LocalDate> missing(String kind, LocalDate from, LocalDate to, ZoneId zone, int dayStartHour, Instant now) {
-        return from.datesUntil(to.plusDays(1)).filter(date -> {
-            Key key = new Key(kind, date, zone, dayStartHour);
-            return !now.isBefore(key.end()) && !results.containsKey(key);
-        }).toList();
+    private static List<List<LocalDate>> parts(List<LocalDate> dates) {
+        List<List<LocalDate>> parts = new ArrayList<>();
+        for (LocalDate date : dates) {
+            if (parts.isEmpty() || !date.isBefore(parts.getLast().getFirst().plusDays(DAYS_PER_READ))) parts.add(new ArrayList<>());
+            parts.getLast().add(date);
+        }
+        return parts;
     }
 
-    private void keep(Key key, Object result, long before) {
-        if (results.size() >= MAX_ENTRIES) results.clear();
-        results.put(key, result);
-        if (version.get() != before) results.remove(key, result);
+    /** A transaction must see its own changes, and nobody else may see them before the commit. */
+    private static boolean isInTransaction() {
+        return TransactionSynchronizationManager.isActualTransactionActive();
+    }
+
+    @SuppressWarnings("unchecked")
+    private <T> T find(String kind, Day day) {
+        return isInTransaction() ? null : (T) results.getOrDefault(kind, Map.of()).get(day);
+    }
+
+    private void keep(String kind, Day day, Object result, Instant now, long before) {
+        if (isInTransaction() || now.isBefore(day.end())) return;
+        Map<Day, Object> known = results.computeIfAbsent(kind, key -> new ConcurrentHashMap<>());
+        if (known.size() >= MAX_DAYS_PER_KIND) known.clear();
+        known.put(day, result);
+        if (version.get() != before) known.remove(day, result);
     }
 
     @Order(2)
@@ -96,7 +124,9 @@ public class ClosedDayCache {
             forgetDaysAfter(startOf(event.getEntity()));
         } else if (event.getType() == CategoryThreshold.class) {
             version.incrementAndGet();
-            results.keySet().removeIf(key -> !WITHOUT_THRESHOLDS.contains(key.kind()));
+            results.forEach((kind, days) -> {
+                if (!WITHOUT_THRESHOLDS.contains(kind)) days.clear();
+            });
         } else if (CATEGORY_SETTINGS.contains(event.getType())) {
             forgetAll();
         }
@@ -114,12 +144,12 @@ public class ClosedDayCache {
 
     private void forgetDaysAfter(Instant start) {
         version.incrementAndGet();
-        results.keySet().removeIf(key -> key.end().isAfter(start));
+        results.values().forEach(days -> days.keySet().removeIf(day -> day.end().isAfter(start)));
     }
 
     private void forgetAll() {
         version.incrementAndGet();
-        results.clear();
+        results.values().forEach(Map::clear);
     }
 
     private static Instant startOf(Object entity) {

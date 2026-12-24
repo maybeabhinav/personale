@@ -14,8 +14,6 @@ import java.time.temporal.ChronoUnit;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
 
-import static com.abhinavgpt.server.service.ActivityTimeService.startOf;
-
 /**
  * Self-knowledge layer. Aggregates raw sessions over a date range into the
  * cards shown on the Insights page. Single fetch from the repos, all the
@@ -39,26 +37,23 @@ public class InsightsService {
     private final ActivityTimeService activities;
     private final CategoryThresholdRepository thresholdRepo;
     private final SessionMergeService mergeService;
-    private final ClosedDayCache closedDays;
 
     public InsightsService(ActivityTimeService activities,
                            CategoryThresholdRepository thresholdRepo,
-                           SessionMergeService mergeService,
-                           ClosedDayCache closedDays) {
+                           SessionMergeService mergeService) {
         this.activities = activities;
         this.thresholdRepo = thresholdRepo;
         this.mergeService = mergeService;
-        this.closedDays = closedDays;
     }
 
     public InsightsOverviewResponse getOverview(LocalDate from, LocalDate to,
                                                 ZoneId zone, Instant now, int dayStartHour) {
         int shift = Math.max(0, Math.min(23, dayStartHour));
         Set<String> productive = productiveCategoryNames();
-        closedDays.fill("insights", from.minusDays(ChronoUnit.DAYS.between(from, to) + 1), to, zone, shift, now,
-            (first, last) -> activities.load(startOf(first, zone, shift), startOf(last.plusDays(1), zone, shift)),
-            (date, recorded) -> summarize(date, zone, now, shift, recorded.during(startOf(date, zone, shift), startOf(date.plusDays(1), zone, shift))));
-        List<Day> days = from.datesUntil(to.plusDays(1)).map(date -> day(date, zone, now, shift)).toList();
+        LocalDate firstBefore = from.minusDays(ChronoUnit.DAYS.between(from, to) + 1);
+        Map<LocalDate, Day> known = activities.perDay("insights", firstBefore.datesUntil(to.plusDays(1)).toList(), zone, now, shift,
+            (date, recorded, start, end) -> summarize(date, zone, now, recorded, start, end));
+        List<Day> days = from.datesUntil(to.plusDays(1)).map(known::get).toList();
 
         long[][] productiveGrid = new long[7][24];
         long[][] totalGrid = new long[7][24];
@@ -89,8 +84,7 @@ public class InsightsService {
             .limit(5)
             .toList();
 
-        long length = days.size();
-        List<Day> before = from.minusDays(length).datesUntil(from).map(date -> day(date, zone, now, shift)).toList();
+        List<Day> before = firstBefore.datesUntil(from).map(known::get).toList();
 
         return new InsightsOverviewResponse(
             from.toString(), to.toString(),
@@ -121,18 +115,7 @@ public class InsightsService {
         }
     }
 
-    private Day day(LocalDate date, ZoneId zone, Instant now, int dayStartHour) {
-        return closedDays.get("insights", date, zone, dayStartHour, now, () -> loadDay(date, zone, now, dayStartHour));
-    }
-
-    private Day loadDay(LocalDate date, ZoneId zone, Instant now, int dayStartHour) {
-        return summarize(date, zone, now, dayStartHour,
-            activities.load(startOf(date, zone, dayStartHour), startOf(date.plusDays(1), zone, dayStartHour)));
-    }
-
-    private Day summarize(LocalDate date, ZoneId zone, Instant now, int dayStartHour, ActivityTimeService.Recorded recorded) {
-        Instant start = startOf(date, zone, dayStartHour);
-        Instant end = startOf(date.plusDays(1), zone, dayStartHour);
+    private Day summarize(LocalDate date, ZoneId zone, Instant now, ActivityTimeService.Recorded recorded, Instant start, Instant end) {
         List<AppSession> sessions = recorded.countedSessions();
         List<BrowserEvent> pages = recorded.pages().stream().filter(page -> !page.getTimestamp().isBefore(start)).toList();
 

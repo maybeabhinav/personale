@@ -19,9 +19,11 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.HexFormat;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * Builds editable "review blocks" over top of the auto-merged focus sessions
@@ -58,18 +60,24 @@ public class SessionReviewService {
         return out;
     }
 
-    /** The written title of each session of a day that has one. */
-    public Map<FocusSessionEntry, String> titles(LocalDate date, ZoneId zone, Instant now, int dayStartHour) {
-        Map<FocusSessionEntry, String> titles = new java.util.HashMap<>();
-        match(statsService.getFocusSessions(date, zone, now, dayStartHour), repo.findByBlockDate(date), date, dayStartHour)
-            .forEach((session, review) -> {
-                if (review.getTitle() != null && !review.getTitle().isBlank()) titles.put(session, review.getTitle());
+    /** The written titles of the sessions of each day that has one. */
+    Map<LocalDate, Map<FocusSessionEntry, String>> titles(LocalDate from, LocalDate to, ZoneId zone, Instant now, int dayStartHour) {
+        Map<LocalDate, List<SessionReview>> reviews = repo.findByBlockDateBetween(from, to).stream()
+            .collect(Collectors.groupingBy(SessionReview::getBlockDate, LinkedHashMap::new, Collectors.toList()));
+        reviews.values().removeIf(day -> day.stream().noneMatch(SessionReviewService::hasTitle));
+        Map<LocalDate, Map<FocusSessionEntry, String>> days = new LinkedHashMap<>();
+        statsService.getFocusSessions(List.copyOf(reviews.keySet()), zone, now, dayStartHour).forEach((date, sessions) -> {
+            Map<FocusSessionEntry, String> titles = new HashMap<>();
+            match(sessions, reviews.get(date), date, dayStartHour).forEach((session, review) -> {
+                if (hasTitle(review)) titles.put(session, review.getTitle());
             });
-        return titles;
+            days.put(date, titles);
+        });
+        return days;
     }
 
-    public java.util.Set<LocalDate> titledDates(LocalDate from, LocalDate to) {
-        return new java.util.HashSet<>(repo.findTitledDates(from, to));
+    private static boolean hasTitle(SessionReview review) {
+        return review.getTitle() != null && !review.getTitle().isBlank();
     }
 
     public SessionReviewResponse update(String key, SessionReviewUpdateRequest req,
@@ -172,8 +180,9 @@ public class SessionReviewService {
                                                        LocalDate date, int dayStartHour) {
         List<Pair> pairs = new ArrayList<>();
         for (FocusSessionEntry block : blocks) {
+            String key = keyOf(date, block);
             for (SessionReview review : reviews) {
-                boolean isExact = keyOf(date, block).equals(review.getBlockKey());
+                boolean isExact = key.equals(review.getBlockKey());
                 int minutes = isExact ? Integer.MAX_VALUE : sharedMinutes(block, review, dayStartHour);
                 if (minutes > 0) pairs.add(new Pair(block, review, minutes));
             }
@@ -183,7 +192,8 @@ public class SessionReviewService {
         Map<FocusSessionEntry, SessionReview> matched = new HashMap<>();
         Set<String> used = new HashSet<>();
         for (Pair pair : pairs) {
-            if (matched.containsKey(pair.block()) || !used.add(pair.review().getBlockKey())) continue;
+            if (used.contains(pair.review().getBlockKey()) || matched.containsKey(pair.block())) continue;
+            used.add(pair.review().getBlockKey());
             matched.put(pair.block(), pair.review());
         }
         return matched;
@@ -198,8 +208,9 @@ public class SessionReviewService {
     }
 
     private static int minuteOf(String time, int dayStartHour) {
-        LocalTime at = LocalTime.parse(time);
-        return Math.floorMod(at.getHour() * 60 + at.getMinute() - dayStartHour * 60, 1440);
+        int hour = Integer.parseInt(time, 0, 2, 10);
+        int minute = Integer.parseInt(time, 3, 5, 10);
+        return Math.floorMod((hour - dayStartHour) * 60 + minute, 1440);
     }
 
     private SessionReview freshRow(String key, LocalDate date, FocusSessionEntry block, SessionReview earlier) {

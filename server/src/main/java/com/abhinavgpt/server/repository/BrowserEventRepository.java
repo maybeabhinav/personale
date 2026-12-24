@@ -14,13 +14,14 @@ public interface BrowserEventRepository extends CrudRepository<BrowserEvent, Lon
     @Query("SELECT browser, MAX(timestamp) AS last_at FROM browser_events WHERE browser IS NOT NULL GROUP BY browser ORDER BY browser")
     List<BrowserStatus> findLastPerBrowser();
 
-    @Query("SELECT * FROM browser_events WHERE timestamp >= :start AND timestamp < :end ORDER BY timestamp LIMIT 10000")
+    @Query(value = "SELECT * FROM browser_events WHERE timestamp >= :start AND timestamp < :end ORDER BY timestamp LIMIT 10000",
+        rowMapperClass = RecordedRows.Pages.class)
     List<BrowserEvent> findByTimestampBetween(@Param("start") Instant start, @Param("end") Instant end);
 
-    @Query("""
+    @Query(value = """
         SELECT * FROM browser_events
         WHERE timestamp >= :start AND timestamp < :end
         ORDER BY timestamp
-        """)
+        """, rowMapperClass = RecordedRows.Pages.class)
     List<BrowserEvent> findByStartedAtBetween(@Param("start") Instant start, @Param("end") Instant end);
 }

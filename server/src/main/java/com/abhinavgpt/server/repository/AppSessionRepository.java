@@ -17,7 +17,16 @@ public interface AppSessionRepository extends CrudRepository<AppSession, Long> {
     @Query("SELECT * FROM app_sessions WHERE ended_at IS NULL ORDER BY started_at DESC LIMIT 1")
     Optional<AppSession> readActiveSession();
 
-    @Query("SELECT * FROM app_sessions WHERE started_at < :endExclusive AND (ended_at >= :start OR ended_at IS NULL)")
+    /** The inner query reads only idx_sessions_time, whatever the age of the day. The outer conditions decide the edges. */
+    @Query(value = """
+        WITH touching AS MATERIALIZED (
+            SELECT * FROM app_sessions WHERE tstzrange(started_at, ended_at, '[]') && tstzrange(
+                LEAST(CAST(:start AS timestamptz), CAST(:endExclusive AS timestamptz)),
+                GREATEST(CAST(:start AS timestamptz), CAST(:endExclusive AS timestamptz)), '[]'))
+        SELECT * FROM touching
+        WHERE started_at < :endExclusive AND (ended_at >= :start OR ended_at IS NULL)
+        ORDER BY started_at, id
+        """, rowMapperClass = RecordedRows.Sessions.class)
     List<AppSession> findSessionsOverlapping(@Param("start") Instant start,
                                              @Param("endExclusive") Instant endExclusive);
 

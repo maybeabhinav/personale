@@ -19,6 +19,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_single_active ON app_sessions ((true)) WHE
 CREATE INDEX IF NOT EXISTS idx_sessions_active ON app_sessions (started_at) WHERE (ended_at IS NULL);
 CREATE INDEX IF NOT EXISTS idx_sessions_range ON app_sessions (started_at, ended_at);
 CREATE INDEX IF NOT EXISTS idx_sessions_ended ON app_sessions (ended_at, started_at) WHERE (ended_at IS NOT NULL);
+-- Finds the sessions of any day without a scan of all older or newer ones. An open session has no upper end.
+CREATE INDEX IF NOT EXISTS idx_sessions_time ON app_sessions USING gist (tstzrange(started_at, ended_at, '[]'));
 
 -- Category mapping: bundle_id → category for time breakdown
 CREATE TABLE IF NOT EXISTS category_mappings (
@@ -278,6 +280,8 @@ CREATE TABLE IF NOT EXISTS client_blocks (
     project     TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_client_blocks_time ON client_blocks (started_at, ended_at);
+CREATE INDEX IF NOT EXISTS idx_client_blocks_during ON client_blocks
+    USING gist (tstzrange(LEAST(started_at, ended_at), GREATEST(started_at, ended_at), '[]'));
 ALTER TABLE client_blocks ADD COLUMN IF NOT EXISTS billed_id BIGINT;
 
 CREATE TABLE IF NOT EXISTS billed_periods (

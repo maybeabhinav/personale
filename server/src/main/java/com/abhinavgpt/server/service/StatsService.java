@@ -50,22 +50,29 @@ public class StatsService {
     // ── Day context ──
 
     private record DayContext(LocalDate date, Instant startOfDay, Instant endOfDay,
-                              List<AppSession> recorded, List<Exclusion> exclusions, List<AppSession> sessions) {}
+                              List<Exclusion> exclusions, List<AppSession> sessions, List<BrowserEvent> pages) {}
+
+    private record DaySignals(List<CategoryBreakdownEntry> categories, List<ContextSwitchHour> switches,
+                              List<InterruptorEntry> interruptors) {}
 
     private DayContext loadDay(LocalDate date, ZoneId zone, int dayStartHour) {
         int shift = Math.max(0, Math.min(23, dayStartHour));
         Instant startOfDay = date.atStartOfDay(zone).plusHours(shift).toInstant();
         Instant endOfDay = date.plusDays(1).atStartOfDay(zone).plusHours(shift).toInstant();
-        List<AppSession> sessions = sessionRepo.findSessionsOverlapping(startOfDay, endOfDay);
         List<Exclusion> exclusions = activities.exclusions(startOfDay, endOfDay);
-        return new DayContext(date, startOfDay, endOfDay, sessions, exclusions, ActivityTimeService.counted(sessions, exclusions));
+        return new DayContext(date, startOfDay, endOfDay, exclusions,
+            ActivityTimeService.counted(sessionRepo.findSessionsOverlapping(startOfDay, endOfDay), exclusions),
+            browserEventRepo.findByTimestampBetween(startOfDay, endOfDay));
+    }
+
+    private static DayContext dayOf(LocalDate date, ActivityTimeService.Recorded recorded, Instant start, Instant end) {
+        return new DayContext(date, start, end, recorded.exclusions(), recorded.countedSessions(),
+            DomainTimeService.eventsInWindow(start, end, recorded.pages()));
     }
 
     private List<MergedBlock> mergedBlocks(DayContext ctx, Instant now) {
-        List<BrowserEvent> events = browserEventRepo.findByTimestampBetween(
-            ctx.startOfDay(), ctx.endOfDay());
         return mergeService.buildMergedBlocks(
-            ctx.sessions(), ctx.startOfDay(), ctx.endOfDay(), now, events);
+            ctx.sessions(), ctx.startOfDay(), ctx.endOfDay(), now, ctx.pages());
     }
 
     // ── Daily per-app totals ──
@@ -90,8 +97,7 @@ public class StatsService {
         // Suppress browser apps that already emit per-domain events via the
         // extension — avoids double counting (Firefox stays because no
         // extension exists for it yet; domain rows replace the browser entry).
-        java.util.Set<String> trackedBrowserNames = browserEventRepo
-            .findByTimestampBetween(ctx.startOfDay(), ctx.endOfDay()).stream()
+        java.util.Set<String> trackedBrowserNames = ctx.pages().stream()
             .map(BrowserEvent::getBrowser)
             .filter(java.util.Objects::nonNull)
             .map(String::toLowerCase)
@@ -150,8 +156,6 @@ public class StatsService {
     public List<ActivityLogEntry> getActivityLog(LocalDate date, ZoneId zone, Instant now, int dayStartHour) {
         DayContext ctx = loadDay(date, zone, dayStartHour);
         DateTimeFormatter timeFmt = DateTimeFormatter.ofPattern("HH:mm:ss").withZone(zone);
-        List<BrowserEvent> browserEvents = browserEventRepo.findByTimestampBetween(
-            ctx.startOfDay(), ctx.endOfDay());
 
         return ctx.sessions().stream()
             .filter(s -> {
@@ -160,7 +164,7 @@ public class StatsService {
                     SessionMergeService.effectiveStart(s, ctx.startOfDay()), effEnd).getSeconds() > 0;
             })
             .sorted(Comparator.comparing(AppSession::getStartedAt))
-            .map(s -> toActivityEntry(s, ctx, now, timeFmt, browserEvents))
+            .map(s -> toActivityEntry(s, ctx, now, timeFmt, ctx.pages()))
             .toList();
     }
 
@@ -205,17 +209,18 @@ public class StatsService {
     // ── Focus sessions (merged blocks with per-app + top-domain detail) ──
 
     public List<FocusSessionEntry> getFocusSessions(LocalDate date, ZoneId zone, Instant now, int dayStartHour) {
-        DayContext ctx = loadDay(date, zone, dayStartHour);
-        DateTimeFormatter timeFmt = DateTimeFormatter.ofPattern("HH:mm").withZone(zone);
-        List<BrowserEvent> dayBrowserEvents = browserEventRepo.findByTimestampBetween(
-            ctx.startOfDay(), ctx.endOfDay());
+        return getFocusSessions(List.of(date), zone, now, dayStartHour).get(date);
+    }
 
-        List<ActivityTimeService.Span> spans = activities.spans(ctx.recorded(), ctx.startOfDay(), ctx.endOfDay(), now);
-        return mergeService
-            .buildMergedBlocks(ctx.sessions(), ctx.startOfDay(), ctx.endOfDay(), now, dayBrowserEvents)
-            .stream()
-            .map(block -> toFocusSession(block, timeFmt, dayBrowserEvents, ctx.exclusions(), mainActivity(block, spans)))
-            .toList();
+    Map<LocalDate, List<FocusSessionEntry>> getFocusSessions(List<LocalDate> dates, ZoneId zone, Instant now, int dayStartHour) {
+        DateTimeFormatter timeFmt = DateTimeFormatter.ofPattern("HH:mm").withZone(zone);
+        return activities.perDay("focus", dates, zone, now, dayStartHour, (date, recorded, start, end) -> {
+            DayContext ctx = dayOf(date, recorded, start, end);
+            List<ActivityTimeService.Span> spans = activities.spans(recorded, start, end, now);
+            return mergedBlocks(ctx, now).stream()
+                .map(block -> toFocusSession(block, timeFmt, ctx.pages(), ctx.exclusions(), mainActivity(block, spans)))
+                .toList();
+        });
     }
 
     private FocusSessionEntry.MainActivity mainActivity(MergedBlock block, List<ActivityTimeService.Span> spans) {
@@ -303,13 +308,30 @@ public class StatsService {
     // ── Category breakdown ──
 
     public List<CategoryBreakdownEntry> getCategoryBreakdown(LocalDate date, ZoneId zone, Instant now, int dayStartHour) {
-        return closedDays.get("categories", date, zone, dayStartHour, now, () -> loadCategoryBreakdown(date, zone, now, dayStartHour));
+        return signals(date, zone, now, dayStartHour).categories();
     }
 
-    private List<CategoryBreakdownEntry> loadCategoryBreakdown(LocalDate date, ZoneId zone, Instant now, int dayStartHour) {
-        DayContext ctx = loadDay(date, zone, dayStartHour);
-        List<BrowserEvent> browserEvents = browserEventRepo.findByTimestampBetween(
-            ctx.startOfDay(), ctx.endOfDay());
+    private DaySignals signals(LocalDate date, ZoneId zone, Instant now, int dayStartHour) {
+        return closedDays.get("signals", date, zone, dayStartHour, now, () -> signals(loadDay(date, zone, dayStartHour), zone, now, dayStartHour));
+    }
+
+    /** Computes the categories, switches and interruptors of several days from a few large reads. */
+    public void prepareSignals(LocalDate from, LocalDate to, ZoneId zone, Instant now, int dayStartHour) {
+        signals(from, to, zone, now, dayStartHour);
+    }
+
+    private Map<LocalDate, DaySignals> signals(LocalDate from, LocalDate to, ZoneId zone, Instant now, int dayStartHour) {
+        List<LocalDate> dates = from.isAfter(to) ? List.of() : from.datesUntil(to.plusDays(1)).toList();
+        return activities.perDay("signals", dates, zone, now, dayStartHour,
+            (date, recorded, start, end) -> signals(dayOf(date, recorded, start, end), zone, now, dayStartHour));
+    }
+
+    private DaySignals signals(DayContext ctx, ZoneId zone, Instant now, int dayStartHour) {
+        return new DaySignals(categories(ctx, now), switches(ctx, zone, dayStartHour), interruptors(ctx, now));
+    }
+
+    private List<CategoryBreakdownEntry> categories(DayContext ctx, Instant now) {
+        List<BrowserEvent> browserEvents = ctx.pages();
 
         Map<String, Long> timeByCategory = new LinkedHashMap<>();
 
@@ -355,11 +377,10 @@ public class StatsService {
     /// with different bundle ids. Useful focus-quality signal: high switches/hour
     /// = fragmented attention. No external lib.
     public List<ContextSwitchHour> getContextSwitchesPerHour(LocalDate date, ZoneId zone, Instant now, int dayStartHour) {
-        return closedDays.get("switches", date, zone, dayStartHour, now, () -> loadContextSwitchesPerHour(date, zone, now, dayStartHour));
+        return signals(date, zone, now, dayStartHour).switches();
     }
 
-    private List<ContextSwitchHour> loadContextSwitchesPerHour(LocalDate date, ZoneId zone, Instant now, int dayStartHour) {
-        DayContext ctx = loadDay(date, zone, dayStartHour);
+    private static List<ContextSwitchHour> switches(DayContext ctx, ZoneId zone, int dayStartHour) {
         int shift = Math.max(0, Math.min(23, dayStartHour));
 
         // Sort sessions by start; collect adjacent-pair switch points.
@@ -393,11 +414,10 @@ public class StatsService {
 
     /** Small (< 2 min) app sessions that likely interrupted longer focus work. */
     public List<InterruptorEntry> getInterruptors(LocalDate date, ZoneId zone, Instant now, int dayStartHour) {
-        return closedDays.get("interruptors", date, zone, dayStartHour, now, () -> loadInterruptors(date, zone, now, dayStartHour));
+        return signals(date, zone, now, dayStartHour).interruptors();
     }
 
-    private List<InterruptorEntry> loadInterruptors(LocalDate date, ZoneId zone, Instant now, int dayStartHour) {
-        DayContext ctx = loadDay(date, zone, dayStartHour);
+    private List<InterruptorEntry> interruptors(DayContext ctx, Instant now) {
         final long SHORT_THRESHOLD = 120; // 2 min
 
         Map<String, long[]> byApp = new LinkedHashMap<>();       // [count, totalSeconds]
@@ -441,8 +461,8 @@ public class StatsService {
         Map<String, String> bundleByKey = new LinkedHashMap<>();
         Map<String, String> catByKey = new LinkedHashMap<>();
 
-        for (LocalDate d = from; !d.isAfter(to); d = d.plusDays(1)) {
-            for (InterruptorEntry e : getInterruptors(d, zone, now, dayStartHour)) {
+        for (DaySignals day : signals(from, to, zone, now, dayStartHour).values()) {
+            for (InterruptorEntry e : day.interruptors()) {
                 String key = e.bundleId() != null ? e.bundleId() : e.appName();
                 long[] agg = byApp.computeIfAbsent(key, k -> new long[2]);
                 agg[0] += e.count();
@@ -469,8 +489,7 @@ public class StatsService {
 
     public DomainStatsResponse getDomainStats(LocalDate date, ZoneId zone, Instant now, int dayStartHour) {
         DayContext ctx = loadDay(date, zone, dayStartHour);
-        List<BrowserEvent> browserEvents = browserEventRepo.findByTimestampBetween(
-            ctx.startOfDay(), ctx.endOfDay());
+        List<BrowserEvent> browserEvents = ctx.pages();
 
         Map<String, Map<String, long[]>> catSources = new LinkedHashMap<>();
         Map<String, Map<String, String>> catSourceTypes = new LinkedHashMap<>();
