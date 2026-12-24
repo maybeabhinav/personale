@@ -4,6 +4,7 @@ import com.abhinavgpt.server.dto.FocusSessionEntry;
 import com.abhinavgpt.server.dto.SessionReviewResponse;
 import com.abhinavgpt.server.dto.SessionReviewUpdateRequest;
 import com.abhinavgpt.server.entity.SessionReview;
+import com.abhinavgpt.server.service.ActivityTimeService;
 import com.abhinavgpt.server.service.SessionInsightService;
 import com.abhinavgpt.server.service.SessionReviewService;
 import org.springframework.http.ResponseEntity;
@@ -82,8 +83,7 @@ public class SessionReviewController {
             try {
                 FocusSessionEntry block = service.findBlock(r.blockKey(), d, zone, now, dsh);
                 if (service.isBilled(block)) continue;
-                Instant dayStart = d.atStartOfDay(zone)
-                    .plusHours(Math.max(0, Math.min(23, dsh))).toInstant();
+                Instant dayStart = ActivityTimeService.startOf(d, zone, dsh);
                 Instant blockStart = parseHHmm(block.startTime(), dayStart, zone);
                 Instant blockEnd = parseHHmm(block.endTime(), dayStart, zone);
                 if (blockEnd.isBefore(blockStart)) blockEnd = blockEnd.plusSeconds(86_400);
@@ -107,7 +107,7 @@ public class SessionReviewController {
         FocusSessionEntry block = service.findBlock(key, d, zone, now, dayStartHour);
 
         // Parse "HH:mm" start/end against the day window start.
-        Instant dayStart = d.atStartOfDay(zone).plusHours(Math.max(0, Math.min(23, dayStartHour))).toInstant();
+        Instant dayStart = ActivityTimeService.startOf(d, zone, dayStartHour);
         Instant blockStart = parseHHmm(block.startTime(), dayStart, zone);
         Instant blockEnd = parseHHmm(block.endTime(), dayStart, zone);
         if (blockEnd.isBefore(blockStart)) blockEnd = blockEnd.plusSeconds(86_400);

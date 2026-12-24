@@ -60,8 +60,47 @@ class CaptureTest(unittest.TestCase):
                 presence.update(now)
             presence.check_remote(now)
         self.tracker.close(8200)
-        self.assertEqual({p["bundleId"] for _, p in self.sent}, {"call"})
+        self.assertEqual({p["bundleId"] for kind, p in self.sent if kind != "no-input"}, {"call"})
         self.assertEqual((self.kinds().count("close"), self.sent[-1][1]["timestamp"]), (1, pt.iso(8200)))
+
+    def quiet(self):
+        """The last report of each time without input. The server keeps the longest."""
+        return {p["startedAt"]: p["endedAt"] for kind, p in self.sent if kind == "no-input"}
+
+    def call(self, start, end, events):
+        idle = SimpleNamespace(PRESENCE=1, INPUT=2, has_input=True)
+        actions = [(end - 50, "work / acme"), (end - 40, "work / acme")]
+        presence = pt.Presence(self.tracker, idle, SimpleNamespace(actions_since=lambda since: [a for a in actions if a[0] > since]))
+        for now in range(start, end, 10):
+            if now in events:
+                idle.changes = lambda: [events[now]] if isinstance(events[now], tuple) else []
+                presence.update(now)
+                presence.lock(now, events[now] == "lock")
+            self.tracker.tick(now, ("call", "Acme weekly") if self.tracker.idle_since is None else None)
+            presence.check_remote(now)
+
+    def test_a_call_without_input_is_reported_until_the_next_input(self):
+        self.call(1000, 5000, {1180: (2, True), 4300: (2, False)})
+        self.assertEqual(self.quiet(), {pt.iso(1000): pt.iso(4300)})
+        self.assertNotIn("close", self.kinds())
+
+    def test_the_time_without_input_ends_with_the_counted_time(self):
+        for events, end in (({1180: (2, True), 3000: "lock"}, 2990), ({1180: (2, True), 3000: (1, True)}, 3000 - pt.IDLE_SECONDS)):
+            self.setUp()
+            self.call(1000, 5000, events)
+            self.assertEqual(self.quiet(), {pt.iso(1000): pt.iso(end)})
+
+    def test_time_away_is_not_time_without_input(self):
+        self.call(1000, 5000, {1180: (2, True), 1190: (1, True), 4300: (2, False)})
+        self.assertEqual(self.quiet(), {})
+
+    def test_sleep_is_not_time_without_input(self):
+        self.tracker.tick(1000, ("call", "Acme weekly"))
+        self.tracker.untouched(1000)
+        for now in range(1010, 2001, 10):
+            self.tracker.tick(now, ("call", "Acme weekly"))
+        self.tracker.touched(9000)
+        self.assertEqual(self.quiet(), {pt.iso(1000): pt.iso(2000)})
 
     def test_input_after_a_sleep_and_before_the_first_look_is_one_away_time(self):
         for now in range(1000, 1200, 10):
@@ -267,6 +306,17 @@ class FolderTest(unittest.TestCase):
             while self.folder("zsh") is None and time.monotonic() < deadline:
                 time.sleep(0.01)
             self.assertEqual(self.folder("zsh"), "~/code/acme-shop")
+
+    def test_one_thread_reads_all_folders_and_a_held_one_gets_a_successor(self):
+        exists = os.path.exists
+        held = threading.Event()
+        self.addCleanup(held.set)
+        with mock.patch.object(pt.threading, "Thread", wraps=threading.Thread) as threads, \
+                mock.patch.object(os.path, "exists", side_effect=lambda path: ("dead" not in path or held.wait(5)) and exists(path)):
+            looks = [self.folders.describe(f"{self.home}/{name}") for name in ("acme", "globex", "acme", "acme")]
+            self.assertEqual((looks, threads.call_count), (["~/acme", "~/globex", "~/acme", "~/acme"], 1))
+            looks = [self.folders.describe(f"{self.home}/{name}") for name in ("dead", "acme", "dead", "acme")]
+            self.assertEqual((looks, threads.call_count), ([None, "~/acme", None, "~/acme"], 2))
 
     def test_a_folder_that_was_deleted_says_nothing(self):
         self.shell("code/gone")

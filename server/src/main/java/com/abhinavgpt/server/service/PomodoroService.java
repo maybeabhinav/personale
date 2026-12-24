@@ -107,11 +107,20 @@ public class PomodoroService {
 
     @Transactional
     public List<PomodoroSessionResponse> list(LocalDate date, ZoneId zone, int dayStartHour) {
+        return startedBetween(date, date, zone, dayStartHour);
+    }
+
+    /** The sessions of several days, the oldest first. */
+    @Transactional
+    public List<PomodoroSessionResponse> list(LocalDate from, LocalDate to, ZoneId zone, int dayStartHour) {
+        ActivityTimeService.checkRange(from, to);
+        return startedBetween(from, to, zone, dayStartHour).reversed();
+    }
+
+    private List<PomodoroSessionResponse> startedBetween(LocalDate from, LocalDate to, ZoneId zone, int dayStartHour) {
         stillRunning();
-        int shift = Math.max(0, Math.min(23, dayStartHour));
-        Instant start = date.atStartOfDay(zone).plusHours(shift).toInstant();
-        Instant end = date.plusDays(1).atStartOfDay(zone).plusHours(shift).toInstant();
-        return repo.findByStartedAtBetween(start, end).stream().map(this::toResponse).toList();
+        return repo.findByStartedAtBetween(ActivityTimeService.startOf(from, zone, dayStartHour),
+            ActivityTimeService.startOf(to.plusDays(1), zone, dayStartHour)).stream().map(this::toResponse).toList();
     }
 
     /** The start of the running session that will give its open time to a client. */

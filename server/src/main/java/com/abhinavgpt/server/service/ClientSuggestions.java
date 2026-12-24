@@ -37,6 +37,7 @@ class ClientSuggestions {
     private static final long MIN_MILLIS = 15 * 60 * 1000;
     private static final Pattern BETWEEN_WORDS = Pattern.compile("[^\\p{L}\\p{N}]+");
     private static final Pattern NUMBER = Pattern.compile("\\d+");
+    private static final Pattern LINE_BREAKS = Pattern.compile("\\R+");
 
     private enum Kind {
         REPOSITORY, FOLDER, THREAD, TITLE, ALMOST, PROJECT, WORD, SITE;
@@ -51,9 +52,18 @@ class ClientSuggestions {
         }
     }
 
-    private record Key(Kind kind, String app, String value) {
+    /** What a title says inside a shared folder counts only for that folder. */
+    private record Key(Kind kind, String app, String folder, String value) {
+        Key(Kind kind, String app, String value) {
+            this(kind, app, null, value);
+        }
+
         String why() {
-            return kind == Kind.THREAD ? "same thread" : kind.name().toLowerCase(Locale.ROOT) + " " + value;
+            return kind == Kind.THREAD ? "same thread" : kind.name().toLowerCase(Locale.ROOT) + " " + LINE_BREAKS.matcher(value).replaceAll(" ");
+        }
+
+        boolean isGeneral() {
+            return kind.isGeneral() || folder != null;
         }
 
         /** The folded name is this project, or the end of the path of this folder. */
@@ -104,7 +114,7 @@ class ClientSuggestions {
 
     /** The evidence of the days before stays while the days and the rules are the same objects, and the answers while the last day is it too. */
     private record Known(List<Map<Activity, Long>> days, Owners ownerOf, Evidence before, Map<Activity, Long> lastDay, Evidence last,
-                         Map<String, Boolean> marks, Map<Activity, Optional<Suggestion>> answers, Map<String, Map<String, Long>> places) {
+                         Map<String, Boolean> marks, FolderNames folders, Map<Activity, Optional<Suggestion>> answers, Map<String, Map<String, Long>> places) {
         boolean isFor(List<Map<Activity, Long>> wanted, Owners owners) {
             if (ownerOf != owners || days.size() != wanted.size()) return false;
             for (int i = 0; i < days.size(); i++) if (days.get(i) != wanted.get(i)) return false;
@@ -119,7 +129,7 @@ class ClientSuggestions {
         private Optional<Suggestion> suggest(Activity activity) {
             if (!ownerOf.choices(activity).isEmpty()) return Optional.empty();
             Set<String> project = activity.threadProject() == null ? Set.of() : wordsOf(activity.threadProject());
-            Map<Kind, List<Suggestion>> found = keysOf(activity).stream()
+            Map<Kind, List<Suggestion>> found = keysFor(activity).stream()
                 .filter(key -> key.kind().isPlace() ? !isMarked(key) : key.kind() != Kind.WORD || !project.contains(key.value()))
                 .collect(Collectors.groupingBy(Key::kind,
                     Collectors.flatMapping(key -> clientOf(key, List.of(before, last)).stream(), Collectors.toList())));
@@ -129,6 +139,22 @@ class ClientSuggestions {
                 .findFirst().orElse(List.of());
             return best.stream().map(Suggestion::client).distinct().count() == 1
                 ? best.stream().max((a, b) -> Long.compare(a.seconds(), b.seconds())) : Optional.empty();
+        }
+
+        /** A known folder says more than the title of its window, which is often only the name of the shell. A shared folder says nothing alone. */
+        private List<Key> keysFor(Activity activity) {
+            List<Key> keys = keysOf(activity);
+            return activity.folder() == null || sharedBecause(ClientMatcher.fold(folders.of(activity.folder()))) != null ? keys : keys.subList(0, 1);
+        }
+
+        /** Null when the place is not shared. The word of the owner decides, then a name like `work`, then the clients that got its time. */
+        String sharedBecause(String place) {
+            Boolean mark = marks.get(place);
+            if (mark != null) return mark ? "owner" : null;
+            if (ProjectFolder.isCommon(place)) return "name";
+            Map<String, Long> clients = clientsOf(place);
+            long all = clients.values().stream().mapToLong(Long::longValue).sum();
+            return clients.values().stream().allMatch(millis -> !isMost(millis, all)) && all > 0 ? "clients" : null;
         }
 
         private boolean isMarked(Key key) {
@@ -180,7 +206,8 @@ class ClientSuggestions {
         Suggestion suggestionFor(Activity activity) {
             if (archived == null) archived = profiles.findArchived();
             return known().of(activity).filter(found -> !activity.isBilled(found.client(), found.project()) && !archived.contains(found.client()))
-                .map(found -> activity.folder() == null || found.days() == 0 ? found : withName(found, activity.folder())).orElse(null);
+                .map(found -> activity.folder() != null && found.why().equals(keysOf(activity).getFirst().why()) ? withName(found, activity.folder()) : found)
+                .orElse(null);
         }
 
         /** Null for an activity without a project and a folder. */
@@ -193,14 +220,8 @@ class ClientSuggestions {
             return name == null ? null : new Place(name, sharedBecause(ClientMatcher.fold(name)) != null);
         }
 
-        /** Null when the place is not shared. The word of the owner decides, then a name like `work`, then the clients that got its time. */
         String sharedBecause(String place) {
-            Boolean mark = known().marks().get(place);
-            if (mark != null) return mark ? "owner" : null;
-            if (ProjectFolder.isCommon(place)) return "name";
-            Map<String, Long> clients = known().clientsOf(place);
-            long all = clients.values().stream().mapToLong(Long::longValue).sum();
-            return clients.values().stream().allMatch(millis -> !isMost(millis, all)) && all > 0 ? "clients" : null;
+            return known().sharedBecause(place);
         }
 
         List<String> clientsOf(String place) {
@@ -234,7 +255,7 @@ class ClientSuggestions {
         if (!isSame) days.forEach((day, recorded) -> before.add(day, recorded, ownerOf));
         Evidence last = new Evidence();
         last.add(window.last(), lastDay, ownerOf);
-        Known fresh = new Known(earlier, ownerOf, before, lastDay, last, marks, new ConcurrentHashMap<>(), new ConcurrentHashMap<>());
+        Known fresh = new Known(earlier, ownerOf, before, lastDay, last, marks, folders, new ConcurrentHashMap<>(), new ConcurrentHashMap<>());
         if (known.size() >= MAX_KNOWN) known.clear();
         known.put(window, fresh);
         return fresh;
@@ -251,7 +272,7 @@ class ClientSuggestions {
         times.forEach((owner, time) -> owner.ifPresent(o -> clients.computeIfAbsent(o.client(), c -> new Time()).add(time)));
         return clients.entrySet().stream()
             .filter(client -> client.getValue().millis >= MIN_MILLIS && isMost(client.getValue().millis, all - open) && client.getValue().millis * 2 >= all)
-            .filter(client -> !key.kind().isGeneral() || Long.bitCount(client.getValue().days) >= MIN_DAYS_IF_GENERAL)
+            .filter(client -> !key.isGeneral() || Long.bitCount(client.getValue().days) >= MIN_DAYS_IF_GENERAL)
             .filter(client -> key.kind() != Kind.WORD || client.getValue().hasSeveralTitles)
             .findFirst().map(client -> {
                 String project = times.entrySet().stream().filter(time -> time.getKey().filter(o -> o.client().equals(client.getKey())).isPresent()
@@ -264,10 +285,8 @@ class ClientSuggestions {
         return part * 10 >= whole * 9;
     }
 
-    /** A known folder says more than the title of its window, which is often only the name of the shell. */
     private static List<Key> keysOf(Activity activity) {
-        ProjectFolder folder = activity.folder();
-        if (folder != null) return List.of(new Key(folder.repository() == null ? Kind.FOLDER : Kind.REPOSITORY, null, folder.root()));
+        if (activity.folder() != null) return keysIn(activity.folder(), activity);
         List<Key> keys = new ArrayList<>();
         String app = Objects.requireNonNullElse(activity.appName(), "");
         String title = titleOf(activity);
@@ -279,6 +298,19 @@ class ClientSuggestions {
         wordsOf(title).stream().filter(word -> !appWords.contains(word)).forEach(word -> keys.add(new Key(Kind.WORD, null, word)));
         String site = activity.domain() != null ? activity.domain() : CategoryResolver.isWebApp(activity.bundleId()) ? app : null;
         if (site != null) keys.add(new Key(Kind.SITE, null, site));
+        return keys;
+    }
+
+    /** The place is the first evidence. A title that repeats only the path adds nothing. */
+    private static List<Key> keysIn(ProjectFolder folder, Activity activity) {
+        List<Key> keys = new ArrayList<>(List.of(new Key(folder.repository() == null ? Kind.FOLDER : Kind.REPOSITORY, null, folder.root())));
+        if (activity.threadId() != null) keys.add(new Key(Kind.THREAD, null, activity.threadId()));
+        String title = titleOf(activity);
+        Set<String> words = wordsOf(title);
+        words.removeAll(wordsOf(folder.path() + " " + activity.appName()));
+        if (words.isEmpty()) return keys;
+        keys.add(new Key(Kind.TITLE, activity.appName(), folder.root(), title));
+        words.forEach(word -> keys.add(new Key(Kind.WORD, null, folder.root(), word)));
         return keys;
     }
 

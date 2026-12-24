@@ -7,6 +7,7 @@ import org.springframework.data.relational.core.mapping.event.AfterSaveEvent;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionalEventListener;
 
+import java.util.Comparator;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -30,6 +31,15 @@ class FolderNames {
         if (folder.repository() == null) return folder.root();
         if (!isLoaded) load();
         return names.computeIfAbsent(folder.root(), root -> shortest(folder));
+    }
+
+    /** What the tracker sent for this path, for a folder in it, or for a folder with this name. Null when none is known. */
+    String contextOf(String text) {
+        if (!isLoaded) load();
+        String folded = ClientMatcher.fold(text);
+        return known.stream().filter(folder -> folder.isAt(folded) || (folded + "/").startsWith(ClientMatcher.fold(folder.root()) + "/"))
+            .max(Comparator.comparingInt(folder -> folder.root().length()))
+            .map(folder -> (folder.repository() == null ? "" : folder.repository() + ": ") + (folder.isAt(folded) ? folder.root() : text)).orElse(null);
     }
 
     @TransactionalEventListener(fallbackExecution = true)

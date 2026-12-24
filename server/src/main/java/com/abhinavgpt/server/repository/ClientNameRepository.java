@@ -43,4 +43,9 @@ public class ClientNameRepository {
     public void renameEndedWork(String from, String to) {
         database.sql("UPDATE client_work_ended SET client = ? WHERE client = ?").params(to, from).update();
     }
+
+    public void renameRefusals(String from, String to) {
+        database.sql("UPDATE rule_refusals r SET client = :to WHERE client = :from AND NOT EXISTS (SELECT 1 FROM rule_refusals o WHERE o.client = :to AND o.keyword = r.keyword AND o.scope = r.scope)")
+            .param("from", from).param("to", to).update();
+    }
 }

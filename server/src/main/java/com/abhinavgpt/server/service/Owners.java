@@ -7,6 +7,7 @@ import com.abhinavgpt.server.service.ActivityTimeService.Activity;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -42,6 +43,18 @@ final class Owners implements Function<Activity, Optional<ClientRule>> {
     List<Choice> choices(Activity activity) {
         List<ClientRule> found = find(activity);
         return found.size() < 2 ? List.of() : found.stream().map(Owners::choiceOf).toList();
+    }
+
+    /** Both go to the same client and project, or both wait for a choice between the same rules. */
+    boolean agree(Activity a, Activity b) {
+        List<ClientRule> one = find(a);
+        List<ClientRule> other = find(b);
+        return one.equals(other) || one.size() == 1 && other.size() == 1 && one.getFirst().client().equals(other.getFirst().client())
+            && Objects.equals(one.getFirst().project(), other.getFirst().project());
+    }
+
+    boolean isUnknown(Activity activity) {
+        return find(activity).isEmpty();
     }
 
     static Choice choiceOf(ClientRule rule) {

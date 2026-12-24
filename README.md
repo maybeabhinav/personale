@@ -38,7 +38,7 @@ For the window in front the tracker records:
 
 An app that is ignored in the settings is not read at all. When titles of an app are off, the server stores neither title nor folder. Folders never go to Anthropic.
 
-Time ends at the last input. A call or a video that keeps the screen on counts until it ends. Time also ends when the computer sleeps or the screen is locked, also while a video plays. The tracker notes every 30 seconds that it is alive. After a crash or a power cut the last session ends at this note, and never after the next recorded event. When one window begins inside the stored time of another, only the later one counts, so no minute counts twice. Only one tracker sends at a time, a second one waits.
+Time ends at the last input. A call or a video that keeps the screen on counts until it ends. The tracker reports the part of it without any input, and after 20 minutes the review asks once if you were there or if it was a break. Until you answer it counts. Time also ends when the computer sleeps or the screen is locked, also while a video plays. The tracker notes every 30 seconds that it is alive. After a crash or a power cut the last session ends at this note, and never after the next recorded event. When one window begins inside the stored time of another, only the later one counts, so no minute counts twice. Only one tracker sends at a time, a second one waits.
 
 The tracker sends no notification until you turn one on in the app settings. There are two, and neither names a client, a window or a page:
 
@@ -65,7 +65,7 @@ If you use [T3 Code](https://github.com/pingdotgg/t3code) on this machine from a
 - It counts only while this machine is idle, so no minute counts twice. While a call or a video runs here without input, this machine counts, and a prompt from your phone changes nothing.
 - It uses the times when you open a thread or send a prompt. Agent activity does not count.
 - Time between two of these actions counts when it is at most 10 minutes. You can change that in the app settings.
-- A single action has no length. It is a point in the log of the day, and never minutes.
+- A single action has no length. It is a point in the log of the day at once, and never minutes. When the next action comes soon enough, the time between them counts.
 - It stores the project and thread names and the id of the thread, never the prompts. The id of a local T3 Code window comes from the same database, if only one thread has that name. It opens the T3 Code database read-only.
 - Turn it off in the app settings, or with `PERSONALE_T3CODE_DB=/dev/null/off`.
 
@@ -156,6 +156,7 @@ The backend listens on 127.0.0.1 only, because the API has no login. Set `PERSON
 
 - `POST /api/events` — Record an app switch. `enrichedContext` is the project folder. `maxSeconds` (300 to 14400) is the longest time until the next event: a session that gets longer had a tracker that stopped, and ends at the last new title, or else at its start. A later event that knows the end corrects this. `threadId` is the id of the T3 Code thread. The same event sent twice counts once.
 - `POST /api/events/close` — Close the active session (sleep/idle). With `bundleId` and `sessionStartedAt` the time can be before the session: then tracked time after it is taken back. Without them the end of a session with `maxSeconds` is not known, so it ends at `aliveAt`, when the tracker was last seen, or at the last new title.
+- `POST /api/events/no-input` — `startedAt` and `endedAt` of recorded time in which nobody touched the computer. The same start sent again makes it longer.
 - `POST /api/events/idle` — Record time away. It fills only the parts that no other time away covers.
 - `GET /api/tracking/state` — `lastEventAt`, `trackerSilentSeconds` and `openSession`. The Linux tracker sends something at least every 4 minutes and a few seconds, also while nobody uses the computer. Remote T3 Code work can be silent for longer. The silence counts from the start of the server at the earliest. `lastEventAt` and `trackerSilentSeconds` are null when no event was ever stored.
 - `GET /api/live` — A stream of server-sent events for an open app. `event: change` with `data: {"at":"<time>"}` says that what is recorded now has changed: a window, a title, a page, time away, work or focus, or a rule or block. It comes at most once per second and names nothing. A comment line every 25 seconds keeps the connection open.
@@ -163,7 +164,10 @@ The backend listens on 127.0.0.1 only, because the API has no login. Set `PERSON
 - `POST /api/events/title` — Record a title change inside the active app, with `threadId` as above
 - `GET /api/clients/rules` — List client rules
 - `POST /api/clients/rules` — Add or change client rules (a list). `scope` is `project` or `thread`, or absent for words. It answers 409 for a shared project.
-- `POST /api/clients/rules/preview` — How much time a rule would add, from which clients, and in which `folders`. `lostSeconds` is time that loses its client. `tie` has the time and the rules of other clients that match equally well. `shared` says why a project cannot belong to one client. It saves nothing.
+- `POST /api/clients/rules/preview` — How much time a rule would add, from which clients, and in which `folders`. `lostSeconds` is time that loses its client. `tie` has the time and the rules of other clients that match equally well. `shared` says why a project cannot belong to one client. `conflict` is the saved rule that makes the server refuse this one. It saves nothing.
+- `GET /api/clients/rules/use?today=` — Each rule with the time in the last 30 days that it decided, `lastMatch` in the last 90 days, `stale` if there was none, and `tie` with the time that nobody got because rules of other clients match equally well
+- `GET /api/clients/rules/test?text=&app=` — Which rule wins for a title, folder or address, and `why`, with the `choices` or the `others` that lose
+- `POST /api/clients/rules/offer` — After blocks were given to a client: a rule for this work, if the same folder, project, thread, site or title went to this client by hand on at least 3 of the last 60 days, or null. It is null when another client has any of it or when the rule would take time from another client. `PUT /api/clients/rules/offer/refused` stores or clears that the owner does not want it.
 - `PUT /api/clients/rules/{id}` — Replace a client rule. It answers 409 if another rule has the same keyword and app.
 - `DELETE /api/clients/rules/{id}` — Delete a client rule
 - `PUT /api/clients/blocks` — Give exact time ranges to a client, against the rules. A range without a client clears it. It returns the ranges it replaced, for undo.
@@ -173,12 +177,13 @@ The backend listens on 127.0.0.1 only, because the API has no login. Set `PERSON
 - `PUT /api/clients/breaks/{id}` — Turn a break, or a part of it, into offline work. Without a title it is a break again. It returns the replaced blocks.
 - `PUT /api/clients/name` — Rename a client
 - `GET /api/clients/log?date=` — Everything recorded on a day, with the client and the `reason` of each entry, or a `suggestion`, `place`, `threadId` and `choices` as in the report. An entry with `point` is one action without a measured time: `seconds` is 0. `POST /api/clients/entries` turns it into a range
+- `GET /api/clients/no-input?from=&to=` — The times without input, with the longest activity and its client. `review` is true for at least 20 minutes that the owner did not answer yet. `PUT /api/clients/no-input/{id}` takes `answer`: `there`, `break` or null, and returns the answer before, for undo. A break is excluded time. In the log each entry has its parts as `noInput`
 - `GET /api/clients/activities?client=&from=&to=` — The activities of a client and the rule that matched each one
 - `GET /api/clients/days?from=&to=` — Time per day and client
 - `GET /api/clients/apps?from=&to=` — Time per app and website, with its category
 - `PUT /api/tracking-rules/browsers` — Stop or start the storage of pages from one browser (`brave`, `chrome` or `edge`)
 - `PUT /api/categories/assignments` — Set the category of apps and websites
-- `GET /api/clients/report?from=&to=` — Time per client, and the largest activities without a client. `folder` is the shortest name of the repository that is a keyword for no other recorded folder, like `acme-shop` or `acme/website`, or else the path of the folder. `suggestion` is the client that got the same repository, folder, title, title words or website in the last 60 days, with its days and seconds. It is there only when this client got at least 15 minutes and half of that time, and nine tenths of what has a client. Title words, T3 Code projects and folders that are no repository also need two days, and a word needs two titles. `almost “word”` names a rule whose word differs in one letter. `place` is the T3 Code project or folder, and if it is `shared`. `choices` are the rules of several clients that match equally well.
+- `GET /api/clients/report?from=&to=` — Time per client, and the largest activities without a client. `folder` is the shortest name of the repository that is a keyword for no other recorded folder, like `acme-shop` or `acme/website`, or else the path of the folder. `suggestion` is the client that got the same repository, folder, title, title words or website in the last 60 days, with its days and seconds. It is there only when this client got at least 15 minutes and half of that time, and nine tenths of what has a client. Title words, T3 Code projects and folders that are no repository also need two days, and a word needs two titles. In a shared folder the thread, the title and its words can name the client too, if they did on two days in this folder. `almost “word”` names a rule whose word differs in one letter. `place` is the T3 Code project or folder, and if it is `shared`. `choices` are the rules of several clients that match equally well.
 - `GET /api/clients/search?text=&from=&to=` — Recorded activities that contain all words, with the last day of each
 - `GET /api/clients/current` — What is recorded now, in which `folder`, `since` when, for which client, the `reason` (`rule` with its keyword, `project`, `thread`, `block`, `focus` or `work`), and the running work for a client. For `focus` and `work` the client gets the time when the session or the work ends, so `client` is still empty.
 - `GET /api/clients/work` — "I work for this client now", or null. `POST` starts it and ends a running one. `DELETE` ends it: time that no rule and no block gives to a client goes to this client, and the answer has the ranges. It ends by itself at the next day start.
@@ -195,6 +200,7 @@ The backend listens on 127.0.0.1 only, because the API has no login. Set `PERSON
 - `GET /api/invoices?today=` — Invoices with their state (open, overdue, paid or canceled) and items. `POST` creates one and fixes its hours, and answers 409 if the amounts differ from the statement, `PUT /api/invoices/{id}` marks it as paid or canceled, `DELETE /api/invoices/{id}` takes a new one back, `GET /api/invoices/{id}/page` returns the printed page.
 - `GET /api/invoices/summary?today=` — Open and overdue amounts per currency
 - `GET /api/clients/names` — All known clients
+- `GET /api/clients/names/suggestions?from=&to=` — Folders, repositories and projects with time that has no client, as names for new clients. In `~/clients/acme/website` the name is `acme`
 - `POST /api/clients/entries` — Add time that no device recorded. It fills only free time and cuts a break only there. `POST /api/clients/entries/undo` takes the answer back.
 - `PUT /api/clients/entries/{id}` — Change the text, time or client of added time. `DELETE` removes it, and a break that it had replaced comes back. `POST /api/clients/entries/undo` takes both answers back.
 - `POST /api/clients/exclusions` — Leave recorded time out of all totals. `GET /api/clients/exclusions/preview?from=&to=` shows the effect first, `DELETE /api/clients/exclusions/{id}` brings the time back.
@@ -202,6 +208,7 @@ The backend listens on 127.0.0.1 only, because the API has no login. Set `PERSON
 - `POST /api/pomodoro/start` — Start a focus session, with `goal`, `targetSeconds` and `client`. It answers 409 while one runs.
 - `POST /api/pomodoro/{id}/end?discard=` — End a session. Its client gets the open time. `discard=true` gives nothing. On a session that has ended, `discard=true` clears the given time that still belongs to its client. Work for a client that ran at that time gets the time of a discarded session.
 - `GET /api/pomodoro/active` — The running focus session, whatever day it started on, or null. The server ends a session when its time is over and gives its open time to its client.
+- `GET /api/pomodoro?date=&from=` — The focus sessions of a day, the newest first. With `from` those of all days from `from` to `date`, the oldest first
 - `POST /api/pomodoro/{id}/extend?minutes=` — Make the running focus session longer
 - `GET /api/events/browsers` — The last page of each browser extension. Empty when no extension was ever connected
 - `GET /api/backup` — The last backup. `POST` makes one now.

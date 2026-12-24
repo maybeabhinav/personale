@@ -49,7 +49,9 @@ public class ClientRuleService {
             ClientRule rule = new ClientRule(null, ClientNames.clean(required("client", r.client())), optional("project", r.project()), keyword,
                 r.scope() == null ? optional("app", r.app()) : null, null, scopeOf(r), labelOf(r));
             if (rule.isFor(ClientRule.PROJECT)) places.rejectIfShared(keyword);
-            if (rule.scope() != null && isCovered(rule)) continue;
+            List<ClientRule> saved = list();
+            rejectIfRefused(rule, saved, null);
+            if (coveredBy(rule, saved).isPresent()) continue;
             repo.upsert(rule.client(), rule.project(), rule.keyword(), rule.app(), rule.scope(), rule.label());
         }
         events.publishEvent(new NowChanged());
@@ -67,16 +69,20 @@ public class ClientRuleService {
     }
 
     /** A word rule counts for the project with this name too, so a second rule for the same client is not needed. */
-    private boolean isCovered(ClientRule rule) {
-        Optional<ClientRule> words = list().stream().filter(other -> other.scope() == null && isSame(other, rule)).findFirst();
-        words.filter(other -> !other.client().equals(rule.client()) || !Objects.equals(other.project(), rule.project())).ifPresent(other -> {
-            throw countsAlready(rule, other);
-        });
-        return words.isPresent();
+    static Optional<ClientRule> coveredBy(ClientRule rule, List<ClientRule> saved) {
+        return saved.stream().filter(other -> rule.scope() != null && other.scope() == null && isSame(other, rule)).findFirst();
     }
 
-    private static ResponseStatusException countsAlready(ClientRule rule, ClientRule other) {
-        return new ResponseStatusException(HttpStatus.CONFLICT, "“" + rule.keyword() + "” already counts for " + other.client());
+    /** A new rule takes the place of a rule of its kind, but not of the words of another client. A changed rule takes the place of no other rule. */
+    static Optional<ClientRule> refusedBy(ClientRule rule, List<ClientRule> saved, Long replaces) {
+        if (replaces != null) return saved.stream().filter(other -> !other.id().equals(replaces) && isSame(other, rule)).findFirst();
+        return coveredBy(rule, saved).filter(other -> !other.client().equals(rule.client()) || !Objects.equals(other.project(), rule.project()));
+    }
+
+    private static void rejectIfRefused(ClientRule rule, List<ClientRule> saved, Long replaces) {
+        refusedBy(rule, saved, replaces).ifPresent(other -> {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "“" + rule.keyword() + "” already counts for " + other.client());
+        });
     }
 
     /** A rule keeps its scope. */
@@ -89,13 +95,11 @@ public class ClientRuleService {
             old.isFor(ClientRule.THREAD) ? threads.lastOf(request.keyword().trim()) : null);
         if (rule.keyword().length() < 2) throw badRequest("keyword needs at least 2 characters");
         if (rule.isFor(ClientRule.PROJECT) && !rule.keyword().equalsIgnoreCase(old.keyword())) places.rejectIfShared(rule.keyword());
-        list().stream().filter(other -> !other.id().equals(id) && isSame(other, rule)).findFirst().ifPresent(other -> {
-            throw countsAlready(rule, other);
-        });
+        rejectIfRefused(rule, list(), id);
         return repo.save(rule);
     }
 
-    private static boolean isSame(ClientRule a, ClientRule b) {
+    static boolean isSame(ClientRule a, ClientRule b) {
         return a.keyword().equalsIgnoreCase(b.keyword())
             && Objects.requireNonNullElse(a.app(), "").equalsIgnoreCase(Objects.requireNonNullElse(b.app(), ""));
     }

@@ -4,6 +4,7 @@ import com.abhinavgpt.server.config.SecurityConfig;
 import com.abhinavgpt.server.dto.AppSwitchEvent;
 import com.abhinavgpt.server.entity.AppSession;
 import com.abhinavgpt.server.service.EventService;
+import com.abhinavgpt.server.service.NoInputService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
@@ -31,6 +32,9 @@ class EventControllerTest {
 
     @MockitoBean
     private EventService eventService;
+
+    @MockitoBean
+    private NoInputService noInput;
 
     @Test
     void postEvent_returns200() throws Exception {

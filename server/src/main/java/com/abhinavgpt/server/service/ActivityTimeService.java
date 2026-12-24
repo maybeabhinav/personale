@@ -87,6 +87,11 @@ public class ActivityTimeService {
             return new Activity(appName, bundleId, title, context, threadId, domain, pageTitle, url, client, project, clients);
         }
 
+        /** As the rules alone would see it. */
+        Activity withoutOwner() {
+            return client == null && billed.isEmpty() ? this : ownedBy(null).billedFor(Set.of());
+        }
+
         boolean isOpenFor(ClientRule rule) {
             return !isBilled(rule.client(), rule.project());
         }
@@ -244,8 +249,15 @@ public class ActivityTimeService {
             });
     }
 
-    static Instant startOf(LocalDate date, ZoneId zone, int dayStartHour) {
-        return date.atStartOfDay(zone).plusHours(dayStartHour).toInstant();
+    /** The day starts when the clock on the wall shows the hour, also on a day when the clock changes. */
+    public static Instant startOf(LocalDate date, ZoneId zone, int dayStartHour) {
+        return date.atTime(Math.clamp(dayStartHour, 0, 23), 0).atZone(zone).toInstant();
+    }
+
+    /** The day that this moment belongs to. */
+    static LocalDate dateOf(Instant at, ZoneId zone, int dayStartHour) {
+        LocalDate date = LocalDate.ofInstant(at, zone);
+        return at.isBefore(startOf(date, zone, dayStartHour)) ? date.minusDays(1) : date;
     }
 
     static void checkRange(LocalDate from, LocalDate to) {

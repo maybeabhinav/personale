@@ -316,6 +316,13 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_client_rules_keyword_app
 ALTER TABLE client_rules ADD COLUMN IF NOT EXISTS scope TEXT;
 ALTER TABLE client_rules ADD COLUMN IF NOT EXISTS label TEXT;
 
+CREATE TABLE IF NOT EXISTS rule_refusals (
+    client      TEXT NOT NULL,
+    keyword     TEXT NOT NULL,
+    scope       TEXT NOT NULL,
+    PRIMARY KEY (client, keyword, scope)
+);
+
 CREATE TABLE IF NOT EXISTS client_places (
     name        TEXT PRIMARY KEY,
     shared      BOOLEAN NOT NULL
@@ -431,6 +438,14 @@ CREATE TABLE IF NOT EXISTS exclusions (
     CHECK (started_at < ended_at)
 );
 CREATE INDEX IF NOT EXISTS idx_exclusions_time ON exclusions (started_at, ended_at);
+
+CREATE TABLE IF NOT EXISTS no_input_times (
+    id            BIGSERIAL PRIMARY KEY,
+    started_at    TIMESTAMPTZ NOT NULL UNIQUE,
+    ended_at      TIMESTAMPTZ NOT NULL,
+    was_there     BOOLEAN NOT NULL DEFAULT FALSE,
+    exclusion_id  BIGINT REFERENCES exclusions (id) ON DELETE SET NULL
+);
 
 CREATE TABLE IF NOT EXISTS title_events (
     id          BIGSERIAL PRIMARY KEY,

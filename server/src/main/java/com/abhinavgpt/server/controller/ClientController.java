@@ -13,13 +13,21 @@ import com.abhinavgpt.server.dto.ClientReportResponse;
 import com.abhinavgpt.server.dto.ClientRulePreview;
 import com.abhinavgpt.server.dto.ClientRulePreviewRequest;
 import com.abhinavgpt.server.dto.ClientRuleRequest;
+import com.abhinavgpt.server.dto.NameSuggestion;
+import com.abhinavgpt.server.dto.NoInputTime;
 import com.abhinavgpt.server.dto.PlaceMark;
+import com.abhinavgpt.server.dto.RuleOffer;
+import com.abhinavgpt.server.dto.RuleTest;
+import com.abhinavgpt.server.dto.RuleUse;
 import com.abhinavgpt.server.entity.ClientRule;
 import com.abhinavgpt.server.service.BreakService;
 import com.abhinavgpt.server.service.ClientBlockService;
 import com.abhinavgpt.server.service.ClientPlaces;
 import com.abhinavgpt.server.service.ClientReportService;
+import com.abhinavgpt.server.service.ClientRuleOffers;
 import com.abhinavgpt.server.service.ClientRuleService;
+import com.abhinavgpt.server.service.ClientRuleUse;
+import com.abhinavgpt.server.service.NoInputService;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -36,6 +44,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.List;
+import java.util.Optional;
 
 @RestController
 @RequestMapping("/api/clients")
@@ -46,9 +55,16 @@ public class ClientController {
     private final BreakService breaks;
     private final ClientBlockService blocks;
     private final ClientPlaces places;
+    private final NoInputService noInput;
+    private final ClientRuleUse use;
+    private final ClientRuleOffers offers;
 
     public ClientController(ClientRuleService rules, ClientReportService reports, BreakService breaks,
-                            ClientBlockService blocks, ClientPlaces places) {
+                            ClientBlockService blocks, ClientPlaces places, NoInputService noInput,
+                            ClientRuleUse use, ClientRuleOffers offers) {
+        this.use = use;
+        this.offers = offers;
+        this.noInput = noInput;
         this.places = places;
         this.rules = rules;
         this.reports = reports;
@@ -80,6 +96,35 @@ public class ClientController {
     @PostMapping("/rules/preview")
     public List<ClientRulePreview> previewRules(@RequestBody ClientRulePreviewRequest request) {
         return reports.preview(request, ZoneId.systemDefault(), Instant.now());
+    }
+
+    @GetMapping("/rules/use")
+    public List<RuleUse> ruleUse(@RequestParam LocalDate today, @RequestParam(defaultValue = "0") int dayStartHour) {
+        return use.list(today, ZoneId.systemDefault(), Instant.now(), Math.clamp(dayStartHour, 0, 23));
+    }
+
+    @GetMapping("/rules/test")
+    public RuleTest testRules(@RequestParam String text, @RequestParam(required = false) String app) {
+        return use.test(text, app);
+    }
+
+    @PostMapping("/rules/offer")
+    public Optional<RuleOffer> offerRule(@RequestBody RuleOffer.Request request) {
+        return offers.after(request, ZoneId.systemDefault(), Instant.now());
+    }
+
+    @PutMapping("/rules/offer/refused")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void refuseRule(@RequestBody RuleOffer.Refusal refusal) {
+        offers.refuse(refusal);
+    }
+
+    @GetMapping("/names/suggestions")
+    public List<NameSuggestion> suggestNames(
+            @RequestParam LocalDate from,
+            @RequestParam LocalDate to,
+            @RequestParam(defaultValue = "0") int dayStartHour) {
+        return places.suggestNames(from, to, ZoneId.systemDefault(), Instant.now(), Math.clamp(dayStartHour, 0, 23));
     }
 
     @GetMapping("/places")
@@ -142,6 +187,19 @@ public class ClientController {
     @PostMapping("/blocks/preview")
     public BlockPreview previewBlock(@RequestBody ClientBlockRequest request) {
         return reports.previewBlock(request);
+    }
+
+    @GetMapping("/no-input")
+    public List<NoInputTime> noInput(
+            @RequestParam LocalDate from,
+            @RequestParam LocalDate to,
+            @RequestParam(defaultValue = "0") int dayStartHour) {
+        return noInput.list(from, to, ZoneId.systemDefault(), Instant.now(), dayStartHour);
+    }
+
+    @PutMapping("/no-input/{id}")
+    public NoInputTime.Answer answerNoInput(@PathVariable long id, @RequestBody NoInputTime.Answer answer) {
+        return noInput.answer(id, answer.answer(), Instant.now());
     }
 
     @PutMapping("/name")

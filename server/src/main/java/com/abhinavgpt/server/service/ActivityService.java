@@ -11,7 +11,6 @@ import org.springframework.stereotype.Service;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.HashMap;
 import java.util.List;
@@ -115,7 +114,7 @@ public class ActivityService {
     private double computeDailyTargetPct(ZoneId zone, Instant now, int dayStartHour, int targetHours) {
         if (targetHours <= 0) return 0.0;
 
-        LocalDate today = effectiveDate(now, zone, dayStartHour);
+        LocalDate today = ActivityTimeService.dateOf(now, zone, dayStartHour);
         List<CategoryBreakdownEntry> breakdown =
             statsService.getCategoryBreakdown(today, zone, now, dayStartHour);
 
@@ -135,10 +134,4 @@ public class ActivityService {
         return Math.max(0.0, pct);
     }
 
-    /** The logical date whose [dayStartHour, dayStartHour+24h) window contains `now`. */
-    private static LocalDate effectiveDate(Instant now, ZoneId zone, int dayStartHour) {
-        LocalDateTime ldt = LocalDateTime.ofInstant(now, zone);
-        int shift = Math.max(0, Math.min(23, dayStartHour));
-        return ldt.getHour() < shift ? ldt.toLocalDate().minusDays(1) : ldt.toLocalDate();
-    }
 }

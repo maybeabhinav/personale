@@ -208,6 +208,8 @@ class Tracker:
         self.unseen_seconds = 0
         self.last_tick = None
         self.remote_at = None
+        self.point = None
+        self.no_input_since = None
         self.closed_at = 0
         self.counts_from = None
         self.alive_at = 0
@@ -236,18 +238,34 @@ class Tracker:
             self.counts_from = now
         if self.last_tick is not None and now - self.last_tick > SUSPEND_GAP_SECONDS:
             self.close(self.last_tick)
+            self.no_input_since = self.no_input_since and now
             if now - self.last_tick >= IDLE_SECONDS:
                 self.idle_since = max(self.last_tick, self.closed_at)
                 self.resumed(now)
         elif self.last_tick is not None and self.last_tick - now > SUSPEND_GAP_SECONDS:
             self.close(self.last_tick)
             self.closed_at, self.counts_from = 0, now
+            self.no_input_since = self.no_input_since and now
         if window is None:
             self.close(now)
         elif self.window is None or window[0] != self.window[0] or now - self.started_at > HEARTBEAT_SECONDS:
             self.open(now, window)
         elif steady(window) != steady(self.window):
             self.retitle(now, window)
+
+    def report_no_input(self, until):
+        """Time that counts although nobody touches the computer, for example a call. Only the user knows if it was a break."""
+        if self.window is not None and self.no_input_since is not None and until - self.no_input_since >= IDLE_SECONDS:
+            self.send("/api/events/no-input", {"startedAt": iso(self.no_input_since), "endedAt": iso(until)})
+
+    def untouched(self, since):
+        if self.idle_since is None:
+            self.no_input_since = since
+
+    def touched(self, now):
+        is_awake = self.last_tick is not None and 0 <= now - self.last_tick <= SUSPEND_GAP_SECONDS
+        self.report_no_input(now if is_awake else self.last_tick or 0)
+        self.no_input_since = None
 
     def retitle(self, now, window):
         self.window = window
@@ -256,6 +274,7 @@ class Tracker:
     def open(self, now, window):
         if self.window is not None:
             self.closed_at = now
+            self.report_no_input(now)
         self.window, self.started_at = window, now
         remote_gap = REMOTE_GAP_SECONDS if window[0] == t3code.WINDOW_CLASS else 0
         self.send("/api/events", {**self.describe(now), "maxSeconds": LONGEST_SILENCE_SECONDS + remote_gap})
@@ -268,6 +287,7 @@ class Tracker:
     def close(self, at):
         if self.window is None:
             return
+        self.report_no_input(at)
         self.closed_at = at
         self.send("/api/events/close", {"timestamp": iso(self.closed_at), "bundleId": self.window[0],
                                         "sessionStartedAt": iso(self.started_at)})
@@ -279,6 +299,7 @@ class Tracker:
             at = max(min(since, self.last_tick or since), self.counts_from or 0)
             self.close(at)
             self.idle_since = max(at, self.closed_at)
+            self.no_input_since = None
 
     def resumed(self, now):
         if self.idle_since is None:
@@ -297,15 +318,22 @@ class Tracker:
         self.unseen_seconds = 0
 
     def remote(self, now, actions):
+        """One action is a point without a length. The time since it counts when the next one comes soon enough."""
         for at, title, *thread in actions:
             if at <= max(self.idle_since, self.remote_at or 0) or at > now:
                 continue
             self.end_remote_after_gap(at)
             window = (t3code.WINDOW_CLASS, title, None, *thread)
-            if self.window is None:
+            if self.remote_at is None:
                 self.away_until(at)
                 self.open(at, window)
-            elif at - self.started_at > HEARTBEAT_SECONDS:
+                self.close(at)
+                self.point = at, window
+                self.remote_at = at
+                continue
+            if self.window is None:
+                self.open(*self.point)
+            if at - self.started_at > HEARTBEAT_SECONDS:
                 self.open(at, window)
             elif window != self.window:
                 self.retitle(at, window)
@@ -516,6 +544,7 @@ class Folders:
 
     def __init__(self):
         self.answers = {}
+        self.questions = None
 
     def of(self, window, title):
         folder = self.find(window.get("pid"), title)
@@ -525,14 +554,29 @@ class Folders:
         """A drive that does not answer has no folder. The next look takes the late answer and does not wait again."""
         is_new = folder not in self.answers
         if is_new:
-            answer = self.answers[folder] = queue.SimpleQueue()
-            threading.Thread(target=lambda: answer.put(describe_folder(folder)), daemon=True).start()
+            self.answers[folder] = queue.SimpleQueue()
+            self.ask(folder, self.answers[folder])
         try:
             found = self.answers[folder].get(timeout=FOLDER_SECONDS if is_new else 0)
         except queue.Empty:
+            if is_new:
+                self.questions.put(None)
+                self.questions = None
             return None
         del self.answers[folder]
         return found
+
+    def ask(self, folder, answer):
+        """One thread reads all folders. When a drive holds it, the next question gets another one, and it ends after its late answer."""
+        if self.questions is None:
+            self.questions = queue.SimpleQueue()
+            threading.Thread(target=self.read_folders, args=(self.questions,), daemon=True).start()
+        self.questions.put((folder, answer))
+
+    @staticmethod
+    def read_folders(questions):
+        for folder, answer in iter(questions.get, None):
+            answer.put(describe_folder(folder))
 
     def find(self, pid, title):
         """The folder that all shells of a terminal share, or else the one whose path is in the title. Editors can have windows without a shell."""
@@ -743,10 +787,12 @@ class Presence:
             if is_idle:
                 if self.no_input_since is None:
                     self.no_input_since = now - IDLE_SECONDS
+                    self.tracker.untouched(self.no_input_since)
                 if source == self.idle.PRESENCE:
                     self.tracker.idled(now - IDLE_SECONDS)
             elif source == self.idle.INPUT or not self.idle.has_input:
                 self.no_input_since = None
+                self.tracker.touched(now)
                 if not self.is_locked:
                     self.tracker.resumed(now)
 

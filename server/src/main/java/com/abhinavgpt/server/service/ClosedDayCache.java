@@ -45,7 +45,7 @@ public class ClosedDayCache {
 
     private record Day(LocalDate date, ZoneId zone, int dayStartHour) {
         Instant end() {
-            return date.plusDays(1).atStartOfDay(zone).plusHours(dayStartHour).toInstant();
+            return ActivityTimeService.startOf(date.plusDays(1), zone, dayStartHour);
         }
     }
 

@@ -56,9 +56,8 @@ public class StatsService {
                               List<InterruptorEntry> interruptors) {}
 
     private DayContext loadDay(LocalDate date, ZoneId zone, int dayStartHour) {
-        int shift = Math.max(0, Math.min(23, dayStartHour));
-        Instant startOfDay = date.atStartOfDay(zone).plusHours(shift).toInstant();
-        Instant endOfDay = date.plusDays(1).atStartOfDay(zone).plusHours(shift).toInstant();
+        Instant startOfDay = ActivityTimeService.startOf(date, zone, dayStartHour);
+        Instant endOfDay = ActivityTimeService.startOf(date.plusDays(1), zone, dayStartHour);
         List<Exclusion> exclusions = activities.exclusions(startOfDay, endOfDay);
         List<AppSession> recorded = sessionRepo.findSessionsOverlapping(startOfDay, endOfDay);
         return new DayContext(date, startOfDay, endOfDay, exclusions, ActivityTimeService.counted(ActivityTimeService.withoutOverlaps(recorded, startOfDay, sessionRepo), exclusions),
@@ -125,15 +124,9 @@ public class StatsService {
     }
 
     public DailyStatsResponse getTimePerAppToday(ZoneId zone, Instant now, int dayStartHour) {
-        return getTimePerApp(effectiveDate(now, zone, dayStartHour), zone, now, dayStartHour);
+        return getTimePerApp(ActivityTimeService.dateOf(now, zone, dayStartHour), zone, now, dayStartHour);
     }
 
-    /** The logical date whose [dayStartHour, dayStartHour+24h) window contains `now`. */
-    private static LocalDate effectiveDate(Instant now, ZoneId zone, int dayStartHour) {
-        LocalDateTime ldt = LocalDateTime.ofInstant(now, zone);
-        int shift = Math.max(0, Math.min(23, dayStartHour));
-        return ldt.getHour() < shift ? ldt.toLocalDate().minusDays(1) : ldt.toLocalDate();
-    }
 
     // ── Timeline ──
 

@@ -185,6 +185,8 @@ class TrackerTest(unittest.TestCase):
         self.assertEqual(self.times(), [
             ("idle", pt.iso(1000), pt.iso(1500)),
             ("events", pt.iso(1500), None),
+            ("close", pt.iso(1500), None),
+            ("events", pt.iso(1500), None),
             ("title", pt.iso(1600), None),
             ("close", pt.iso(1700), None),
             ("idle", pt.iso(1700), pt.iso(3000)),
@@ -202,6 +204,15 @@ class TrackerTest(unittest.TestCase):
         self.tracker.remote(1500, [(1400, "work / acme")])
         self.tracker.remote(1401 + pt.REMOTE_GAP_SECONDS, [(1400, "work / acme")])
         self.assertEqual(self.times()[-1], ("close", pt.iso(1400), None))
+
+    def test_a_remote_action_is_a_point_at_once_and_time_with_the_next_one(self):
+        self.away_from(1000)
+        self.tracker.remote(1500, [(1400, "work / acme")])
+        self.assertEqual(self.times()[1:], [("events", pt.iso(1400), None), ("close", pt.iso(1400), None)])
+        self.tracker.remote(1800, [(1400, "work / acme"), (1750, "work / acme")])
+        self.assertEqual(self.times()[3:], [("events", pt.iso(1400), None), ("events", pt.iso(1750), None)])
+        self.tracker.resumed(1900)
+        self.assertEqual(self.times()[-2:], [("close", pt.iso(1750), None), ("idle", pt.iso(1750), pt.iso(1900))])
 
     def test_actions_before_the_last_local_input_are_ignored(self):
         self.away_from(1000)

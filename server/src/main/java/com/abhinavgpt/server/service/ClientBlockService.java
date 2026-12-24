@@ -112,6 +112,7 @@ public class ClientBlockService {
         names.renameTimers(from, name);
         blocks.lock();
         names.renameEndedWork(from, name);
+        names.renameRefusals(from, name);
         rules.renameClient(from, name);
         blocks.findByClient(from).forEach(block ->
             blocks.save(new ClientBlock(block.id(), block.startedAt(), block.endedAt(), name, block.project(), block.billedId())));

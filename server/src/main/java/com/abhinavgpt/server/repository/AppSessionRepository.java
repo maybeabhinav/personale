@@ -51,6 +51,14 @@ public interface AppSessionRepository extends CrudRepository<AppSession, Long> {
         """)
     boolean hasSession(@Param("bundleId") String bundleId, @Param("start") Instant start);
 
+    /** A single action on another device that nothing recorded follows. */
+    @Query("""
+        SELECT * FROM app_sessions s WHERE started_at = :start AND ended_at = :start AND kind = 'active' AND bundle_id = CAST(:bundleId AS text)
+          AND bundle_id = 't3code-remote' AND NOT EXISTS (SELECT 1 FROM app_sessions later WHERE later.started_at > :start)
+        LIMIT 1
+        """)
+    Optional<AppSession> findLastPoint(@Param("bundleId") String bundleId, @Param("start") Instant start);
+
     /** Sessions before the given one. A clock that was fast leaves later ones, which stay. */
     @Query("SELECT * FROM app_sessions WHERE ended_at > :end AND ended_at <= :before AND kind = 'active' AND max_seconds IS NOT NULL")
     List<AppSession> findTrackedBetween(@Param("end") Instant end, @Param("before") Instant before);

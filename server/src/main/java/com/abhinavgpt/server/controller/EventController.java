@@ -5,6 +5,7 @@ import com.abhinavgpt.server.dto.CloseSessionRequest;
 import com.abhinavgpt.server.dto.TitleChangeEvent;
 import com.abhinavgpt.server.dto.TrackingState;
 import com.abhinavgpt.server.service.EventService;
+import com.abhinavgpt.server.service.NoInputService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.ResponseEntity;
@@ -24,8 +25,10 @@ public class EventController {
 
     private static final Logger log = LoggerFactory.getLogger(EventController.class);
     private final EventService eventService;
+    private final NoInputService noInput;
 
-    public EventController(EventService eventService) {
+    public EventController(EventService eventService, NoInputService noInput) {
+        this.noInput = noInput;
         this.eventService = eventService;
     }
 
@@ -65,6 +68,14 @@ public class EventController {
         Instant startedAt = Instant.parse(request.startedAt());
         Instant endedAt = Instant.parse(request.endedAt());
         eventService.recordIdleBlock(startedAt, endedAt);
+        eventService.heard();
+        return ResponseEntity.ok().build();
+    }
+
+    /** The parts of the recorded time in which nobody touched the computer. */
+    @PostMapping("/events/no-input")
+    public ResponseEntity<Void> noInput(@RequestBody IdleBlockRequest request) {
+        noInput.save(Instant.parse(request.startedAt()), Instant.parse(request.endedAt()));
         eventService.heard();
         return ResponseEntity.ok().build();
     }

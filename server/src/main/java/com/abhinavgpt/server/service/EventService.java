@@ -20,6 +20,7 @@ import org.springframework.web.server.ResponseStatusException;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.Optional;
 
 @Service
 public class EventService {
@@ -170,12 +171,14 @@ public class EventService {
         titleEvents.save(new TitleEvent(null, event.bundleId(), event.windowTitle(), event.enrichedContext(), event.threadId(), at));
     }
 
-    /** The same event sent twice counts once. */
+    /** The same event sent twice counts once, except for a single action on another device: the tracker opens it again when the next action comes. */
     @Transactional
     public AppSession saveEvent(AppSwitchEvent event) {
         Instant eventTime = Instant.parse(event.timestamp());
         checkLongest(event.maxSeconds());
         var existing = repository.findActiveSession();
+        Optional<AppSession> point = existing.isEmpty() ? repository.findLastPoint(event.bundleId(), eventTime) : Optional.empty();
+        if (point.isPresent()) return goOn(point.get());
         if (repository.hasSession(event.bundleId(), eventTime)) return existing.orElse(null);
         if (existing.isPresent()) {
             AppSession active = existing.get();
@@ -195,6 +198,12 @@ public class EventService {
             repository.findActiveSession().ifPresent(stale -> end(stale, eventTime));
             return repository.save(session);
         }
+    }
+
+    /** The next action on another device came soon enough, so the time since the action before counts. */
+    private AppSession goOn(AppSession point) {
+        point.setEndedAt(null);
+        return repository.save(point);
     }
 
     /** An event from before the newest session ends where the next one begins. */

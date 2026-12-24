@@ -184,6 +184,113 @@ class EvidenceIntegrationTest extends ApiIntegrationTest {
         assertThat(undo).isEqualTo("[]");
     }
 
+    @Test
+    void twoAddressesWithOneTitleKeepTheirOwnClients() throws Exception {
+        rule("Acme", "acme", null);
+        rule("Globex", "globex", null);
+        rule("Hooli", "hooli.test/plan", null);
+        rule("Umbra", "umbra.test/plan", null);
+        int minute = 0;
+        call(200, "POST", "/api/events", event("Brave Browser", "Editor", null, null, minute(0)).replace("\"bundleId\":\"Brave Browser", "\"bundleId\":\"brave-browser"));
+        for (String path : List.of("acme", "globex", "open", "hooli.test/plan-umbra.test/plan")) {
+            call(200, "POST", "/api/events/browser", "{\"domain\":\"cms.test\",\"title\":\"Editor\",\"url\":\"https://cms.test/%s\",\"browser\":\"brave\",\"timestamp\":\"%s\"}"
+                .formatted(path, minute(minute)));
+            minute += 10;
+        }
+        close(minute(minute));
+        List<Map<String, Object>> rows = value(read(LOG), "$");
+        assertThat(rows.stream().map(row -> row.get("client")).toList()).containsExactly("Acme", "Globex", null, null);
+        assertThat(ApiIntegrationTest.<List<Object>>value(read(LOG), "$[*].choices")).hasSize(1);
+        Map<String, Integer> sums = rows.stream().filter(row -> row.get("client") != null)
+            .collect(Collectors.toMap(row -> (String) row.get("client"), row -> (Integer) row.get("seconds"), Integer::sum));
+        assertThat(clients()).isEqualTo(sums).isEqualTo(Map.of("Acme", 600, "Globex", 600));
+    }
+
+    @Test
+    void whatIsRecordedNowBeganWithTheClientThatItHasNow() throws Exception {
+        rule("Acme", "acme", null);
+        rule("Globex", "globex", null);
+        Instant start = Instant.now().minusSeconds(600).truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
+        call(200, "POST", "/api/events", event("Brave Browser", "Editor", null, null, start.toString()).replace("\"bundleId\":\"Brave Browser", "\"bundleId\":\"brave-browser"));
+        for (String path : List.of("acme", "globex")) {
+            call(200, "POST", "/api/events/browser", "{\"domain\":\"cms.test\",\"title\":\"Editor\",\"url\":\"https://cms.test/%s\",\"browser\":\"brave\",\"timestamp\":\"%s\"}"
+                .formatted(path, start.plusSeconds(path.equals("acme") ? 0 : 300)));
+        }
+        String now = read("/api/clients/current");
+        assertThat(ApiIntegrationTest.<String>value(now, "$.client")).isEqualTo("Globex");
+        assertThat(ApiIntegrationTest.<String>value(now, "$.since")).isEqualTo(start.plusSeconds(300).toString());
+        close(Instant.now().toString());
+    }
+
+    @Test
+    void inASharedFolderTheTitleSuggestsTheClient() throws Exception {
+        for (int day = 4; day < 7; day++) {
+            openIn("foot", "podcast questions", "agency: ~/lab/agency", on(day, 10, 0));
+            openIn("foot", "launch numbers", "agency: ~/lab/agency", on(day, 11, 0));
+            openIn("foot", "~/lab/agency", "agency: ~/lab/agency", on(day, 12, 0));
+            close(on(day, 12, 30));
+            if (day == 6) continue;
+            give("Acme", on(day, 10, 0), on(day, 11, 0));
+            give("Globex", on(day, 11, 0), on(day, 12, 0));
+        }
+        String report = read("/api/clients/report?from=2026-03-06&to=2026-03-06");
+        assertThat(suggestions(report)).isEqualTo(Map.of("podcast questions", "Acme: title podcast questions", "launch numbers", "Globex: title launch numbers"));
+        call(200, "PUT", "/api/clients/places", "{\"name\":\"agency\",\"shared\":false}");
+        assertThat(suggestions(read("/api/clients/report?from=2026-03-06&to=2026-03-06"))).isEmpty();
+    }
+
+    private static Map<String, String> suggestions(String report) {
+        return ApiIntegrationTest.<List<Map<String, Object>>>value(report, "$.unmatched[?(@.suggestion)]").stream().collect(Collectors.toMap(row -> (String) row.get("detail"),
+            row -> ((Map<?, ?>) row.get("suggestion")).get("client") + ": " + ((Map<?, ?>) row.get("suggestion")).get("why")));
+    }
+
+    @Test
+    void thePreviewShowsTheConflictThatSavingRefuses() throws Exception {
+        openIn("foot", "zsh", "website: ~/lab/website", at(10, 0));
+        close(at(10, 30));
+        rule("Globex", "website", null);
+        for (String scope : List.of("project", "thread")) {
+            String rule = "{\"client\":\"Acme\",\"keyword\":\"website\",\"scope\":\"" + scope + "\"}";
+            assertThat(ApiIntegrationTest.<String>value(preview(rule, "null"), "$[0].conflict.client")).isEqualTo("Globex");
+            call(409, "POST", "/api/clients/rules", "[" + rule + "]");
+        }
+        String same = "{\"client\":\"Globex\",\"keyword\":\"website\",\"scope\":\"project\"}";
+        assertThat(preview(same, "null")).doesNotContain("conflict").contains("\"seconds\":0", "\"matchedSeconds\":1800");
+        call(200, "POST", "/api/clients/rules", "[" + same + "]");
+        String words = "{\"client\":\"Acme\",\"keyword\":\"website\"}";
+        assertThat(preview(words, "null")).as("saving replaces the rule").doesNotContain("conflict").contains("\"movedSeconds\":1800");
+        rule("Acme", "acme", null);
+        int id = value(read("/api/clients/rules"), "$[0].id");
+        assertThat(ApiIntegrationTest.<String>value(preview(words, "" + id), "$[0].conflict.client")).isEqualTo("Globex");
+        call(409, "PUT", "/api/clients/rules/" + id, words);
+    }
+
+    private String preview(String rule, String replaces) throws Exception {
+        return call(200, "POST", "/api/clients/rules/preview",
+            "{\"from\":\"2026-03-07\",\"to\":\"2026-03-07\",\"dayStartHour\":0,\"rules\":[" + rule + "],\"replaces\":" + replaces + "}");
+    }
+
+    @Test
+    void theNextRemoteActionMakesTimeOfAPoint() throws Exception {
+        idle(at(10, 0), at(10, 30));
+        for (int i = 0; i < 2; i++) {
+            open("t3code-remote", "agency / Colors", "t1", at(10, 30));
+            closeRemote(at(10, 30));
+        }
+        assertThat(ApiIntegrationTest.<List<Object>>value(read(LOG), "$[?(@.point == true)]")).as("the same events sent twice").hasSize(1);
+        for (int i = 0; i < 2; i++) {
+            open("t3code-remote", "agency / Colors", "t1", at(10, 30));
+            closeRemote(at(10, 38));
+        }
+        idle(at(10, 38), at(11, 0));
+        assertThat(ApiIntegrationTest.<Integer>value(read(REPORT), "$.totalSeconds")).isEqualTo(480);
+        assertThat(ApiIntegrationTest.<List<Object>>value(read(LOG), "$[?(@.point == true)]")).isEmpty();
+    }
+
+    private void closeRemote(String time) throws Exception {
+        call(200, "POST", "/api/events/close", "{\"timestamp\":\"%s\",\"bundleId\":\"t3code-remote\",\"sessionStartedAt\":\"%s\"}".formatted(time, at(10, 30)));
+    }
+
     private record Part(String app, String title, String thread, int from, int to, String truth) {}
 
     /** One invented day with its truth. A client that is not the true one is worse than none. */

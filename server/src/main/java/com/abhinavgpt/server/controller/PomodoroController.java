@@ -52,9 +52,11 @@ public class PomodoroController {
     @GetMapping
     public ResponseEntity<List<PomodoroSessionResponse>> list(
             @RequestParam String date,
+            @RequestParam(required = false) LocalDate from,
             @RequestParam(defaultValue = "0") int dayStartHour) {
-        return ResponseEntity.ok(service.list(
-            LocalDate.parse(date), ZoneId.systemDefault(), dayStartHour));
+        LocalDate last = LocalDate.parse(date);
+        return ResponseEntity.ok(from == null ? service.list(last, ZoneId.systemDefault(), dayStartHour)
+            : service.list(from, last, ZoneId.systemDefault(), dayStartHour));
     }
 
     @PostMapping("/{id}/insight")

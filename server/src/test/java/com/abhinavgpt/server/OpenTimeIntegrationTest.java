@@ -72,6 +72,9 @@ class OpenTimeIntegrationTest extends ApiIntegrationTest {
         assertThat(ApiIntegrationTest.<List<String>>value(ended, "$.given[*].from")).containsExactly(start.toString(), start.plusSeconds(1200).toString());
         String list = read("/api/pomodoro?date=" + LocalDate.ofInstant(start, ZoneId.systemDefault()));
         assertThat(ApiIntegrationTest.<Object>value(list, "$[0].given")).isEqualTo(value(ended, "$.given"));
+        LocalDate day = LocalDate.ofInstant(start, ZoneId.systemDefault());
+        assertThat(ApiIntegrationTest.<List<Object>>value(read("/api/pomodoro?date=" + day.plusDays(1) + "&from=" + day.minusDays(30)), "$")).hasSize(1);
+        call(400, "GET", "/api/pomodoro?date=" + day + "&from=" + day.plusDays(1), "");
         assertThat(read("/api/pomodoro/active")).isEqualTo("null");
         call(200, "POST", "/api/pomodoro/" + id + "/end?discard=true", "");
         assertThat(secondsOf("Acme")).isZero();

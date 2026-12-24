@@ -8,6 +8,7 @@ import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.Objects;
 
@@ -26,9 +27,13 @@ public record BilledPeriod(@Id Long id, String client, String project, LocalDate
         return client.equals(otherClient) && (project == null || project.equals(otherProject == null ? "" : otherProject));
     }
 
-    /** The hour its days start at. It can differ from the hour of today. */
+    /** The hour its days start at. It can differ from the hour of today. An edge at a change of the clock can be an hour late. */
     public int dayStartHour(ZoneId zone) {
-        return Math.clamp(Duration.between(fromDate.atStartOfDay(zone).toInstant(), startedAt).toHours(), 0, 23);
+        return Math.min(hourOf(startedAt, fromDate, zone), hourOf(endedAt, toDate.plusDays(1), zone));
+    }
+
+    private static int hourOf(Instant edge, LocalDate date, ZoneId zone) {
+        return Math.clamp(Duration.between(date.atStartOfDay(), LocalDateTime.ofInstant(edge, zone)).toHours(), 0, 23);
     }
 
     public boolean isWhole(LocalDate from, LocalDate to) {
