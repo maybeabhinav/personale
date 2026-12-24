@@ -5,6 +5,7 @@ Item {
     id: root
     property var blocks: []
     property string selected
+    property var marked: []
     property bool isToday: false
     property int current: 0
     signal picked(var block)
@@ -46,6 +47,10 @@ Item {
 
     function offset(time) {
         return (Format.hours(time) - dayStart + 24) % 24
+    }
+    function hourOf(instant) {
+        const time = new Date(instant)
+        return (time.getHours() + time.getMinutes() / 60 + time.getSeconds() / 3600 - dayStart + 24) % 24
     }
     function at(hour) {
         return (hour - first) / (last - first) * width
@@ -90,15 +95,16 @@ Item {
             required property var modelData
             required property int index
             readonly property bool isSelected: root.selected === modelData.block.startTime
-            readonly property string name: modelData.block.color ? "" : Session.headingOf(modelData.block, [])
-            readonly property string summary: modelData.block.startTime + " – " + modelData.block.endTime + "   " + modelData.block.name + "   " + Format.duration(modelData.block.durationSeconds)
+            readonly property var away: modelData.block.away
+            readonly property string name: modelData.block.color || away ? "" : Session.headingOf(modelData.block, [])
+            readonly property string summary: away ? "Away " + modelData.block.startTime + " – " + modelData.block.endTime + "  ·  Click to say what you did" : modelData.block.startTime + " – " + modelData.block.endTime + "   " + modelData.block.name + "   " + Format.duration(modelData.block.durationSeconds)
             x: root.at(modelData.start)
             width: Math.max(3, root.at(modelData.end) - x - 1)
             height: 36
             focusPolicy: index === Math.min(root.current, root.spans.length - 1) ? Qt.TabFocus : Qt.NoFocus
-            opacity: root.selected && !isSelected ? 0.35 : hovered || visualFocus ? 1 : 0.88
+            opacity: root.marked.length || root.selected && !isSelected ? 0.35 : hovered || visualFocus ? 1 : 0.88
             Accessible.name: summary
-            onClicked: root.picked(modelData.block)
+            onClicked: away ? Session.breakRequested(away) : root.picked(modelData.block)
             Keys.onShortcutOverride: event => event.accepted = event.key === Qt.Key_Left || event.key === Qt.Key_Right
             Keys.onLeftPressed: root.move(-1)
             Keys.onRightPressed: root.move(1)
@@ -107,9 +113,9 @@ Item {
             }
             background: Rectangle {
                 radius: 3
-                color: span.modelData.block.color ?? Theme.category(span.modelData.block.name)
-                border.width: span.isSelected ? 2 : 0
-                border.color: Theme.text
+                color: span.away ? (span.hovered ? Theme.secondary : Theme.card) : span.modelData.block.color ?? Theme.category(span.modelData.block.name)
+                border.width: span.isSelected ? 2 : span.away ? 1 : 0
+                border.color: span.away ? Theme.strongBorder : Theme.text
                 FocusRing {
                     control: span
                 }
@@ -119,6 +125,17 @@ Item {
                 delay: 100
                 text: span.summary + (span.name ? "\n" + span.name : "")
             }
+        }
+    }
+    Repeater {
+        model: root.marked
+        Rectangle {
+            required property var modelData
+            x: root.at(root.hourOf(modelData.from))
+            width: Math.max(3, root.at(root.hourOf(modelData.to)) - x)
+            height: 36
+            radius: Math.min(3, width / 2)
+            color: Theme.fade(Theme.text, 0.9)
         }
     }
     DragHandler {

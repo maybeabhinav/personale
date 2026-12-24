@@ -3,68 +3,103 @@ import QtQuick.Layouts
 
 Page {
     id: root
-    maximumWidth: 720
-    readonly property var skipped: Settings.answered[Session.date] ?? []
+    maximumWidth: 760
     property var passed: []
-    onVisibleChanged: if (!visible) {
-        passed = []
-        onlyToday = false
-    }
-    readonly property int shortestBreak: 600
-    readonly property int shortestItem: 120
-    readonly property bool isBlank: !reportQuery.ready || !logQuery.ready
-    readonly property string problem: reportQuery.error || logQuery.error
-    readonly property var open: [...(reportQuery.data?.unmatched ?? []).filter(item => item.seconds >= shortestItem), ...(logQuery.data ?? []).filter(entry => entry.away && entry.seconds >= shortestBreak)]
-    readonly property var queue: open.filter(entry => !skipped.includes(keyOf(entry)) && !passed.includes(keyOf(entry)))
-    readonly property var entry: queue[0]
-    readonly property real unassigned: open.filter(entry => !entry.away).reduce((sum, entry) => sum + entry.seconds, 0)
-    property bool onlyToday: false
-    readonly property QtObject marks: QtObject {
-        readonly property var items: !root.onlyToday || !root.entry || root.entry.away ? [] : (logQuery.data ?? []).filter(other => !other.away && !other.client && root.keyOf(other) === root.keyOf(root.entry))
-        function clear() {
-        }
-        function toggle() {
-        }
-        function set() {
-        }
-    }
+    property string shown
+    property bool always: false
+    property var rule: null
+    readonly property bool isBlank: !day.ready
+    readonly property string problem: day.error
+    readonly property var queue: !day.ready ? [] : day.open.filter(entry => !passed.includes(day.keyOf(entry)))
+    readonly property var entry: queue.find(entry => day.keyOf(entry) === shown)
+    readonly property string entryKey: entry ? day.keyOf(entry) : ""
+    readonly property bool isDone: day.ready && queue.length === 0
+    readonly property bool isItem: !!entry && !entry.away && !entry.visits
+    readonly property int unsettled: day.open.length - queue.length
+    readonly property string suggested: place.client
+    readonly property string scope: !isItem ? "" : always ? "always" + (rule ? ", " + Format.duration(rule.seconds) : "") : Format.duration(entry.seconds) + " " + Session.dayName()
     readonly property QtObject list: QtObject {
-        readonly property var marks: root.marks
-        readonly property var current: root.entry && !root.entry.away ? root.entry : null
+        readonly property var current: root.isItem ? root.entry : null
         readonly property var currentBreak: root.entry?.away ? root.entry : null
-        readonly property Item currentRow: card
+        readonly property string currentGroup: root.entry?.visits ? "visits" : root.isDone && delivered.canWrite ? "delivered" : ""
+        readonly property Item currentRow: heading
         function step(count) {
             if (count > 0)
                 root.skip()
             else
-                root.passed = root.passed.slice(0, -1)
+                root.unskip()
         }
     }
 
-    function keyOf(entry) {
-        return entry.away ? "away" + entry.from : [entry.app, entry.domain, entry.detail].join("\n")
+    onQueueChanged: Qt.callLater(keepShown)
+
+    onEntryKeyChanged: {
+        always = false
+        rule = null
+        visitRows.visible = false
+        loadRule()
+    }
+
+    function keepShown() {
+        if (!queue.some(entry => day.keyOf(entry) === shown))
+            shown = queue.length ? day.keyOf(queue[0]) : ""
+    }
+
+    function loadRule() {
+        const words = isItem ? Session.narrowWords(entry) : []
+        const key = entryKey
+        if (words.length)
+            Session.preview(words.map(word => ({
+                        client: "?",
+                        keyword: word
+                    })), null, answers => {
+                if (key === entryKey)
+                    rule = Session.narrowest(answers) ?? null
+            })
     }
 
     function back() {
         Session.show("today")
     }
 
-    function pick(client) {
-        if (onlyToday)
-            Session.assignMany(marks, client)
+    function pick(client, item) {
+        if (Api.writes > 0)
+            return
+        const target = item ?? entry
+        if (always)
+            Session.assignAlways(target, client, day.keyOf(target) === entryKey ? rule : null)
         else
-            Session.assignClient(entry, client)
+            Session.assignClient(target, client)
+    }
+
+    function accept() {
+        if (suggested)
+            pick(suggested)
+        else
+            Session.clientRequested(entry)
+    }
+
+    function toggleScope() {
+        always = !always
     }
 
     function skip() {
         if (entry)
-            passed = [...passed, keyOf(entry)]
+            passed = [...passed, entryKey]
+        keepShown()
+    }
+
+    function unskip() {
+        shown = passed[passed.length - 1] ?? shown
+        passed = passed.slice(0, -1)
     }
 
     function finish() {
+        if (entry?.visits && Api.writes === 0)
+            Session.assignBlocks([entry], Session.internalClient)
         if (!entry?.away)
             return
-        const key = keyOf(entry)
+        const key = entryKey
         Session.answer(key)
         Session.toast("It was a break", done => {
             Session.takeBack(key)
@@ -72,10 +107,37 @@ Page {
         })
     }
 
+    function openGroup(group) {
+        if (group === "visits")
+            visitRows.visible = !visitRows.visible
+        else
+            delivered.write(0)
+    }
+
+    function nameOf(entry) {
+        return entry.visits ? Format.plural(entry.count, "short visit", "short visits") : entry.away ? "Away " + Format.timeOf(entry.from) + " – " + Format.timeOf(entry.to) : Session.title(entry) || Session.appName(entry)
+    }
+
+    readonly property var totals: {
+        const sums = {}
+        for (const entry of day.report?.clients ?? [])
+            sums[entry.client] = (sums[entry.client] ?? 0) + entry.seconds
+        const clients = Object.keys(sums).filter(name => name !== Session.internalClient).sort((a, b) => sums[b] - sums[a])
+        const line = (name, seconds, color, detail) => ({
+                    name: name,
+                    seconds: seconds,
+                    color: color,
+                    detail: detail
+                })
+        const openItems = [[day.items.length, "item", "items"], [day.visits.count, "short visit", "short visits"]].filter(part => part[0] > 0).map(part => Format.plural(...part)).join(", ")
+        return [Object.assign(line("Recorded", day.totalSeconds), {
+                strong: true
+            }), ...clients.map(name => line(name, sums[name], Session.clientColor(name))), ...(day.internalSeconds ? [line("Not client work", day.internalSeconds, Theme.muted)] : []), ...(day.openSeconds ? [line("Still open", day.openSeconds, Theme.strongBorder, openItems)] : []), ...(day.breaks.length ? [line("Open breaks", day.sum(day.breaks), undefined, "not in recorded time")] : [])]
+    }
+
     readonly property var place: {
-        const log = (logQuery.data ?? []).filter(other => !other.away)
-        const same = !entry || entry.away ? [] : log.filter(other => keyOf(other) === keyOf(entry))
-        const main = entry?.away ? entry : [...same].sort((a, b) => b.seconds - a.seconds)[0]
+        const log = day.log.filter(other => !other.away)
+        const main = !entry || entry.visits ? undefined : entry.away ? entry : [...(entry.times ?? [])].sort((a, b) => Date.parse(b.to) - Date.parse(b.from) - Date.parse(a.to) + Date.parse(a.from))[0]
         if (!main)
             return {
                 text: "",
@@ -84,37 +146,36 @@ Page {
         const before = [...log].reverse().find(other => other.client && Date.parse(other.to) <= Date.parse(main.from))
         const after = log.find(other => other.client && Date.parse(other.from) >= Date.parse(main.to))
         const sides = [...new Set([before, after].filter(other => other).map(other => Session.label(other.client)))]
-        const time = Format.timeOf(main.from) + " – " + Format.timeOf(main.to)
+        const time = (entry.times?.length > 1 ? "Longest " : "") + Format.timeOf(main.from) + " – " + Format.timeOf(main.to)
+        const between = sides.length === 2 ? "between " + sides.join(" and ") : sides.length ? "next to " + sides[0] : ""
         return {
-            text: (same.length > 1 ? same.length + " times, longest " + time : time) + (sides.length === 2 ? ", between " + sides.join(" and ") : sides.length ? ", between two parts of " + sides[0] : ""),
+            text: entry.away ? between.charAt(0).toUpperCase() + between.slice(1) : [time, between].filter(part => part).join(", "),
             client: before && after && before.client === after.client && !entry.away && before.client !== Session.internalClient ? before.client : ""
         }
     }
-    readonly property string suggested: place.client
 
     function step(direction) {
-        passed = []
         Session.stepDate(direction, 1)
     }
 
-    Query {
-        id: reportQuery
-        live: Session.date === Session.today
-        path: Session.range("/api/clients/report", Session.date, Session.date, {
-            unmatchedLimit: 100
-        })
+    Connections {
+        target: Session
+        function onDateChanged() {
+            root.passed = []
+            root.shown = ""
+            Qt.callLater(root.keepShown)
+        }
     }
-    Query {
-        id: logQuery
-        live: Session.date === Session.today
-        path: Session.day("/api/clients/log")
+
+    DayWork {
+        id: day
     }
 
     PageHeader {
-        title: "Review day"
+        title: "Review"
         detail: Format.longDate(Session.date)
         AppButton {
-            text: "Today"
+            text: "Back"
             glyph: "chevron-left"
             quiet: true
             hint: "Esc"
@@ -127,50 +188,95 @@ Page {
     }
 
     Card {
-        visible: !root.isBlank
+        visible: !root.isBlank && day.log.length > 0
         Layout.fillWidth: true
         DayTimeline {
             Layout.fillWidth: true
             byClient: true
-            log: logQuery.data ?? []
+            log: day.log
+            marked: !root.entry ? [] : root.entry.away ? [root.entry] : root.entry.times
             onPicked: block => Session.momentRequested(Session.date, block.lastTime)
         }
     }
 
     Card {
-        id: card
         visible: !!root.entry
         Layout.fillWidth: true
         spacing: 16
-        Label {
-            text: (root.queue.length === 1 ? "Last one" : root.queue.length + " to go") + (root.unassigned ? "  ·  " + Format.duration(root.unassigned) + " without a client" : "")
-            color: Theme.muted
-        }
-        Label {
+        RowLayout {
             Layout.fillWidth: true
-            wrapMode: Text.WordWrap
-            maximumLineCount: 3
-            font.pixelSize: Theme.title
-            font.weight: Font.DemiBold
-            text: !root.entry ? "" : root.entry.away ? "Away from " + root.entry.time.slice(0, 5) : Session.title(root.entry) || Session.appName(root.entry)
+            spacing: 12
+            Label {
+                Layout.fillWidth: true
+                text: root.queue.length + " to go" + (day.openSeconds ? "  ·  " + Format.duration(day.openSeconds) + " without a client" : "")
+                color: Theme.muted
+            }
+            AppButton {
+                text: root.entry?.visits ? "S  Leave open" : "S  Skip"
+                hint: "It stays open. K shows the last one again"
+                quiet: true
+                implicitHeight: 26
+                onClicked: root.skip()
+            }
         }
-        Label {
-            text: !root.entry ? "" : (root.entry.away ? "" : Session.appName(root.entry) + "  ·  ") + Format.duration(root.entry.seconds)
-            color: Theme.soft
-        }
-        Label {
+        ColumnLayout {
             Layout.fillWidth: true
-            visible: text !== ""
-            text: root.place.text
-            color: Theme.muted
+            spacing: 6
+            Label {
+                id: heading
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                maximumLineCount: 3
+                font.pixelSize: Theme.title
+                font.weight: Font.DemiBold
+                text: root.entry ? root.nameOf(root.entry) : ""
+            }
+            Label {
+                Layout.fillWidth: true
+                readonly property int count: root.entry?.times?.length ?? 0
+                text: !root.entry ? "" : Format.duration(root.entry.seconds) + (root.entry.visits ? " in total, each item under 2 minutes" : root.entry.away ? ", not in your recorded time" : (count > 1 ? " in " + count + " parts" : "") + "  ·  " + Session.appName(root.entry))
+                color: Theme.soft
+            }
+            Label {
+                Layout.fillWidth: true
+                visible: text !== ""
+                text: root.place.text
+                color: Theme.muted
+            }
+        }
+        ColumnLayout {
+            visible: root.isItem
+            Layout.fillWidth: true
+            spacing: 2
+            KeywordOption {
+                text: "Only " + (Session.date === Session.today ? "today" : Format.shortDate(Session.date))
+                effect: root.isItem ? Format.duration(root.entry.seconds) + ", no rule" : ""
+                checked: !root.always
+                onClicked: root.always = false
+            }
+            KeywordOption {
+                text: "A  " + (root.rule ? (root.width > 520 ? "Always match “" : "Always “") + root.rule.keyword + "”" : "Always, with words you choose")
+                effect: root.rule ? Session.figures(root.rule) : ""
+                checked: root.always
+                onClicked: root.always = true
+            }
+            Label {
+                Layout.fillWidth: true
+                Layout.leftMargin: 32
+                visible: root.always
+                wrapMode: Text.WordWrap
+                text: !root.rule ? "Choose a client. You then see what the words cover before you save." : (root.rule.movedSeconds > 0 ? Format.duration(root.rule.movedSeconds) + " of it belongs to " + root.rule.movedFrom.map(Session.label).join(", ") + " now. " : "") + "Matches “" + root.rule.keyword + "” in the last 12 months and from now on."
+                color: Theme.muted
+                font.pixelSize: Theme.small
+            }
         }
         Flow {
-            visible: !!root.entry && !root.entry.away
+            visible: root.isItem
             Layout.fillWidth: true
             spacing: 8
             AppButton {
                 visible: root.suggested !== ""
-                text: "Enter  " + root.suggested
+                text: "Enter  " + root.suggested + "  ·  " + root.scope
                 primary: true
                 onClicked: root.pick(root.suggested)
             }
@@ -180,11 +286,13 @@ Page {
                     required property string modelData
                     required property int index
                     text: (index + 1) + "  " + modelData
+                    hint: root.scope
                     onClicked: root.pick(modelData)
                 }
             }
             AppButton {
                 text: "0  " + Session.label(Session.internalClient)
+                hint: root.scope
                 onClicked: root.pick(Session.internalClient)
             }
             AppButton {
@@ -192,39 +300,13 @@ Page {
                 onClicked: Session.clientRequested(root.entry)
             }
         }
-        RowLayout {
-            visible: !!root.entry && !root.entry.away
-            Layout.fillWidth: true
-            spacing: 12
-            Segmented {
-                implicitHeight: 28
-                options: [
-                    {
-                        label: "Always",
-                        value: "always"
-                    },
-                    {
-                        label: "Only this day",
-                        value: "day"
-                    }
-                ]
-                value: root.onlyToday ? "day" : "always"
-                onPicked: value => root.onlyToday = value === "day"
-            }
-            Label {
-                Layout.fillWidth: true
-                text: root.onlyToday ? "Gives exact time and makes no rule." : "Makes a rule for past and future time. Ctrl+Z takes it back."
-                color: Theme.muted
-                font.pixelSize: Theme.small
-            }
-        }
-        RowLayout {
+        Flow {
+            visible: !!root.entry && !root.isItem
             Layout.fillWidth: true
             spacing: 8
             AppButton {
                 visible: !!root.entry?.away
-                text: "Say what you did"
-                hint: "Enter"
+                text: "Enter  Say what you did"
                 primary: true
                 onClicked: Session.breakRequested(root.entry)
             }
@@ -233,13 +315,31 @@ Page {
                 text: "0  It was a break"
                 onClicked: root.finish()
             }
-            Item {
-                Layout.fillWidth: true
+            AppButton {
+                visible: !!root.entry?.visits
+                text: "0  Not client work  ·  " + Format.duration(root.entry?.seconds ?? 0)
+                primary: true
+                onClicked: root.finish()
             }
             AppButton {
-                text: "S  Skip"
-                quiet: true
-                onClicked: root.skip()
+                visible: !!root.entry?.visits
+                text: "Enter  " + (visitRows.visible ? "Hide them" : "Show them")
+                onClicked: root.openGroup("visits")
+            }
+        }
+        ColumnLayout {
+            id: visitRows
+            visible: false
+            Layout.fillWidth: true
+            spacing: 0
+            Repeater {
+                model: root.entry?.visits ? root.entry.rows : []
+                DayLine {
+                    required property var modelData
+                    name: root.nameOf(modelData)
+                    detail: Session.appName(modelData)
+                    seconds: modelData.seconds
+                }
             }
         }
     }
@@ -248,37 +348,72 @@ Page {
         visible: root.queue.length > 1
         Layout.fillWidth: true
         title: "Next"
-        spacing: 2
+        hint: root.queue.length > 6 ? Format.plural(root.queue.length - 6, "more item", "more items") + " after these" : ""
+        spacing: 0
         Repeater {
-            model: root.queue.slice(1, 6)
-            RowLayout {
-                id: coming
+            model: root.queue.filter(entry => day.keyOf(entry) !== root.entryKey).slice(0, 5)
+            DayLine {
                 required property var modelData
-                Layout.fillWidth: true
-                Layout.preferredHeight: 30
-                spacing: 12
-                Label {
-                    Layout.fillWidth: true
-                    text: coming.modelData.away ? "Away from " + coming.modelData.time.slice(0, 5) : Session.title(coming.modelData) || Session.appName(coming.modelData)
-                    color: Theme.soft
-                }
-                Label {
-                    text: Format.duration(coming.modelData.seconds)
-                    color: Theme.muted
-                }
+                name: root.nameOf(modelData)
+                seconds: modelData.seconds
             }
         }
     }
 
     Card {
-        visible: !root.entry && !root.isBlank
+        visible: root.isDone && day.totalSeconds > 0
+        Layout.fillWidth: true
+        spacing: 16
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 10
+            Icon {
+                visible: root.unsettled === 0
+                name: "circle-check"
+                size: 20
+                color: Theme.success
+            }
+            Label {
+                Layout.fillWidth: true
+                text: root.unsettled === 0 ? "Finished" : day.openSeconds ? Format.duration(day.openSeconds) + " still open" : Format.plural(day.breaks.length, "break", "breaks") + " still open"
+                font.pixelSize: Theme.title
+                font.weight: Font.DemiBold
+            }
+            AppButton {
+                visible: root.unsettled > 0
+                text: "Show skipped again"
+                primary: true
+                onClicked: root.passed = []
+            }
+        }
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: 0
+            Repeater {
+                model: root.totals
+                DayLine {
+                    required property var modelData
+                    name: modelData.name
+                    detail: modelData.detail ?? ""
+                    seconds: modelData.seconds
+                    swatch: modelData.color ?? "transparent"
+                    strong: !!modelData.strong
+                }
+            }
+        }
+    }
+    DeliveredCard {
+        id: delivered
+        isShown: (root.isDone || isWriting) && day.clientSeconds > 0
+        Layout.fillWidth: true
+    }
+
+    Card {
+        visible: root.isDone && day.totalSeconds === 0
         Layout.fillWidth: true
         EmptyState {
-            minimumHeight: 240
-            title: root.passed.length === 0 ? "Every hour has a place" : "Skipped " + Format.plural(root.passed.length, "item", "items")
-            detail: root.passed.length === 0 ? "Items under 2 minutes and breaks under 10 minutes are not asked." : ""
-            action: root.passed.length === 0 ? "Back to the day" : "Show them again"
-            onTriggered: root.passed.length === 0 ? Session.show("today") : root.passed = []
+            minimumHeight: 200
+            title: "Nothing recorded"
         }
     }
 }

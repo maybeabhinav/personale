@@ -57,7 +57,7 @@ public:
     QVariantMap answered() const { return m_values.value("answered").toMap(); }
     bool setupDone() const { return m_values.value("setupDone").toBool(); }
     bool groupShort() const { return m_values.value("groupShort", true).toBool(); }
-    bool byClient() const { return m_values.value("byClient").toBool(); }
+    bool byClient() const { return m_values.value("byClient", true).toBool(); }
     int askAfterMinutes() const { return number("askAfterMinutes", 0, 0, 60); }
     bool desktopColors() const { return m_values.value("desktopColors").toBool(); }
     QString serverUrl() const;

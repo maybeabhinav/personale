@@ -3,16 +3,17 @@ import QtQuick
 Timeline {
     id: root
     property var sessions: []
-    property bool byClient: Settings.byClient
+    property bool byClient: Settings.byClient && !Session.hasNoRules
+    readonly property int shortestBreak: 300
     property var log: []
     isToday: Session.date === Session.today
-    blocks: byClient ? clientBlocks() : sessions
+    blocks: [...(byClient ? clientBlocks() : sessions), ...awayBlocks()].sort((a, b) => offset(a.startTime) - offset(b.startTime))
     readonly property var legend: {
         if (!byClient)
             return []
         const sums = {}
         for (const entry of log)
-            if (!entry.away)
+            if (!entry.away && !entry.excluded)
                 sums[entry.client ?? ""] = (sums[entry.client ?? ""] ?? 0) + entry.seconds
         return Object.entries(sums).sort((a, b) => b[1] - a[1]).map(([client, seconds]) => ({
                     name: Session.label(client) || "No client",
@@ -21,12 +22,22 @@ Timeline {
                 }))
     }
 
+    function awayBlocks() {
+        return log.filter(entry => entry.away && entry.seconds >= shortestBreak).map(entry => ({
+                    startTime: Format.timeOf(entry.from),
+                    endTime: Format.timeOf(entry.to),
+                    durationSeconds: entry.seconds,
+                    name: "Away",
+                    away: entry
+                }))
+    }
+
     function clientBlocks() {
         const blocks = []
         for (const entry of log) {
             const last = blocks[blocks.length - 1]
             const isNear = last && Date.parse(entry.from) - Date.parse(last.to) < 300000
-            if (entry.away)
+            if (entry.away || entry.excluded)
                 continue
             if (isNear && (last.client === entry.client || entry.seconds < 120)) {
                 last.to = entry.to

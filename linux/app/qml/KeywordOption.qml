@@ -6,7 +6,7 @@ T.AbstractButton {
     id: option
     property string effect
     Layout.fillWidth: true
-    implicitHeight: 32
+    implicitHeight: Math.max(32, effectLabel.implicitHeight + 14)
     focusPolicy: Qt.TabFocus
     HoverHandler {
         cursorShape: Qt.PointingHandCursor
@@ -34,8 +34,11 @@ T.AbstractButton {
             text: option.text
         }
         Label {
+            id: effectLabel
             Layout.rightMargin: 8
-            Layout.maximumWidth: 200
+            horizontalAlignment: Text.AlignRight
+            wrapMode: Text.WordWrap
+            Layout.maximumWidth: option.width * 0.6
             text: option.effect
             color: Theme.muted
         }

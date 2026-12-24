@@ -22,8 +22,9 @@ qmlformat -i qml/*.qml    # format, settings are in .qmlformat.ini
 | T | Today |
 | J K | Move in the list |
 | Enter | Assign the selected row to a client, or say what you did while away |
-| 1 to 9 | Assign it to client 1 to 9 |
+| 1 to 9 | Assign it to client 1 to 9. On a day this gives only the time of that day |
 | 0 | It is not client work |
+| A | Always: make a rule for the row. Shows the time and the days it covers first |
 | X, Shift+J, Shift+K, Ctrl+click | Select several rows, then use 1 to 9, 0 or C for all of them |
 | C, G | Choose a client, choose a category |
 | N | Add time that no device recorded |
@@ -40,9 +41,14 @@ qmlformat -i qml/*.qml    # format, settings are in .qmlformat.ini
 
 The colors, spacing and icons follow `design-system/`. These points differ from the macOS app on purpose:
 
-- **Today starts with the total, then clients.** The donut and the second website list repeated the same shares.
+- **Today leads with what is open.** One card holds the recorded time, the client time, the time that is not client work, the open time and the review button. The timeline is below it. Then come the clients and the work without a client.
+- **Today does not repeat other pages.** The sessions are in Activity. The apps and websites of the day appear in place of the clients when you switch the timeline to Categories. No other page has them per day.
+- **Today and the review count the same.** `DayWork.qml` is the one model of open work. Open time is all time without a client: items of 2 minutes or more plus the short visits. Breaks of 10 minutes or more are counted as items, but their time is not recorded time.
 - **Corrections happen where the wrong time shows.** Rows have one menu for client, category and privacy. Each change has an undo.
-- **A rule shows its effect first.** A number key saves the suggestion that matches the least time, so one key never claims a whole app. If the rule would take time from another client, the dialog opens and shows how much.
+- **One key gives one day.** In Today, in the review and in Activity, a number key gives exact time on that day and makes no rule. The button and the message say how much.
+- **A rule shows its effect first.** `A` chooses the rule. The review shows its words, its time and its days before you can save it. It takes the words that match the least time, so it never claims a whole app. If the rule would take time from another client, the dialog opens and shows how much. On Clients a number key opens this dialog, because that list holds more than one day.
+- **The review ends with the truth.** It says "Finished" only when nothing is open. Skipped items stay open and can be shown again. The skipped items are kept until you change the date or close the app.
+- **"What did you deliver?" is optional.** The text goes to the timesheet line of that day and project. Window titles are never suggested as this text. "Show activity" shows them for you only.
 - **A client opens to its time.** Select a client to see each activity and the rule that matched it.
 - **Client time has calendar periods.** Go back to last month for an invoice, then copy the totals or the hours per day.
 - **Time away can become work.** Select an Away row in Activity and say what you did, for whom, and in which part of the break. It counts like other time.
@@ -59,15 +65,15 @@ The colors, spacing and icons follow `design-system/`. These points differ from 
 - **Drag on the timeline in Activity to choose a range.** Recorded time opens "Only this time", free time opens "Add time".
 - **Enter first completes a client name.** "glo" becomes Globex. A new client that starts like a known one needs the button.
 - **Added time never counts twice.** It fills only time without recorded work.
-- **Several rows are safe too.** In Activity they get exact time. In "Needs a client" they get one rule each, but only rules that take no time from another client. The others stay for a closer look.
+- **Several rows are safe too.** In Activity and Today they get exact time. On Clients they get one rule each, but only rules that take no time from another client. A list shows the time and days of each rule before you save. The others stay for a closer look.
 - **Nothing is selected in Activity until you move.** New entries arrive at the top, so a key could otherwise act on a row you did not choose.
-- **The timeline shows categories or clients.** Gray time has no client.
+- **The timeline shows clients or categories.** Clients come first when you have one. Gray time has no client. An outlined block is time away of 5 minutes or more. Click it to say what you did.
 - **A key acts only on a row you can see.** If the row is outside the window, the first press shows it.
 - **Undo is exact and has a history.** It restores the earlier value, up to 30 changes back.
 - **A private browser is private everywhere.** "Do not record" stops the tracker and also makes the server drop the pages that the browser extension sends.
 - **A settings file with an error is never overwritten.**
 - **Review is part of Activity.** Select a session to name it or to give all of it to one client.
-- **A rule is the normal way, one block of time is the exception.** "Only this time" gives an exact time range to a client. It wins over the rules, and "Follow the rules again" removes it.
+- **Exact time wins over the rules.** "Only this time" gives an exact time range to a client, and "Follow the rules again" removes it.
 - **Settings has one page.** It has no fields that no code reads.
 - **The desktop theme is a choice.** The colors follow `design-system/`. "Use desktop colors" in Settings takes background, text and accent from the Omarchy theme. Category colors stay, because they carry meaning.
 - **Lists update in place.** `Rows` in `src/rows.h` matches rows by key, so a refresh never closes an open menu or moves the focus.

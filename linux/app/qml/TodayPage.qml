@@ -6,14 +6,14 @@ Page {
     readonly property bool wide: width > 860
     readonly property bool roomy: width > 1400
     readonly property bool isToday: Session.date === Session.today
-    readonly property var report: reportQuery.data
+    readonly property bool byClient: Settings.byClient && !Session.hasNoRules
+    readonly property var report: day.report
     readonly property var apps: appsQuery.data ?? []
-    readonly property var sessions: sessionsQuery.data ?? []
-    readonly property real total: report?.totalSeconds ?? 0
+    readonly property real total: day.totalSeconds
     readonly property bool isEmpty: report !== undefined && total === 0
     readonly property alias list: work
-    readonly property bool isBlank: !reportQuery.ready
-    readonly property string problem: reportQuery.error || appsQuery.error || sessionsQuery.error || reviewsQuery.error
+    readonly property bool isBlank: !report
+    readonly property string problem: day.error || appsQuery.error || sessionsQuery.error
 
     function step(direction) {
         Session.stepDate(direction, 1)
@@ -27,51 +27,52 @@ Page {
             sums[app.category] = (sums[app.category] ?? 0) + app.seconds
         return Object.entries(sums).map(([name, seconds]) => ({
                     name,
+                    color: Theme.category(name),
                     seconds
                 })).sort((a, b) => b.seconds - a.seconds)
     }
+    readonly property string target: {
+        const missing = Settings.targetHours * 3600 - total
+        return !Settings.targetHours ? "" : missing > 0 ? ", " + Format.duration(missing) + " left of " + Settings.targetHours + "h" : ", target reached"
+    }
 
-    Query {
-        id: reportQuery
-        live: root.isToday
-        path: Session.range("/api/clients/report", Session.date, Session.date, {
-            unmatchedLimit: 100
-        })
+    component Figure: ColumnLayout {
+        id: figure
+        required property string name
+        required property real seconds
+        spacing: 2
+        Label {
+            text: Format.duration(figure.seconds)
+            font.pixelSize: 17
+            font.weight: Font.DemiBold
+            color: figure.seconds > 0 ? Theme.text : Theme.muted
+        }
+        Label {
+            text: figure.name
+            color: Theme.muted
+        }
+    }
+
+    DayWork {
+        id: day
     }
     Query {
         id: appsQuery
         live: root.isToday
-        path: Session.range("/api/clients/apps", Session.date, Session.date)
+        path: root.byClient ? "" : Session.range("/api/clients/apps", Session.date, Session.date)
     }
     Query {
         id: sessionsQuery
         live: root.isToday
-        path: Session.day("/api/stats/sessions")
-    }
-
-    Query {
-        id: reviewsQuery
-        live: root.isToday
-        path: Session.day("/api/reviews")
-    }
-
-    Query {
-        id: logQuery
-        live: root.isToday
-        path: Settings.byClient ? Session.day("/api/clients/log") : ""
+        path: root.byClient ? "" : Session.day("/api/stats/sessions")
     }
 
     PageHeader {
         title: root.isToday ? "Today" : Session.date === Format.addDays(Session.today, -1) ? "Yesterday" : Format.longDate(Session.date)
         detail: root.isToday || title === "Yesterday" ? Format.longDate(Session.date) : ""
-        AppButton {
-            visible: !root.isEmpty && !Session.hasNoRules
-            readonly property int open: (root.report?.unmatched ?? []).filter(item => item.seconds >= 120).length
-            text: open ? "Review " + open : "Reviewed"
-            glyph: open ? "" : "circle-check"
-            quiet: true
-            hint: "Give every hour a place  R"
-            onClicked: Session.show("review")
+        ByClientSwitch {
+            visible: !Session.hasNoRules && !root.isEmpty
+            implicitHeight: Theme.controlHeight
         }
         AppButton {
             glyph: "plus"
@@ -87,11 +88,14 @@ Page {
     }
 
     Card {
+        visible: !root.isEmpty || root.isToday
         Layout.fillWidth: true
-        spacing: 16
-        RowLayout {
+        spacing: 20
+        GridLayout {
             Layout.fillWidth: true
-            spacing: 24
+            columns: root.width > 760 ? 3 : 1
+            columnSpacing: 40
+            rowSpacing: 16
             ColumnLayout {
                 spacing: 2
                 Label {
@@ -101,66 +105,59 @@ Page {
                     font.letterSpacing: -0.6
                 }
                 Label {
-                    text: root.isToday ? "tracked so far" : "tracked"
+                    text: (root.isToday ? "recorded so far" : "recorded") + root.target
                     color: Theme.muted
                 }
             }
-            Item {
-                Layout.fillWidth: true
-            }
-            ByClientSwitch {
-                visible: !Session.hasNoRules && root.width > 480
+            RowLayout {
+                visible: !Session.hasNoRules && !root.isEmpty
                 Layout.alignment: Qt.AlignBottom
-            }
-            ColumnLayout {
-                visible: Settings.targetHours > 0
-                Layout.preferredWidth: 220
-                Layout.maximumWidth: 220
-                spacing: 8
-                RowLayout {
-                    readonly property real missing: Settings.targetHours * 3600 - root.total
-                    Label {
-                        Layout.fillWidth: true
-                        text: parent.missing > 0 ? Format.duration(parent.missing) + " left" : "Target reached"
-                        color: parent.missing > 0 ? Theme.soft : Theme.success
-                    }
-                    Label {
-                        text: "of " + Settings.targetHours + "h"
-                        color: Theme.muted
-                    }
+                Layout.fillWidth: true
+                spacing: root.width > 480 ? 36 : 22
+                Figure {
+                    name: "Client time"
+                    seconds: day.clientSeconds
                 }
-                Bar {
+                Figure {
+                    name: "Not client work"
+                    seconds: day.internalSeconds
+                }
+                Figure {
+                    name: "Open"
+                    seconds: day.openSeconds
+                }
+                Item {
                     Layout.fillWidth: true
-                    value: root.total / (Settings.targetHours * 3600)
-                    fill: value >= 1 ? Theme.success : Theme.primary
                 }
             }
-        }
-        ByClientSwitch {
-            visible: !Session.hasNoRules && root.width <= 480
+            AppButton {
+                readonly property bool isOpen: day.open.length > 0
+                visible: day.ready && !Session.hasNoRules && !root.isEmpty
+                Layout.fillWidth: root.width <= 760
+                Layout.alignment: Qt.AlignBottom
+                text: !isOpen ? "Nothing is open" : "R  Review " + (day.openSeconds ? Format.duration(day.openSeconds) + "  ·  " + Format.plural(day.open.length, "item", "items") : day.openText)
+                glyph: isOpen ? "" : "circle-check"
+                primary: isOpen
+                quiet: !isOpen
+                hint: isOpen ? day.openText : "See the day and write what you delivered  R"
+                onClicked: Session.show("review")
+            }
         }
         DayTimeline {
-            id: timeline
-            visible: !root.isEmpty || root.isToday
             Layout.fillWidth: true
-            Layout.topMargin: 4
-            sessions: root.sessions
-            log: logQuery.data ?? []
+            sessions: sessionsQuery.data ?? []
+            log: day.log
             onPicked: block => block.color ? Session.momentRequested(Session.date, block.lastTime) : Session.activityRequested(block.startTime)
         }
         Legend {
-            entries: Settings.byClient ? timeline.legend : root.categories.map(category => ({
-                        name: category.name,
-                        color: Theme.category(category.name),
-                        seconds: category.seconds
-                    }))
+            entries: root.byClient ? [] : root.categories
         }
     }
 
     SetupCard {
-        visible: root.isToday && Session.rulesReady && !Settings.setupDone && (Session.hasNoRules || !isDone)
+        visible: root.isToday && Session.clientsReady && !Settings.setupDone && !isDone
         Layout.fillWidth: true
-        hasTime: root.total > 0
+        hasTime: root.total > 0 || Session.hasTime
         items: root.report?.unmatched ?? []
     }
 
@@ -179,84 +176,43 @@ Page {
     GridLayout {
         id: area
         readonly property real space: Math.min(root.width - 40, root.maximumWidth)
-        readonly property real column: root.roomy ? (space - 2 * Theme.gap) / 3 : root.wide ? (space - Theme.gap) / 2 : space
+        readonly property real side: root.wide ? Math.round((space - Theme.gap) * (root.roomy ? 0.4 : 0.5)) : space
         visible: !root.isEmpty
         Layout.fillWidth: true
         columns: root.wide ? 2 : 1
         columnSpacing: Theme.gap
         rowSpacing: Theme.gap
 
-        ColumnLayout {
-            Layout.preferredWidth: area.column
-            Layout.maximumWidth: area.column
+        ClientBars {
+            visible: root.byClient
+            Layout.preferredWidth: area.side
+            Layout.maximumWidth: area.side
             Layout.alignment: Qt.AlignTop
-            spacing: Theme.gap
-            ClientBars {
-                visible: !Session.hasNoRules
-                Layout.fillWidth: true
-                report: root.report
-                selected: work.client
-                project: work.project
-                onPicked: (client, project) => work.show(client, project)
-            }
-            Card {
-                visible: Session.hasNoRules
-                Layout.fillWidth: true
-                title: "Clients"
-                EmptyState {
-                    title: "No clients yet"
-                    detail: "Assign one item from the list to a client. Matching time, past and future, follows."
-                }
-            }
-            AppList {
-                Layout.fillWidth: true
-                apps: root.apps
-                total: root.total
-            }
+            report: root.report
+            selected: work.client
+            project: work.project
+            onPicked: (client, project) => work.show(client, project)
         }
-        GridLayout {
-            columns: root.roomy ? 2 : 1
-            columnSpacing: Theme.gap
-            rowSpacing: Theme.gap
-            Layout.preferredWidth: root.roomy ? 2 * area.column + Theme.gap : area.column
-            Layout.maximumWidth: Layout.preferredWidth
+        AppList {
+            visible: !root.byClient
+            Layout.preferredWidth: area.side
+            Layout.maximumWidth: area.side
             Layout.alignment: Qt.AlignTop
-            WorkList {
-                id: work
-                Layout.preferredWidth: area.column
-                Layout.maximumWidth: area.column
-                Layout.alignment: Qt.AlignTop
-                report: root.report
-                limit: root.roomy ? 12 : 6
-                page: root
-                from: Session.date
-                to: Session.date
-            }
-            Card {
-                Layout.preferredWidth: area.column
-                Layout.maximumWidth: area.column
-                Layout.alignment: Qt.AlignTop
-                title: "Sessions"
-                hint: root.sessions.length || ""
-                spacing: 2
-                Repeater {
-                    model: Rows {
-                        keys: ["startTime"]
-                        items: [...root.sessions].reverse().slice(0, root.roomy ? 14 : 8)
-                    }
-                    SessionRow {
-                        required property var modelData
-                        session: modelData
-                        heading: Session.headingOf(modelData, reviewsQuery.data)
-                        onActivated: Session.activityRequested(modelData.startTime)
-                    }
-                }
-                EmptyState {
-                    visible: sessionsQuery.ready && root.sessions.length === 0
-                    title: "No sessions yet"
-                    detail: "A session starts when you stay in one kind of work for a few minutes."
-                }
-            }
+            apps: root.apps
+            total: root.total
+        }
+        WorkList {
+            id: work
+            Layout.fillWidth: true
+            Layout.preferredWidth: root.wide ? area.space - area.side - Theme.gap : area.space
+            Layout.alignment: Qt.AlignTop
+            report: root.report
+            items: day.known
+            shortest: day.shortestItem
+            limit: root.roomy ? 12 : 8
+            page: root
+            from: Session.date
+            to: Session.date
         }
     }
 }

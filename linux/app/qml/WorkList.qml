@@ -10,14 +10,16 @@ Card {
     property string client
     property var project
     property int limit: 6
+    property var items: report?.unmatched ?? []
+    property int shortest: 60
     property bool showsSmall: false
     property int index: 0
     property string chosen
 
-    readonly property var known: client ? matched.data ?? [] : report?.unmatched ?? []
-    readonly property var large: known.filter(item => item.seconds >= 60)
+    readonly property var known: client ? matched.data ?? [] : items
+    readonly property var large: known.filter(item => item.seconds >= shortest)
     readonly property var rows: showsSmall ? known : large.slice(0, limit)
-    readonly property var hidden: showsSmall ? [] : [...large.slice(limit), ...known.filter(item => item.seconds < 60)]
+    readonly property var hidden: showsSmall ? [] : [...large.slice(limit), ...known.filter(item => item.seconds < shortest)]
     readonly property real total: !client ? report?.unmatchedSeconds ?? 0 : (report?.clients ?? []).filter(entry => entry.client === client && (project === undefined || (entry.project ?? "") === project)).reduce((sum, entry) => sum + entry.seconds, 0)
     readonly property real rest: Math.max(0, total - rows.reduce((sum, item) => sum + item.seconds, 0))
     readonly property Marks marks: Marks {
@@ -26,6 +28,9 @@ Card {
         enabled: root.client === ""
     }
     readonly property Item currentRow: repeater.count ? repeater.itemAt(index) : null
+    readonly property bool canAssign: rows.length > 0 && marks.items.length === 0 && !current?.billed
+    readonly property bool isDay: !client && !!current?.times?.length
+    readonly property string scopeHint: isDay ? "Only this day, no rule" : "Shows what the rule covers first"
     readonly property var current: rows[Math.min(index, rows.length - 1)]
 
     title: client ? Session.label(client) + (project === undefined ? "" : " · " + (project || "No project")) : "Needs a client"
@@ -169,7 +174,8 @@ Card {
         visible: root.hidden.length > 0
         Layout.fillWidth: true
         quiet: true
-        text: Format.plural(root.hidden.length, "smaller item", "smaller items") + "  ·  " + Format.duration(root.rest)
+        readonly property var visits: root.hidden.every(item => item.seconds < root.shortest) ? [].concat(...root.hidden.map(item => item.times ?? [])) : []
+        text: (visits.length ? Format.plural(visits.length, "short visit", "short visits") : Format.plural(root.hidden.length, "smaller item", "smaller items")) + "  ·  " + Format.duration(root.rest)
         onClicked: root.showsSmall = true
     }
     EmptyState {
@@ -179,10 +185,18 @@ Card {
     MarkBar {
         marks: root.marks
     }
-    Flow {
-        visible: root.rows.length > 0 && root.marks.items.length === 0 && !root.current?.billed
+    Label {
+        visible: root.canAssign && root.isDay
         Layout.fillWidth: true
         Layout.topMargin: 8
+        text: root.isDay ? "Give " + Format.duration(root.current.seconds) + " " + Session.dayName() + " to" : ""
+        color: Theme.muted
+        font.pixelSize: Theme.small
+    }
+    Flow {
+        visible: root.canAssign
+        Layout.fillWidth: true
+        Layout.topMargin: root.isDay ? 4 : 8
         spacing: 6
         Repeater {
             model: Session.quickClients.slice(0, root.width > 420 ? 6 : 3)
@@ -193,7 +207,7 @@ Card {
                 implicitHeight: 26
                 font.pixelSize: Theme.small
                 text: (index + 1) + "  " + modelData
-                hint: "Assign the selected row"
+                hint: root.scopeHint
                 onClicked: Session.assignClient(root.current, modelData)
             }
         }
@@ -202,7 +216,7 @@ Card {
             implicitHeight: 26
             font.pixelSize: Theme.small
             text: "0  " + Session.label(Session.internalClient)
-            hint: "Assign the selected row"
+            hint: root.scopeHint
             onClicked: Session.assignClient(root.current, Session.internalClient)
         }
         AppButton {
@@ -210,6 +224,17 @@ Card {
             font.pixelSize: Theme.small
             text: "C  Other…"
             onClicked: Session.clientRequested(root.current)
+        }
+        AppButton {
+            visible: root.isDay
+            implicitHeight: 26
+            font.pixelSize: Theme.small
+            quiet: true
+            text: "A  Always…"
+            hint: "Makes a rule. Shows what it covers first"
+            onClicked: Session.assignRequested(Object.assign({}, root.current, {
+                once: false
+            }))
         }
     }
 }

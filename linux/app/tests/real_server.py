@@ -60,7 +60,7 @@ class RealServerTest(unittest.TestCase):
 
     def setUp(self):
         tables = "app_sessions, title_events, client_rules, client_blocks, billed_periods"
-        subprocess.run(["docker", "exec", self.container, "psql", "-q", "-U", "personale", "-c", f"TRUNCATE {tables}"], check=True)
+        subprocess.run(["docker", "exec", self.container, "psql", "-q", "-U", "personale", "-c", f"TRUNCATE {tables} CASCADE"], check=True)
         self.record_a_day()
 
     @classmethod
@@ -148,7 +148,12 @@ class RealServerTest(unittest.TestCase):
         self.undo("activity", "N c a l l Tab g l o b e x Return")
 
     def test_only_this_day_in_the_review(self):
-        self.undo("review", "Tab Tab Tab Right 1")
+        self.undo("review", "1")
+        self.check("review", "1", lambda before, after: after[0]["Acme"] == before[0]["Acme"] + 480 and after[2] == before[2])
+
+    def test_a_rule_in_the_review(self):
+        self.undo("review", "A 1")
+        self.check("review", "A 1", lambda before, after: after[0]["Acme"] == before[0]["Acme"] + 480 and len(after[2]) == len(before[2]) + 1)
 
     def test_a_focus_session_gives_its_open_time(self):
         stamp = lambda: datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")

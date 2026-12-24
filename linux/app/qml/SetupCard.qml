@@ -13,6 +13,29 @@ Card {
         return Object.keys(places).filter(word => places[word].size > 1 && !names.some(name => name.toLowerCase() === word)).sort((a, b) => places[b].size - places[a].size).slice(0, 6)
     }
     readonly property var names: namesField.text.split(",").map(name => name.trim()).filter(name => name.length >= 2 && Session.clientNamed(name) !== Session.internalClient)
+    property var figures: ({})
+    readonly property bool canAdd: Api.online && names.length > 0 && names.every(name => figures[name])
+    onNamesChanged: later.restart()
+
+    function loadFigures() {
+        for (let at = 0; at < names.length; at += 10)
+            Session.preview(names.slice(at, at + 10).map(name => ({
+                        client: name,
+                        keyword: name
+                    })), null, answers => {
+                const found = Object.assign({}, figures)
+                for (const answer of answers)
+                    found[answer.keyword] = Session.figures(answer)
+                figures = found
+            })
+    }
+
+    Timer {
+        id: later
+        interval: 250
+        onTriggered: root.loadFigures()
+    }
+
     readonly property var steps: [
         {
             done: Api.online && (Desktop.trackerRunning || !Desktop.installed),
@@ -43,9 +66,11 @@ Card {
         }
     ]
 
-    readonly property bool isDone: !Session.hasNoRules && (!browsers.ready || steps.slice(0, 3).every(step => step.done))
+    readonly property bool isDone: !Session.hasNoRules && hasTime
 
     title: "Get started"
+    onVisibleChanged: if (!visible)
+        namesField.focus = false
     actions: AppButton {
         visible: !Session.hasNoRules
         glyph: "x"
@@ -114,15 +139,24 @@ Card {
                 Layout.fillWidth: true
                 Accessible.name: "Clients"
                 placeholderText: "Acme, Globex"
-                onAccepted: addClients.clicked()
+                onAccepted: if (root.canAdd)
+                    addClients.clicked()
             }
             AppButton {
                 id: addClients
                 text: root.names.length > 1 ? "Add " + root.names.length + " clients" : "Add client"
                 primary: true
-                enabled: Api.online && root.names.length > 0
+                enabled: root.canAdd
                 onClicked: Session.addClients(root.names)
             }
+        }
+        Label {
+            visible: root.canAdd
+            Layout.fillWidth: true
+            wrapMode: Text.WordWrap
+            text: root.names.map(name => "“" + name + "” " + root.figures[name]).join("  ·  ") + " in the last 12 months"
+            color: Theme.muted
+            font.pixelSize: Theme.small
         }
         Flow {
             visible: root.suggestions.length > 0

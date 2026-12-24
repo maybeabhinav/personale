@@ -75,7 +75,23 @@ T.ApplicationWindow {
         if (list.marks?.items.length)
             Session.assignMany(list.marks, client)
         else
-            onRow(() => Session.assignClient(item, client))
+            onRow(() => give(item, client))
+    }
+
+    function give(item, client) {
+        if (view.pick)
+            view.pick(client, item)
+        else
+            Session.assignClient(item, client)
+    }
+
+    function assignAlways() {
+        if (view.toggleScope)
+            view.toggleScope()
+        else
+            onRow(() => assignDialog.get().show(Object.assign({}, item, {
+                    once: false
+                })))
     }
 
     function markRow(step) {
@@ -117,8 +133,10 @@ T.ApplicationWindow {
         if (!item)
             return
         const marked = list?.marks?.items.length ?? 0
+        const title = Session.title(item) || Session.appName(item)
+        const what = !item.client && (item.from || item.times?.length) && !view?.always ? Session.covered([item]) : "“" + title + "”"
         chooser.get().choose({
-            placeholder: marked ? "Assign " + marked + " rows to…" : "Assign “" + (Session.title(item) || Session.appName(item)) + "” to…",
+            placeholder: marked ? "Assign " + marked + " rows to…" : "Assign " + what + " to…",
             createLabel: "New client “%1”",
             options: [...Session.activeClients.map(name => ({
                             label: name,
@@ -132,7 +150,7 @@ T.ApplicationWindow {
                     color: Session.clientColor(Session.internalClient)
                 }
             ],
-            handler: client => marked ? win.assign(client) : Session.assignClient(item, client)
+            handler: client => marked ? win.assign(client) : win.give(item, client)
         })
     }
 
@@ -551,7 +569,12 @@ T.ApplicationWindow {
     Shortcut {
         sequence: "Return"
         enabled: !win.typing && !win.focused && !!win.item
-        onActivated: win.view.suggested ? win.view.pick(win.view.suggested) : win.view.onlyToday ? win.chooseClient(win.item) : win.onRow(() => assignDialog.get().show(win.item))
+        onActivated: win.onRow(() => win.view.accept ? win.view.accept() : assignDialog.get().show(win.item))
+    }
+    Shortcut {
+        sequence: "A"
+        enabled: !win.typing && !!win.item
+        onActivated: win.assignAlways()
     }
     Shortcut {
         sequence: "C"
@@ -586,7 +609,7 @@ T.ApplicationWindow {
     Shortcut {
         sequence: "Escape"
         enabled: !win.typing && !!win.view?.back
-        onActivated: win.list?.marks?.items.length && !win.view.onlyToday ? win.list.marks.clear() : win.view.back()
+        onActivated: win.list?.marks?.items.length ? win.list.marks.clear() : win.view.back()
     }
 
     Item {

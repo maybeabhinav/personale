@@ -15,6 +15,7 @@ Dialog {
     readonly property string wholeApp: editing ? "" : Session.wholeApp(item)
     property var editing
     property bool once: false
+    readonly property bool isDay: (item.times ?? []).length > 0
     property bool saving: false
     readonly property bool isNewClient: clientField.text.trim() !== "" && clientName() !== Session.internalClient && !Session.clients.includes(clientName())
     readonly property string heading: editing ? "Edit rule" : item.heading || (isGeneral ? "New client rule" : Session.title(item) || Session.appName(item))
@@ -32,7 +33,7 @@ Dialog {
         appField.text = ""
         fromField.text = item.from ? Format.timeOf(item.from) : ""
         toField.text = item.to ? Format.timeOf(item.to) : ""
-        once = !!item.once || !!item.assigned
+        once = item.once ?? (!!item.assigned || !item.client && isDay)
         preview = {}
         onlyApp = false
         picked = false
@@ -93,6 +94,7 @@ Dialog {
             for (const answer of answers)
                 found[answer.keyword] = answer
             preview = found
+            problem.text = ""
             if (!picked && !customField.text)
                 keyword = item.keyword && found[item.keyword] ? item.keyword : Session.narrowest(answers.filter(answer => answer.keyword !== wholeApp))?.keyword ?? keyword
         })
@@ -106,7 +108,10 @@ Dialog {
             return "“" + item.keyword + "” is longer and wins"
         const moved = answer.movedSeconds > 0 ? ", " + Format.duration(answer.movedSeconds) + " from " + answer.movedFrom.map(Session.label).join(", ") : ""
         const lost = answer.lostSeconds > 0 ? ", " + Format.duration(answer.lostSeconds) + " loses its client" : ""
-        return Format.duration(editing ? answer.matchedSeconds : answer.seconds) + moved + (editing ? lost : "")
+        return Session.figures({
+            seconds: editing ? answer.matchedSeconds : answer.seconds,
+            days: answer.days
+        }) + moved + (editing ? lost : "")
     }
 
     function save() {
@@ -115,6 +120,11 @@ Dialog {
         if (!clientField.text.trim()) {
             problem.text = "Enter a client"
             clientField.forceActiveFocus()
+            return
+        }
+        if (once && isDay) {
+            saving = true
+            Session.assignBlocks([item], clientName(), finish, projectField.text.trim() || null)
             return
         }
         if (once) {
@@ -134,6 +144,11 @@ Dialog {
             return
         }
         const wanted = rule(keyword.trim())
+        if (!preview[wanted.keyword]) {
+            problem.text = "Wait until the time it covers is shown"
+            loadPreview()
+            return
+        }
         const other = editing ? Session.clientRules.find(saved => saved.id !== editing.id && Session.sameRule(saved, wanted)) : undefined
         if (other) {
             problem.text = "This word already counts for " + Session.label(other.client)
@@ -235,22 +250,29 @@ Dialog {
     }
 
     Segmented {
-        visible: !!root.item.from && !root.item.heading && !root.item.assigned
+        visible: (!!root.item.from || root.isDay) && !root.item.heading && !root.item.assigned
         options: [
             {
-                label: "Everything that matches",
-                value: "rule"
+                label: root.isDay ? "Only " + (Session.date === Session.today ? "today" : Format.shortDate(Session.date)) + "  ·  " + Format.duration(root.item.seconds) : "Only this time",
+                value: "once"
             },
             {
-                label: "Only this time",
-                value: "once"
+                label: "Always, with a rule",
+                value: "rule"
             }
         ]
         value: root.once ? "once" : "rule"
         onPicked: value => root.once = value === "once"
     }
+    Label {
+        visible: root.once && root.isDay
+        Layout.fillWidth: true
+        wrapMode: Text.WordWrap
+        text: "Other days stay as they are. This makes no rule."
+        color: Theme.muted
+    }
     RowLayout {
-        visible: root.once
+        visible: root.once && !root.isDay
         spacing: 8
         Label {
             text: "From"

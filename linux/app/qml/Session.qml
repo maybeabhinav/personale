@@ -28,6 +28,7 @@ Item {
         names.push(...(namesQuery.data ?? []))
         return [...new Set(names)].filter(name => name !== internalClient)
     }
+    readonly property bool hasTime: (monthQuery.data?.totalSeconds ?? 0) > 0
     readonly property var sortedClients: [...clients].sort()
     readonly property var profiles: profilesQuery.data ?? []
     readonly property var billed: billedQuery.data ?? []
@@ -501,7 +502,7 @@ Item {
         }
         if (items.length === 0)
             marks.clear()
-        else if (items[0].from)
+        else if (items[0].from || items[0].times?.length)
             assignBlocks(items, client, done)
         else
             assignRules(items, client, done)
@@ -559,45 +560,107 @@ Item {
         return [...new Set(clientRules.filter(rule => rule.client === client && rule.project).map(rule => rule.project))].sort()
     }
 
-    function assignBlocks(items, client, done) {
-        const path = "/api/clients/blocks";
-        const ranges = items.map(item => ({
-                    from: item.from,
-                    to: item.to
-                }))
-        Api.send("PUT", path, ranges.map(range => Object.assign({
-                client: client
-            }, range)), (ok, replaced) => {
-            done(ok)
-            if (ok)
-                session.toast(Format.plural(items.length, "entry counts", "entries count") + " for " + label(client), done => Api.send("PUT", path, [...ranges, ...replaced], done))
+    function dayName() {
+        return date === today ? "today" : "on " + Format.shortDate(date)
+    }
+
+    function covered(items) {
+        const [item] = items
+        const what = items.length > 1 ? " in " + items.length + " rows" : item.visits ? " in " + Format.plural(item.count, "short visit", "short visits") : " of “" + (title(item) || appName(item)) + "”"
+        return Format.duration(items.reduce((sum, item) => sum + item.seconds, 0)) + what + " " + dayName()
+    }
+
+    /** The server takes at most 200 blocks in one request. */
+    function putBlocks(blocks, done, before) {
+        const known = before ?? []
+        Api.send("PUT", "/api/clients/blocks", blocks.slice(0, 200), (ok, answer) => {
+            const replaced = ok ? [...known, ...answer] : known
+            if (ok && blocks.length > 200)
+                putBlocks(blocks.slice(200), done, replaced)
+            else
+                done(ok, ok ? replaced : answer, replaced)
         })
     }
 
+    /** Gives exact time on the day on screen and makes no rule. */
+    function assignBlocks(items, client, done, project) {
+        const ranges = [].concat(...items.map(item => item.times ?? [
+                {
+                    from: item.from,
+                    to: item.to
+                }
+            ]))
+        const message = covered(items) + (client === internalClient ? " is not client work" : " counts for " + client)
+        putBlocks(ranges.map(range => Object.assign({
+                client: client,
+                project: project
+            }, range)), (ok, answer, replaced) => {
+            reply(done, ok, answer)
+            if (ok)
+                session.toast(message, done => putBlocks([...ranges, ...replaced], done))
+            else if (ranges.length > 200)
+                putBlocks([...ranges, ...replaced], () => {})
+        })
+    }
+
+    function figures(answer) {
+        return Format.duration(answer.seconds) + (answer.days ? " on " + Format.plural(answer.days, "day", "days") : "")
+    }
+
+    /** Saves the rule whose figures are on screen. Asks if it takes time from another client. */
+    function assignAlways(item, client, shown) {
+        if (shown?.movedFrom.every(name => name === client))
+            saveRule({
+                client: client,
+                keyword: shown.keyword
+            }, shown.seconds)
+        else
+            assignRequested(Object.assign({}, item, {
+                newClient: client,
+                once: false
+            }))
+    }
+
+    function narrowWords(item) {
+        return keywords(item).filter(word => word !== item.domain && word !== item.app)
+    }
+
+    /** Offers one rule for each item with its figures and saves only what the user picks there. */
     function assignRules(items, client, done) {
-        const words = items.map(item => keywords(item).filter(word => word !== item.domain && word !== item.app))
         const found = []
         let waiting = items.length
         let left = 0
+        const save = rules => Api.send("POST", "/api/clients/rules", rules.map(rule => ({
+                        client: client,
+                        keyword: rule.keyword
+                    })), ok => {
+                done(ok)
+                if (ok)
+                    session.toast(Format.plural(rules.length, "rule", "rules") + " added for " + label(client), done => forgetRules(rules, done))
+            })
         const finish = () => {
             if (found.length === 0) {
                 session.toast("Assign these one by one. Their words are too general or belong to another client", undefined)
                 return
             }
-            Api.send("POST", "/api/clients/rules", found, ok => {
-                done(ok)
-                if (ok)
-                    session.toast(Format.plural(found.length, "rule", "rules") + " added for " + label(client) + (left ? ". " + left + " need a closer look" : ""), done => forgetRules(found, done))
-            })
+            session.choiceRequested("Always match for " + label(client) + (left ? ". " + left + " need a closer look" : ""), [...(found.length > 1 ? [
+                        {
+                            label: "Save these " + found.length + " rules",
+                            glyph: "check",
+                            value: () => save(found)
+                        }
+                    ] : []), ...found.map(rule => ({
+                            label: "“" + rule.keyword + "”",
+                            detail: figures(rule),
+                            glyph: "plus",
+                            value: () => save([rule])
+                        }))])
         }
-        words.forEach(choices => {
+        items.map(narrowWords).forEach(choices => {
             const next = answers => {
                 const best = narrowest(answers)
                 if (best && best.movedSeconds === 0 && !found.some(rule => rule.keyword.toLowerCase() === best.keyword.toLowerCase()))
-                    found.push({
-                        client: client,
-                        keyword: best.keyword
-                    })
+                    found.push(best)
                 else if (!best || best.movedSeconds > 0)
                     left += 1
                 if (--waiting === 0)
@@ -631,33 +694,12 @@ Item {
             entryOpened(item)
             return
         }
-        if (item.client) {
+        if (!item.client && (item.from || item.times?.length))
+            assignBlocks([item], client)
+        else
             assignRequested(Object.assign({}, item, {
                 newClient: client
             }))
-            return
-        }
-        const words = keywords(item)
-        const ask = () => assignRequested(Object.assign({}, item, {
-                newClient: client
-            }))
-        if (words.length === 0) {
-            ask()
-            return
-        }
-        preview(words.map(word => ({
-                    client: client,
-                    keyword: word
-                })), null, answers => {
-            const best = narrowest(answers.filter(answer => answer.keyword !== item.domain && answer.keyword !== item.app))
-            if (best && best.movedSeconds === 0)
-                saveRule({
-                    client: client,
-                    keyword: best.keyword
-                }, best.seconds)
-            else
-                ask()
-        })
     }
 
     function assignCategories(assignments, message, previous) {
