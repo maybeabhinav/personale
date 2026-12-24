@@ -6,7 +6,6 @@ import json
 import os
 import pathlib
 import re
-import shutil
 import signal
 import subprocess
 import sys
@@ -77,7 +76,6 @@ class RealServerTest(unittest.TestCase):
     def setUp(self):
         tables = "app_sessions, title_events, client_rules, client_blocks, billed_periods, exclusions, pomodoro_sessions, client_work, client_work_ended"
         subprocess.run(["docker", "exec", self.container, "psql", "-q", "-U", "personale", "-c", f"TRUNCATE {tables} CASCADE"], check=True)
-        shutil.rmtree(pathlib.Path(self.folder.name, ".cache"), ignore_errors=True)
         self.record_a_day()
 
     @classmethod
@@ -201,6 +199,21 @@ class RealServerTest(unittest.TestCase):
     def test_only_this_day_in_the_review(self):
         self.undo("review", "1")
         self.check("review", "1", lambda before, after: after[0]["Acme"] == before[0]["Acme"] + 480 and after[2] == before[2])
+
+    def test_all_suggestions_of_the_review_are_one_step(self):
+        def work(day, minute, folder):
+            stamp = lambda at: (datetime.datetime.combine(day, datetime.time(0, at)).astimezone(datetime.timezone.utc)).strftime("%Y-%m-%dT%H:%M:%SZ")
+            self.request("POST", "/api/events", {"appName": "foot", "bundleId": "foot", "windowTitle": "zsh", "enrichedContext": f"{folder}: ~/{folder}", "timestamp": stamp(minute)})
+            self.request("POST", "/api/events/close", {"timestamp": stamp(minute + 3 if day == TODAY else minute + 20)})
+            return stamp(minute), stamp(minute + 20)
+
+        for minute, folder, client in ((0, "website", "Acme"), (20, "invoicer", "Globex")):
+            start, end = work(TODAY - datetime.timedelta(days=1), minute, folder)
+            self.request("PUT", "/api/clients/blocks", [{"from": start, "to": end, "client": client}])
+        work(TODAY, 30, "website")
+        work(TODAY, 34, "invoicer")
+        self.undo("review", "Shift+Return")
+        self.check("review", "Shift+Return", lambda before, after: after[0]["Acme"] == before[0]["Acme"] + 180 and after[0]["Globex"] == before[0]["Globex"] + 180 and after[2] == before[2])
 
     def test_a_rule_in_the_review(self):
         self.undo("review", "A 1")

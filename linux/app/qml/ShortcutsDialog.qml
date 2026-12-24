@@ -12,11 +12,11 @@ Dialog {
         },
         {
             title: "Assign",
-            keys: [["J K", "Move in the list"], ["Enter", "Assign the selected row"], ["1 – 9", "To client 1 to 9"], ["0", "Not client work"], ["A", "Always, with a rule"], ["C", "Choose a client"], ["G", "Change the category"], ["M", Settings.billing ? "Menu of the row, also in Billing" : "Menu of the row"], ["X", "Select several rows"], ["Shift J K", "Select the next rows"]]
+            keys: [["J K", "Move in the list"], ["Enter", "Assign the row, or take its suggestion"], ["1 – 9", "To client 1 to 9"], ["0", "Not client work"], ["A", "Always, with a rule"], ["C", "Choose a client"], ["G", "Change the category"], ["M", Settings.billing ? "Menu of the row, also in Billing" : "Menu of the row"], ["X", "Select several rows"], ["Shift J K", "Select the next rows"]]
         },
         {
             title: "Time",
-            keys: [["N", "Add time"], ["R", "Review the day"], ["S", "Skip in the review"], ["Ctrl Enter", "Start or end a focus session"], ["Ctrl Shift Enter", "Work for a client, or stop"]]
+            keys: [["N", "Add time"], ["R", "Review the day"], ["S", "Skip in the review"], ["Shift Enter", "Accept all suggestions of the review"], ["Ctrl Enter", "Start or end a focus session"], ["Ctrl Shift Enter", "Work for a client, or stop"]]
         },
         {
             title: "Timeline in Activity",

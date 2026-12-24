@@ -4,10 +4,8 @@ import QtQuick.Templates as T
 
 Rectangle {
     id: root
-    readonly property var current: Work.current
     readonly property bool wide: width > 700
-    readonly property bool recording: Api.online && !!current?.app && (Desktop.trackerRunning || !Desktop.installed)
-    readonly property string status: !Api.online ? "Server not reachable" : Work.error ? "Server error" : Desktop.installed && !Desktop.trackerRunning ? "Tracking paused" : recording ? "Recording" : "Away"
+    readonly property bool showsWork: !!Work.running && Tracking.reason?.kind !== "work"
 
     implicitHeight: 48
     color: Theme.card
@@ -24,30 +22,33 @@ Rectangle {
         anchors.rightMargin: 12
         spacing: 10
         Swatch {
-            color: root.recording ? Theme.success : root.status === "Away" ? Theme.muted : Theme.warning
+            color: Tracking.isRecording ? Theme.success : Tracking.kind === "away" ? Theme.muted : Theme.warning
         }
         Label {
-            text: root.status
+            visible: root.wide || !Tracking.isRecording
+            text: Tracking.name
+            font.weight: Tracking.problem ? Font.DemiBold : Font.Normal
         }
         AppButton {
             visible: Desktop.installed && Api.online
             glyph: Desktop.trackerRunning ? "pause" : "play"
             quiet: true
             enabled: !Desktop.busy
-            hint: Desktop.trackerRunning ? "Pause tracking" : "Resume tracking"
+            hint: Desktop.trackerRunning ? "Pause tracking" : Tracking.remedy || "Resume tracking"
             onClicked: Desktop.trackerRunning ? Session.pauseRequested() : Desktop.startTracker()
         }
         T.AbstractButton {
             id: now
-            visible: root.recording
-            Layout.maximumWidth: implicitWidth
+            visible: Tracking.isRecording
             Layout.fillWidth: true
+            Layout.maximumWidth: implicitWidth
+            implicitWidth: implicitContentWidth + leftPadding + rightPadding
             implicitHeight: Theme.compactHeight
             leftPadding: 6
             rightPadding: 6
             focusPolicy: Qt.TabFocus
-            Accessible.name: nowText.text
-            onClicked: Session.assignRequested(root.current)
+            Accessible.name: [app.text, Tracking.clientName, Tracking.why].filter(part => part).join(", ")
+            onClicked: Tracking.change()
             HoverHandler {
                 cursorShape: Qt.PointingHandCursor
             }
@@ -58,27 +59,46 @@ Rectangle {
                     control: now
                 }
             }
-            contentItem: Label {
-                id: nowText
-                verticalAlignment: Text.AlignVCenter
-                text: root.recording ? Session.appName(root.current) + "  ·  " + (Session.label(root.current.client) || "No client") : ""
-                color: Theme.muted
+            contentItem: RowLayout {
+                spacing: 8
+                Label {
+                    id: app
+                    Layout.maximumWidth: root.wide ? 200 : 84
+                    text: Tracking.isRecording ? Session.appName(Tracking.current) : ""
+                    color: Theme.soft
+                }
+                Swatch {
+                    color: Tracking.client ? Session.clientColor(Tracking.client) : "transparent"
+                    border.width: Tracking.client ? 0 : 1
+                    border.color: Theme.strongBorder
+                }
+                Label {
+                    Layout.maximumWidth: root.wide ? 200 : 100
+                    text: root.wide ? Tracking.clientName : Session.label(Tracking.client) || Tracking.clientName
+                    color: Tracking.client ? Theme.text : Theme.muted
+                }
+                Label {
+                    visible: text !== ""
+                    Layout.fillWidth: true
+                    text: Tracking.why
+                    color: Theme.muted
+                }
             }
             Hint {
                 visible: now.hovered
-                text: (Session.title(root.current ?? {}) || "No title") + "\nClick to choose the client"
+                text: [Session.nameOf(Tracking.current ?? {}) || "No title", [Tracking.clientName, Tracking.why].filter(part => part).join(", "), "Click to change it"].join("\n")
             }
         }
         Item {
             Layout.fillWidth: true
         }
         Swatch {
-            visible: !!Work.running
+            visible: root.showsWork
             color: Work.running ? Session.clientColor(Work.running.client) : "transparent"
         }
         Label {
-            visible: !!Work.running
-            Layout.maximumWidth: root.wide ? 260 : 120
+            visible: root.showsWork
+            Layout.maximumWidth: root.wide ? 200 : 100
             text: Work.running ? Work.name + (root.wide ? " since " + Format.timeOf(Work.running.startedAt) : "") : ""
         }
         AppButton {
@@ -86,7 +106,7 @@ Rectangle {
             glyph: Work.running ? "square" : "briefcase"
             text: !root.wide ? "" : Work.running ? "Stop" : "Work for…"
             quiet: true
-            hint: (Work.running ? "Stop working for " + Work.name : "Open time goes to a client until you stop") + "  Ctrl+Shift+Enter"
+            hint: (Work.running ? "Stop working for " + Work.name + ", since " + Format.timeOf(Work.running.startedAt) : "Open time goes to a client until you stop") + "  Ctrl+Shift+Enter"
             enabled: Api.online && !Work.busy
             onClicked: Session.workRequested()
         }
@@ -113,10 +133,10 @@ Rectangle {
         }
         AppButton {
             visible: FocusTimer.active || Session.page !== "focus"
-            glyph: FocusTimer.active ? "square" : "play"
+            glyph: FocusTimer.active ? "square" : root.wide ? "play" : "timer"
             quiet: true
-            text: FocusTimer.active ? (root.wide ? "End focus" : "") : "Focus " + Settings.focusMinutes + " min"
-            hint: (FocusTimer.active ? "End the focus session" : "Start a focus session") + "  Ctrl+Enter"
+            text: !root.wide ? "" : FocusTimer.active ? "End focus" : "Focus " + Settings.focusMinutes + " min"
+            hint: (FocusTimer.active ? "End the focus session" : "Start a focus session of " + Settings.focusMinutes + " minutes") + "  Ctrl+Enter"
             enabled: Api.online
             onClicked: FocusTimer.toggle()
         }

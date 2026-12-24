@@ -159,7 +159,7 @@ Desktop::Desktop(QObject *parent) : QObject(parent) {
     connect(&m_soon, &QTimer::timeout, this, &Desktop::refresh);
     QDBusConnection bus = QDBusConnection::sessionBus();
     bus.asyncCall(QDBusMessage::createMethodCall(systemd, "/org/freedesktop/systemd1", "org.freedesktop.systemd1.Manager", "Subscribe"));
-    for (const char *unit : {"personale_2dtracker_2eservice", "personale_2dbackend_2eservice"})
+    for (const char *unit : {"personale_2dtracker_2eservice", "personale_2dbackend_2eservice", "personale_2dresume_2etimer"})
         bus.connect(systemd, QString("/org/freedesktop/systemd1/unit/") + unit, "org.freedesktop.DBus.Properties",
                     "PropertiesChanged", this, SLOT(refreshSoon()));
     connect(&m_themes, &QFileSystemWatcher::directoryChanged, this, &Desktop::readColors);
@@ -203,19 +203,29 @@ void Desktop::run(const QString &program, const QStringList &arguments, const Do
 
 void Desktop::refresh() {
     readColors();
-    run("systemctl", {"show", trackerUnit, backendUnit, "-p", "LoadState,ActiveState,UnitFileState"},
+    run("systemctl", {"show", trackerUnit, backendUnit, resumeTimer, "--timestamp=unix", "-p", "LoadState,ActiveState,UnitFileState,ActiveEnterTimestamp,TimersMonotonic"},
         [this](bool ok, const QByteArray &output) {
             const QStringList units = ok ? QString::fromUtf8(output).split("\n\n") : QStringList{};
-            State states[2];
-            for (int i = 0; i < 2 && i < units.size(); ++i)
+            State states[3];
+            for (int i = 0; i < 3 && i < units.size(); ++i)
                 for (const QString &line : units[i].split('\n', Qt::SkipEmptyParts))
                     states[i].insert(line.section('=', 0, 0), line.section('=', 1));
-            if (states[0] == m_tracker && states[1] == m_backend)
+            if (states[0] == m_tracker && states[1] == m_backend && states[2] == m_resume)
                 return;
             m_tracker = states[0];
             m_backend = states[1];
+            m_resume = states[2];
             emit servicesChanged();
         });
+}
+
+double Desktop::resumesAt() const {
+    static const QRegularExpression delay("OnActiveUSec=(?:(\\d+)h ?)?(?:(\\d+)min)? ;");
+    const auto parts = delay.match(m_resume.value("TimersMonotonic"));
+    const qint64 started = m_resume.value("ActiveEnterTimestamp").mid(1).toLongLong();
+    if (m_resume.value("ActiveState") != "active" || started == 0 || !parts.hasMatch())
+        return 0;
+    return 1000.0 * (started + parts.captured(1).toInt() * 3600 + parts.captured(2).toInt() * 60);
 }
 
 void Desktop::change(const QString &program, const QStringList &arguments, const QString &problem, const std::function<void()> &next) {

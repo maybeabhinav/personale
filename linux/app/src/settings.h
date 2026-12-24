@@ -12,6 +12,7 @@ class Settings : public QObject {
     Q_PROPERTY(int targetHours READ targetHours WRITE setTargetHours NOTIFY changed)
     Q_PROPERTY(int focusMinutes READ focusMinutes WRITE setFocusMinutes NOTIFY changed)
     Q_PROPERTY(int idleMinutes READ idleMinutes WRITE setIdleMinutes NOTIFY trackerSettingsChanged)
+    Q_PROPERTY(int remoteGapMinutes READ remoteGapMinutes NOTIFY trackerSettingsChanged)
     Q_PROPERTY(bool remoteWork READ remoteWork WRITE setRemoteWork NOTIFY trackerSettingsChanged)
     Q_PROPERTY(QStringList ignoredApps READ ignoredApps WRITE setIgnoredApps NOTIFY trackerSettingsChanged)
     Q_PROPERTY(QStringList clientOrder READ clientOrder WRITE setClientOrder NOTIFY changed)
@@ -44,6 +45,7 @@ public:
     int targetHours() const { return number("targetHours", 0, 0, 16); }
     int focusMinutes() const { return number("focusMinutes", 25, 5, 180); }
     int idleMinutes() const { return number("idleMinutes", 3, 1, 60); }
+    int remoteGapMinutes() const { return number("remoteGapMinutes", 10, 1, 60); }
     bool remoteWork() const { return m_values.value("remoteWork", true).toBool(); }
     QStringList ignoredApps() const { return m_values.value("ignoredApps").toStringList(); }
     QStringList clientOrder() const { return m_values.value("clientOrder").toStringList(); }

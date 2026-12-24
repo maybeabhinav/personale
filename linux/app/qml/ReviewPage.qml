@@ -20,7 +20,11 @@ Page {
     readonly property bool isDone: day.ready && queue.length === 0
     readonly property bool isItem: !!entry && !entry.away && !entry.visits
     readonly property int unsettled: day.open.length - queue.length
-    readonly property string suggested: place.client
+    readonly property var suggested: !isItem ? null : entry.suggestion ?? (place.client ? {
+            client: place.client
+        } : null)
+    readonly property bool hasKey: !!suggested && !suggested.project
+    readonly property var suggestions: queue.filter(entry => entry.suggestion && entry.times?.length)
     readonly property string scope: !isItem ? "" : always ? "always" + (rule ? ", " + Format.duration(rule.seconds) : "") : Format.duration(entry.seconds) + " " + Session.dayName()
     readonly property QtObject list: QtObject {
         readonly property var current: root.isItem ? root.entry : null
@@ -90,7 +94,7 @@ Page {
                         keyword: word
                     })), null, answers => {
                 if (request === asked)
-                    rule = Rules.narrowest(answers) ?? null
+                    rule = Rules.best(entry, answers) ?? null
             })
     }
 
@@ -110,9 +114,18 @@ Page {
 
     function accept() {
         if (suggested)
-            pick(suggested)
+            pick(suggested.client, entry, suggested.project ?? "")
         else
             Session.clientRequested(entry)
+    }
+
+    function acceptAll() {
+        if (suggestions.length < 2 || Api.writes > 0)
+            return
+        if (!shows(acceptButton))
+            reveal(acceptButton)
+        else
+            Rules.takeAll(suggestions)
     }
 
     function toggleScope() {
@@ -158,7 +171,7 @@ Page {
     }
 
     function nameOf(entry) {
-        return entry.visits ? Format.plural(entry.count, "short visit", "short visits") : entry.away ? "Away " + Format.timeOf(entry.from) + " – " + Format.timeOf(entry.to) : Session.title(entry) || Session.appName(entry)
+        return entry.visits ? Format.plural(entry.count, "short visit", "short visits") : entry.away ? "Away " + Format.timeOf(entry.from) + " – " + Format.timeOf(entry.to) : Session.nameOf(entry)
     }
 
     readonly property var totals: {
@@ -290,6 +303,13 @@ Page {
                 text: root.place.text
                 color: Theme.muted
             }
+            Label {
+                Layout.fillWidth: true
+                visible: text !== ""
+                wrapMode: Text.WordWrap
+                text: root.isItem ? Rules.evidence(root.entry) : ""
+                color: Theme.muted
+            }
         }
         ColumnLayout {
             visible: root.isItem
@@ -303,7 +323,7 @@ Page {
             }
             KeywordOption {
                 keys: "A"
-                text: root.rule ? (root.width > 520 ? "Always match “" : "Always “") + root.rule.keyword + "”" : "Always, with words you choose"
+                text: root.rule ? (root.rule.keyword === root.entry?.folder ? "Always, " : root.width > 520 ? "Always match " : "Always ") + Rules.wordsOf(root.entry ?? {}, root.rule.keyword) : "Always, with words you choose"
                 effect: root.rule ? Rules.figures(root.rule) : ""
                 checked: root.always
                 onClicked: root.always = true
@@ -323,19 +343,19 @@ Page {
             Layout.fillWidth: true
             spacing: 8
             AppButton {
-                visible: root.suggested !== ""
-                readonly property int key: Session.quickClients.indexOf(root.suggested) + 1
+                visible: root.suggested !== null
+                readonly property int key: root.hasKey ? Session.quickClients.indexOf(root.suggested.client) + 1 : 0
                 keys: key ? "Enter or " + key : "Enter"
-                text: root.suggested + "  ·  " + root.scope
+                text: root.suggested ? Session.fullName(root.suggested.client, root.suggested.project) + "  ·  " + root.scope : ""
                 primary: true
-                onClicked: root.pick(root.suggested)
+                onClicked: root.accept()
             }
             Repeater {
                 model: Session.quickClients
                 AppButton {
                     required property string modelData
                     required property int index
-                    visible: modelData !== root.suggested
+                    visible: !root.hasKey || modelData !== root.suggested.client
                     keys: String(index + 1)
                     text: modelData
                     hint: root.scope
@@ -406,13 +426,23 @@ Page {
         visible: root.queue.length > 1
         Layout.fillWidth: true
         title: "Next"
-        hint: root.queue.length > 6 ? Format.plural(root.queue.length - 6, "more item", "more items") + " after these" : ""
+        hint: root.queue.length > 6 && (root.width > 520 || root.suggestions.length < 2) ? Format.plural(root.queue.length - 6, "more item", "more items") + " after these" : ""
+        actions: AppButton {
+            id: acceptButton
+            visible: root.suggestions.length > 1
+            compact: true
+            keys: "Shift Enter"
+            text: "Accept " + root.suggestions.length + " suggestions  ·  " + Format.duration(day.sum(root.suggestions))
+            hint: [...root.suggestions.slice(0, 12).map(item => root.nameOf(item).slice(0, 60) + ": " + Rules.suggested(item)), ...(root.suggestions.length > 12 ? [root.suggestions.length - 12 + " more"] : [])].join("\n")
+            onClicked: root.acceptAll()
+        }
         spacing: 0
         Repeater {
             model: root.queue.filter(entry => day.keyOf(entry) !== root.entryKey).slice(0, 5)
             DayLine {
                 required property var modelData
                 name: root.nameOf(modelData)
+                detail: Rules.suggested(modelData)
                 seconds: modelData.seconds
             }
         }

@@ -431,11 +431,11 @@ private slots:
         };
         m_server.newItem = R"({"app":"zed","bundleId":"zed","domain":null,"detail":"zed","category":"Code","seconds":9000},)";
         show("10:15");
-        QTRY_COMPARE(evaluate("view.suggested").toString(), "Globex");
+        QTRY_COMPARE(evaluate("view.suggested?.client ?? ''").toString(), "Globex");
         QTest::qWait(60);
         QVERIFY(shownTexts().contains("Enter or 1") && !shownTexts().contains("1"));
         show("10:40");
-        QTRY_COMPARE(evaluate("view.suggested").toString(), "");
+        QTRY_COMPARE(evaluate("view.suggested?.client ?? ''").toString(), "");
         QTRY_VERIFY(shownTexts().contains("1") && !shownTexts().contains("Enter or 1"));
         m_server.newItem.clear();
         m_server.addedTime = {};

@@ -14,6 +14,8 @@ class Desktop : public QObject {
     QML_SINGLETON
     Q_PROPERTY(bool installed READ installed NOTIFY servicesChanged)
     Q_PROPERTY(bool trackerRunning READ trackerRunning NOTIFY servicesChanged)
+    Q_PROPERTY(bool trackerFailed READ trackerFailed NOTIFY servicesChanged)
+    Q_PROPERTY(double resumesAt READ resumesAt NOTIFY servicesChanged)
     Q_PROPERTY(bool backendRunning READ backendRunning NOTIFY servicesChanged)
     Q_PROPERTY(bool autostart READ autostart WRITE setAutostart NOTIFY servicesChanged)
     Q_PROPERTY(bool hasT3Code READ hasT3Code CONSTANT)
@@ -25,6 +27,10 @@ public:
 
     bool installed() const { return m_tracker.value("LoadState") == "loaded"; }
     bool trackerRunning() const { return m_tracker.value("ActiveState") == "active"; }
+    /** It ended by itself. systemd can be waiting to start it again. */
+    bool trackerFailed() const { return QStringList{"failed", "activating"}.contains(m_tracker.value("ActiveState")); }
+    /** When a timed pause ends, in milliseconds, or 0. */
+    double resumesAt() const;
     bool backendRunning() const { return m_backend.value("ActiveState") == "active"; }
     bool autostart() const { return m_tracker.value("UnitFileState") == "enabled"; }
     bool busy() const { return m_busy > 0; }
@@ -33,6 +39,7 @@ public:
     void setAutostart(bool enabled);
 
     Q_INVOKABLE void startTracker();
+    Q_INVOKABLE void restartTracker() { systemctl({"restart", trackerUnit}); }
     Q_INVOKABLE void stopTracker(int minutes = 0);
     Q_INVOKABLE void startBackend() { systemctl({"restart", backendUnit}); }
     Q_INVOKABLE void notify(const QString &title, const QString &body);
@@ -54,6 +61,7 @@ signals:
 private:
     static constexpr auto trackerUnit = "personale-tracker.service";
     static constexpr auto resumeUnit = "personale-resume";
+    static constexpr auto resumeTimer = "personale-resume.timer";
     /** A pattern, because systemctl fails for the name of a timer that is not there. */
     static constexpr auto resumeTimers = "personale-resume*.timer";
     static constexpr auto backendUnit = "personale-backend.service";
@@ -67,7 +75,7 @@ private:
     void readColors();
     QString documentPath(const QString &name) const;
 
-    State m_tracker, m_backend;
+    State m_tracker, m_backend, m_resume;
     int m_busy = 0;
     bool m_indexed = false;
     QVariantMap m_colors;

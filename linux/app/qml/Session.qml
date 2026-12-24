@@ -249,6 +249,16 @@ Item {
         return last && isAppName(item, last[2]) ? last[1] : text
     }
 
+    /** The title, and the folder of the window when the title does not say it. */
+    function titled(item) {
+        const text = title(item)
+        return !item.folder || text.toLowerCase().includes(item.folder.toLowerCase()) ? text : [text, item.folder].filter(part => part).join(" · ")
+    }
+
+    function nameOf(item) {
+        return titled(item) || appName(item)
+    }
+
     function isAppName(item, text) {
         const plain = name => (name ?? "").toLowerCase().replace(/[-_]/g, " ").trim()
         return [item.app, item.bundleId, Desktop.app(item.bundleId ?? "", item.app).name].some(name => plain(name) === plain(text))

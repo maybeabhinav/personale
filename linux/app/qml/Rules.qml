@@ -8,6 +8,8 @@ QtObject {
         const text = Session.title(item)
         const parts = text.split(/\s+[-–—|·•:/]\s+/).map(part => part.trim().replace(/[….]+$/, "")).filter(part => part.length >= 3 && part.length <= 200 && !Session.isAppName(item, part) && !/^\(?\d+\)?( new items?)?$/.test(part))
         const ranked = [...new Set(parts)].sort((a, b) => b.length - a.length).slice(0, 3)
+        if (!/^[~\/._-]*$/.test(item.folder ?? "") && !ranked.includes(item.folder))
+            ranked.push(item.folder)
         if (item.domain && !ranked.includes(item.domain))
             ranked.push(item.domain)
         if (ranked.length === 0 && (item.app ?? "").length >= 2)
@@ -17,7 +19,7 @@ QtObject {
 
     /** The server groups open time by these values, so one item and its parts have one key. */
     function itemKey(item) {
-        return [item.app, item.bundleId, item.domain, item.detail, item.category].join("\n")
+        return [item.app, item.bundleId, item.domain, item.detail, item.category, item.folder].join("\n")
     }
 
     function sameRule(rule, other) {
@@ -132,6 +134,24 @@ QtObject {
         return [...answers].filter(answer => answer.seconds > 0).sort((a, b) => a.seconds - b.seconds)[0]
     }
 
+    /** A folder is one project, so it says more than a title. The words of a rule never take time from another client unasked. */
+    function best(item, answers) {
+        return answers.find(answer => answer.keyword === item.folder && answer.seconds > 0 && answer.movedSeconds === 0) ?? narrowest(answers)
+    }
+
+    function wordsOf(item, keyword) {
+        return keyword === item.folder ? "everything in “" + keyword + "”" : "“" + keyword + "”"
+    }
+
+    function suggested(item) {
+        const found = item?.client ? null : item?.suggestion
+        return found ? Session.fullName(found.client, found.project) : ""
+    }
+
+    function evidence(item) {
+        return suggested(item) ? suggested(item) + ", as on " + Format.plural(item.suggestion.days, "day", "days") + ": " + item.suggestion.why : ""
+    }
+
     function narrowWords(item) {
         return keywords(item).filter(word => word !== item.domain && word !== item.app)
     }
@@ -142,7 +162,7 @@ QtObject {
 
     function covered(items) {
         const [item] = items
-        const what = items.length > 1 ? " in " + items.length + " rows" : item.visits ? " in " + Format.plural(item.count, "short visit", "short visits") : " of “" + (Session.title(item) || Session.appName(item)) + "”"
+        const what = items.length > 1 ? " in " + items.length + " rows" : item.visits ? " in " + Format.plural(item.count, "short visit", "short visits") : " of “" + Session.nameOf(item) + "”"
         return Format.duration(items.reduce((sum, item) => sum + item.seconds, 0)) + what + " " + Session.dayName()
     }
 
@@ -181,19 +201,44 @@ QtObject {
         })
     }
 
+    function rangesOf(item) {
+        return item.times ?? [
+            {
+                from: item.from,
+                to: item.to
+            }
+        ]
+    }
+
     /** Gives exact time on the day on screen and makes no rule. */
     function assignBlocks(items, client, done, project, left) {
-        const ranges = [].concat(...items.map(item => item.times ?? [
-                {
-                    from: item.from,
-                    to: item.to
-                }
-            ]))
         const message = covered(items) + (client === Session.internalClient ? " is not client work" : " counts for " + Session.fullName(client, project)) + (left ? ". " + Format.plural(left, "billed row was", "billed rows were") + " left out" : "")
-        putBlocks(ranges.map(range => Object.assign({
+        give([].concat(...items.map(rangesOf)).map(range => Object.assign({
                 client: client,
                 project: project || null
-            }, range)), (ok, answer, replaced) => {
+            }, range)), message, done)
+    }
+
+    /** Each item goes to its own suggested client. One undo takes all of it back. */
+    function takeAll(items) {
+        const names = [...new Set(items.map(suggested))]
+        const blocks = [].concat(...items.map(item => rangesOf(item).map(range => Object.assign({
+                    client: item.suggestion.client,
+                    project: item.suggestion.project ?? null
+                }, range))))
+        give(blocks, totalOf(items) + " " + Session.dayName() + " counts for " + names.join(", "))
+    }
+
+    function totalOf(items) {
+        return Format.duration(items.reduce((sum, item) => sum + item.seconds, 0)) + " in " + Format.plural(items.length, "item", "items")
+    }
+
+    function give(blocks, message, done) {
+        const ranges = blocks.map(block => ({
+                    from: block.from,
+                    to: block.to
+                }))
+        putBlocks(blocks, (ok, answer, replaced) => {
             Session.reply(done, ok, answer)
             if (ok)
                 Session.toast(message, done => putBlocks([...ranges, ...replaced], (ok, answer) => done(ok, answer)))
@@ -239,6 +284,14 @@ QtObject {
                 newClient: client,
                 newProject: project
             }))
+    }
+
+    /** Enter on a row: its suggested client for the shown time, or else the choice of a client. */
+    function settle(item) {
+        if (suggested(item))
+            assignClient(item, item.suggestion.client, item.suggestion.project ?? "")
+        else
+            Session.assignRequested(item)
     }
 
     function assignMany(marks, client, project) {
@@ -306,12 +359,13 @@ QtObject {
                             value: () => save([rule])
                         }))])
         }
-        items.map(narrowWords).forEach(choices => {
+        items.forEach(item => {
+            const choices = narrowWords(item)
             const next = answers => {
-                const best = narrowest(answers)
-                if (best && best.movedSeconds === 0 && !found.some(rule => rule.keyword.toLowerCase() === best.keyword.toLowerCase()))
-                    found.push(best)
-                else if (!best || best.movedSeconds > 0)
+                const rule = best(item, answers)
+                if (rule && rule.movedSeconds === 0 && !found.some(other => other.keyword.toLowerCase() === rule.keyword.toLowerCase()))
+                    found.push(rule)
+                else if (!rule || rule.movedSeconds > 0)
                     left += 1
                 if (--waiting === 0)
                     finish()

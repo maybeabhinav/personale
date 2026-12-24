@@ -128,16 +128,17 @@ Card {
     Repeater {
         id: repeater
         model: Rows {
-            keys: ["app", "bundleId", "domain", "detail", "ruleId"]
+            keys: ["app", "bundleId", "domain", "detail", "folder", "ruleId"]
             items: root.rows
         }
         ItemRow {
             required property var modelData
             required property int index
             item: modelData
-            heading: Session.title(modelData) || Session.appName(modelData)
-            subheading: Session.appName(modelData) + (modelData.keyword ? "  ·  “" + modelData.keyword + "”" + (modelData.project ? " → " + modelData.project : "") : modelData.billed ? "  ·  billed" : root.client ? "  ·  set by hand" : "")
-            verb: root.isByHand(modelData) ? "Show" : root.client ? "Change" : "Assign"
+            heading: Session.nameOf(modelData)
+            subheading: Session.appName(modelData) + (modelData.keyword ? "  ·  “" + modelData.keyword + "”" + (modelData.project ? " → " + modelData.project : "") : modelData.billed ? "  ·  billed" : root.client ? "  ·  set by hand" : suggestion ? "  ·  " + suggestion : "")
+            readonly property string suggestion: Rules.evidence(modelData)
+            verb: root.isByHand(modelData) ? "Show" : root.client ? "Change" : suggestion && modelData.times?.length ? "Give to " + modelData.suggestion.client : "Assign"
             tint: Theme.muted
             assignable: true
             current: root.index === index
@@ -149,7 +150,7 @@ Card {
             }
             onActivated: {
                 root.select(index)
-                root.isByHand(modelData) ? Session.entryOpened(modelData) : Session.assignRequested(modelData)
+                root.isByHand(modelData) ? Session.entryOpened(modelData) : Rules.settle(modelData)
             }
         }
     }
@@ -176,13 +177,14 @@ Card {
         Layout.topMargin: 10
         color: Theme.muted
         font.pixelSize: Theme.small
-        text: !root.current || root.isByHand(root.current) ? "" : root.isDay ? "Give " + Format.duration(root.current.seconds) + " " + Session.dayName() + " to" : "Make a rule that gives “" + (Session.title(root.current) || Session.appName(root.current)) + "” to"
+        text: !root.current || root.isByHand(root.current) ? "" : root.isDay ? "Give " + Format.duration(root.current.seconds) + " " + Session.dayName() + " to" : "Make a rule that gives “" + Session.nameOf(root.current) + "” to"
     }
     GiveBar {
         visible: root.canAssign
         Layout.topMargin: 6
         hint: root.scopeHint
         except: root.client
+        item: root.current
         onGiven: client => Rules.assignClient(root.current, client)
         onChosen: Session.clientRequested(root.current)
         AppButton {

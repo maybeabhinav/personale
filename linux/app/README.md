@@ -21,7 +21,7 @@ qmlformat -i qml/*.qml    # format, settings are in .qmlformat.ini
 | ← → | Earlier, later: a day, or the period on screen |
 | T | Today |
 | J K | Move in the list |
-| Enter | Assign the selected row to a client, say what you did while away, or restore excluded time |
+| Enter | Take the suggested client of the selected row for the shown time. Without a suggestion, assign the row to a client, say what you did while away, or restore excluded time |
 | 1 to 9 | Assign it to client 1 to 9. On a day this gives only the time of that day. In Activity it gives only the time of that row, also if the row has another client |
 | 0 | It is not client work |
 | A | Always: make a rule for the row. Shows the time and the days it covers first |
@@ -29,6 +29,7 @@ qmlformat -i qml/*.qml    # format, settings are in .qmlformat.ini
 | C, G | Choose a client, choose a category |
 | N | Add time that no device recorded |
 | R, S | Review the day, skip an item. At the end, Enter opens the next open day and ↓ writes what you delivered |
+| Shift+Enter | In the review: accept all suggestions of the day |
 | M | Menu of the selected row, also to exclude time and to edit or delete added time |
 | Esc | Close an open session or client, or deselect the row in Activity |
 | Tab, Enter | Move to a control, press it. In the timeline and the charts, ← → move between items |
@@ -61,7 +62,7 @@ The colors, spacing and icons follow `design-system/`. These points differ from 
 - **Today and the review count the same.** `DayWork.qml` is the one model of open work. Open time is all time without a client: items of 2 minutes or more plus the short visits. Breaks of 10 minutes or more are counted as items, but their time is not recorded time.
 - **Corrections happen where the wrong time shows.** Rows have one menu for client, category and privacy. Each change has an undo.
 - **One key gives one day.** In Today, in the review and in Activity, a number key gives exact time on that day and makes no rule. The button and the message say how much. In Activity the same key corrects a wrong client. `Enter` opens the dialog at "Only this time", and `A` opens it at the rule.
-- **A rule shows its effect first.** `A` chooses the rule. The review shows its words, its time and its days before you can save it. It takes the words that match the least time, so it never claims a whole app. If the rule would take time from another client, the dialog opens and shows how much. On Clients a number key opens this dialog, because that list holds more than one day.
+- **A rule shows its effect first.** `A` chooses the rule. The review shows its words, its time and its days before you can save it. It takes the folder of a terminal or editor window, or else the words that match the least time, so it never claims a whole app. If the rule would take time from another client, the dialog opens and shows how much. On Clients a number key opens this dialog, because that list holds more than one day.
 - **The review ends with the truth.** It says "Finished" only when nothing is open. Skipped items stay open and can be shown again. The skipped items are kept until you change the date or close the app. A review that opens with the last known data goes to the first item of the server when it answers, unless you have skipped one already.
 - **"What did you deliver?" is optional.** The text goes to the timesheet line of that day and project. Window titles are never suggested as this text. "Show activity" shows them for you only.
 - **A client opens to its time.** Select a client to see each activity and the rule that matched it.
@@ -124,10 +125,15 @@ The colors, spacing and icons follow `design-system/`. These points differ from 
 - **Lists update in place.** `Rows` in `src/rows.h` matches rows by key, so a refresh never closes an open menu or moves the focus.
 - **Media is green here.** In `design-system/` it is a second purple, which looks like Code in the timeline.
 - **"Not client work" is not a client.** It has its own row and stays out of the client total and the copied tables.
-- **A stopped tracker or server shows a banner.** An error never looks like an empty day.
+- **One state of the recording.** `Tracking.qml` decides it and has its words. The status bar always shows it: Recording, Away, Paused, Paused until 14:30, Tracker stopped, Tracker silent, Server not reachable, Server error. The bar widget uses the same words.
+- **The banner is for lost time first.** It shows when nothing is recorded or time can be missing, with the one action that fixes it. A timed pause ends by itself, so it has no banner. An error never looks like an empty day.
+- **A tracker that runs can still be silent.** It reports at least every 10 minutes, also while you are away. After 12 minutes without a report the app says so. Work in T3 Code on another device gets `remoteGapMinutes` more. After a pause or a sleep the last report is old, so the app waits 15 seconds and the next refresh before it warns.
+- **The status bar says why.** After the window and the client comes the reason: the rule, "given by hand", "working for Acme" or "focus session". A click, or "Change what is recorded now" in Ctrl+K, opens the choices for that window, and "Edit rule" opens the rule.
+- **A suggestion is never taken by itself.** The server finds it in your own earlier assignments. A row shows the client, the days and the evidence. Enter gives only the shown time, `A` opens the rule with its figures. In the review one button accepts all suggestions that are not skipped, with their number and time on it, and one undo takes all back. If the button is outside the window, the first press shows it.
+- **Two folders are two items.** A row names its folder when the title does not say it. The folder is a word for a rule, as "Everything in “acme-shop”".
 - **No header arrows, avatar or sound controls.** They have no function in the macOS app.
 
-The singletons in `qml/` have one job each: `Session` holds the page, the date, the shared queries and the signals, `Rules` gives time to clients, `Work` holds the current window and the work for a client, `Billing` holds billed periods and invoices, `Paper` builds the printed page, `Entries` holds added time, breaks and excluded time, and `Apps` holds categories and privacy of apps. The others use `Session`; `Session` uses none of them. The tests in `tests/` are split the same way over one fake server in `app_test.h`. `build/personale-app-tests <name>` runs one test.
+The singletons in `qml/` have one job each: `Session` holds the page, the date, the shared queries and the signals, `Rules` gives time to clients, `Work` holds the current window and the work for a client, `Tracking` holds the state of the recording, `Billing` holds billed periods and invoices, `Paper` builds the printed page, `Entries` holds added time, breaks and excluded time, and `Apps` holds categories and privacy of apps. The others use `Session`; `Session` uses none of them. The tests in `tests/` are split the same way over one fake server in `app_test.h`. `build/personale-app-tests <name>` runs one test.
 
 `Query` in `src/api.h` is the only way QML reads data. It shows the cached answer at once and then refreshes.
 

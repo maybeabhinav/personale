@@ -8,6 +8,9 @@ Flow {
     property string hint
     property string except
     property bool isOpen: true
+    /** Its suggested client is the first button. */
+    property var item: null
+    readonly property string suggested: isOpen ? Rules.suggested(item) : ""
     signal given(string client)
     signal chosen
     Layout.fillWidth: true
@@ -24,12 +27,20 @@ Flow {
         color: Theme.muted
         font.pixelSize: Theme.small
     }
+    AppButton {
+        visible: root.suggested !== ""
+        compact: true
+        keys: "Enter"
+        text: root.suggested
+        hint: Rules.evidence(root.item)
+        onClicked: Rules.settle(root.item)
+    }
     Repeater {
         model: root.isOpen ? Session.quickClients.slice(0, root.width > 420 ? 6 : 3) : []
         AppButton {
             required property string modelData
             required property int index
-            visible: modelData !== root.except
+            visible: modelData !== root.except && modelData !== root.suggested
             compact: true
             keys: String(index + 1)
             text: modelData

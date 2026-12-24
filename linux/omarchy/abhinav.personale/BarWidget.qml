@@ -26,8 +26,16 @@ BarWidget {
   readonly property string resumeUnit: "personale-resume"
   /** A pattern, because systemctl fails for the name of a timer that is not there. */
   readonly property string resumeTimers: resumeUnit + "*.timer"
-  property var tracker: ({ installed: false, paused: false, resumesAt: 0 })
-  readonly property bool paused: tracker.paused
+  property var tracker: ({ installed: false, paused: false, stopped: false, resumesAt: 0 })
+  property var trackingState: null
+  property real quietSince: 0
+  property bool isSilent: false
+  readonly property int remoteGapMinutes: Number.isInteger(sharedSettings.remoteGapMinutes) ? sharedSettings.remoteGapMinutes : 10
+  readonly property string kind: Logic.stateOf(tracker, online, isSilent, current)
+  readonly property string until: tracker.resumesAt > 0 ? timeOf(tracker.resumesAt) : ""
+  readonly property string stateText: Logic.stateName(kind, until, translate)
+  readonly property bool isBroken: kind === "stopped" || kind === "silent"
+  readonly property bool isHalted: kind === "stopped" || kind === "paused"
   property string choosing: ""
   property var steps: []
   property bool failed: false
@@ -44,11 +52,13 @@ BarWidget {
   property real now: Date.now()
   readonly property bool focusing: Logic.secondsLeft(focusSession, now) > 0
   readonly property bool focusEnded: focusSession !== null && !focusing
-  readonly property string glyph: paused ? "󰏤" : "󰔟"
-  readonly property string barText: Logic.barText({ paused: paused, online: online, focus: focusSession, now: now, work: work, todaySeconds: todaySeconds }, translate)
-  readonly property string pauseDetail: tracker.resumesAt > 0 ? strings.t("resumesAt").arg(timeOf(tracker.resumesAt)) : strings.t("notRecorded")
-  readonly property string currentClient: !current ? "" : !current.app ? strings.t("away")
-    : current.client === "Internal" ? strings.t("notClient") : oneLine(current.client || strings.t("noClient"))
+  readonly property string glyph: isBroken ? "󰀦" : kind === "paused" ? "󰏤" : "󰔟"
+  readonly property string barText: Logic.barText({ kind: kind, until: until, focus: focusSession, now: now, work: work, todaySeconds: todaySeconds }, translate)
+  readonly property string clientNow: Logic.clientNow(current, focusSession)
+  readonly property string clientText: clientNow === "Internal" ? strings.t("notClient") : clientNow ? oneLine(clientNow) : strings.t("noClient")
+  readonly property string stateDetail: isHalted ? strings.t("notRecorded")
+    : kind === "silent" ? strings.t("silentFor").arg(duration(trackingState?.trackerSilentSeconds ?? 0))
+    : kind === "recording" ? [strings.t("recordingApp").arg(oneLine(current.domain || current.app)), Logic.reasonText(current, translate)].filter(part => part).join("  ·  ") : ""
   property var report: ({ totalSeconds: 0, clients: [], unmatchedSeconds: 0, unmatched: [] })
 
   readonly property var rows: {
@@ -96,6 +106,7 @@ BarWidget {
     if (popupOpen && range !== "today") load(rangeRequest, range)
     if (popupOpen) ask(lastWorkRequest, "/api/clients/work/last")
     ask(currentRequest, "/api/clients/current")
+    ask(stateRequest, "/api/tracking/state")
     ask(focusRequest, "/api/pomodoro/active")
     run(trackerRequest, ["systemctl", "--user", "show", trackerUnit, resumeUnit + ".timer", "--timestamp=unix",
       "-p", "Id,LoadState,ActiveState,ActiveEnterTimestamp,TimersMonotonic"])
@@ -157,6 +168,8 @@ BarWidget {
   function resume() {
     act([["systemctl", "--user", "start", trackerUnit], ["systemctl", "--user", "stop", resumeTimers]])
   }
+
+  function restart() { act([["systemctl", "--user", "restart", trackerUnit]]) }
 
   function toggleFocus() {
     if (focusing) post("/api/pomodoro/" + focusSession.id + "/end?discard=false", "")
@@ -232,6 +245,18 @@ BarWidget {
   }
 
   Process {
+    id: stateRequest
+    stdout: StdioCollector {
+      onStreamFinished: {
+        root.trackingState = Logic.readJson(text)
+        const isQuiet = !root.isHalted && Logic.isQuiet(root.trackingState, root.current, root.remoteGapMinutes)
+        root.quietSince = isQuiet ? root.quietSince || Date.now() : 0
+        root.isSilent = Logic.isSilent(root.quietSince, Date.now())
+      }
+    }
+  }
+
+  Process {
     id: lastWorkRequest
     stdout: StdioCollector { onStreamFinished: root.lastWork = Logic.readLastWork(text) }
   }
@@ -298,8 +323,9 @@ BarWidget {
     anchors.fill: parent
     bar: root.bar
     text: root.barText && !root.vertical ? root.glyph + " " + root.barText : root.glyph
-    dimmed: !root.online && !root.paused
-    tooltipText: root.paused ? strings.t("trackingPaused") + "\n" + root.pauseDetail : root.online ? strings.t("tooltip") : strings.t("offline")
+    dimmed: root.kind === "unreachable"
+    active: root.isBroken
+    tooltipText: [root.stateText, root.kind === "recording" ? root.clientText : "", root.kind === "recording" ? Logic.reasonText(root.current, root.translate) : root.stateDetail].filter(line => line).join("\n")
     onPressed: root.popupOpen = !root.popupOpen
   }
 
@@ -400,16 +426,16 @@ BarWidget {
       }
 
       ActionRow {
-        visible: root.online || root.paused
-        title: root.paused ? strings.t("trackingPaused") : root.currentClient
-        detail: root.paused ? root.pauseDetail : root.current?.app ? root.oneLine(root.current.domain || root.current.app) : ""
-        action: !root.tracker.installed ? "" : root.paused ? strings.t("resume") : root.choosing === "pause" ? strings.t("cancel") : strings.t("pause")
+        visible: root.kind !== "unreachable"
+        title: root.kind === "recording" ? root.clientText : root.stateText
+        detail: root.stateDetail
+        action: !root.tracker.installed ? "" : root.kind === "paused" ? strings.t("resume") : root.kind === "stopped" ? strings.t("startTracker") : root.kind === "silent" ? strings.t("restartTracker") : root.choosing === "pause" ? strings.t("cancel") : strings.t("pause")
         busy: root.busy
-        onActed: root.paused ? root.resume() : root.choose("pause")
+        onActed: root.isHalted ? root.resume() : root.kind === "silent" ? root.restart() : root.choose("pause")
       }
 
       Flow {
-        visible: root.choosing === "pause" && root.online && !root.paused
+        visible: root.choosing === "pause" && root.online && !root.isHalted && !root.isBroken
         width: parent.width
         spacing: Style.space(6)
 
@@ -495,7 +521,7 @@ BarWidget {
         width: parent.width
         wrapMode: Text.WordWrap
         opacity: 0.7
-        text: root.online ? strings.t("empty") : strings.t("offline") + "\n" + strings.t("offlineHint")
+        text: root.online ? strings.t("empty") : strings.t("unreachable") + "\n" + strings.t("offlineHint")
       }
 
       Column {

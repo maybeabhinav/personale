@@ -16,7 +16,7 @@ Item {
     readonly property var entries: joined(logQuery.data ?? [])
     readonly property var searchable: filtering ? entries.map(entry => ({
                 entry: entry,
-                text: [entry.away ? "Away" : entry.excluded ? "Excluded" : Session.appName(entry), entry.app, entry.detail, Session.label(entry.client)].join(" ").toLowerCase()
+                text: [entry.away ? "Away" : entry.excluded ? "Excluded" : Session.appName(entry), entry.app, entry.detail, entry.folder, Session.label(entry.client)].join(" ").toLowerCase()
             })) : null
     readonly property var log: {
         if (!searchable && !session && !onlyOpen)
@@ -61,7 +61,7 @@ Item {
         if (!row || row.away || row.excluded || row.group)
             return row?.entries ?? (row ? [row] : [])
         const title = Session.title(row)
-        return (logQuery.data ?? []).filter(entry => !entry.away && !entry.excluded && entry.app === row.app && entry.domain === row.domain && Session.title(entry) === title)
+        return (logQuery.data ?? []).filter(entry => !entry.away && !entry.excluded && entry.app === row.app && entry.domain === row.domain && entry.folder === row.folder && Session.title(entry) === title)
     }
 
     function clamped(entry, start, end) {
@@ -78,7 +78,7 @@ Item {
         const rows = []
         for (const entry of entries) {
             const last = rows[rows.length - 1]
-            const isSame = last && !last.away && !entry.away && !last.excluded && !entry.excluded && last.client === entry.client && last.project === entry.project && last.app === entry.app && last.breakId === entry.breakId && last.bundleId === entry.bundleId && last.domain === entry.domain && last.assigned === entry.assigned && last.billed === entry.billed && Session.title(last) === Session.title(entry) && Date.parse(entry.from) - Date.parse(last.to) < 60000
+            const isSame = last && !last.away && !entry.away && !last.excluded && !entry.excluded && last.client === entry.client && last.project === entry.project && last.app === entry.app && last.breakId === entry.breakId && last.bundleId === entry.bundleId && last.domain === entry.domain && last.assigned === entry.assigned && last.billed === entry.billed && last.folder === entry.folder && Session.title(last) === Session.title(entry) && Date.parse(entry.from) - Date.parse(last.to) < 60000
             if (isSame)
                 rows[rows.length - 1] = Object.assign({}, last, {
                     to: entry.to,
@@ -470,6 +470,8 @@ Item {
                         readonly property bool isGroup: !!modelData.group
                         readonly property bool isQuiet: isAway || isExcluded
                         readonly property string kind: isAway ? "Away" : isExcluded ? "Excluded" : isGroup ? modelData.count + " short visits" : Session.appName(modelData)
+                        readonly property string suggestion: isQuiet || isGroup ? "" : Rules.suggested(modelData)
+                        readonly property string owner: suggestion ? suggestion + "?" : Session.fullName(modelData.client, modelData.project)
                         readonly property var item: isQuiet || isGroup ? null : modelData
                         width: ListView.view.width
                         height: root.width > 480 || isQuiet ? Theme.rowHeight : Theme.tallRowHeight
@@ -501,7 +503,7 @@ Item {
                                 logList.select(entry.index)
                                 logList.forceActiveFocus()
                             }
-                            onDoubleTapped: entry.isExcluded ? Entries.restoreTime(entry.modelData) : entry.isGroup ? root.openGroup(entry.modelData.group) : entry.isAway ? Session.breakRequested(entry.modelData) : Session.assignRequested(entry.item)
+                            onDoubleTapped: entry.isExcluded ? Entries.restoreTime(entry.modelData) : entry.isGroup ? root.openGroup(entry.modelData.group) : entry.isAway ? Session.breakRequested(entry.modelData) : Rules.settle(entry.item)
                         }
                         RowLayout {
                             anchors.fill: parent
@@ -535,7 +537,7 @@ Item {
                                 Label {
                                     id: titleLabel
                                     Layout.fillWidth: true
-                                    text: entry.modelData.away ? "" : entry.isExcluded ? [(root.width > 480 ? "" : "Excluded ") + Entries.timesOf(entry.modelData), entry.modelData.detail].filter(part => part).join("  ·  ") : entry.modelData.group ? (root.width > 480 ? entry.modelData.names : entry.modelData.count + " short visits") : Session.title(entry.modelData)
+                                    text: entry.modelData.away ? "" : entry.isExcluded ? [(root.width > 480 ? "" : "Excluded ") + Entries.timesOf(entry.modelData), entry.modelData.detail].filter(part => part).join("  ·  ") : entry.modelData.group ? (root.width > 480 ? entry.modelData.names : entry.modelData.count + " short visits") : Session.titled(entry.modelData)
                                     color: entry.isExcluded ? Theme.muted : Theme.soft
                                     Hint {
                                         visible: hover.hovered && titleLabel.truncated
@@ -546,7 +548,7 @@ Item {
                                 Label {
                                     Layout.fillWidth: true
                                     visible: root.width <= 480 && !entry.isQuiet
-                                    text: entry.isQuiet ? "" : entry.modelData.group ? entry.modelData.names : [Session.appName(entry.modelData), Session.fullName(entry.modelData.client, entry.modelData.project)].filter(part => part).join("  ·  ")
+                                    text: entry.isQuiet ? "" : entry.modelData.group ? entry.modelData.names : [Session.appName(entry.modelData), entry.owner].filter(part => part).join("  ·  ")
                                     color: Theme.muted
                                     font.pixelSize: Theme.small
                                 }
@@ -579,14 +581,23 @@ Item {
                                 }
                             }
                             Swatch {
-                                visible: root.width > 480 && !!entry.modelData.client
-                                color: Session.clientColor(entry.modelData.client)
+                                visible: root.width > 480 && entry.owner !== ""
+                                readonly property color tint: Session.clientColor(entry.modelData.client ?? entry.modelData.suggestion?.client)
+                                color: entry.suggestion ? "transparent" : tint
+                                border.width: entry.suggestion ? 1 : 0
+                                border.color: tint
                             }
                             Label {
-                                visible: root.width > 480 && !!entry.modelData.client
+                                id: ownerLabel
+                                visible: root.width > 480 && entry.owner !== ""
                                 Layout.preferredWidth: root.width > 640 ? 100 : 70
-                                text: Session.fullName(entry.modelData.client, entry.modelData.project)
+                                text: entry.owner
                                 color: Theme.muted
+                                Hint {
+                                    visible: hover.hovered && !titleLabel.truncated && (entry.suggestion !== "" || ownerLabel.truncated)
+                                    delay: 600
+                                    text: Rules.evidence(entry.modelData) || ownerLabel.text
+                                }
                             }
                             Label {
                                 Layout.preferredWidth: 56
@@ -609,7 +620,7 @@ Item {
                         Qt.callLater(root.showRow)
                 }
                 GiveBar {
-                    readonly property var item: logList.current ?? null
+                    item: logList.current ?? null
                     visible: logList.marks.items.length === 0 && root.width > 640 && logList.count > 0
                     isOpen: !!item && !item.billed
                     text: item ? (item.billed ? Session.billedText : "Give " + Format.duration(item.seconds) + " to") : root.row?.away ? "Enter: say what you did in this time" : root.row?.excluded ? "Enter: this time counts again" : root.row?.group ? "Enter: show these visits" : "Select a row to correct it"

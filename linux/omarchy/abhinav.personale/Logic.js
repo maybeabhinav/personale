@@ -1,6 +1,10 @@
 .pragma library
 
 const MAX_CLIENTS = 12
+/** The tracker reports every 10 minutes. */
+const LONGEST_SILENCE = 720
+/** After a pause or a sleep the last report is old. The tracker gets this time to send the next one. */
+const PATIENCE_MS = 15000
 
 function readJson(text) {
   try { return JSON.parse(text) } catch (error) { return null }
@@ -17,7 +21,7 @@ function readReport(text) {
 function readFocus(text) {
   const session = readJson(text)
   const endsAt = Date.parse(session?.startedAt) + session?.targetSeconds * 1000
-  return Number.isInteger(session?.id) && Number.isFinite(endsAt) ? { id: session.id, endsAt: endsAt } : null
+  return Number.isInteger(session?.id) && Number.isFinite(endsAt) ? { id: session.id, endsAt: endsAt, client: session.client ?? "" } : null
 }
 
 function secondsLeft(focus, now) {
@@ -70,9 +74,45 @@ function focusText(focus, now, t) {
   return !focus ? "" : left > 0 ? t("focusLeft").arg(clock(left)) : t("focusEnded")
 }
 
+/** For work on another device the tracker also waits for the next action. */
+function isQuiet(state, current, remoteGapMinutes) {
+  const longest = LONGEST_SILENCE + (current?.bundleId === "t3code-remote" ? 60 * remoteGapMinutes : 0)
+  return state?.trackerSilentSeconds > longest
+}
+
+function isSilent(quietSince, now) {
+  return quietSince > 0 && now - quietSince >= PATIENCE_MS
+}
+
+/** Whether time is recorded now, in the same kinds as the app. */
+function stateOf(tracker, online, isSilent, current) {
+  if (tracker.stopped) return "stopped"
+  if (tracker.paused) return "paused"
+  if (!online) return "unreachable"
+  if (tracker.installed && isSilent) return "silent"
+  return current?.app ? "recording" : "away"
+}
+
+function stateName(kind, until, t) {
+  return kind === "paused" && until ? t("pausedUntil").arg(until) : t(kind)
+}
+
+/** Who gets the time that is recorded now, or "" for nobody. */
+function clientNow(current, focus) {
+  const kind = current?.reason?.kind
+  return (kind === "work" ? current.work?.client : kind === "focus" ? focus?.client : current?.client) ?? ""
+}
+
+function reasonText(current, t) {
+  const reason = current?.reason
+  if (reason?.kind === "rule") return t("byRule").arg(oneLine(reason.keyword, 40))
+  if (reason?.kind === "work") return t("byWork").arg(oneLine(current.work?.client ?? "", 40))
+  return reason?.kind === "block" ? t("byHand") : reason?.kind === "focus" ? t("byFocus") : ""
+}
+
 function barText(view, t) {
-  if (view.paused) return t("paused")
-  if (!view.online) return ""
+  if (["paused", "stopped", "silent"].includes(view.kind)) return stateName(view.kind, view.until, t)
+  if (view.kind === "unreachable") return ""
   if (view.focus) return secondsLeft(view.focus, view.now) > 0 ? clock(secondsLeft(view.focus, view.now)) : t("focusEnded")
   return view.work ? oneLine(view.work.client, 24) : duration(view.todaySeconds, t)
 }
@@ -97,6 +137,7 @@ function readTracker(text, trackerUnit, resumeTimer) {
   if (!tracker) return null
   const timer = units.find(unit => unit.Id === resumeTimer && unit.ActiveState === "active")
   const installed = tracker.LoadState === "loaded"
-  const paused = installed && tracker.ActiveState !== "active"
-  return { installed: installed, paused: paused, resumesAt: paused && timer ? resumeTime(timer) : 0 }
+  const stopped = installed && ["failed", "activating"].includes(tracker.ActiveState)
+  const paused = installed && !stopped && tracker.ActiveState !== "active"
+  return { installed: installed, paused: paused, stopped: stopped, resumesAt: paused && timer ? resumeTime(timer) : 0 }
 }

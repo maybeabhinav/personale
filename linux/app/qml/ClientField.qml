@@ -18,6 +18,7 @@ ColumnLayout {
 
     function start() {
         field.forceActiveFocus()
+        field.selectAll()
     }
 
     function fill(client, part) {

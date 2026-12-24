@@ -178,8 +178,7 @@ T.ApplicationWindow {
         const marked = list?.marks?.items.length ?? 0
         if (!marked && Rules.refuseBilled(item))
             return
-        const title = Session.title(item) || Session.appName(item)
-        const what = Rules.isTimed(item) && !view?.always ? Rules.covered([item]) : "“" + title + "”"
+        const what = Rules.isTimed(item) && !view?.always ? Rules.covered([item]) : "“" + Session.nameOf(item) + "”"
         chooser.get().choose({
             placeholder: marked ? "Assign " + marked + " rows to…" : "Assign " + what + " to…",
             createLabel: "New client “%1”",
@@ -233,7 +232,7 @@ T.ApplicationWindow {
                 })
         const onRow = item ? [
             {
-                label: "Assign “" + (Session.title(item) || Session.appName(item)) + "” to a client",
+                label: "Assign “" + Session.nameOf(item) + "” to a client",
                 detail: "C",
                 glyph: "briefcase",
                 value: () => chooseClient(item)
@@ -245,12 +244,20 @@ T.ApplicationWindow {
                 value: () => chooseCategory(item)
             }
         ] : []
+        const recorded = Tracking.isRecording ? [
+            {
+                label: "Change what is recorded now: " + Session.appName(Tracking.current),
+                detail: [Tracking.clientName, Tracking.why].filter(part => part).join(", "),
+                glyph: "pencil",
+                value: () => Tracking.change()
+            }
+        ] : []
         const tracking = !Desktop.installed || !Api.online ? [] : [Desktop.trackerRunning ? {
                 label: "Pause tracking",
                 glyph: "pause",
                 value: () => Session.pauseRequested()
             } : {
-                label: "Resume tracking",
+                label: Tracking.remedy || "Resume tracking",
                 glyph: "play",
                 value: () => Desktop.startTracker()
             }]
@@ -286,7 +293,7 @@ T.ApplicationWindow {
                     glyph: FocusTimer.active ? "square" : "play",
                     value: () => FocusTimer.toggle()
                 },
-                ...tracking,
+                ...recorded, ...tracking,
                 {
                     label: "Add time",
                     detail: "N",
@@ -725,7 +732,12 @@ T.ApplicationWindow {
     Shortcut {
         sequence: "Return"
         enabled: !win.typing && !win.focused && !!win.item
-        onActivated: win.onRow(() => win.view.accept ? win.view.accept() : win.openAssign(win.item))
+        onActivated: win.onRow(() => win.view.accept ? win.view.accept() : win.list.marks?.items.length ? win.openAssign(win.item) : Rules.settle(win.item))
+    }
+    Shortcut {
+        sequence: "Shift+Return"
+        enabled: !win.typing && !!win.view?.acceptAll
+        onActivated: win.view.acceptAll()
     }
     Shortcut {
         sequence: "A"
@@ -851,6 +863,7 @@ T.ApplicationWindow {
                 }
             }
             StatusBar {
+                id: statusBar
                 Layout.fillWidth: true
             }
         }

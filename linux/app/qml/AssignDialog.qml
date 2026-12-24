@@ -18,8 +18,9 @@ Dialog {
     readonly property bool isDay: (item.times ?? []).length > 0
     property bool saving: false
     readonly property bool isNewClient: clientField.isNew
-    heading: editing ? "Edit rule" : item.heading || (isGeneral ? "New client rule" : Session.title(item) || Session.appName(item))
+    heading: editing ? "Edit rule" : item.heading || (isGeneral ? "New client rule" : Session.nameOf(item))
     detail: isGeneral ? "" : Session.appName(item) + (item.seconds ? "  ·  " + Format.duration(item.seconds) : "") + (item.client ? "  ·  Now " + Session.label(item.client) : "")
+    readonly property var ruleNow: editing ? undefined : Session.clientRules.find(rule => rule.id === item.ruleId)
     readonly property string appLimit: item.domain || item.bundleId || item.app || ""
 
     function show(item) {
@@ -28,7 +29,8 @@ Dialog {
         keywords = [...new Set([...(item.keyword ? [item.keyword] : []), ...Rules.keywords(item), wholeApp])].filter(word => word.length >= 2)
         keyword = keywords[0] ?? ""
         customField.text = ""
-        clientField.fill(item.newClient, item.newProject)
+        const given = item.newClient || item.client ? null : item.suggestion
+        clientField.fill(given?.client ?? item.newClient, given ? given.project : item.newProject)
         appField.text = ""
         fromField.text = item.from ? Format.timeOf(item.from) : ""
         toField.text = item.to ? Format.timeOf(item.to) : ""
@@ -90,7 +92,7 @@ Dialog {
             preview = found
             problem.text = ""
             if (!picked && !customField.text)
-                keyword = item.keyword && found[item.keyword] ? item.keyword : Rules.narrowest(answers.filter(answer => answer.keyword !== wholeApp))?.keyword ?? keyword
+                keyword = item.keyword && found[item.keyword] ? item.keyword : Rules.best(item, answers.filter(answer => answer.keyword !== wholeApp))?.keyword ?? keyword
         })
     }
 
@@ -187,6 +189,28 @@ Dialog {
         onTriggered: root.loadPreview()
     }
 
+    RowLayout {
+        visible: !!root.ruleNow
+        Layout.fillWidth: true
+        spacing: 8
+        Label {
+            Layout.fillWidth: true
+            text: root.ruleNow ? "The rule “" + root.ruleNow.keyword + "” gives it to " + Session.fullName(root.ruleNow.client, root.ruleNow.project) : ""
+            color: Theme.soft
+        }
+        AppButton {
+            text: "Edit rule"
+            compact: true
+            onClicked: root.edit(root.ruleNow)
+        }
+    }
+    Label {
+        visible: text !== "" && !root.item.newClient
+        Layout.fillWidth: true
+        wrapMode: Text.WordWrap
+        text: Rules.evidence(root.item)
+        color: Theme.soft
+    }
     ClientField {
         id: clientField
         Layout.fillWidth: true
@@ -248,6 +272,7 @@ Dialog {
         }
         Label {
             Layout.fillWidth: true
+            wrapMode: Text.WordWrap
             text: "goes to this client, whatever the rules say."
             color: Theme.muted
         }
@@ -262,7 +287,7 @@ Dialog {
             Layout.bottomMargin: 4
             Label {
                 Layout.fillWidth: true
-                text: "When the title or address contains"
+                text: root.item.folder ? "When the title, address or folder contains" : "When the title or address contains"
                 color: Theme.soft
             }
             Label {
@@ -275,7 +300,7 @@ Dialog {
             model: root.keywords
             KeywordOption {
                 required property string modelData
-                text: modelData === root.wholeApp ? "Time in " + Session.appName(root.item) + " without a more exact rule" : "“" + modelData + "”"
+                text: modelData === root.wholeApp ? "Time in " + Session.appName(root.item) + " without a more exact rule" : modelData === root.item.folder ? "Everything in “" + modelData + "”" : "“" + modelData + "”"
                 effect: root.effect(modelData)
                 checked: root.keyword === modelData
                 onClicked: {

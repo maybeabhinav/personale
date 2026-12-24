@@ -382,6 +382,7 @@ private slots:
         openLog();
         evaluate("Api.changed()");
         QTRY_COMPARE(evaluate("Session.billed.length").toInt(), 1);
+        QTRY_VERIFY(evaluate("view.log.some(row => row.entryId && row.billed)").toBool());
         for (const char *row : {"row.entryId && row.client", "row.client && !row.entryId"}) {
             selectInLog(row);
             const QStringList labels = rowMenu();

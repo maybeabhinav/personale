@@ -3,10 +3,6 @@ import QtQuick.Layouts
 
 Rectangle {
     id: root
-    readonly property bool serverDown: !Api.online
-    readonly property bool paused: Desktop.installed && !Desktop.trackerRunning
-    readonly property bool isLocal: Api.baseUrl === Settings.localUrl
-    readonly property bool broken: Settings.problem !== ""
     property string problem
     property bool isBlank: false
     readonly property string age: {
@@ -16,11 +12,34 @@ Rectangle {
         const isToday = time.toDateString() === new Date().toDateString()
         return "Showing your time as of " + Qt.formatDateTime(time, isToday ? "HH:mm" : "d MMM, HH:mm") + ". "
     }
-    readonly property bool stale: problem !== "" && !serverDown && !broken
-    readonly property bool slow: !serverDown && !broken && !stale && age !== ""
-    visible: serverDown || paused || broken || stale || slow
-    implicitHeight: visible ? 44 : 0
-    color: Theme.fade(Theme.warning, 0.12)
+    /** Lost time comes first. Only one notice is shown. */
+    readonly property var notice: {
+        if (Tracking.problem)
+            return {
+                text: (Api.online ? "" : age) + Tracking.problem,
+                action: Session.page === "settings" && Tracking.remedy === "Change address" ? "" : Tracking.remedy,
+                run: () => Tracking.repair()
+            }
+        if (Settings.problem)
+            return {
+                text: "The settings file has an error, so changes are not saved. " + Settings.path + ": " + Settings.problem,
+                action: "Open file",
+                run: () => Desktop.openUrl("file://" + Settings.path)
+            }
+        if (problem)
+            return {
+                text: "This page could not refresh and shows older numbers. " + problem,
+                action: "Try again",
+                run: () => Api.refresh()
+            }
+        return age ? {
+            text: age + "The server has not answered yet.",
+            action: ""
+        } : null
+    }
+    visible: notice !== null
+    implicitHeight: visible ? Math.max(44, words.implicitHeight + 16) : 0
+    color: Theme.fade(Theme.warning, Tracking.problem ? 0.2 : 0.12)
 
     RowLayout {
         anchors.fill: parent
@@ -32,14 +51,17 @@ Rectangle {
             color: Theme.warning
         }
         Label {
+            id: words
             Layout.fillWidth: true
-            text: root.broken ? "The settings file has an error, so changes are not saved. " + Settings.path + ": " + Settings.problem : root.stale ? "This page could not refresh and shows older numbers. " + root.problem : root.serverDown ? root.age + (root.isLocal ? "The server is not running." + (Desktop.trackerRunning ? " New time is kept until it returns." : "") : "Cannot reach " + Api.baseUrl) : root.slow ? root.age + "The server has not answered yet." : "Tracking is paused. New time is not recorded."
+            wrapMode: Text.WordWrap
+            maximumLineCount: 2
+            text: root.notice?.text ?? ""
         }
         AppButton {
-            visible: !root.slow && !(root.serverDown && !root.isLocal && Session.page === "settings") && (root.broken || !root.serverDown || !root.isLocal || Desktop.installed)
+            visible: !!root.notice?.action
             enabled: !Desktop.busy
-            text: root.broken ? "Open file" : root.stale ? "Try again" : !root.serverDown ? "Resume tracking" : root.isLocal ? "Start server" : "Change address"
-            onClicked: root.broken ? Desktop.openUrl("file://" + Settings.path) : root.stale ? Api.refresh() : !root.serverDown ? Desktop.startTracker() : root.isLocal ? Desktop.startBackend() : Session.serverEditRequested()
+            text: root.notice?.action ?? ""
+            onClicked: root.notice.run()
         }
     }
 }

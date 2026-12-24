@@ -46,6 +46,9 @@ public:
     QJsonObject lastWork;
     int workId = 0;
     QJsonArray given;
+    /** Fields that replace those of the current window. */
+    QJsonObject current;
+    int silentSeconds = 4;
     QJsonArray openDays;
     QByteArray reviewKey = "k";
     QByteArray newItem;
@@ -160,8 +163,16 @@ private:
                 {"appName":"foot","bundleId":"foot","category":"Code","totalSeconds":5400,"percent":100}],
                 "categories":[],"topDomains":[{"domain":"github.com","seconds":60}]}])";
         if (path == "/api/clients/current")
-            return R"({"app":"foot","bundleId":"foot","domain":null,"detail":"globex api","category":"Code","client":"Globex","project":null,"ruleId":1,"keyword":"globex","lastDate":null,"seconds":0,"work":)"
-                + (work.isEmpty() ? QByteArray("null") : QJsonDocument(work).toJson()) + "}";
+        {
+            QJsonObject window = QJsonDocument::fromJson(R"({"app":"foot","bundleId":"foot","domain":null,"detail":"globex api","category":"Code","client":"Globex","project":null,"ruleId":1,"keyword":"globex","lastDate":null,"seconds":0,
+                "reason":{"kind":"rule","keyword":"globex","ruleId":1},"since":"2026-01-05T09:00:00Z","lastEventAt":"2026-01-05T09:00:00Z"})").object();
+            for (auto field = current.constBegin(); field != current.constEnd(); ++field)
+                window[field.key()] = field.value();
+            window["work"] = work.isEmpty() ? QJsonValue() : QJsonValue(work);
+            return QJsonDocument(window).toJson();
+        }
+        if (path == "/api/tracking/state")
+            return QJsonDocument(QJsonObject{{"lastEventAt", "2026-01-05T09:00:00Z"}, {"trackerSilentSeconds", silentSeconds}, {"openSession", true}}).toJson();
         if (path == "/api/clients/work")
             return changeWork(request);
         if (path == "/api/clients/work/last")
@@ -422,6 +433,20 @@ protected:
         return text.split('\n', Qt::SkipEmptyParts).filter(QRegularExpression("^(?!systemctl --user show)"));
     }
 
+    /** What systemd says about the tracker, and about the timer of a pause if there is one. */
+    void setTracker(const char *state, const char *timer = "LoadState=not-found\nActiveState=inactive") {
+        QFile units(m_config.filePath("units"));
+        QVERIFY(units.open(QIODevice::WriteOnly) && units.write(QByteArray("LoadState=loaded\nActiveState=") + state + "\n\nLoadState=loaded\nActiveState=active\n\n" + timer + "\n") > 0);
+        units.close();
+        evaluate("Desktop.refresh()");
+    }
+
+    void forgetTracker() {
+        QFile::remove(m_config.filePath("units"));
+        evaluate("Desktop.refresh()");
+        QTRY_VERIFY(!evaluate("Desktop.installed").toBool());
+    }
+
     /** Types into the field with this accessible name. */
     void fill(const char *dialog, const char *name, const char *text) { fillIn(QString("%1.get().contentItem").arg(dialog), name, text); }
 
@@ -504,7 +529,7 @@ private slots:
         qputenv("PERSONALE_BASE_URL", "http://127.0.0.1:" + QByteArray::number(m_server.serverPort()));
         for (const char *name : {"systemctl", "systemd-run"}) {
             QFile program(m_config.filePath(name));
-            QVERIFY(program.open(QIODevice::WriteOnly) && program.write("#!/bin/sh\necho \"$(basename \"$0\") $*\" >> \"$(dirname \"$0\")/commands\"\n[ ! -e \"$0.broken\" ] || { echo \"no user bus\" >&2; exit 1; }\n") > 0);
+            QVERIFY(program.open(QIODevice::WriteOnly) && program.write("#!/bin/sh\necho \"$(basename \"$0\") $*\" >> \"$(dirname \"$0\")/commands\"\n[ \"$2\" != show ] || cat \"$(dirname \"$0\")/units\" 2>/dev/null\n[ ! -e \"$0.broken\" ] || { echo \"no user bus\" >&2; exit 1; }\n") > 0);
             program.setPermissions(QFile::ReadOwner | QFile::ExeOwner);
         }
         qputenv("PATH", m_config.path().toUtf8() + ":" + qgetenv("PATH"));

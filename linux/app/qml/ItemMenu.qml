@@ -54,7 +54,7 @@ T.Popup {
             height: 28
             width: parent.width
             verticalAlignment: Text.AlignVCenter
-            text: root.isExcluded ? Entries.excludedText(root.item) : Session.title(root.item) || Session.appName(root.item)
+            text: root.isExcluded ? Entries.excludedText(root.item) : Session.nameOf(root.item)
             color: Theme.muted
             font.pixelSize: Theme.small
         }
