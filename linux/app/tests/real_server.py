@@ -60,7 +60,7 @@ class RealServerTest(unittest.TestCase):
         wait_for(lambda: cls.get("/api/health"))
 
     def setUp(self):
-        tables = "app_sessions, title_events, client_rules, client_blocks, billed_periods, exclusions"
+        tables = "app_sessions, title_events, client_rules, client_blocks, billed_periods, exclusions, pomodoro_sessions, client_work"
         subprocess.run(["docker", "exec", self.container, "psql", "-q", "-U", "personale", "-c", f"TRUNCATE {tables} CASCADE"], check=True)
         self.record_a_day()
 
@@ -192,6 +192,41 @@ class RealServerTest(unittest.TestCase):
         self.request("POST", "/api/events/close", {"timestamp": stamp()})
         rows = [row for row in self.get(f"/api/clients/log?date={TODAY}") if row["app"] == "paint"]
         self.assertIn("Globex", [row["client"] for row in rows])
+
+    def test_a_focus_session_that_ended_without_the_app_is_undone(self):
+        stamp = lambda: datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+        clients = lambda: {row["client"] for row in self.get(f"/api/clients/log?date={TODAY}") if row["app"] == "paint"}
+        self.request("POST", "/api/events", {"appName": "paint", "bundleId": "paint", "windowTitle": "sketch", "timestamp": stamp()})
+        self.request("POST", "/api/pomodoro/start", {"goal": "Draw", "targetSeconds": 2, "client": "Globex"})
+        time.sleep(3)
+        self.request("POST", "/api/events/close", {"timestamp": stamp()})
+        self.assertIsNone(self.get("/api/pomodoro/active"))
+        self.assertIn("Globex", clients())
+        self.press("today", "F5 Ctrl+Z F5")
+        self.assertEqual(clients(), {None})
+
+    def test_work_for_a_client_gives_its_open_time_and_is_undone(self):
+        stamp = lambda: datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+        window = lambda title: self.request("POST", "/api/events", {"appName": "paint", "bundleId": "paint", "windowTitle": title, "timestamp": stamp()})
+        clients = lambda title: {row["client"] for row in self.get(f"/api/clients/log?date={TODAY}") if row["detail"] == title}
+
+        def work():
+            window("sketch")
+            self.press("today", "Ctrl+Shift+Return g l o b e x Return F5")
+            self.assertEqual(self.get("/api/clients/work")["client"], "Globex")
+            time.sleep(1)
+            window("acme logo")
+            time.sleep(1)
+            self.request("POST", "/api/events/close", {"timestamp": stamp()})
+            self.assertEqual((clients("sketch"), clients("acme logo")), ({None}, {"Acme"}))
+
+        work()
+        self.undo("today", "Ctrl+Shift+Return")
+        self.assertIsNone(self.get("/api/clients/work"))
+        work()
+        self.press("today", "Ctrl+Shift+Return F5")
+        self.assertIn("Globex", clients("sketch"))
+        self.assertEqual(clients("acme logo"), {"Acme"})
 
     def test_a_month_is_invoiced_paid_and_opened_again(self):
         last = TODAY.replace(day=1) - datetime.timedelta(days=1)

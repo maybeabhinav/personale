@@ -28,7 +28,7 @@ qmlformat -i qml/*.qml    # format, settings are in .qmlformat.ini
 | X, Shift+J, Shift+K, Ctrl+click | Select several rows, then use 1 to 9, 0 or C for all of them |
 | C, G | Choose a client, choose a category |
 | N | Add time that no device recorded |
-| R, S | Review the day, skip an item |
+| R, S | Review the day, skip an item. At the end, Enter opens the next open day and ↓ writes what you delivered |
 | M | Menu of the selected row, also to exclude time and to edit or delete added time. In Billing: timesheet, invoice, billed, paid, reopen |
 | Esc | Close an open session or client, or deselect the row in Activity |
 | Tab, Enter | Move to a control, press it. In the timeline and the charts, ← → move between items |
@@ -39,6 +39,7 @@ qmlformat -i qml/*.qml    # format, settings are in .qmlformat.ini
 | ↓, Enter, Ctrl+D | In a timesheet: write the first line without a text, save and go to the next one, repeat the line above. Shift+Enter, ↓ and ↑ move one line |
 | Ctrl+Z | Undo the last change |
 | Ctrl+Enter | Start or end a focus session |
+| Ctrl+Shift+Enter | Work for a client from now on, or stop |
 | ? | All shortcuts |
 
 ## Design
@@ -47,6 +48,8 @@ The colors, spacing and icons follow `design-system/`. These points differ from 
 
 - **Today leads with what is open.** One card holds the recorded time, the client time, the time that is not client work, the open time and the review button. The timeline is below it. Then come the clients and the work without a client.
 - **Today does not repeat other pages.** The sessions are in Activity. The apps and websites of the day appear in place of the clients when you switch the timeline to Categories. No other page has them per day.
+- **Today shows the week when there is room.** The strip below the cards has the client time and the open time of each day. A click or Enter opens the day. A small window does not show it and does not ask for it.
+- **The review goes on to the next open day.** It looks at the last 14 days, first at earlier days and then at later ones. It offers a day once, also if you skipped items there. Less than a minute is not an open day. "Review open days" in Ctrl+K starts with the newest one before today.
 - **Today and the review count the same.** `DayWork.qml` is the one model of open work. Open time is all time without a client: items of 2 minutes or more plus the short visits. Breaks of 10 minutes or more are counted as items, but their time is not recorded time.
 - **Corrections happen where the wrong time shows.** Rows have one menu for client, category and privacy. Each change has an undo.
 - **One key gives one day.** In Today, in the review and in Activity, a number key gives exact time on that day and makes no rule. The button and the message say how much. In Activity the same key corrects a wrong client. `Enter` opens the dialog at "Only this time", and `A` opens it at the rule.
@@ -83,16 +86,19 @@ The colors, spacing and icons follow `design-system/`. These points differ from 
 - **A client row holds all its projects.** The rows below it open one project or the time without a project.
 - **The timesheet prints your business, the billing address, tax and the amount to pay.** Lines are rounded first and then added, so the sum of the lines is the total. A changed description stays on its day and project.
 - **A focus session with a client gives it the open time.** When it ends, only time without a client goes to that client.
+- **The server ends a focus session, not the app.** The app reads the result and offers one undo for the time it gave. If no window was open, you see it at the next start. `focusSeen` in the settings file holds the last session that was shown.
+- **"Work for…" has no fixed end.** Until you stop, nothing changes in the reports, and Today says so. When you stop, the open time since the start goes to the client, and one undo takes it back. Rules of other clients win. A focus session with a client keeps its own time. The status bar shows the start and no running clock, because time away does not count. The server ends the work at the start of the next day.
+- **A project is chosen together with its client.** The chooser and the client fields offer "Acme · Shop" after "Acme". A number key gives time to the client without a project.
 - **Drag on the timeline in Activity to choose a range.** Recorded time opens "Only this time" with "Exclude this time…" beside it, free time opens "Add time". The whole day snaps to 5 minutes, a zoomed timeline to 1 minute.
 - **Zoom stays until you change the day.** The closest view is one hour. An edit or a refresh keeps the position. A selected row shows all its time of that day on the timeline.
 - **Excluded time counts nowhere.** It stays stored and visible in Activity, and you can restore it at any time. "Not client work" is different: it stays in the recorded time. "Do not record" is different too: it is about new time.
 - **An excluded row takes no client.** Number keys, marks and sums leave it out.
-- **Added time can be edited and deleted later.** The server knows each entry, so this works after a restart. The dialog always shows the whole entry, also if the log shows it in parts.
+- **Added time can be edited and deleted later.** The server knows each entry, so this works after a restart. The dialog always shows the whole entry, also if the log shows it in parts. "Mark as away" is there only for time that was a break before.
 - **Billed time offers no correction.** The menu says so and opens Billing. When you select several rows, billed rows are left out and the message says how many.
 - **A focus session is time that you started.** "Focus categories" are the categories you switch on in Categories. Insights reports the time in them, and its averages use only days with recorded time.
 - **One timer resumes the tracker.** Each pause and each resume stops the unit `personale-resume`, so an old timed pause never ends a new one.
 - **Enter first completes a client name.** "glo" becomes Globex. A new client that starts like a known one needs the button.
-- **Added time never counts twice.** It fills only time without recorded work. "Add time" proposes the latest break or free time of 5 minutes or more on that day. An end before the start is on the next day.
+- **Added time never counts twice.** It fills only time without recorded work. "Add time" proposes the latest break or free time of 5 minutes or more on that day. An end before the start is on the next day. The end can also be a length, such as `45m` or `1h30`.
 - **Several rows are safe too.** In Activity and Today they get exact time. On Clients they get one rule each, but only rules that take no time from another client. A list shows the time and days of each rule before you save. The others stay for a closer look.
 - **Nothing is selected in Activity until you move.** New entries arrive at the top, so a key could otherwise act on a row you did not choose.
 - **The timeline shows clients or categories.** Clients come first when you have one. Gray time has no client. An outlined block is time away of 5 minutes or more. Click it to say what you did.
@@ -110,7 +116,7 @@ The colors, spacing and icons follow `design-system/`. These points differ from 
 - **A stopped tracker or server shows a banner.** An error never looks like an empty day.
 - **No header arrows, avatar or sound controls.** They have no function in the macOS app.
 
-The singletons in `qml/` have one job each: `Session` holds the page, the date, the shared queries and the signals, `Rules` gives time to clients, `Billing` holds billed periods and invoices, `Paper` builds the printed page, `Entries` holds added time, breaks and excluded time, and `Apps` holds categories and privacy of apps. The others use `Session`; `Session` uses none of them. The tests in `tests/` are split the same way over one fake server in `app_test.h`. `build/personale-app-tests <name>` runs one test.
+The singletons in `qml/` have one job each: `Session` holds the page, the date, the shared queries and the signals, `Rules` gives time to clients, `Work` holds the current window and the work for a client, `Billing` holds billed periods and invoices, `Paper` builds the printed page, `Entries` holds added time, breaks and excluded time, and `Apps` holds categories and privacy of apps. The others use `Session`; `Session` uses none of them. The tests in `tests/` are split the same way over one fake server in `app_test.h`. `build/personale-app-tests <name>` runs one test.
 
 `Query` in `src/api.h` is the only way QML reads data. It shows the cached answer at once and then refreshes.
 

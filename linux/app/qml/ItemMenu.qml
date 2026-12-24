@@ -128,7 +128,7 @@ T.Popup {
             onClicked: root.run(() => Entries.deleteEntry(root.item))
         }
         MenuRow {
-            visible: !!root.item.breakId && !root.isBilled
+            visible: !!root.item.fromBreak && !root.isBilled
             glyph: "x"
             text: "Mark as away"
             onClicked: root.run(() => Entries.clearBreak(root.item))

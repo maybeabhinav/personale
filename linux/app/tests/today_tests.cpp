@@ -41,6 +41,159 @@ private slots:
         QTRY_VERIFY(!evaluate("FocusTimer.active").toBool());
     }
 
+    void aSessionOfYesterdayIsShownAndEndsOnTheServerWithOneResult() {
+        const QDateTime start = QDateTime::currentDateTimeUtc().addDays(-1);
+        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "focus"));
+        m_server.focusStartedAt = start;
+        m_server.focusId = 8;
+        m_server.given = FakeServer::ranges(250);
+        serverChanged();
+        QTRY_VERIFY(evaluate("FocusTimer.active").toBool());
+        QTRY_VERIFY(shownTexts().contains("Finish now"));
+        const int history = evaluate("toast.history.length").toInt();
+        m_server.focusSessions = {m_server.focusSession("completed")};
+        m_server.focusStartedAt = {};
+        m_server.reads.clear();
+        QTest::qWait(60);
+        evaluate("Api.refreshLive()");
+        QTRY_COMPARE(evaluate("toast.message").toString(), "41m of the focus session counts for Globex");
+        QVERIFY(!evaluate("FocusTimer.active").toBool());
+        QVERIFY(m_server.reads.contains("/api/pomodoro?date=" + evaluate(QString("Session.dayOf('%1')").arg(start.toString(Qt::ISODate))).toString() + "&dayStartHour=4"));
+        QVERIFY(m_server.writes.isEmpty());
+        evaluate("FocusTimer.showMissed([Session.today]); Api.refreshLive()");
+        QTest::qWait(100);
+        QCOMPARE(evaluate("toast.history.length").toInt(), history + 1);
+        press(Qt::Key_Z, Qt::ControlModifier);
+        QTRY_COMPARE(m_server.writes.size(), 1);
+        verifyCleared(250);
+        press(Qt::Key_Return, Qt::ControlModifier);
+        QTRY_COMPARE(m_server.writes.size(), 2);
+        QCOMPARE(m_server.writes[1].path, "/api/pomodoro/start");
+    }
+
+    void aSessionThatEndedWithoutTheAppIsOfferedOnce() {
+        m_server.focusStartedAt = QDateTime::currentDateTimeUtc();
+        m_server.given = FakeServer::ranges(6);
+        m_server.focusId = 9;
+        const QJsonObject missed = m_server.focusSession("completed");
+        m_server.focusStartedAt = {};
+        m_server.focusSessions = {missed};
+        const int history = evaluate("toast.history.length").toInt();
+        evaluate("FocusTimer.isWatched = false; FocusTimer.showMissed([Session.today])");
+        QTest::qWait(60);
+        QCOMPARE(evaluate("toast.history.length").toInt(), history);
+        evaluate("FocusTimer.isWatched = true; FocusTimer.showMissed([Session.today])");
+        QTRY_COMPARE(evaluate("toast.history.length").toInt(), history + 1);
+        evaluate("FocusTimer.showMissed([Session.today])");
+        QTest::qWait(60);
+        QCOMPARE(evaluate("toast.history.length").toInt(), history + 1);
+        QVERIFY(m_server.writes.isEmpty());
+        m_server.focusSessions = {};
+        m_server.given = {};
+    }
+
+    void workForAClientStartsStopsAndIsUndone() {
+        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "today"));
+        QTRY_VERIFY(evaluate("Session.choices.length > 2 && !view.isBlank").toBool());
+        m_server.given = FakeServer::ranges(18);
+        press(Qt::Key_Return, Qt::ControlModifier | Qt::ShiftModifier);
+        choose("globex shop");
+        QTRY_COMPARE(m_server.writes.size(), 1);
+        QCOMPARE(m_server.writes[0].method + m_server.writes[0].path, "POST/api/clients/work");
+        QCOMPARE(bodyOf(m_server.writes[0]), (QJsonObject{{"client", "Globex"}, {"project", "Shop"}, {"dayStartHour", 4}}));
+        QTRY_VERIFY(!shownTexts().filter(QRegularExpression(QString::fromUtf8("^Working for Globex · Shop since \\d\\d:\\d\\d: open time goes to it when you stop$"))).isEmpty());
+        press(Qt::Key_Return, Qt::ControlModifier | Qt::ShiftModifier);
+        QTRY_COMPARE(evaluate("toast.message").toString(), QString::fromUtf8("3m counts for Globex · Shop"));
+        QCOMPARE(m_server.writes.last().method, "DELETE");
+        QTRY_VERIFY(!evaluate("!!Work.running").toBool());
+        press(Qt::Key_Z, Qt::ControlModifier);
+        QTRY_COMPARE(m_server.writes.size(), 3);
+        verifyCleared(18);
+    }
+
+    void workForAnotherClientEndsTheFirst() {
+        m_server.given = FakeServer::ranges(18);
+        evaluate("Work.start('Globex', '')");
+        QTRY_COMPARE(evaluate("Work.name").toString(), "Globex");
+        QTRY_VERIFY(!evaluate("Work.busy").toBool());
+        const int history = evaluate("toast.history.length").toInt();
+        press(Qt::Key_K, Qt::ControlModifier);
+        QTRY_VERIFY(menuLabels().contains("Stop working for Globex"));
+        QVERIFY(!menuLabels().contains("Work for Globex"));
+        evaluate("chooser.get().close(); Work.start('Acme', '')");
+        QTRY_COMPARE(evaluate("Work.name").toString(), "Acme");
+        QTRY_COMPARE(evaluate("toast.message").toString(), "3m counts for Globex");
+        QCOMPARE(evaluate("toast.history.length").toInt(), history + 2);
+        press(Qt::Key_Z, Qt::ControlModifier);
+        QTRY_COMPARE(m_server.writes.size(), 3);
+        verifyCleared(18);
+        QCOMPARE(evaluate("Work.name").toString(), "Acme");
+        QTRY_VERIFY(!evaluate("toast.undoing").toBool());
+        press(Qt::Key_Z, Qt::ControlModifier);
+        QTRY_COMPARE(m_server.writes.size(), 5);
+        QCOMPARE(m_server.writes[3].method, "DELETE");
+        verifyCleared(18);
+        QTRY_VERIFY(!evaluate("!!Work.running || toast.undoing").toBool());
+        press(Qt::Key_Z, Qt::ControlModifier);
+        QTRY_COMPARE(evaluate("toast.message").toString(), "Not undone. This work has ended already");
+        QCOMPARE(m_server.writes.size(), 5);
+        m_server.given = {};
+    }
+
+    void theWeekShowsItsDaysAndOpensOne() {
+        m_server.openDays = {QJsonObject{{"date", "2026-01-06"}, {"client", QJsonValue()}, {"project", QJsonValue()}, {"seconds", 9060}},
+            QJsonObject{{"date", "2026-01-06"}, {"client", "Globex"}, {"project", QJsonValue()}, {"seconds", 7200}}, QJsonObject{{"date", "2026-01-06"}, {"client", "Globex"}, {"project", "Shop"}, {"seconds", 600}},
+            QJsonObject{{"date", "2026-01-06"}, {"client", "Internal"}, {"project", QJsonValue()}, {"seconds", 5000}}};
+        m_window->resize(1280, 1000);
+        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "today"));
+        m_server.reads.clear();
+        evaluate("Session.date = '2026-01-07'");
+        const QString strip = "(() => { const find = item => { if (item.days !== undefined && item.most !== undefined) return item; for (const child of item.children) { const found = find(child); if (found) return found } return null }; return find(view) })()";
+        QTRY_VERIFY(shownTexts().contains("2h 31m open"));
+        QVERIFY(shownTexts().contains("2h 10m"));
+        QCOMPARE(m_server.reads.filter("/api/clients/days?from=2026-01"), QStringList("/api/clients/days?from=2026-01-05&to=2026-01-11&dayStartHour=4"));
+        evaluate("(() => { const find = item => { if (item.Accessible?.name?.startsWith('Tuesday')) return item; for (const child of item.children) { const found = find(child); if (found) return found } return null }; find(" + strip + ").forceActiveFocus(Qt.TabFocusReason) })()");
+        press(Qt::Key_Return);
+        QCOMPARE(evaluate("Session.date").toString(), "2026-01-06");
+        m_window->resize(470, 700);
+        QTRY_VERIFY(!evaluate(strip + ".visible").toBool());
+        m_window->resize(1280, 860);
+        m_server.openDays = {};
+        evaluate("Session.date = Session.today; Api.changed()");
+    }
+
+    void theReviewGoesToTheNextOpenDay() {
+        const QDate today = QDate::fromString(evaluate("Session.today").toString(), Qt::ISODate);
+        const auto openDay = [&](int back, int seconds) {
+            return QJsonObject{{"date", today.addDays(-back).toString(Qt::ISODate)}, {"client", QJsonValue()}, {"project", QJsonValue()}, {"seconds", seconds}};
+        };
+        m_server.openDays = {openDay(9, 3600), openDay(2, 9060), openDay(1, 30)};
+        evaluate("Session.date = Session.today; reviewOpenDays()");
+        QTRY_COMPARE(evaluate("Session.today > Session.date && page === 'review' && Session.date").toString(), today.addDays(-2).toString(Qt::ISODate));
+        const auto skipAll = [this] {
+            QTRY_VERIFY(evaluate("view.queue.length > 0").toBool());
+            while (!evaluate("view.isDone").toBool())
+                press(Qt::Key_S);
+            QTRY_COMPARE(evaluate("list.currentGroup").toString(), "next");
+        };
+        skipAll();
+        QTRY_VERIFY(shownTexts().contains(evaluate("view.nextText").toString()));
+        QCOMPARE(evaluate("view.nextText").toString(), "Enter  Next open day: " + QLocale().toString(today.addDays(-9), "ddd d MMM") + ", 1h 00m");
+        QTRY_VERIFY(shownTexts().contains(QString::fromUtf8("Globex · Shop")));
+        press(Qt::Key_J);
+        QTRY_VERIFY(m_window->property("typing").toBool());
+        press(Qt::Key_Return);
+        QTRY_VERIFY(!m_window->property("typing").toBool());
+        press(Qt::Key_Return);
+        QCOMPARE(evaluate("Session.date").toString(), today.addDays(-9).toString(Qt::ISODate));
+        QTRY_VERIFY(evaluate("view.queue.length > 0").toBool());
+        while (!evaluate("view.isDone").toBool())
+            press(Qt::Key_S);
+        QTRY_COMPARE(evaluate("list.currentGroup").toString(), "delivered");
+        m_server.openDays = {};
+        evaluate("Session.date = Session.today; Api.changed()");
+    }
+
     void theSelectionFollowsItsItemWhenNewTimeArrives() {
         QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "today"));
         QTRY_COMPARE(evaluate("list?.rows?.length ?? 0").toInt(), 2);

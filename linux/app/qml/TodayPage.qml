@@ -150,6 +150,14 @@ Page {
                 onClicked: Session.show("review")
             }
         }
+        Label {
+            visible: root.isToday && !!Work.running
+            Layout.fillWidth: true
+            Layout.topMargin: -4
+            wrapMode: Text.WordWrap
+            text: Work.running ? "Working for " + Work.name + " since " + Format.timeOf(Work.running.startedAt) + ": open time goes to it when you stop" : ""
+            color: Theme.muted
+        }
         DayTimeline {
             Layout.fillWidth: true
             sessions: sessionsQuery.data ?? []
@@ -231,6 +239,17 @@ Page {
             page: root
             from: Session.date
             to: Session.date
+        }
+    }
+
+    Item {
+        id: end
+        Layout.fillWidth: true
+        implicitHeight: week.visible ? week.implicitHeight : 0
+        WeekStrip {
+            id: week
+            width: parent.width
+            isShown: !root.isBlank && root.wide && root.height >= end.y + implicitHeight + 40
         }
     }
 }

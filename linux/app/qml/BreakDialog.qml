@@ -10,12 +10,15 @@ Dialog {
     readonly property bool editing: !!entry.entryId
     readonly property bool isFree: editing || !entry.breakId
     readonly property string client: clientField.client
-    readonly property string overnight: {
+    readonly property string ending: {
         const date = isFree && entry.from ? Format.readDate(dateField.text.trim()) : ""
-        const range = date ? rangeOn(date) : {}
-        if (!range.from || !range.to || Format.iso(new Date(range.from)) === Format.iso(new Date(range.to)))
+        const range = !isFree ? typedRange() : date ? rangeOn(date) : {}
+        if (!range.from || !range.to)
             return ""
-        return "Ends on " + Format.shortDate(Format.iso(new Date(range.to))) + ", " + Format.duration((Date.parse(range.to) - Date.parse(range.from)) / 1000)
+        const [first, last] = [range.from, range.to].map(instant => Format.iso(new Date(instant)))
+        if (first !== last)
+            return "Ends on " + Format.shortDate(last) + " at " + timeOf(range.to) + ", " + Format.duration((Date.parse(range.to) - Date.parse(range.from)) / 1000)
+        return Format.readDuration(toField.text) ? "Ends at " + timeOf(range.to) : ""
     }
 
     function show(entry) {
@@ -31,7 +34,7 @@ Dialog {
     }
 
     function showTimes() {
-        dateField.text = dateOf(entry.from)
+        dateField.text = Session.dayOf(entry.from)
         fromField.text = timeOf(entry.from)
         toField.text = timeOf(entry.to)
     }
@@ -65,16 +68,28 @@ Dialog {
         return [dateField.text, fromField.text, toField.text].join()
     }
 
-    function dateOf(instant) {
-        return Format.iso(new Date(Date.parse(instant) - Settings.dayStartHour * 3600000))
+    /** The end field also takes a length, for example 45m. */
+    function endAfter(from) {
+        const length = Format.readDuration(toField.text)
+        return from && length ? new Date(Date.parse(from) + length * 1000).toISOString() : ""
+    }
+
+    function typedRange() {
+        const from = Format.instantIn(fromField.text, entry.from, entry)
+        const to = endAfter(from) || Format.instantIn(toField.text, entry.to, entry)
+        return {
+            from: from,
+            to: Date.parse(to) <= Date.parse(entry.to) ? to : ""
+        }
     }
 
     /** Keeps the exact seconds of a time that nobody changed. An end before the start is on the next day. */
     function rangeOn(date) {
-        const momentIn = (text, original) => date === dateOf(entry.from) && text.trim().padStart(5, "0") === timeOf(original) ? original : momentOn(date, text)?.toISOString() ?? ""
+        const momentIn = (text, original) => date === Session.dayOf(entry.from) && text.trim().padStart(5, "0") === timeOf(original) ? original : momentOn(date, text)?.toISOString() ?? ""
+        const from = momentIn(fromField.text, entry.from)
         const range = {
-            from: momentIn(fromField.text, entry.from),
-            to: momentIn(toField.text, entry.to)
+            from: from,
+            to: endAfter(from) || momentIn(toField.text, entry.to)
         }
         if (range.from && range.to && Date.parse(range.to) < Date.parse(range.from) && timeOf(range.to) !== timeOf(range.from)) {
             const end = new Date(range.to)
@@ -106,10 +121,6 @@ Dialog {
         return Format.timeOf(instant)
     }
 
-    function instantOf(text, original) {
-        return Format.instantIn(text, original, entry)
-    }
-
     function save(fillGaps) {
         if (saving)
             return
@@ -119,16 +130,13 @@ Dialog {
         const {
             from,
             to
-        } = !isFree ? {
-            from: instantOf(fromField.text, entry.from),
-            to: instantOf(toField.text, entry.to)
-        } : rangeOn(date)
+        } = isFree ? rangeOn(date) : typedRange()
         if (!title)
             problem.text = "Say what you did, or choose a client"
         else if (isFree && !date)
             problem.text = "Enter a date, for example 15.11 or 2026-11-15"
         else if (!from || !to || Date.parse(from) >= Date.parse(to))
-            problem.text = isFree ? "Enter a start and a later end, for example 09:00 and 10:30" : "Use times from " + timeOf(entry.from) + " to " + timeOf(entry.to)
+            problem.text = isFree ? "Enter a start and a later end, for example 09:00 and 10:30, or 09:00 and 45m" : "Use times from " + timeOf(entry.from) + " to " + timeOf(entry.to)
         else {
             saving = true
             const work = {
@@ -169,7 +177,9 @@ Dialog {
     ClientField {
         id: clientField
         Layout.fillWidth: true
+        offersProjects: true
         onEdited: problem.text = ""
+        onPicked: project => projectField.text = project
         onAccepted: root.save()
     }
     ColumnLayout {
@@ -182,7 +192,7 @@ Dialog {
         }
         Field {
             id: projectField
-            placeholderText: Rules.projectsOf(root.client).join(", ")
+            placeholderText: Session.projectsOf(root.client).join(", ")
             Layout.fillWidth: true
             Accessible.name: "Project"
             onAccepted: root.save()
@@ -224,9 +234,9 @@ Dialog {
         }
     }
     Label {
-        visible: root.overnight !== ""
+        visible: root.ending !== ""
         Layout.fillWidth: true
-        text: root.overnight
+        text: root.ending
         color: Theme.muted
     }
     Label {

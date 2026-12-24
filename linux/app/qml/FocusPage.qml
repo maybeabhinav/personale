@@ -4,16 +4,24 @@ import QtQuick.Layouts
 Page {
     id: root
     maximumWidth: 720
-    readonly property bool isBlank: !FocusTimer.ready
-    readonly property string problem: FocusTimer.problem
+    readonly property bool isBlank: !sessionsQuery.ready
+    readonly property string problem: sessionsQuery.error
     readonly property int ringSize: Math.max(120, Math.min(232, height - 420))
-    readonly property var past: FocusTimer.sessions.filter(session => session.status !== "running")
-    readonly property var done: FocusTimer.sessions.filter(session => session.status === "completed")
+    readonly property var past: (sessionsQuery.data ?? []).filter(session => session.status !== "running")
+    readonly property var done: past.filter(session => session.status === "completed")
 
     function start() {
         if (!Api.online)
             return
         FocusTimer.start(goal.text, Settings.focusMinutes, clientField.client, () => goal.text = "")
+    }
+
+    Query {
+        id: sessionsQuery
+        path: "/api/pomodoro" + Format.query({
+            date: Session.today,
+            dayStartHour: Settings.dayStartHour
+        })
     }
 
     PageHeader {
@@ -180,7 +188,7 @@ Page {
             }
         }
         EmptyState {
-            visible: FocusTimer.ready && root.past.length === 0
+            visible: sessionsQuery.ready && root.past.length === 0
             title: "No focus sessions yet"
             minimumHeight: 80
         }

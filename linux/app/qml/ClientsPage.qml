@@ -44,7 +44,7 @@ Page {
             return date.slice(0, 8) + "01"
         if (span === "year")
             return date.slice(0, 5) + "01-01"
-        return span === "week" ? Format.addDays(date, -((Format.parse(date).getDay() + 6) % 7)) : date
+        return span === "week" ? Format.week(date) : date
     }
 
     function shift(date, count) {

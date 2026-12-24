@@ -17,10 +17,9 @@ Dialog {
     property bool once: false
     readonly property bool isDay: (item.times ?? []).length > 0
     property bool saving: false
-    readonly property bool isNewClient: clientField.text.trim() !== "" && clientName() !== Session.internalClient && !Session.clients.includes(clientName())
+    readonly property bool isNewClient: clientField.isNew
     readonly property string heading: editing ? "Edit rule" : item.heading || (isGeneral ? "New client rule" : Session.title(item) || Session.appName(item))
     readonly property string appLimit: item.domain || item.bundleId || item.app || ""
-    readonly property var suggestions: Session.activeClients.filter(name => name.toLowerCase().includes(clientField.text.trim().toLowerCase()) && name !== clientField.text.trim()).slice(0, 5)
 
     function show(item) {
         root.item = item
@@ -29,7 +28,7 @@ Dialog {
         keyword = keywords[0] ?? ""
         customField.text = ""
         clientField.text = Session.label(item.newClient)
-        projectField.text = ""
+        projectField.text = item.newProject ?? ""
         appField.text = ""
         fromField.text = item.from ? Format.timeOf(item.from) : ""
         toField.text = item.to ? Format.timeOf(item.to) : ""
@@ -39,7 +38,7 @@ Dialog {
         picked = false
         problem.text = ""
         open()
-        clientField.forceActiveFocus()
+        clientField.start()
         if (item.app || item.detail)
             loadPreview()
     }
@@ -63,14 +62,8 @@ Dialog {
         loadPreview()
     }
 
-    function pickClient(name) {
-        later.restart()
-        clientField.forceActiveFocus()
-        clientField.text = name
-    }
-
     function clientName() {
-        return Session.clientNamed(clientField.text)
+        return clientField.client
     }
 
     function rule(keyword) {
@@ -141,7 +134,7 @@ Dialog {
             return
         if (!clientField.text.trim()) {
             problem.text = "Enter a client"
-            clientField.forceActiveFocus()
+            clientField.start()
             return
         }
         if (once && isDay) {
@@ -212,61 +205,21 @@ Dialog {
         }
     }
 
-    ColumnLayout {
+    ClientField {
+        id: clientField
         Layout.fillWidth: true
-        spacing: 6
-        RowLayout {
-            Layout.fillWidth: true
-            Label {
-                Layout.fillWidth: true
-                text: "Client"
-                color: Theme.soft
-            }
-            Label {
-                visible: root.isNewClient
-                text: "New client"
-                color: Theme.accent
-                font.pixelSize: Theme.small
-            }
+        label: "Client"
+        offersProjects: true
+        offersInternal: true
+        onEdited: {
+            problem.text = ""
+            later.restart()
         }
-        Field {
-            id: clientField
-            Layout.fillWidth: true
-            Accessible.name: "Client"
-            onTextEdited: {
-                problem.text = ""
-                later.restart()
-            }
-            onAccepted: {
-                const whole = Session.completed(text)
-                if (whole)
-                    root.pickClient(whole)
-                else
-                    root.save()
-            }
+        onPicked: project => {
+            projectField.text = project
+            later.restart()
         }
-        Flow {
-            visible: root.suggestions.length > 0 || clientField.text === ""
-            Layout.fillWidth: true
-            spacing: 6
-            Repeater {
-                model: root.suggestions
-                AppButton {
-                    required property string modelData
-                    text: modelData
-                    implicitHeight: 26
-                    font.pixelSize: Theme.small
-                    onClicked: root.pickClient(modelData)
-                }
-            }
-            AppButton {
-                visible: clientField.text === ""
-                text: "Not client work"
-                implicitHeight: 26
-                font.pixelSize: Theme.small
-                onClicked: root.pickClient(Session.label(Session.internalClient))
-            }
-        }
+        onAccepted: root.save()
     }
 
     Segmented {

@@ -4,9 +4,10 @@ import QtQuick.Templates as T
 
 Rectangle {
     id: root
-    readonly property var current: currentQuery.data
+    readonly property var current: Work.current
+    readonly property bool wide: width > 700
     readonly property bool recording: Api.online && !!current?.app && (Desktop.trackerRunning || !Desktop.installed)
-    readonly property string status: !Api.online ? "Server not reachable" : currentQuery.error ? "Server error" : Desktop.installed && !Desktop.trackerRunning ? "Tracking paused" : recording ? "Recording" : "Away"
+    readonly property string status: !Api.online ? "Server not reachable" : Work.error ? "Server error" : Desktop.installed && !Desktop.trackerRunning ? "Tracking paused" : recording ? "Recording" : "Away"
 
     implicitHeight: 50
     color: Theme.card
@@ -15,12 +16,6 @@ Rectangle {
         height: 1
         color: Theme.border
         opacity: 0.6
-    }
-
-    Query {
-        id: currentQuery
-        snapshot: false
-        path: "/api/clients/current"
     }
 
     RowLayout {
@@ -80,8 +75,29 @@ Rectangle {
         Item {
             Layout.fillWidth: true
         }
+        Rectangle {
+            visible: !!Work.running
+            implicitWidth: 8
+            implicitHeight: 8
+            radius: 4
+            color: Work.running ? Session.clientColor(Work.running.client) : "transparent"
+        }
+        Label {
+            visible: !!Work.running
+            Layout.maximumWidth: root.wide ? 260 : 120
+            text: Work.running ? Work.name + (root.wide ? " since " + Format.timeOf(Work.running.startedAt) : "") : ""
+        }
+        AppButton {
+            visible: !!Work.running || Session.choices.length > 0
+            glyph: Work.running ? "square" : "briefcase"
+            text: !root.wide ? "" : Work.running ? "Stop" : "Work for…"
+            hint: (Work.running ? "Stop working for " + Work.name : "Open time goes to a client until you stop") + "  Ctrl+Shift+Enter"
+            enabled: Api.online && !Work.busy
+            onClicked: Session.workRequested()
+        }
         Ring {
             visible: FocusTimer.active
+            Layout.leftMargin: 6
             Layout.preferredWidth: 20
             Layout.preferredHeight: 20
             thickness: 2
@@ -95,7 +111,7 @@ Rectangle {
             font.weight: Font.DemiBold
         }
         Label {
-            visible: FocusTimer.active && root.width > 700
+            visible: FocusTimer.active && root.wide && !Work.running
             Layout.preferredWidth: 160
             text: [FocusTimer.running?.client, FocusTimer.running?.goal].filter(part => part).join("  ·  ")
             color: Theme.muted
@@ -103,8 +119,8 @@ Rectangle {
         AppButton {
             visible: FocusTimer.active || Session.page !== "focus"
             glyph: FocusTimer.active ? "square" : "play"
-            text: FocusTimer.active ? "End focus" : "Focus " + Settings.focusMinutes + " min"
-            hint: "Ctrl+Enter"
+            text: FocusTimer.active ? (root.wide ? "End focus" : "") : "Focus " + Settings.focusMinutes + " min"
+            hint: (FocusTimer.active ? "End the focus session" : "Start a focus session") + "  Ctrl+Enter"
             enabled: Api.online
             onClicked: FocusTimer.toggle()
         }

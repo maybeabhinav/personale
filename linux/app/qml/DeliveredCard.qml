@@ -4,6 +4,7 @@ import QtQuick.Layouts
 Card {
     id: root
     property bool isShown: false
+    property string startKey: "Enter"
     property bool showsActivity: false
     property bool isWriting: false
     property int focusedLine: -1
@@ -13,7 +14,7 @@ Card {
     readonly property bool canWrite: visible && rows.some(row => !row.billed)
     visible: isShown && rows.length > 0
     title: "What did you deliver?"
-    hint: width > 480 ? "Optional, for the timesheet. Enter to write." : "Optional"
+    hint: width > 480 ? "Optional, for the timesheet. " + startKey + " to write." : "Optional"
     spacing: 14
     actions: AppButton {
         visible: root.rows.some(row => row.raw)

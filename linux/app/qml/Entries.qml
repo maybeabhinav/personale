@@ -64,26 +64,12 @@ Item {
         })
     }
 
-    /** The log cuts long rows at the start of the day and between clients. This puts one back together from the days around it. */
-    function whole(item, key, done) {
-        const logs = []
-        const days = [-1, 0, 1].map(shift => Format.addDays(Session.date, shift))
-        days.forEach(day => Api.ask("GET", "/api/clients/log" + Format.query({
-                date: day,
-                dayStartHour: Settings.dayStartHour
-            }), undefined, (ok, log) => {
-                if (!ok)
-                    return
-                logs.push(log)
-                if (logs.length < days.length)
-                    return
-                const parts = [item, ...[].concat(...logs).filter(row => row[key] === item[key])]
-                done(Object.assign({}, item, {
-                    from: parts.map(row => row.from).sort((a, b) => Date.parse(a) - Date.parse(b))[0],
-                    to: parts.map(row => row.to).sort((a, b) => Date.parse(b) - Date.parse(a))[0],
-                    clients: [...new Set(parts.map(row => row.client ?? ""))]
-                }))
-            }))
+    /** The log cuts long rows at the start of the day and between clients. This is the uncut time. */
+    function whole(item) {
+        return Object.assign({}, item, {
+            from: item.entryFrom ?? item.exclusionFrom,
+            to: item.entryTo ?? item.exclusionTo
+        })
     }
 
     function timesOf(range) {
@@ -122,18 +108,19 @@ Item {
     }
 
     function restoreTime(row) {
-        whole(row, "exclusionId", range => Api.send("DELETE", exclusionPath(row.exclusionId), undefined, ok => {
-                if (ok)
-                    Session.toast(timesOf(range) + " counts again", done => exclude({
-                            from: range.from,
-                            to: range.to,
-                            reason: range.detail
-                        }, (ok, data) => {
-                            if (ok)
-                                renewed[row.exclusionId] = data.id
-                            done(ok, data)
-                        }))
-            }))
+        const range = whole(row)
+        Api.send("DELETE", exclusionPath(row.exclusionId), undefined, ok => {
+            if (ok)
+                Session.toast(timesOf(range) + " counts again", done => exclude({
+                        from: range.from,
+                        to: range.to,
+                        reason: range.detail
+                    }, (ok, data) => {
+                        if (ok)
+                            renewed[row.exclusionId] = data.id
+                        done(ok, data)
+                    }))
+        })
     }
 
     function setBreak(entry, title, blocks, done) {
@@ -162,14 +149,15 @@ Item {
     }
 
     function clearBreak(item) {
-        setBreak(item, null, [
+        const entry = whole(item)
+        setBreak(entry, null, [
             {
-                from: item.from,
-                to: item.to
+                from: entry.from,
+                to: entry.to
             }
         ], (ok, replaced) => {
             if (ok)
-                Session.toast("Marked as away", done => setBreak(item, item.detail, replaced, done))
+                Session.toast("Marked as away", done => setBreak(entry, entry.detail, replaced, done))
         })
     }
 

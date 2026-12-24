@@ -5,6 +5,7 @@ Page {
     id: root
     maximumWidth: 760
     property var passed: []
+    property var visited: []
     property string shown
     property bool always: false
     property var rule: null
@@ -22,14 +23,28 @@ Page {
     readonly property QtObject list: QtObject {
         readonly property var current: root.isItem ? root.entry : null
         readonly property var currentBreak: root.entry?.away ? root.entry : null
-        readonly property string currentGroup: root.entry?.visits ? "visits" : root.isDone && delivered.canWrite ? "delivered" : ""
+        readonly property string currentGroup: root.entry?.visits ? "visits" : !root.isDone || !days.ready && !days.error ? "" : root.nextDay ? "next" : delivered.canWrite ? "delivered" : ""
         readonly property Item currentRow: heading
         function step(count) {
-            if (count > 0)
+            if (count > 0 && root.isDone && delivered.canWrite)
+                delivered.write(0)
+            else if (count > 0)
                 root.skip()
             else
                 root.unskip()
         }
+    }
+
+    readonly property var nextDay: {
+        const open = Session.openDays(days.data ?? []).filter(day => day.date !== Session.date && !visited.includes(day.date))
+        return open.find(day => day.date < Session.date) ?? open[0] ?? null
+    }
+    readonly property string nextText: {
+        if (!nextDay)
+            return ""
+        const isNear = nextDay.date > Format.addDays(Session.today, -7)
+        const name = nextDay.date === Session.today ? "today" : Qt.formatDate(Format.parse(nextDay.date), isNear ? "dddd" : "ddd d MMM")
+        return "Enter  Next open day: " + name + ", " + Format.duration(nextDay.seconds)
     }
 
     onQueueChanged: Qt.callLater(keepShown)
@@ -45,8 +60,12 @@ Page {
             shown = queue.length ? day.keyOf(queue[0]) : ""
     }
 
-    onVisibleChanged: if (visible)
-        loadRule()
+    onVisibleChanged: {
+        if (visible)
+            loadRule()
+        else
+            visited = []
+    }
     Connections {
         target: Api
         function onWritesChanged() {
@@ -73,14 +92,14 @@ Page {
         Session.show("today")
     }
 
-    function pick(client, item) {
+    function pick(client, item, project) {
         if (Api.writes > 0)
             return
         const target = item ?? entry
         if (always)
-            Rules.assignAlways(target, client, day.keyOf(target) === entryKey ? rule : null)
+            Rules.assignAlways(target, client, day.keyOf(target) === entryKey ? rule : null, project)
         else
-            Rules.assignClient(target, client)
+            Rules.assignClient(target, client, project)
     }
 
     function accept() {
@@ -118,9 +137,16 @@ Page {
         })
     }
 
+    function openNext() {
+        visited = [...visited, Session.date]
+        Session.date = nextDay.date
+    }
+
     function openGroup(group) {
         if (group === "visits")
             visitRows.visible = !visitRows.visible
+        else if (group === "next")
+            openNext()
         else
             delivered.write(0)
     }
@@ -181,6 +207,12 @@ Page {
 
     DayWork {
         id: day
+    }
+    Query {
+        id: days
+        live: false
+        snapshot: false
+        path: root.isDone ? Session.recentDaysPath() : ""
     }
 
     PageHeader {
@@ -393,10 +425,21 @@ Page {
                 font.pixelSize: Theme.title
                 font.weight: Font.DemiBold
             }
+        }
+        Flow {
+            visible: root.nextText !== "" || root.unsettled > 0
+            Layout.fillWidth: true
+            spacing: 8
+            AppButton {
+                visible: root.nextText !== ""
+                text: root.nextText
+                primary: true
+                onClicked: root.openNext()
+            }
             AppButton {
                 visible: root.unsettled > 0
                 text: "Show skipped again"
-                primary: true
+                primary: root.nextText === ""
                 onClicked: root.passed = []
             }
         }
@@ -418,6 +461,7 @@ Page {
     }
     DeliveredCard {
         id: delivered
+        startKey: root.nextDay ? "↓" : "Enter"
         isShown: (root.isDone || isWriting) && day.clientSeconds > 0
         Layout.fillWidth: true
     }
@@ -428,6 +472,8 @@ Page {
         EmptyState {
             minimumHeight: 200
             title: "Nothing recorded"
+            action: root.nextText
+            onTriggered: root.openNext()
         }
     }
 }

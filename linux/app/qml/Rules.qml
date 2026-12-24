@@ -2,6 +2,8 @@ pragma Singleton
 import QtQuick
 
 QtObject {
+    readonly property int mostBlocks: 2000
+
     function keywords(item) {
         const text = Session.title(item)
         const parts = text.split(/\s+[-–—|·•:/]\s+/).map(part => part.trim().replace(/[….]+$/, "")).filter(part => part.length >= 3 && part.length <= 200 && !Session.isAppName(item, part) && !/^\(?\d+\)?( new items?)?$/.test(part))
@@ -28,7 +30,7 @@ QtObject {
             Session.reply(done, ok, data)
             if (!ok)
                 return
-            Session.toast("“" + rule.keyword + "” counts for " + Session.label(rule.client) + (seconds ? "  ·  " + Format.duration(seconds) + " in 12 months" : ""), done => {
+            Session.toast("“" + rule.keyword + "” counts for " + Session.fullName(rule.client, rule.project) + (seconds ? "  ·  " + Format.duration(seconds) + " in 12 months" : ""), done => {
                 if (replaced)
                     Api.send("POST", "/api/clients/rules", [
                         {
@@ -106,10 +108,6 @@ QtObject {
         })
     }
 
-    function projectsOf(client) {
-        return [...new Set(Session.clientRules.filter(rule => rule.client === client && rule.project).map(rule => rule.project))].sort()
-    }
-
     function preview(rules, replaces, done, failed) {
         const year = Session.lastYear()
         Api.ask("POST", "/api/clients/rules/preview", {
@@ -148,13 +146,13 @@ QtObject {
         return Format.duration(items.reduce((sum, item) => sum + item.seconds, 0)) + what + " " + Session.dayName()
     }
 
-    /** The server takes at most 200 blocks in one request. */
+    /** The server takes at most 2000 blocks in one request. */
     function putBlocks(blocks, done, before) {
         const known = before ?? []
-        Api.send("PUT", "/api/clients/blocks", blocks.slice(0, 200), (ok, answer) => {
+        Api.send("PUT", "/api/clients/blocks", blocks.slice(0, mostBlocks), (ok, answer) => {
             const replaced = ok ? [...known, ...answer] : known
-            if (ok && blocks.length > 200)
-                putBlocks(blocks.slice(200), done, replaced)
+            if (ok && blocks.length > mostBlocks)
+                putBlocks(blocks.slice(mostBlocks), done, replaced)
             else
                 done(ok, ok ? replaced : answer, replaced)
         })
@@ -191,28 +189,32 @@ QtObject {
                     to: item.to
                 }
             ]))
-        const message = covered(items) + (client === Session.internalClient ? " is not client work" : " counts for " + client) + (left ? ". " + Format.plural(left, "billed row was", "billed rows were") + " left out" : "")
+        const message = covered(items) + (client === Session.internalClient ? " is not client work" : " counts for " + Session.fullName(client, project)) + (left ? ". " + Format.plural(left, "billed row was", "billed rows were") + " left out" : "")
         putBlocks(ranges.map(range => Object.assign({
                 client: client,
-                project: project
+                project: project || null
             }, range)), (ok, answer, replaced) => {
             Session.reply(done, ok, answer)
             if (ok)
                 Session.toast(message, done => putBlocks([...ranges, ...replaced], (ok, answer) => done(ok, answer)))
-            else if (ranges.length > 200)
+            else if (ranges.length > mostBlocks)
                 putBlocks([...ranges, ...replaced], () => {})
         })
     }
 
-    function showGiven(focus) {
-        const ranges = focus.given ?? []
+    function clearBlocks(ranges, done) {
+        putBlocks(ranges.map(range => ({
+                    from: range.from,
+                    to: range.to
+                })), (ok, answer) => done(ok, answer))
+    }
+
+    /** Says what the end of a focus session or of work gave to its client. */
+    function showGiven(ranges, client, project, source) {
         if (ranges.length === 0)
             return
         const seconds = ranges.reduce((sum, range) => sum + (Date.parse(range.to) - Date.parse(range.from)) / 1000, 0)
-        Session.toast(Format.duration(seconds) + " of this session counts for " + Session.label(focus.client), done => Api.send("PUT", "/api/clients/blocks", ranges.map(range => ({
-                        from: range.from,
-                        to: range.to
-                    })), done))
+        Session.toast(Format.duration(seconds) + (source ?? "") + " counts for " + Session.fullName(client, project), done => clearBlocks(ranges, done))
     }
 
     function refuseBilled(item) {
@@ -226,23 +228,29 @@ QtObject {
         return !!item.from || !!item.times?.length
     }
 
-    function assignClient(item, client) {
-        if (item.client === client)
+    /** A number key names no project, so it leaves a row of its client alone. */
+    function isGiven(item, client, project) {
+        return item.client === client && (project === undefined || (item.project ?? "") === project)
+    }
+
+    function assignClient(item, client, project) {
+        if (isGiven(item, client, project))
             return
         if (refuseBilled(item))
             return
         if (isTimed(item))
-            assignBlocks([item], client)
+            assignBlocks([item], client, undefined, project)
         else if (item.client && !item.ruleId && item.lastDate)
             Session.entryOpened(item)
         else
             Session.assignRequested(Object.assign({}, item, {
-                newClient: client
+                newClient: client,
+                newProject: project
             }))
     }
 
-    function assignMany(marks, client) {
-        const wanted = marks.items.filter(item => item.client !== client)
+    function assignMany(marks, client, project) {
+        const wanted = marks.items.filter(item => !isGiven(item, client, project))
         const items = wanted.filter(item => !item.billed)
         const left = wanted.length - items.length
         const done = ok => {
@@ -253,44 +261,47 @@ QtObject {
             if (!refuseBilled(wanted[0]))
                 marks.clear()
         } else if (isTimed(items[0]))
-            assignBlocks(items, client, done, undefined, left)
+            assignBlocks(items, client, done, project, left)
         else
-            assignRules(items, client, done)
+            assignRules(items, client, done, project)
     }
 
     /** Saves the rule whose figures are on screen. Asks if it takes time from another client. */
-    function assignAlways(item, client, shown) {
+    function assignAlways(item, client, shown, project) {
         if (shown?.movedFrom.every(name => name === client))
             saveRule({
                 client: client,
+                project: project || null,
                 keyword: shown.keyword
             }, shown.seconds)
         else
             Session.assignRequested(Object.assign({}, item, {
                 newClient: client,
+                newProject: project,
                 once: false
             }))
     }
 
     /** Offers one rule for each item with its figures and saves only what the user picks there. */
-    function assignRules(items, client, done) {
+    function assignRules(items, client, done, project) {
         const found = []
         let waiting = items.length
         let left = 0
         const save = rules => Api.send("POST", "/api/clients/rules", rules.map(rule => ({
                         client: client,
+                        project: project || null,
                         keyword: rule.keyword
                     })), ok => {
                 done(ok)
                 if (ok)
-                    Session.toast(Format.plural(rules.length, "rule", "rules") + " added for " + Session.label(client), done => forgetRules(rules, done))
+                    Session.toast(Format.plural(rules.length, "rule", "rules") + " added for " + Session.fullName(client, project), done => forgetRules(rules, done))
             })
         const finish = () => {
             if (found.length === 0) {
                 Session.toast("Assign these one by one. Their words are too general or belong to another client", undefined)
                 return
             }
-            Session.choiceRequested("Always match for " + Session.label(client) + (left ? ". " + left + " need a closer look" : ""), [...(found.length > 1 ? [
+            Session.choiceRequested("Always match for " + Session.fullName(client, project) + (left ? ". " + left + " need a closer look" : ""), [...(found.length > 1 ? [
                         {
                             label: "Save these " + found.length + " rules",
                             glyph: "check",
@@ -318,6 +329,7 @@ QtObject {
             else
                 preview(choices.map(word => ({
                             client: client,
+                            project: project || null,
                             keyword: word
                         })), null, next, () => next([]))
         })

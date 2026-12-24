@@ -35,6 +35,11 @@ QtObject {
         return Format.iso(date)
     }
 
+    /** The Monday of the week. */
+    function week(iso) {
+        return addDays(iso, -((parse(iso).getDay() + 6) % 7))
+    }
+
     /** The first day of the month that is this many months away. */
     function month(iso, shift) {
         const date = parse(iso)
@@ -125,6 +130,12 @@ QtObject {
 
     function typed(value) {
         return String(value ?? "").replace(".", Settings.decimalComma ? "," : ".")
+    }
+
+    /** Seconds of a length such as 45m, 1h or 1h30. A number without a unit is not a length. */
+    function readDuration(text) {
+        const parts = text.trim().toLowerCase().match(/^(?:(\d{1,2}) ?h)? ?(?:(\d{1,3}) ?(m|min)?)?$/)
+        return !parts || !parts[1] && !parts[3] ? 0 : Number(parts[1] ?? 0) * 3600 + Number(parts[2] ?? 0) * 60
     }
 
     function plural(count, one, many) {

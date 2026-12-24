@@ -5,12 +5,25 @@ ColumnLayout {
     id: root
     property alias text: field.text
     property string label: "Client (optional)"
+    property bool offersProjects: false
+    property bool offersInternal: false
     readonly property string wanted: field.text.trim()
     readonly property string client: Session.clientNamed(wanted)
     readonly property bool isNew: client !== "" && client !== Session.internalClient && !Session.clients.includes(client)
-    readonly property var suggestions: Session.activeClients.filter(name => name !== client && name.toLowerCase().includes(wanted.toLowerCase())).slice(0, 5)
+    readonly property var suggestions: Session.choices.filter(choice => (choice.project ? offersProjects : choice.client !== client) && Session.fullName(choice.client, choice.project).toLowerCase().includes(wanted.toLowerCase())).sort((a, b) => !!a.project - !!b.project).slice(0, 5)
     signal edited
+    signal picked(string project)
     signal accepted
+
+    function start() {
+        field.forceActiveFocus()
+    }
+
+    function pick(client, project) {
+        start()
+        field.text = Session.label(client)
+        picked(project)
+    }
 
     spacing: 6
     RowLayout {
@@ -34,29 +47,34 @@ ColumnLayout {
         onTextEdited: root.edited()
         onAccepted: {
             const whole = Session.completed(text)
-            if (whole)
+            if (whole) {
                 text = whole
-            else
+                root.edited()
+            } else
                 root.accepted()
         }
     }
     Flow {
-        visible: root.suggestions.length > 0
+        visible: root.suggestions.length > 0 || internal.visible
         Layout.fillWidth: true
         spacing: 6
         Repeater {
             model: root.suggestions
             AppButton {
-                required property string modelData
-                text: modelData
+                required property var modelData
+                text: Session.fullName(modelData.client, modelData.project)
                 implicitHeight: 26
                 font.pixelSize: Theme.small
-                onClicked: {
-                    const name = modelData
-                    field.forceActiveFocus()
-                    field.text = name
-                }
+                onClicked: root.pick(modelData.client, modelData.project)
             }
+        }
+        AppButton {
+            id: internal
+            visible: root.offersInternal && root.wanted === ""
+            text: Session.label(Session.internalClient)
+            implicitHeight: 26
+            font.pixelSize: Theme.small
+            onClicked: root.pick(Session.internalClient, "")
         }
     }
 }

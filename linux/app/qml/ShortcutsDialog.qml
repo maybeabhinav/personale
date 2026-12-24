@@ -15,7 +15,7 @@ Dialog {
         },
         {
             title: "Time",
-            keys: [["N", "Add time"], ["R", "Review the day"], ["S", "Skip in the review"], ["Ctrl Enter", "Start or end a focus session"]]
+            keys: [["N", "Add time"], ["R", "Review the day"], ["S", "Skip in the review"], ["Ctrl Enter", "Start or end a focus session"], ["Ctrl Shift Enter", "Work for a client, or stop"]]
         },
         {
             title: "Timeline in Activity",
@@ -59,7 +59,7 @@ Dialog {
                         required property var modelData
                         Layout.fillWidth: true
                         Label {
-                            Layout.preferredWidth: 90
+                            Layout.preferredWidth: 104
                             text: line.modelData[0]
                             color: Theme.soft
                             font.weight: Font.Medium

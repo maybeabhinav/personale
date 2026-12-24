@@ -13,6 +13,7 @@
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QTemporaryDir>
+#include <QTimeZone>
 #include <QUrlQuery>
 #include <QtTest>
 
@@ -39,6 +40,11 @@ public:
     QString heldPath;
     QList<std::function<void()>> held;
     QDateTime focusStartedAt;
+    int focusId = 7;
+    QJsonArray focusSessions;
+    QJsonObject work;
+    QJsonArray given;
+    QJsonArray openDays;
     QByteArray reviewKey = "k";
     QByteArray newItem;
     QString dayNote;
@@ -60,6 +66,19 @@ public:
     QJsonArray openMonths;
     int unwrittenDays = 0;
     QJsonArray rules{QJsonObject{{"id", 1}, {"client", "Globex"}, {"keyword", "globex"}}};
+
+    QJsonObject focusSession(const char *status) const {
+        return {{"id", focusId}, {"goal", "Write"}, {"status", status}, {"client", "Globex"}, {"startedAt", focusStartedAt.toString(Qt::ISODateWithMs)}, {"targetSeconds", 1500},
+            {"durationSeconds", focusStartedAt.secsTo(QDateTime::currentDateTimeUtc())}, {"given", QLatin1String(status) == "completed" ? given : QJsonArray()}};
+    }
+
+    static QJsonArray ranges(int count) {
+        QJsonArray found;
+        const QDateTime start(QDate(2026, 1, 5), QTime(7, 0), QTimeZone::UTC);
+        for (int at = 0; at < count; ++at)
+            found << QJsonObject{{"from", start.addSecs(at * 20).toString(Qt::ISODate)}, {"to", start.addSecs(at * 20 + 10).toString(Qt::ISODate)}};
+        return found;
+    }
 
     FakeServer() {
         listen(QHostAddress::LocalHost);
@@ -137,7 +156,10 @@ private:
                 {"appName":"foot","bundleId":"foot","category":"Code","totalSeconds":5400,"percent":100}],
                 "categories":[],"topDomains":[{"domain":"github.com","seconds":60}]}])";
         if (path == "/api/clients/current")
-            return R"({"app":"foot","bundleId":"foot","domain":null,"detail":"globex api","category":"Code","client":"Globex","project":null,"ruleId":1,"keyword":"globex","lastDate":null,"seconds":0})";
+            return R"({"app":"foot","bundleId":"foot","domain":null,"detail":"globex api","category":"Code","client":"Globex","project":null,"ruleId":1,"keyword":"globex","lastDate":null,"seconds":0,"work":)"
+                + (work.isEmpty() ? QByteArray("null") : QJsonDocument(work).toJson()) + "}";
+        if (path == "/api/clients/work")
+            return changeWork(request);
         if (path == "/api/clients/profiles")
             return R"([{"client":"Globex","rate":80,"monthlyHours":60,"archived":false}])";
         if (path == "/api/clients/statement")
@@ -153,7 +175,11 @@ private:
         if (path == "/api/invoices/4/page")
             return R"({"page":"<h1>Invoice 2026-08</h1>"})";
         if (path == "/api/clients/days")
-            return QJsonDocument(QJsonArray{QJsonObject{{"date", QDate::currentDate().toString(Qt::ISODate)}, {"client", "Globex"}, {"project", QJsonValue()}, {"seconds", 3600}}}).toJson();
+        {
+            QJsonArray days = openDays;
+            days << QJsonObject{{"date", QDate::currentDate().toString(Qt::ISODate)}, {"client", "Globex"}, {"project", QJsonValue()}, {"seconds", 3600}};
+            return QJsonDocument(days).toJson();
+        }
         if (path == "/api/clients/billed" && request.method == "POST")
             return R"({"id":3,"client":"Globex","fromDate":"2026-01-01","toDate":"2026-01-31","seconds":3600})";
         if (path == "/api/invoices/summary")
@@ -194,6 +220,8 @@ private:
             QJsonObject excluded = entry("08:20", "08:40", "", "private", 1200);
             excluded["excluded"] = true;
             excluded["exclusionId"] = 8;
+            excluded["exclusionFrom"] = "2026-01-05T08:10:00Z";
+            excluded["exclusionTo"] = "2026-01-05T08:40:00Z";
             log << excluded;
             for (const QJsonValue &row : QJsonDocument::fromJson(R"([{"time":"09:00:00","from":"2026-01-05T09:00:00Z","to":"2026-01-05T09:10:00Z","assigned":false,"away":false,"app":"foot","bundleId":"foot","domain":null,"detail":"notes","category":"Code","client":"Globex","seconds":600},
                 {"time":"09:10:00","from":"2026-01-05T09:10:00Z","to":"2026-01-05T09:20:00Z","assigned":false,"away":true,"app":null,"bundleId":null,"domain":null,"detail":null,"category":null,"client":null,"breakId":5,"seconds":600}])").array())
@@ -213,9 +241,12 @@ private:
             return R"([{"blockKey":")" + reviewKey + R"(","startTime":"09:00","endTime":"10:30","title":"Cart fix","description":null}])";
         if (path == "/api/categories")
             return R"([{"name":"Code","focus":true},{"name":"Other","focus":false}])";
-        if (path == "/api/pomodoro" && focusStartedAt.isValid())
-            return QJsonDocument(QJsonArray{QJsonObject{{"id", 7}, {"goal", "Write"}, {"status", "running"},
-                {"startedAt", focusStartedAt.toString(Qt::ISODateWithMs)}, {"targetSeconds", 1500}, {"durationSeconds", 0}}}).toJson();
+        if (path == "/api/pomodoro/active")
+            return focusStartedAt.isValid() ? QJsonDocument(focusSession("running")).toJson() : QByteArray("null");
+        if (path == "/api/pomodoro")
+            return QJsonDocument(focusSessions).toJson();
+        if (path.startsWith("/api/pomodoro/") && path.endsWith("/end"))
+            return QJsonDocument(focusSession("completed")).toJson();
         if (path == "/api/activity/current")
             return R"({"app":"foot","category":"Code"})";
         if (path == "/api/stats/range")
@@ -230,6 +261,24 @@ private:
                 "categoryBreakdown":[{"category":"Code","totalSeconds":3600,"percent":50}],
                 "categoryBreakdownPriorPeriod":[{"category":"Code","totalSeconds":3600,"percent":40}]})";
         return "[]";
+    }
+
+    QByteArray changeWork(const Request &request) {
+        const QJsonObject ended = work;
+        if (request.method == "GET")
+            return work.isEmpty() ? QByteArray("null") : QJsonDocument(work).toJson();
+        const QJsonObject asked = QJsonDocument::fromJson(request.body).object();
+        work = request.method == "DELETE" ? QJsonObject() : QJsonObject{{"client", asked["client"]}, {"project", asked["project"]}, {"startedAt", QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs)}};
+        QJsonObject answer = request.method == "DELETE" ? ended : work;
+        if (!ended.isEmpty()) {
+            QJsonObject result = ended;
+            result["given"] = given;
+            if (request.method == "DELETE")
+                answer = result;
+            else
+                answer["ended"] = result;
+        }
+        return QJsonDocument(answer).toJson();
     }
 
     /** Its numbers never add up, so a sum made by the app shows. */
@@ -412,6 +461,22 @@ protected:
     void serverChanged() {
         QTest::qWait(60);
         evaluate("Api.refresh()");
+    }
+
+    void choose(const char *text) {
+        QTRY_VERIFY(evaluate("chooser.get().opened").toBool());
+        type(text);
+        press(Qt::Key_Return);
+        QTRY_VERIFY(!evaluate("chooser.visible").toBool());
+    }
+
+    /** The last write clears all ranges that were given. */
+    void verifyCleared(int count) {
+        QCOMPARE(m_server.writes.last().method + m_server.writes.last().path, "PUT/api/clients/blocks");
+        const QJsonArray cleared = QJsonDocument::fromJson(m_server.writes.last().body).array();
+        QCOMPARE(cleared.size(), count);
+        for (const QJsonValue &range : cleared)
+            QVERIFY(range["client"].isUndefined() && !range["from"].toString().isEmpty());
     }
 
 private slots:

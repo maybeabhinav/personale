@@ -25,6 +25,7 @@ class Settings : public QObject {
     Q_PROPERTY(int remindAtHour READ remindAtHour WRITE setRemindAtHour NOTIFY trackerSettingsChanged)
     Q_PROPERTY(QString business READ business WRITE setBusiness NOTIFY changed)
     Q_PROPERTY(QVariantMap answered READ answered WRITE setAnswered NOTIFY changed)
+    Q_PROPERTY(int focusSeen READ focusSeen WRITE setFocusSeen NOTIFY changed)
     Q_PROPERTY(bool setupDone READ setupDone WRITE setSetupDone NOTIFY changed)
     Q_PROPERTY(bool byClient READ byClient WRITE setByClient NOTIFY changed)
     Q_PROPERTY(int askAfterMinutes READ askAfterMinutes WRITE setAskAfterMinutes NOTIFY trackerSettingsChanged)
@@ -54,6 +55,7 @@ public:
     int remindAtHour() const { return number("remindAtHour", 0, 0, 23); }
     QString business() const { return m_values.value("business").toString(); }
     QVariantMap answered() const { return m_values.value("answered").toMap(); }
+    int focusSeen() const { return m_values.value("focusSeen").toInt(); }
     bool setupDone() const { return m_values.value("setupDone").toBool(); }
     bool byClient() const { return m_values.value("byClient", true).toBool(); }
     int askAfterMinutes() const { return number("askAfterMinutes", 0, 0, 60); }
@@ -82,6 +84,7 @@ public:
     void setRemindAtHour(int value) { set("remindAtHour", value); }
     void setBusiness(const QString &value) { set("business", value.trimmed()); }
     void setAnswered(const QVariantMap &value) { set("answered", value); }
+    void setFocusSeen(int value) { set("focusSeen", value); }
     void setSetupDone(bool value) { set("setupDone", value); }
     void setByClient(bool value) { set("byClient", value); }
     void setAskAfterMinutes(int value) { set("askAfterMinutes", value); }

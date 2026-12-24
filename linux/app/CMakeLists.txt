@@ -12,7 +12,7 @@ qt_standard_project_setup(REQUIRES 6.8)
 
 file(GLOB qml_files RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} CONFIGURE_DEPENDS qml/*.qml)
 file(GLOB icon_files RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} CONFIGURE_DEPENDS assets/icons/*.svg)
-set_source_files_properties(qml/Theme.qml qml/Format.qml qml/Session.qml qml/Billing.qml qml/Paper.qml qml/Rules.qml qml/Entries.qml qml/Apps.qml qml/FocusTimer.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+set_source_files_properties(qml/Theme.qml qml/Format.qml qml/Session.qml qml/Billing.qml qml/Paper.qml qml/Rules.qml qml/Entries.qml qml/Apps.qml qml/FocusTimer.qml qml/Work.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 foreach(file ${qml_files})
   get_filename_component(name ${file} NAME)
   set_source_files_properties(${file} PROPERTIES QT_RESOURCE_ALIAS ${name})

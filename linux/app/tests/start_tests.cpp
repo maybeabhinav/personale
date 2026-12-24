@@ -5,7 +5,7 @@ class StartTests : public AppTest {
 
 private slots:
     void eachPathIsRequestedOnceAtStart() {
-        QTRY_VERIFY(evaluate("Session.clientsReady && FocusTimer.ready && !view.isBlank").toBool());
+        QTRY_VERIFY(evaluate("Session.clientsReady && !view.isBlank").toBool());
         QTest::qWait(200);
         QVERIFY(m_server.reads.size() > 10);
         QCOMPARE(m_server.reads.size(), QSet<QString>(m_server.reads.cbegin(), m_server.reads.cend()).size());
@@ -199,14 +199,13 @@ private slots:
     void aSnapshotIsShownWithItsTimeWhenTheServerIsDown() {
         QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "today"));
         QTest::qWait(60);
-        const QString pomodoro = evaluate("'/api/pomodoro' + Format.query({ date: Session.today, dayStartHour: Settings.dayStartHour })").toString();
         const QString report = evaluate("Session.range('/api/clients/report', Session.date, Session.date, { unmatchedLimit: 100 })").toString();
         const QString server = "http://127.0.0.1:1";
         const QDateTime at = QDateTime::currentDateTime().addSecs(-60);
         Snapshot snapshot;
         snapshot.save(server, {{"/api/clients/rules", {R"([{"id":1,"client":"Saved","keyword":"saved"}])", at}},
             {report, {R"({"totalSeconds":60,"clients":[],"unmatchedSeconds":60,"unmatched":[]})", at}},
-            {pomodoro, {R"([{"id":7,"status":"running","startedAt":"2026-01-05T09:00:00Z","targetSeconds":1500}])", at}}});
+            {"/api/pomodoro/active", {R"({"id":7,"status":"running","startedAt":"2026-01-05T09:00:00Z","targetSeconds":1500})", at}}});
         QVERIFY(!snapshot.load(server).isEmpty());
         evaluate("Settings.serverUrl = 'http://127.0.0.1:1'");
         QCOMPARE(evaluate("Session.clientRules[0].client").toString(), "Saved");

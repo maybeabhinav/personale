@@ -33,12 +33,18 @@ Item {
     readonly property var profiles: profilesQuery.data ?? []
     readonly property var billed: billedQuery.data ?? []
     readonly property var activeClients: clients.filter(name => !profiles.some(profile => profile.client === name && profile.archived))
+    readonly property var projects: projectsQuery.data ?? []
+    readonly property var choices: [].concat(...activeClients.map(name => ["", ...projectsOf(name)].map(project => ({
+                    client: name,
+                    project: project
+                }))))
     readonly property var quickClients: Settings.clientOrder.filter(name => activeClients.includes(name)).slice(0, 9)
     readonly property bool clientsReady: rulesQuery.ready && monthQuery.ready && namesQuery.ready
 
     signal toast(string message, var undo)
     signal assignRequested(var item)
     signal clientRequested(var item)
+    signal workRequested
     signal categoryRequested(var item)
     signal menuRequested(var item)
     signal breakRequested(var entry)
@@ -64,6 +70,11 @@ Item {
         id: namesQuery
         live: false
         path: "/api/clients/names"
+    }
+    Query {
+        id: projectsQuery
+        live: false
+        path: "/api/clients/projects"
     }
     Query {
         id: profilesQuery
@@ -130,6 +141,19 @@ Item {
         clock = new Date()
     }
 
+    function dayOf(instant) {
+        return Format.iso(new Date(Date.parse(instant) - Settings.dayStartHour * 3600000))
+    }
+
+    function recentDaysPath() {
+        return range("/api/clients/days", Format.addDays(today, -14), today)
+    }
+
+    /** Days with at least a minute without a client, the newest first. */
+    function openDays(days) {
+        return days.filter(day => !day.client && day.seconds >= 60).sort((a, b) => a.date < b.date ? 1 : -1)
+    }
+
     function lastYear() {
         return {
             from: Format.addDays(today, -365),
@@ -179,6 +203,12 @@ Item {
 
     function label(client) {
         return client === internalClient ? "Not client work" : client ?? ""
+    }
+    function fullName(client, project) {
+        return label(client) + (project ? " · " + project : "")
+    }
+    function projectsOf(client) {
+        return projects.filter(entry => entry.client === client).map(entry => entry.project).sort()
     }
     function clientNamed(text) {
         const typed = text.trim()

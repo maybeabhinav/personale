@@ -74,18 +74,18 @@ T.ApplicationWindow {
             action()
     }
 
-    function assign(client) {
+    function assign(client, project) {
         if (list.marks?.items.length)
-            Rules.assignMany(list.marks, client)
+            Rules.assignMany(list.marks, client, project)
         else
-            onRow(() => give(item, client))
+            onRow(() => give(item, client, project))
     }
 
-    function give(item, client) {
+    function give(item, client, project) {
         if (view.pick)
-            view.pick(client, item)
+            view.pick(client, item, project)
         else
-            Rules.assignClient(item, client)
+            Rules.assignClient(item, client, project)
     }
 
     function assignAlways() {
@@ -137,6 +137,41 @@ T.ApplicationWindow {
         Api.refresh()
     }
 
+    function clientOptions(now) {
+        return Session.choices.map(choice => ({
+                    label: Session.fullName(choice.client, choice.project),
+                    value: choice,
+                    color: Session.clientColor(choice.client),
+                    detail: now?.client === choice.client && (now.project ?? "") === choice.project ? "Now" : ""
+                }))
+    }
+
+    function toggleWork() {
+        if (Work.running)
+            Work.stop()
+        else if (Session.choices.length)
+            chooser.get().choose({
+                placeholder: "Which client do you work for now?",
+                options: clientOptions(),
+                handler: choice => Work.start(choice.client, choice.project)
+            })
+    }
+
+    function reviewOpenDays() {
+        Api.ask("GET", Session.recentDaysPath(), undefined, (ok, days) => {
+            if (!ok)
+                return
+            const open = Session.openDays(days)
+            const next = open.find(day => day.date < Session.today) ?? open[0]
+            if (!next) {
+                toast.show("No open time in the last 14 days")
+                return
+            }
+            Session.date = next.date
+            Session.show("review")
+        })
+    }
+
     function chooseClient(item) {
         if (!item)
             return
@@ -148,19 +183,23 @@ T.ApplicationWindow {
         chooser.get().choose({
             placeholder: marked ? "Assign " + marked + " rows to…" : "Assign " + what + " to…",
             createLabel: "New client “%1”",
-            options: [...Session.activeClients.map(name => ({
-                            label: name,
-                            value: name,
-                            color: Session.clientColor(name),
-                            detail: !marked && name === item.client ? "Now" : ""
-                        })),
+            options: [...clientOptions(marked ? null : item),
                 {
                     label: Session.label(Session.internalClient),
-                    value: Session.internalClient,
+                    value: {
+                        client: Session.internalClient,
+                        project: ""
+                    },
                     color: Session.clientColor(Session.internalClient)
                 }
             ],
-            handler: client => marked ? win.assign(client) : win.give(item, client)
+            handler: choice => {
+                const [client, project] = typeof choice === "string" ? [choice, ""] : [choice.client, choice.project]
+                if (marked)
+                    win.assign(client, project)
+                else
+                    win.give(item, client, project)
+            }
         })
     }
 
@@ -224,6 +263,19 @@ T.ApplicationWindow {
                         glyph: "calendar",
                         value: () => Session.timesheetRequested(client, undefined, month.from, month.to, month.period, false)
                     }))))
+        const work = [...(Work.running ? [
+                    {
+                        label: "Stop working for " + Work.name,
+                        detail: "Ctrl Shift Enter",
+                        glyph: "square",
+                        value: () => Work.stop()
+                    }
+                ] : []), ...Session.sortedClients.filter(name => Session.activeClients.includes(name) && name !== Work.name).map(name => ({
+                        label: "Work for " + name,
+                        detail: Work.running ? "Ends the work for " + Work.name : "Until you stop",
+                        color: Session.clientColor(name),
+                        value: () => Work.start(name, "")
+                    }))]
         chooser.get().choose({
             placeholder: "Search clients, pages, dates and actions",
             dateLabel: "Go to %1",
@@ -243,12 +295,9 @@ T.ApplicationWindow {
                 },
                 go("Review day", "review", "R", "check"),
                 {
-                    label: "Review yesterday",
+                    label: "Review open days",
                     glyph: "check",
-                    value: () => {
-                        Session.date = Format.addDays(Session.today, -1)
-                        Session.show("review")
-                    }
+                    value: () => win.reviewOpenDays()
                 },
                 ...(Session.hasNoRules ? [] : [
                         {
@@ -268,7 +317,7 @@ T.ApplicationWindow {
                             detail: "Client",
                             color: Session.clientColor(name),
                             value: () => win.openClient(name)
-                        })), ...timesheets,
+                        })), ...work, ...timesheets,
                 {
                     label: "Close " + Qt.formatDate(Format.parse(months[0].from), "MMMM"),
                     detail: "Billing",
@@ -371,12 +420,17 @@ T.ApplicationWindow {
         }
         function onBreakRequested(entry) {
             if (entry.entryId)
-                Entries.whole(entry, "entryId", whole => breakDialog.get().show(whole))
+                breakDialog.get().show(Object.assign(Entries.whole(entry), {
+                    clients: win.view.clientsOf(entry.entryId)
+                }))
             else
                 breakDialog.get().show(entry)
         }
         function onExclusionRequested(range) {
             excludeDialog.get().show(range)
+        }
+        function onWorkRequested() {
+            win.toggleWork()
         }
         function onClientRequested(item) {
             win.chooseClient(item)
@@ -490,6 +544,11 @@ T.ApplicationWindow {
             toast.show(message, undefined, true)
         }
     }
+    Binding {
+        target: FocusTimer
+        property: "isWatched"
+        value: win.visible
+    }
     Connections {
         target: FocusTimer
         function onFinished() {
@@ -576,6 +635,11 @@ T.ApplicationWindow {
         sequence: "Ctrl+Return"
         enabled: Api.online && !hasPopup
         onActivated: win.page === "focus" && !FocusTimer.active ? win.view.start() : FocusTimer.toggle()
+    }
+    Shortcut {
+        sequence: "Ctrl+Shift+Return"
+        enabled: Api.online && !hasPopup
+        onActivated: win.toggleWork()
     }
     Shortcut {
         sequences: ["?", "Ctrl+?", "F1"]

@@ -155,6 +155,10 @@ Item {
         })
     }
 
+    function clientsOf(entryId) {
+        return [...new Set((logQuery.data ?? []).filter(entry => entry.entryId === entryId).map(entry => entry.client ?? ""))]
+    }
+
     function reviewOf(session) {
         return reviews.find(review => review.startTime === session.startTime && review.endTime === session.endTime)
     }

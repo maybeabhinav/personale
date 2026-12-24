@@ -3,37 +3,39 @@ import QtQuick
 
 Item {
     id: root
-    readonly property var sessions: query.data ?? []
-    readonly property var running: sessions.find(session => session.status === "running")
-    readonly property bool ready: query.ready
-    readonly property string problem: query.error
-    readonly property bool active: running !== undefined
+    readonly property var running: query.data ?? null
+    readonly property bool active: running !== null
     readonly property real target: running?.targetSeconds ?? 1
     readonly property real endsAt: active ? Date.parse(running.startedAt) + target * 1000 : 0
     property real now: Date.now()
     readonly property real remaining: Math.max(0, (endsAt - now) / 1000)
     readonly property real progress: active ? 1 - remaining / target : 0
+    property bool isWatched: true
     property bool ending: false
     property bool starting: false
-    property int announced: -1
+    property var known: null
+    property int settled: 0
     property real nextTry: 0
     signal finished
 
     Query {
         id: query
         snapshot: false
-        path: "/api/pomodoro" + Format.query({
-            date: Session.today,
-            dayStartHour: Settings.dayStartHour
-        })
+        path: "/api/pomodoro/active"
     }
 
-    onActiveChanged: {
+    onRunningChanged: {
+        const before = known
+        known = running
+        if (before?.id === running?.id)
+            return
         now = Date.now()
-        ending = false
         nextTry = 0
+        if (before && !ending && before.id !== settled)
+            settle(before)
     }
 
+    /** The server ends a session at its planned end. The app only asks for the result. */
     Timer {
         interval: 1000
         repeat: true
@@ -41,14 +43,56 @@ Item {
         triggeredOnStart: true
         onTriggered: {
             root.now = Date.now()
-            if (root.remaining > 0 || root.ending || root.now < root.nextTry)
+            if (root.remaining > 0 || root.now < root.nextTry)
                 return
-            if (root.announced !== root.running.id)
-                Desktop.notify("Focus session finished", root.running.goal)
-            root.announced = root.running.id
-            root.nextTry = root.now + 30000
-            root.end(false)
+            root.nextTry = root.now + 5000
+            Api.refreshLive()
         }
+    }
+
+    Timer {
+        interval: 300
+        running: root.isWatched && Api.online
+        onTriggered: root.showMissed([Format.addDays(Session.today, -1), Session.today])
+    }
+
+    function ask(date, done) {
+        Api.ask("GET", "/api/pomodoro" + Format.query({
+            date: date,
+            dayStartHour: Settings.dayStartHour
+        }), undefined, (ok, sessions) => done(ok ? sessions : []), true)
+    }
+
+    function settle(session) {
+        settled = session.id
+        ask(Session.dayOf(session.startedAt), sessions => {
+            const ended = sessions.find(other => other.id === session.id)
+            if (ended?.status === "completed" && ended.durationSeconds >= ended.targetSeconds)
+                Desktop.notify("Focus session finished", ended.goal)
+            if (ended?.given.length)
+                Api.changed()
+            if (ended)
+                showResult(ended)
+            if (!active)
+                finished()
+        })
+    }
+
+    /** Sessions that ended while nobody saw the app. */
+    function showMissed(dates) {
+        if (dates.length === 0)
+            return
+        ask(dates[0], sessions => {
+            sessions.filter(session => session.id > Settings.focusSeen).sort((a, b) => a.id - b.id).forEach(showResult)
+            showMissed(dates.slice(1))
+        })
+    }
+
+    function showResult(session) {
+        if (!isWatched || session.id === Settings.focusSeen || session.status !== "completed" || session.given.length === 0)
+            return
+        Settings.focusSeen = session.id
+        Rules.showGiven(session.given, session.client, "", " of the focus session")
     }
 
     function start(goal, minutes, client, done) {
@@ -70,14 +114,14 @@ Item {
         if (!running || ending)
             return
         ending = true
-        const session = running
-        Api.send("POST", "/api/pomodoro/" + running.id + "/end?discard=" + discard, undefined, (ok, saved) => {
-            if (ok && !discard && session.client)
-                Rules.showGiven(saved)
-            if (ok)
-                finished()
-            else
-                ending = false
+        const id = running.id
+        Api.send("POST", "/api/pomodoro/" + id + "/end?discard=" + discard, undefined, (ok, saved) => {
+            ending = false
+            if (!ok)
+                return
+            settled = id
+            showResult(saved)
+            finished()
         })
     }
 

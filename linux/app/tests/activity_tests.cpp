@@ -58,9 +58,9 @@ private slots:
     void aBreakAcceptsAnHourWithoutAZero() {
         evaluate("breakDialog.get().show({ breakId: 5, from: new Date(2026, 0, 5, 9, 5, 30).toISOString(), to: new Date(2026, 0, 5, 11, 0, 0).toISOString() })");
         QTRY_VERIFY(evaluate("breakDialog.get().opened").toBool());
-        QVERIFY(evaluate("breakDialog.get().instantOf('9:05', breakDialog.get().entry.from) === breakDialog.get().entry.from").toBool());
-        QVERIFY(evaluate("breakDialog.get().instantOf('9:05', breakDialog.get().entry.to) === breakDialog.get().entry.from").toBool());
-        QVERIFY(evaluate("breakDialog.get().instantOf('12:00', breakDialog.get().entry.to) === ''").toBool());
+        QVERIFY(evaluate("Format.instantIn('9:05', breakDialog.get().entry.from, breakDialog.get().entry) === breakDialog.get().entry.from").toBool());
+        QVERIFY(evaluate("Format.instantIn('9:05', breakDialog.get().entry.to, breakDialog.get().entry) === breakDialog.get().entry.from").toBool());
+        QVERIFY(evaluate("Format.instantIn('12:00', breakDialog.get().entry.to, breakDialog.get().entry) === ''").toBool());
         evaluate("breakDialog.get().close()");
         QTRY_VERIFY(!evaluate("breakDialog.visible").toBool());
     }
@@ -134,13 +134,96 @@ private slots:
                 fill("breakDialog", fields[i], qPrintable(typed[i]));
         QFETCH(QDateTime, savedFrom);
         QFETCH(QDateTime, savedTo);
-        QCOMPARE(evaluate("breakDialog.get().overnight !== ''").toBool(), savedFrom.date() != savedTo.date());
+        QCOMPARE(evaluate("breakDialog.get().ending !== ''").toBool(), savedFrom.date() != savedTo.date());
         press(Qt::Key_Return);
         QTRY_COMPARE(m_server.writes.size(), 1);
         const QJsonObject saved = QJsonDocument::fromJson(m_server.writes[0].body).object();
         QTEST(QDateTime::fromString(saved["from"].toString(), Qt::ISODateWithMs).toLocalTime(), "savedFrom");
         QTEST(QDateTime::fromString(saved["to"].toString(), Qt::ISODateWithMs).toLocalTime(), "savedTo");
         QTRY_VERIFY(!evaluate("breakDialog.visible").toBool());
+    }
+
+    void aLengthIsAnEnd_data() {
+        QTest::addColumn<QString>("typed");
+        QTest::addColumn<QString>("ending");
+        QTest::addColumn<int>("minutes");
+        QTest::newRow("minutes") << "45m" << "Ends at 09:45" << 45;
+        QTest::newRow("hours and minutes") << "1h30" << "Ends at 10:30" << 90;
+        QTest::newRow("hours") << "2h" << "Ends at 11:00" << 120;
+        QTest::newRow("no unit") << "45" << "" << 0;
+    }
+
+    void aLengthIsAnEnd() {
+        QFETCH(QString, typed);
+        QFETCH(QString, ending);
+        QFETCH(int, minutes);
+        const QDateTime start(QDate(2026, 1, 5), QTime(9, 0));
+        evaluate(QString("breakDialog.get().addAt('%1', '%2')").arg(start.toUTC().toString(Qt::ISODate), start.addSecs(600).toUTC().toString(Qt::ISODate)));
+        QTRY_VERIFY(evaluate("breakDialog.get().opened").toBool());
+        type("call");
+        fill("breakDialog", "To", qPrintable(typed));
+        QCOMPARE(evaluate("breakDialog.get().ending").toString(), ending);
+        press(Qt::Key_Return);
+        if (minutes == 0) {
+            QTest::qWait(60);
+            QVERIFY(m_server.writes.isEmpty());
+            evaluate("breakDialog.get().close()");
+        } else {
+            QTRY_COMPARE(m_server.writes.size(), 1);
+            QCOMPARE(QDateTime::fromString(bodyOf(m_server.writes[0])["to"].toString(), Qt::ISODateWithMs), start.addSecs(minutes * 60).toUTC());
+        }
+        QTRY_VERIFY(!evaluate("breakDialog.visible").toBool());
+    }
+
+    void onlyTimeFromABreakCanBeAwayAgain() {
+        QJsonObject added{{"time", "09:40:00"}, {"from", "2026-01-05T09:40:00Z"}, {"to", "2026-01-05T09:50:00Z"}, {"away", false}, {"app", "Offline work"}, {"bundleId", "offline"}, {"domain", QJsonValue()},
+            {"detail", "call"}, {"category", "Meetings"}, {"client", "Globex"}, {"assigned", true}, {"breakId", 21}, {"entryId", 21}, {"entryFrom", "2026-01-05T09:30:00Z"}, {"entryTo", "2026-01-05T10:00:00Z"}, {"seconds", 600}};
+        m_server.addedTime = {added};
+        openLog();
+        evaluate("Api.changed()");
+        QTRY_VERIFY(evaluate("view.log.some(row => row.entryId)").toBool());
+        selectInLog("row.entryId");
+        QVERIFY(!rowMenu().contains("Mark as away"));
+        press(Qt::Key_Escape);
+        QTRY_VERIFY(!evaluate("menu.visible").toBool());
+        added["fromBreak"] = true;
+        m_server.addedTime = {added};
+        evaluate("Api.changed()");
+        QTRY_VERIFY(evaluate("view.log.some(row => row.fromBreak)").toBool());
+        selectInLog("row.entryId");
+        QVERIFY(rowMenu().contains("Mark as away"));
+        pressInRowMenu("Mark as away");
+        QTRY_COMPARE(m_server.writes.size(), 1);
+        QCOMPARE(m_server.writes[0].path, "/api/clients/breaks/21");
+        const QJsonObject away = bodyOf(m_server.writes[0]);
+        QCOMPARE(away["from"].toString() + " " + away["to"].toString(), "2026-01-05T09:30:00Z 2026-01-05T10:00:00Z");
+        QCOMPARE(away["blocks"][0]["from"].toString(), "2026-01-05T09:30:00Z");
+        m_server.addedTime = {};
+        evaluate("Api.changed(); Session.date = Session.today");
+    }
+
+    void aProjectChosenInTheChooserIsSent() {
+        openLog();
+        selectInLog("row.detail === 'notes' && !row.client");
+        press(Qt::Key_C);
+        choose("globex shop");
+        QTRY_COMPARE(m_server.writes.size(), 1);
+        const QJsonValue block = QJsonDocument::fromJson(m_server.writes[0].body)[0];
+        QCOMPARE(block["client"].toString() + "/" + block["project"].toString(), "Globex/Shop");
+        QTRY_VERIFY(evaluate("toast.message").toString().endsWith(QString::fromUtf8("counts for Globex · Shop")));
+        press(Qt::Key_1);
+        QTRY_COMPARE(m_server.writes.size(), 2);
+        QVERIFY(QJsonDocument::fromJson(m_server.writes[1].body)[0]["project"].isNull());
+        press(Qt::Key_Return);
+        QTRY_VERIFY(evaluate("assignDialog.get().opened").toBool());
+        type("shop");
+        press(Qt::Key_Tab);
+        press(Qt::Key_Space);
+        QTest::qWait(60);
+        QCOMPARE(evaluate("assignDialog.get().rule('x')").toMap().value("client").toString() + "/" + evaluate("assignDialog.get().rule('x')").toMap().value("project").toString(), "Globex/Shop");
+        QTest::qWait(300);
+        evaluate("assignDialog.get().close(); Session.date = Session.today");
+        QTRY_VERIFY(!evaluate("assignDialog.visible").toBool());
     }
 
     void anEndAtTheStartIsRefused() {
@@ -237,7 +320,8 @@ private slots:
     void anAddedEntryIsChangedDeletedAndPutBack() {
         const auto part = [](const char *from, const char *to, const QJsonValue &client, int seconds) {
             return QJsonObject{{"time", "09:30:20"}, {"from", from}, {"to", to}, {"away", false}, {"app", "Offline work"}, {"bundleId", "offline"}, {"domain", QJsonValue()},
-                {"detail", "call"}, {"category", "Meetings"}, {"client", client}, {"project", QJsonValue()}, {"assigned", true}, {"breakId", 21}, {"entryId", 21}, {"seconds", seconds}};
+                {"detail", "call"}, {"category", "Meetings"}, {"client", client}, {"project", QJsonValue()}, {"assigned", true}, {"breakId", 21}, {"entryId", 21},
+                {"entryFrom", "2026-01-05T09:30:20Z"}, {"entryTo", "2026-01-05T10:00:00Z"}, {"seconds", seconds}};
         };
         m_server.addedTime = {part("2026-01-05T09:30:20Z", "2026-01-05T09:40:00Z", "Globex", 580), part("2026-01-05T09:40:00Z", "2026-01-05T10:00:00Z", QJsonValue(), 1200)};
         openLog();
@@ -245,8 +329,11 @@ private slots:
         QTRY_VERIFY(evaluate("view.log.some(row => row.entryId)").toBool());
         selectInLog("row.entryId && row.client");
         QVERIFY(!rowMenu().contains(QString::fromUtf8("Exclude this time…")));
+        m_server.reads.clear();
         pressInRowMenu("Edit…");
         QTRY_VERIFY(evaluate("breakDialog.get().opened && breakDialog.get().editing").toBool());
+        QCOMPARE(m_server.reads, QStringList());
+        QCOMPARE(evaluate("breakDialog.get().entry.clients.join()").toString(), "Globex,");
         press(Qt::Key_End);
         press(Qt::Key_X);
         press(Qt::Key_Return);
@@ -335,13 +422,16 @@ private slots:
         QCOMPARE(rowMenu(), QStringList{"Restore"});
         press(Qt::Key_Escape);
         QTRY_VERIFY(!evaluate("menu.visible").toBool());
+        m_server.reads.clear();
         press(Qt::Key_Return);
         QTRY_COMPARE(m_server.writes.size(), 3);
         QCOMPARE(m_server.writes[2].method + m_server.writes[2].path, "DELETE/api/clients/exclusions/8");
+        QTRY_VERIFY(m_server.reads.filter("/api/clients/log").size() > 0);
+        QCOMPARE(m_server.reads.filter("/api/clients/log").size(), 1);
         QTRY_VERIFY(evaluate("toast.message").toString().endsWith("counts again"));
         press(Qt::Key_Z, Qt::ControlModifier);
         QTRY_COMPARE(m_server.writes.size(), 4);
-        QCOMPARE(QJsonDocument::fromJson(m_server.writes[3].body).object(), (QJsonObject{{"from", "2026-01-05T08:20:00Z"}, {"to", "2026-01-05T08:40:00Z"}, {"reason", "private"}}));
+        QCOMPARE(QJsonDocument::fromJson(m_server.writes[3].body).object(), (QJsonObject{{"from", "2026-01-05T08:10:00Z"}, {"to", "2026-01-05T08:40:00Z"}, {"reason", "private"}}));
         QTRY_COMPARE(evaluate("Entries.exclusionPath(8)").toString(), "/api/clients/exclusions/31");
         evaluate("Session.date = Session.today");
     }
