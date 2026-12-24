@@ -14,6 +14,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 /** The only place that turns recorded seconds into hours and money. */
 final class StatementMath {
@@ -69,6 +70,14 @@ final class StatementMath {
 
     static BigDecimal tax(BigDecimal net, BigDecimal percent) {
         return money(net.multiply(percent).movePointLeft(2));
+    }
+
+    /** The shortest percentage that gives this tax, for an invoice that did not keep its own. */
+    static BigDecimal percentOf(BigDecimal net, BigDecimal tax) {
+        if (net.signum() == 0) return BigDecimal.ZERO;
+        BigDecimal exact = tax.movePointRight(2).divide(net, MAX_SCALE, RoundingMode.HALF_UP);
+        return IntStream.rangeClosed(0, 2).mapToObj(scale -> exact.setScale(scale, RoundingMode.HALF_UP))
+            .filter(percent -> tax(net, percent).compareTo(tax) == 0).findFirst().orElse(money(exact));
     }
 
     static BigDecimal money(BigDecimal amount) {

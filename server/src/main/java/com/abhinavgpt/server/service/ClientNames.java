@@ -6,6 +6,7 @@ import java.util.Set;
 /** "Internal" marks time that is not client work. The app shows it as "Not client work". */
 final class ClientNames {
 
+    static final int MAX_LENGTH = 200;
     static final String NOT_CLIENT_WORK = "Internal";
     private static final Set<String> RESERVED = Set.of("internal", "not client work");
 

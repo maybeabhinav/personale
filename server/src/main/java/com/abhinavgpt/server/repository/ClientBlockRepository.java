@@ -1,6 +1,7 @@
 package com.abhinavgpt.server.repository;
 
 import com.abhinavgpt.server.entity.ClientBlock;
+import org.springframework.data.jdbc.repository.query.Modifying;
 import org.springframework.data.jdbc.repository.query.Query;
 import org.springframework.data.repository.CrudRepository;
 import org.springframework.data.repository.query.Param;
@@ -9,6 +10,11 @@ import java.time.Instant;
 import java.util.List;
 
 public interface ClientBlockRepository extends CrudRepository<ClientBlock, Long> {
+
+    /** Until the end of the transaction nobody else can give time to a client or bill it. Reads go on. */
+    @Modifying
+    @Query("LOCK TABLE client_blocks IN SHARE ROW EXCLUSIVE MODE")
+    void lock();
 
     @Query("""
         WITH touching AS MATERIALIZED (

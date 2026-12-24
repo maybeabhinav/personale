@@ -21,6 +21,7 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
@@ -47,7 +48,8 @@ public class InvoiceService {
     public List<InvoiceEntry> list(LocalDate today) {
         List<Invoice> all = invoices.findAll();
         Map<Long, List<InvoiceItem>> items = invoices.findItems();
-        return all.stream().map(invoice -> entry(invoice, items, today)).toList();
+        Set<Long> restorable = invoices.findRestorable();
+        return all.stream().map(invoice -> entry(invoice, items.getOrDefault(invoice.id(), List.of()), restorable, today)).toList();
     }
 
     public List<InvoiceTotal> summary(LocalDate today) {
@@ -71,6 +73,7 @@ public class InvoiceService {
             || request.currency() == null || request.page() == null || request.page().length() > MAX_PAGE
             || !StatementMath.isNumber(request.net(), MAX_AMOUNT) || !StatementMath.isNumber(request.tax(), MAX_AMOUNT);
         if (isIncomplete) throw badRequest("the invoice is not complete, or its amount is below 0 or too large");
+        ActivityTimeService.checkYears(request.issuedOn(), Objects.requireNonNullElse(request.dueOn(), request.issuedOn()));
         if (request.dueOn() != null && request.dueOn().isBefore(request.issuedOn())) throw badRequest("The due date is before the invoice date");
         if (invoices.hasNumber(request.number().strip())) throw conflict("Invoice " + request.number().strip() + " already exists");
         Optional<BilledPeriod> known = billing.covering(bill);
@@ -78,21 +81,24 @@ public class InvoiceService {
         if (invoices.findNumberOf(period).isPresent()) throw conflict("this period already has an invoice");
         Statement statement = statementOf(request, zone, now);
         rejectOtherAmounts(request, statement);
-        return entry(find(invoices.add(request, statement.items(), period, known.isEmpty())), today);
+        return entry(find(invoices.add(request, statement, period, known.isEmpty())), today);
     }
 
     @Transactional
     public InvoiceEntry update(long id, InvoiceState state, LocalDate today, Instant now) {
         Invoice old = find(id);
-        boolean isWrongDay = state.paidOn() != null && !state.paidOn().equals(old.paidOn())
-            && (state.paidOn().isBefore(old.issuedOn()) || state.paidOn().isAfter(today));
+        LocalDate tomorrow = LocalDate.now().plusDays(1);
+        boolean isWrongDay = state.paidOn() != null && !invoices.wasPaidOn(id, state.paidOn())
+            && (state.paidOn().isBefore(old.issuedOn()) || state.paidOn().isAfter(today) || state.paidOn().isAfter(tomorrow));
         if (isWrongDay) throw badRequest("The payment date is from the invoice date to today");
+        boolean madePeriod = old.madePeriod();
         if (state.canceled() && !old.canceled()) release(old, now);
         if (!state.canceled() && old.canceled()) {
-            if (!isRestorable(old)) throw conflict("The hours of invoice " + old.number() + " are billed again or changed. Create a new invoice.");
+            if (!canBeUsedAgain(old)) throw conflict("The hours of invoice " + old.number() + " are billed again or changed. Create a new invoice.");
+            madePeriod = billing.isReopened(old.billedId());
             billing.restore(old.billedId());
         }
-        invoices.update(id, state);
+        invoices.update(id, state, madePeriod);
         return entry(find(id), today);
     }
 
@@ -108,16 +114,16 @@ public class InvoiceService {
         if (invoice.madePeriod()) billing.release(invoice.billedId(), now);
     }
 
-    private boolean isRestorable(Invoice invoice) {
-        return invoice.canceled() && invoices.findNumberOf(invoice.billedId()).isEmpty() && billing.canRestore(invoice.billedId());
+    private boolean canBeUsedAgain(Invoice invoice) {
+        return invoices.findNumberOf(invoice.billedId()).isEmpty() && billing.canRestore(invoice.billedId());
     }
 
     private InvoiceEntry entry(Invoice invoice, LocalDate today) {
-        return entry(invoice, invoices.findItems(), today);
+        return entry(invoice, invoices.findItems(invoice.id()), invoices.findRestorable(), today);
     }
 
-    private InvoiceEntry entry(Invoice invoice, Map<Long, List<InvoiceItem>> items, LocalDate today) {
-        return new InvoiceEntry(invoice, invoice.gross(), stateOf(invoice, today), isRestorable(invoice), items.getOrDefault(invoice.id(), List.of()));
+    private InvoiceEntry entry(Invoice invoice, List<InvoiceItem> items, Set<Long> restorable, LocalDate today) {
+        return new InvoiceEntry(invoice, invoice.gross(), stateOf(invoice, today), restorable.contains(invoice.id()), items);
     }
 
     /** A due date on the invoice date was never printed: it is how an invoice without a due date was stored before. */
@@ -136,7 +142,7 @@ public class InvoiceService {
 
     private static void rejectOtherAmounts(InvoiceRequest request, Statement statement) {
         boolean isSame = request.currency().equals(statement.currency()) && StatementMath.money(request.net()).compareTo(statement.net()) == 0
-            && (request.taxPercent() == null || StatementMath.money(request.tax()).compareTo(statement.tax()) == 0);
+            && StatementMath.money(request.tax()).compareTo(statement.tax()) == 0;
         if (!isSame) throw conflict("The amounts changed. Open the timesheet again.");
     }
 

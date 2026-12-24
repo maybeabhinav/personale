@@ -82,7 +82,6 @@ class InvoiceIntegrationTest extends ApiIntegrationTest {
         cancel(first, false, 200);
         cancel(first, true, 200);
         String added = add("Late", "Acme", null, at("2026-01-07", 9, 0), at("2026-01-07", 10, 0));
-        assertThat(ApiIntegrationTest.<Boolean>value(read(LIST), "$[0].restorable")).isFalse();
         cancel(first, false, 409);
         call(204, "POST", "/api/clients/entries/undo", added);
         assertThat(ApiIntegrationTest.<Boolean>value(read(LIST), "$[0].restorable")).isTrue();
@@ -92,6 +91,69 @@ class InvoiceIntegrationTest extends ApiIntegrationTest {
         assertThat(ApiIntegrationTest.<List<Boolean>>value(list, "$[*].restorable")).containsExactly(false, false);
         cancel(first, false, 409);
         assertThat(billedPeriods()).isEqualTo(1);
+    }
+
+    @Test
+    void undoOfASecondInvoiceKeepsTheFirstOne() throws Exception {
+        int first = create("1", "null");
+        int seconds = value(read("/api/clients/billed"), "$[0].seconds");
+        cancel(first, true, 200);
+        call(204, "DELETE", "/api/invoices/" + create("2", "null"), "");
+        call(204, "DELETE", "/api/clients/billed/" + value(call(200, "POST", "/api/clients/billed", BILL), "$.id"), "");
+        assertThat(ApiIntegrationTest.<Boolean>value(read(LIST), "$[0].restorable")).isTrue();
+        cancel(first, false, 200);
+        assertThat(ApiIntegrationTest.<List<Integer>>value(read("/api/clients/billed"), "$[*].seconds")).containsExactly(seconds);
+    }
+
+    @Test
+    void aCancelTakesBackOnlyTheLastStep() throws Exception {
+        int period = value(call(200, "POST", "/api/clients/billed", BILL), "$.id");
+        int id = create("1", "null");
+        cancel(id, true, 200);
+        call(204, "DELETE", "/api/clients/billed/" + period, "");
+        cancel(id, false, 200);
+        cancel(id, true, 200);
+        assertThat(billedPeriods()).isZero();
+
+        call(200, "POST", "/api/clients/billed/" + period + "/restore", "");
+        cancel(id, false, 200);
+        cancel(id, true, 200);
+        assertThat(billedPeriods()).isEqualTo(1);
+    }
+
+    @Test
+    void theTaxIsAlwaysChecked() throws Exception {
+        String request = invoice("1", "null", 269.7, 51.24, "").replace("\"taxPercent\":19,", "");
+        call(409, "POST", "/api/invoices", request);
+        profile("\"rate\":90,\"projectRates\":{\"Shop\":120},\"taxPercent\":19");
+        assertThat(ApiIntegrationTest.<Integer>value(call(200, "POST", "/api/invoices", request), "$.taxPercent")).isEqualTo(19);
+    }
+
+    @Test
+    void aPaymentDateFollowsTheRealClockAndItsRemovalCanBeUndone() throws Exception {
+        String path = "/api/invoices/" + create("1", "null") + "?today=2999-01-01";
+        String paid = "{\"paidOn\":%s,\"canceled\":false}";
+        call(400, "PUT", path, paid.formatted("\"" + java.time.LocalDate.now().plusDays(2) + "\""));
+        call(200, "PUT", path, paid.formatted("\"" + java.time.LocalDate.now() + "\""));
+        database.sql("UPDATE invoices SET paid_on = '2025-06-01', last_paid_on = NULL").update();
+        call(200, "PUT", path, paid.formatted("null"));
+        assertThat(ApiIntegrationTest.<String>value(call(200, "PUT", path, paid.formatted("\"2025-06-01\"")), "$.paidOn")).isEqualTo("2025-06-01");
+        call(400, "PUT", path, paid.formatted("\"2025-06-02\""));
+    }
+
+    @Test
+    void inputThatCannotBeStoredIsABadRequest() throws Exception {
+        String nul = "\\" + "u0000";
+        call(200, "GET", STATEMENT + "&items[99999].text=a", "");
+        call(400, "POST", "/api/invoices", invoice("1", "null", 270.7, 51.43, ",\"items\":[{\"text\":\"a" + nul + "\",\"quantity\":1,\"price\":1}]"));
+        call(400, "PUT", "/api/clients/profiles", "{\"client\":\"A" + nul + "\",\"archived\":false}");
+        call(400, "PUT", "/api/clients/blocks", "[{\"from\":\"%s\",\"to\":\"%s\",\"client\":\"A%s\"}]".formatted(at("2026-01-05", 9, 0), at("2026-01-05", 9, 5), nul));
+        call(400, "GET", "/api/pomodoro?date=abc", "");
+        for (String day : List.of("-5000-01-01", "+999999999-12-31")) {
+            call(400, "POST", "/api/invoices", invoice("1", "null", 269.7, 51.24, "").replace("2026-02-01", day));
+        }
+        call(400, "POST", "/api/invoices", invoice("1", "\"+999999999-12-31\"", 269.7, 51.24, ""));
+        assertThat(billedPeriods()).isZero();
     }
 
     @Test
@@ -177,6 +239,13 @@ class InvoiceIntegrationTest extends ApiIntegrationTest {
         assertThat(ApiIntegrationTest.<Double>value(billing, "$.clients[0].amount")).isEqualTo(timeNet);
         assertThat(ApiIntegrationTest.<Double>value(billing, "$.totals[0].billedAmount")).isEqualTo(324.69);
         assertThat(ApiIntegrationTest.<Double>value(billing, "$.totals[0].openAmount")).isZero();
+
+        profile("\"rate\":10,\"taxPercent\":7");
+        String stored = read(STATEMENT + "&tax=0");
+        for (String sum : List.of("$.items", "$.itemsNet", "$.timeNet", "$.net", "$.tax", "$.gross", "$.taxPercent")) {
+            assertThat(ApiIntegrationTest.<Object>value(stored, sum)).as(sum).isEqualTo(value(statement, sum));
+        }
+        assertThat(ApiIntegrationTest.<List<Object>>value(read(STATEMENT + "&project=Shop"), "$.items")).isEmpty();
     }
 
     @Test
@@ -211,7 +280,13 @@ class InvoiceIntegrationTest extends ApiIntegrationTest {
         assertThat(ApiIntegrationTest.<Double>value(list, "$[0].net")).isEqualTo(1000.0);
         assertThat(ApiIntegrationTest.<Double>value(list, "$[0].gross")).isEqualTo(1070.0);
         assertThat(ApiIntegrationTest.<List<Object>>value(list, "$[0].items")).isEmpty();
-        assertThat(ApiIntegrationTest.<Double>value(read(STATEMENT), "$.tax")).isEqualTo(51.24);
+        profile("\"rate\":90,\"taxPercent\":19");
+        String statement = read(STATEMENT);
+        assertThat(ApiIntegrationTest.<Integer>value(statement, "$.taxPercent")).isEqualTo(7);
+        assertThat(ApiIntegrationTest.<Double>value(statement, "$.net")).isEqualTo(1000.0);
+        assertThat(ApiIntegrationTest.<Double>value(statement, "$.tax")).isEqualTo(70.0);
+        assertThat(ApiIntegrationTest.<Double>value(statement, "$.gross")).isEqualTo(1070.0);
+        assertThat(ApiIntegrationTest.<Double>value(read(BILLING), "$.clients[0].amount")).isEqualTo(269.7);
         assertThat(ApiIntegrationTest.<Double>value(read(BILLING), "$.totals[0].billedAmount")).isEqualTo(269.7);
         assertThat(read("/api/invoices/" + ApiIntegrationTest.<Integer>value(list, "$[0].id") + "/page")).isEqualTo("{\"page\":\"x\"}");
     }

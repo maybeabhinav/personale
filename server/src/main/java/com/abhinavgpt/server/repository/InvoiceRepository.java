@@ -4,13 +4,16 @@ import com.abhinavgpt.server.dto.Invoice;
 import com.abhinavgpt.server.dto.InvoiceItem;
 import com.abhinavgpt.server.dto.InvoiceRequest;
 import com.abhinavgpt.server.dto.InvoiceState;
+import com.abhinavgpt.server.dto.Statement;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 @Repository
@@ -53,13 +56,35 @@ public class InvoiceRepository {
                 item -> new InvoiceItem(item.text(), item.quantity(), item.price(), item.amount()), Collectors.toList())));
     }
 
-    public long add(InvoiceRequest invoice, List<InvoiceItem> items, long billedId, boolean madePeriod) {
+    public List<InvoiceItem> findItems(long id) {
+        return database.sql("SELECT text, quantity, price, amount FROM invoice_items WHERE invoice_id = ? ORDER BY position").param(id)
+            .query(InvoiceItem.class).list();
+    }
+
+    /** The canceled invoices whose hours are not billed again. A change of the hours shows only when one is used again. */
+    public Set<Long> findRestorable() {
+        return Set.copyOf(database.sql("""
+            SELECT i.id FROM invoices i JOIN billed_periods p ON p.id = i.billed_id
+            WHERE i.canceled AND NOT EXISTS (SELECT 1 FROM invoices other WHERE other.billed_id = p.id AND NOT other.canceled)
+              AND (p.reopened_at IS NULL OR NOT EXISTS (SELECT 1 FROM billed_periods other WHERE other.reopened_at IS NULL AND other.client = p.client
+                AND other.started_at < p.ended_at AND other.ended_at > p.started_at
+                AND (other.project IS NULL OR p.project IS NULL OR other.project = p.project)))
+            """).query(Long.class).list());
+    }
+
+    /** True for the payment date of now and the one before it, so that a change can always be undone. */
+    public boolean wasPaidOn(long id, LocalDate date) {
+        return database.sql("SELECT EXISTS (SELECT 1 FROM invoices WHERE id = ? AND ? IN (paid_on, last_paid_on))").params(id, date).query(Boolean.class).single();
+    }
+
+    public long add(InvoiceRequest invoice, Statement statement, long billedId, boolean madePeriod) {
+        List<InvoiceItem> items = statement.items();
         long id = database.sql("""
             INSERT INTO invoices (number, client, project, from_date, to_date, issued_on, due_on, net, tax, currency, page, billed_id, made_period, tax_percent)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id
             """).params(invoice.number().strip(), invoice.bill().client(), invoice.bill().project(), invoice.bill().from(), invoice.bill().to(),
             invoice.issuedOn(), invoice.dueOn(), invoice.net(), invoice.tax(), invoice.currency(), invoice.page(), billedId, madePeriod,
-            invoice.taxPercent()).query(Long.class).single();
+            statement.taxPercent()).query(Long.class).single();
         for (int position = 0; position < items.size(); position++) {
             InvoiceItem item = items.get(position);
             database.sql("INSERT INTO invoice_items (invoice_id, position, text, quantity, price, amount) VALUES (?, ?, ?, ?, ?, ?)")
@@ -68,8 +93,9 @@ public class InvoiceRepository {
         return id;
     }
 
-    public void update(long id, InvoiceState state) {
-        database.sql("UPDATE invoices SET paid_on = ?, canceled = ? WHERE id = ?").params(state.paidOn(), state.canceled(), id).update();
+    public void update(long id, InvoiceState state, boolean madePeriod) {
+        database.sql("UPDATE invoices SET last_paid_on = COALESCE(paid_on, last_paid_on), paid_on = ?, canceled = ?, made_period = ? WHERE id = ?")
+            .params(state.paidOn(), state.canceled(), madePeriod, id).update();
     }
 
     public void delete(long id) {

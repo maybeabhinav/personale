@@ -83,6 +83,38 @@ class EntryBreakIntegrationTest extends ApiIntegrationTest {
     }
 
     @Test
+    void anUndoLeavesLaterChangesAlone() throws Exception {
+        away(14, 0, 15, 0);
+        String before = log();
+        String first = call(200, "POST", "/api/clients/entries", ENTRY.formatted(time(11, 0), time(11, 20)));
+        String second = call(200, "POST", "/api/clients/entries", ENTRY.formatted(time(11, 30), time(11, 40)));
+        call(204, "POST", "/api/clients/entries/undo", first);
+        expectBreaks(time(9, 0), time(10, 0), time(11, 0), time(11, 30), time(11, 40), time(12, 0), time(14, 0), time(15, 0));
+        call(200, "DELETE", "/api/clients/entries/" + value(second, "$.ids[0]"), "");
+        assertThat(log()).isEqualTo(before);
+
+        String acme = add("Call", "Acme", null, time(11, 0), time(11, 20));
+        String path = "/api/clients/entries/" + value(acme, "$.ids[0]");
+        String owned = ENTRY.replace("\"title\"", "\"client\":\"Acme\",\"title\"");
+        String moved = call(200, "PUT", path, owned.formatted(time(14, 0), time(14, 20)));
+        String other = add("Visit", "Globex", null, time(11, 0), time(11, 10));
+        call(409, "POST", "/api/clients/entries/undo", moved);
+        call(204, "POST", "/api/clients/entries/undo", acme);
+        assertThat(database.sql("SELECT client FROM client_blocks").query(String.class).list()).containsExactly("Globex");
+        call(204, "POST", "/api/clients/entries/undo", other);
+        assertThat(log()).isEqualTo(before);
+        call(400, "POST", "/api/clients/entries/undo", "{\"ids\":[],\"breaks\":[],\"blocks\":[null]}");
+    }
+
+    @Test
+    void twoBreaksSideBySideStayTwoAfterAnUndo() throws Exception {
+        away(12, 0, 13, 0);
+        String before = log();
+        call(204, "POST", "/api/clients/entries/undo", call(200, "POST", "/api/clients/entries", ENTRY.formatted(time(11, 50), time(12, 10))));
+        assertThat(log()).isEqualTo(before);
+    }
+
+    @Test
     void theLogKnowsTheWholeEntryAndItsOrigin() throws Exception {
         String before = log();
         int free = value(call(200, "POST", "/api/clients/entries", ENTRY.formatted(time(13, 0), time(15, 0))), "$.ids[0]");

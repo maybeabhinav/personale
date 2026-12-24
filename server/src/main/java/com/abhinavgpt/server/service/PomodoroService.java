@@ -3,7 +3,9 @@ package com.abhinavgpt.server.service;
 import com.abhinavgpt.server.dto.ClientBlockRequest;
 import com.abhinavgpt.server.dto.PomodoroSessionResponse;
 import com.abhinavgpt.server.dto.PomodoroStartRequest;
+import com.abhinavgpt.server.dto.TimeRange;
 import com.abhinavgpt.server.entity.PomodoroSession;
+import com.abhinavgpt.server.repository.ClientWorkRepository;
 import com.abhinavgpt.server.repository.PomodoroGivenRepository;
 import com.abhinavgpt.server.repository.PomodoroSessionRepository;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -25,14 +27,16 @@ import java.util.Optional;
 public class PomodoroService {
 
     private static final int MAX_SECONDS = 12 * 3600;
-    private static final int MAX_NAME = 200;
 
     private final PomodoroSessionRepository repo;
     private final PomodoroGivenRepository givenTime;
     private final ClientReportService reports;
     private final ClientBlockService blocks;
+    private final ClientWorkRepository work;
 
-    public PomodoroService(PomodoroSessionRepository repo, PomodoroGivenRepository givenTime, ClientReportService reports, ClientBlockService blocks) {
+    public PomodoroService(PomodoroSessionRepository repo, PomodoroGivenRepository givenTime, ClientReportService reports, ClientBlockService blocks,
+                           ClientWorkRepository work) {
+        this.work = work;
         this.repo = repo;
         this.givenTime = givenTime;
         this.reports = reports;
@@ -46,7 +50,7 @@ public class PomodoroService {
         int target = req.targetSeconds() != null && req.targetSeconds() > 0
             ? req.targetSeconds() : 25 * 60;
         if (target > MAX_SECONDS) throw tooLong();
-        if (req.client() != null && req.client().length() > MAX_NAME) {
+        if (req.client() != null && req.client().length() > ClientNames.MAX_LENGTH) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "the client name is too long");
         }
         stillRunning();
@@ -76,7 +80,9 @@ public class PomodoroService {
         if (!isRunning(s)) return discard ? discardEnded(s) : toResponse(s);
         Instant now = now();
         Instant end = plannedEnd(s).isBefore(now) ? plannedEnd(s) : now;
-        return discard ? close(s, end, "discarded") : complete(s, end);
+        if (!discard) return complete(s, end);
+        if (s.getClient() != null) leaveToWork(new TimeRange(s.getStartedAt(), end));
+        return close(s, end, "discarded");
     }
 
     /** The running session, whatever day it started on. */
@@ -116,16 +122,23 @@ public class PomodoroService {
 
     private PomodoroSessionResponse complete(PomodoroSession session, Instant end) {
         if (session.getClient() != null) {
-            givenTime.save(session.getId(), blocks.give(reports.openRanges(session.getStartedAt(), end, session.getClient(), null)));
+            givenTime.save(session.getId(), blocks.give(() -> reports.openRanges(session.getStartedAt(), end, session.getClient(), null)));
         }
         return close(session, end, "completed");
     }
 
     private PomodoroSessionResponse discardEnded(PomodoroSession session) {
-        List<ClientBlockRequest> given = given(session);
-        if (!given.isEmpty()) blocks.assign(given.stream().map(range -> new ClientBlockRequest(range.from(), range.to(), null, null)).toList());
+        blocks.takeBack(given(session)).forEach(part -> leaveToWork(new TimeRange(part.from(), part.to())));
         givenTime.delete(session.getId());
         return close(session, session.getEndedAt(), "discarded");
+    }
+
+    /** Work that ended left the time of the session open. Without the session that time is the time of the work. */
+    private void leaveToWork(TimeRange time) {
+        for (ClientWorkRepository.Ended ended : work.findEndedDuring(time)) {
+            time.shared(new TimeRange(ended.startedAt(), ended.endedAt())).ifPresent(part -> work.addGiven(ended.id(),
+                blocks.give(() -> reports.openRanges(part.from(), part.to(), ended.client(), ended.project()))));
+        }
     }
 
     private PomodoroSessionResponse close(PomodoroSession session, Instant end, String status) {

@@ -68,6 +68,7 @@ public class BillingService {
         Instant start = ActivityTimeService.startOf(request.from(), zone, shift);
         Instant end = ActivityTimeService.startOf(request.to().plusDays(1), zone, shift);
         if (end.isAfter(now)) throw new ResponseStatusException(HttpStatus.CONFLICT, "this period has not ended yet");
+        blocks.lock();
         if (billed.findOverlapping(start, end).stream().anyMatch(period -> isSame(period, request))) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "a part of this period is already billed");
         }
@@ -86,11 +87,6 @@ public class BillingService {
             }
         }
         if (millis == 0) throw new ResponseStatusException(HttpStatus.CONFLICT, request.client() + " has no time in this period");
-        for (BilledPeriod old : billed.findReopened(request.client(), start, end)) {
-            if (!isSame(old, request)) continue;
-            blocks.deleteAll(blocks.findByBilledId(old.id()));
-            billed.delete(old);
-        }
         ClientSettings profile = profiles.find(request.client());
         BilledPeriod period = billed.save(new BilledPeriod(null, request.client(), request.project(), request.from(), request.to(), start, end,
             millis / 1000, request.rate() == null ? profile.rate() : request.rate(), request.rounding(), now, null,
@@ -103,8 +99,7 @@ public class BillingService {
 
     Optional<BilledPeriod> covering(BillRequest request) {
         return billed.findAllSorted().stream().filter(period -> period.client().equals(request.client())
-            && Objects.equals(period.project(), request.project())
-            && period.fromDate().equals(request.from()) && period.toDate().equals(request.to())).findFirst();
+            && period.isExactly(request.project(), request.from(), request.to())).findFirst();
     }
 
     @Transactional
@@ -123,6 +118,7 @@ public class BillingService {
     /** Fixes the same minutes again, not the ones that match the rules of today. */
     @Transactional
     public BilledPeriod restore(long id) {
+        blocks.lock();
         BilledPeriod period = find(id);
         if (period.reopenedAt() == null) return period;
         if (!isUnchanged(period)) {
@@ -133,6 +129,10 @@ public class BillingService {
 
     boolean canRestore(long id) {
         return billed.findById(id).filter(period -> period.reopenedAt() == null || isUnchanged(period)).isPresent();
+    }
+
+    boolean isReopened(long id) {
+        return billed.findById(id).filter(period -> period.reopenedAt() != null).isPresent();
     }
 
     /** Its hours are still free for it, and its blocks still give the same time. */

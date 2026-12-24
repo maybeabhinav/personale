@@ -19,6 +19,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.stream.Stream;
 
 /** Time that no device recorded. It fills only time without recorded work, so nothing counts twice. */
 @Service
@@ -95,30 +96,40 @@ public class EntryService {
     @Transactional
     public void undo(EntryUndo undo) {
         check(undo);
-        for (long id : undo.ids()) {
-            if (sessions.existsById(id)) sessions.delete(findOpen(id));
-        }
         List<EntryUndo.Entry> entries = undo.entries() == null ? List.of() : undo.entries();
+        List<TimeRange> changed = new ArrayList<>();
+        Stream.concat(undo.ids().stream(), entries.stream().map(EntryUndo.Entry::id)).filter(sessions::existsById).map(this::findOpen).forEach(entry -> {
+            changed.add(timeOf(entry));
+            remove(entry);
+        });
+        List<ClientBlockRequest> owners = new ArrayList<>(changed.stream().map(EntryService::cleared).toList());
+        undo.breaks().forEach(this::joinAgain);
         for (EntryUndo.Entry entry : entries) {
-            if (sessions.existsById(entry.id())) sessions.delete(findOpen(entry.id()));
+            putBack(entry);
+            changed.add(new TimeRange(entry.from(), entry.to()));
         }
-        for (TimeRange range : undo.breaks()) {
-            sessions.findSessionsOverlapping(range.from(), range.to()).stream()
-                .filter(session -> "idle".equals(session.getKind()) && session.getEndedAt() != null
-                    && !session.getStartedAt().isBefore(range.from()) && !session.getEndedAt().isAfter(range.to()))
-                .forEach(sessions::delete);
-            sessions.save(AppSession.idleBlock(range.from(), range.to()));
-        }
-        entries.forEach(this::putBack);
-        if (!undo.blocks().isEmpty()) blocks.assign(undo.blocks());
+        undo.blocks().forEach(block -> changed.stream().flatMap(time -> time.shared(new TimeRange(block.from(), block.to())).stream())
+            .forEach(part -> owners.add(new ClientBlockRequest(part.from(), part.to(), block.client(), block.project()))));
+        if (!owners.isEmpty()) blocks.assign(owners);
+    }
+
+    /** One break as it was before, if no work was added in it since. */
+    private void joinAgain(TimeRange whole) {
+        List<AppSession> known = overlapping(whole.from(), whole.to());
+        if (hasWork(known, whole)) return;
+        cutBreaks(known, List.of(whole));
+        keepBreak(whole.from(), whole.to());
+    }
+
+    private static boolean hasWork(List<AppSession> known, TimeRange time) {
+        return known.stream().anyMatch(session -> !"idle".equals(session.getKind())
+            && (session.getEndedAt() == null || session.getEndedAt().isAfter(time.from())));
     }
 
     private void putBack(EntryUndo.Entry entry) {
         TimeRange time = new TimeRange(entry.from(), entry.to());
         List<AppSession> known = overlapping(entry.from(), entry.to());
-        boolean isTaken = known.stream().anyMatch(session -> !"idle".equals(session.getKind())
-            && (session.getEndedAt() == null || session.getEndedAt().isAfter(entry.from())));
-        if (isTaken) throw conflict("This time already has recorded work");
+        if (hasWork(known, time)) throw conflict("This time already has recorded work");
         rejectIfFixed(time);
         insert(entry.id(), entry.title(), time, cutBreaks(known, List.of(time)));
     }
@@ -232,6 +243,7 @@ public class EntryService {
 
     private static void check(EntryUndo undo) {
         boolean isWrong = undo.ids() == null || undo.breaks() == null || undo.blocks() == null || undo.ids().contains(null)
+            || undo.blocks().stream().anyMatch(block -> block == null || !isOrdered(block.from(), block.to()))
             || undo.breaks().stream().anyMatch(range -> range == null || !isOrdered(range.from(), range.to()))
             || undo.entries() != null && undo.entries().stream().anyMatch(entry -> entry == null || !isOrdered(entry.from(), entry.to())
                 || entry.title() == null || entry.title().isBlank() || entry.title().length() > MAX_TITLE);

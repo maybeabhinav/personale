@@ -9,6 +9,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.Objects;
 
 /** Without a project it holds all projects of the client. An empty project is the time without a project. */
 @Table("billed_periods")
@@ -32,6 +33,10 @@ public record BilledPeriod(@Id Long id, String client, String project, LocalDate
 
     public boolean isWhole(LocalDate from, LocalDate to) {
         return !fromDate.isAfter(from) && !toDate.isBefore(to);
+    }
+
+    public boolean isExactly(String otherProject, LocalDate from, LocalDate to) {
+        return Objects.equals(project, otherProject) && fromDate.equals(from) && toDate.equals(to);
     }
 
     public boolean touches(LocalDate from, LocalDate to) {

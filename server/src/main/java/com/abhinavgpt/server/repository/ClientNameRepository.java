@@ -34,4 +34,8 @@ public class ClientNameRepository {
         database.sql("UPDATE client_work SET client = ? WHERE client = ?").params(to, from).update();
         database.sql("UPDATE pomodoro_sessions SET client = ? WHERE client = ?").params(to, from).update();
     }
+
+    public void renameEndedWork(String from, String to) {
+        database.sql("UPDATE client_work_ended SET client = ? WHERE client = ?").params(to, from).update();
+    }
 }

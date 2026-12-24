@@ -3,6 +3,7 @@ package com.abhinavgpt.server.service;
 import com.abhinavgpt.server.dto.PomodoroSessionResponse;
 import com.abhinavgpt.server.dto.PomodoroStartRequest;
 import com.abhinavgpt.server.entity.PomodoroSession;
+import com.abhinavgpt.server.repository.ClientWorkRepository;
 import com.abhinavgpt.server.repository.PomodoroGivenRepository;
 import com.abhinavgpt.server.repository.PomodoroSessionRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -34,11 +35,13 @@ class PomodoroServiceTest {
     private ClientReportService reports;
     @Mock
     private ClientBlockService blocks;
+    @Mock
+    private ClientWorkRepository work;
 
     private PomodoroService service;
 
     @BeforeEach
-    void setUp() { service = new PomodoroService(repo, given, reports, blocks); }
+    void setUp() { service = new PomodoroService(repo, given, reports, blocks, work); }
 
     @Test
     void start_nullGoalAndTarget_appliesDefaults() {

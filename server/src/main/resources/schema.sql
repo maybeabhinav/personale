@@ -21,7 +21,6 @@ CREATE INDEX IF NOT EXISTS idx_sessions_range ON app_sessions (started_at, ended
 CREATE INDEX IF NOT EXISTS idx_sessions_ended ON app_sessions (ended_at, started_at) WHERE (ended_at IS NOT NULL);
 CREATE INDEX IF NOT EXISTS idx_sessions_time ON app_sessions USING gist (tstzrange(started_at, ended_at, '[]'));
 
--- The parts of breaks that added time replaced. They come back when the added time goes.
 CREATE TABLE IF NOT EXISTS entry_breaks (
     entry_id    BIGINT NOT NULL REFERENCES app_sessions (id) ON DELETE CASCADE,
     started_at  TIMESTAMPTZ NOT NULL,
@@ -249,7 +248,6 @@ UPDATE pomodoro_sessions SET status = 'discarded', ended_at = started_at
     WHERE status = 'running' AND id < (SELECT MAX(id) FROM pomodoro_sessions WHERE status = 'running');
 CREATE UNIQUE INDEX IF NOT EXISTS idx_pomodoro_one_running ON pomodoro_sessions (status) WHERE status = 'running';
 
--- The open time that the client got when a focus session ended.
 CREATE TABLE IF NOT EXISTS pomodoro_given (
     session_id  BIGINT NOT NULL REFERENCES pomodoro_sessions (id) ON DELETE CASCADE,
     started_at  TIMESTAMPTZ NOT NULL,
@@ -257,7 +255,6 @@ CREATE TABLE IF NOT EXISTS pomodoro_given (
     PRIMARY KEY (session_id, started_at)
 );
 
--- "I work for this client now": at most one row.
 CREATE TABLE IF NOT EXISTS client_work (
     client      TEXT NOT NULL,
     project     TEXT,
@@ -265,6 +262,23 @@ CREATE TABLE IF NOT EXISTS client_work (
     ends_at     TIMESTAMPTZ NOT NULL
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_client_work_one ON client_work ((true));
+
+CREATE TABLE IF NOT EXISTS client_work_ended (
+    id          BIGSERIAL PRIMARY KEY,
+    client      TEXT NOT NULL,
+    project     TEXT,
+    started_at  TIMESTAMPTZ NOT NULL,
+    ended_at    TIMESTAMPTZ NOT NULL,
+    ends_at     TIMESTAMPTZ NOT NULL,
+    undone      BOOLEAN NOT NULL DEFAULT FALSE
+);
+
+CREATE TABLE IF NOT EXISTS client_work_given (
+    work_id     BIGINT NOT NULL REFERENCES client_work_ended (id) ON DELETE CASCADE,
+    started_at  TIMESTAMPTZ NOT NULL,
+    ended_at    TIMESTAMPTZ NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_client_work_given_work ON client_work_given (work_id);
 
 -- M13: Tracking rules — per-app / per-domain overrides with keyword filters
 -- and behavior flags (blocking, title/URL capture toggles).
@@ -343,9 +357,9 @@ CREATE TABLE IF NOT EXISTS invoices (
     canceled    BOOLEAN NOT NULL DEFAULT FALSE
 );
 ALTER TABLE invoices ALTER COLUMN due_on DROP NOT NULL;
--- FALSE when the period was billed before the invoice. Then the period stays billed when the invoice goes.
 ALTER TABLE invoices ADD COLUMN IF NOT EXISTS made_period BOOLEAN NOT NULL DEFAULT TRUE;
 ALTER TABLE invoices ADD COLUMN IF NOT EXISTS tax_percent NUMERIC;
+ALTER TABLE invoices ADD COLUMN IF NOT EXISTS last_paid_on DATE;
 
 CREATE TABLE IF NOT EXISTS invoice_items (
     invoice_id  BIGINT NOT NULL REFERENCES invoices (id) ON DELETE CASCADE,

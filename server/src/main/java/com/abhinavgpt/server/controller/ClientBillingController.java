@@ -3,6 +3,7 @@ package com.abhinavgpt.server.controller;
 import com.abhinavgpt.server.dto.BillRequest;
 import com.abhinavgpt.server.dto.BillingOverview;
 import com.abhinavgpt.server.dto.ClientActivity;
+import com.abhinavgpt.server.dto.ClientBlockRequest;
 import com.abhinavgpt.server.dto.ClientProject;
 import com.abhinavgpt.server.dto.ClientSettings;
 import com.abhinavgpt.server.dto.ClientWork;
@@ -16,6 +17,7 @@ import com.abhinavgpt.server.dto.ExclusionRequest;
 import com.abhinavgpt.server.dto.ExclusionResponse;
 import com.abhinavgpt.server.dto.OpenMonth;
 import com.abhinavgpt.server.dto.Statement;
+import com.abhinavgpt.server.dto.StatementQuery;
 import com.abhinavgpt.server.dto.StatementRequest;
 import com.abhinavgpt.server.dto.TimesheetNote;
 import com.abhinavgpt.server.dto.TimesheetRow;
@@ -114,8 +116,8 @@ public class ClientBillingController {
     }
 
     @GetMapping("/statement")
-    public Statement statement(@ModelAttribute StatementRequest request) {
-        return statements.statement(request, ZoneId.systemDefault(), Instant.now());
+    public Statement statement(@ModelAttribute StatementQuery query) {
+        return statements.statement(query.toRequest(), ZoneId.systemDefault(), Instant.now());
     }
 
     @PostMapping("/statement")
@@ -210,6 +212,21 @@ public class ClientBillingController {
     @DeleteMapping("/work")
     public ClientWork.Ended endWork() {
         return work.end();
+    }
+
+    @GetMapping("/work/last")
+    public Optional<ClientWork.Ended> lastWork() {
+        return work.last();
+    }
+
+    @PostMapping("/work/{id}/undo")
+    public List<ClientBlockRequest> undoWork(@PathVariable long id) {
+        return work.undo(id);
+    }
+
+    @PostMapping("/work/{id}/resume")
+    public Optional<ClientWork> resumeWork(@PathVariable long id) {
+        return work.resume(id);
     }
 
     @GetMapping("/projects")

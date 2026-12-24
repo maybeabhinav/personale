@@ -20,13 +20,13 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Optional;
+import java.util.Objects;
+import java.util.function.Supplier;
 
 @Service
 public class ClientBlockService {
 
     private static final int MAX_BLOCKS = 2000;
-    private static final int MAX_NAME = 200;
     private static final Duration LONGEST = Duration.ofHours(48);
 
     private final AppSessionRepository sessions;
@@ -54,44 +54,66 @@ public class ClientBlockService {
     public List<ClientBlockRequest> assign(List<ClientBlockRequest> requests) {
         if (requests.isEmpty() || requests.size() > MAX_BLOCKS) throw badRequest("send 1 to " + MAX_BLOCKS + " blocks");
         rejectWithoutTime(requests);
+        return replace(requests);
+    }
+
+    private List<ClientBlockRequest> replace(List<ClientBlockRequest> requests) {
+        blocks.lock();
         List<ClientBlockRequest> replaced = new ArrayList<>();
         for (ClientBlockRequest request : requests) {
             rejectIfBilled(request.from(), request.to(), request.client(), request.project());
             for (ClientBlock old : blocks.findOverlapping(request.from(), request.to())) {
-                Instant from = latest(old.startedAt(), request.from());
-                Instant to = earliest(old.endedAt(), request.to());
-                replaced.add(new ClientBlockRequest(from, to, old.client(), old.project()));
+                ClientBlockRequest part = partOf(old, request);
+                replaced.add(part);
                 blocks.delete(old);
-                save(old.startedAt(), from, old.client(), old.project());
-                save(to, old.endedAt(), old.client(), old.project());
+                save(old.startedAt(), part.from(), old.client(), old.project());
+                save(part.to(), old.endedAt(), old.client(), old.project());
             }
             if (request.client() != null) save(request.from(), request.to(), ClientNames.clean(request.client()), request.project());
         }
         return replaced;
     }
 
-    /** Gives time that no client has. Time that a billed period of the client covers stays open, so a timer can always end. */
+    /** Gives the time that the search finds. Nobody can bill or assign it before it is saved. */
     @Transactional
-    public List<ClientBlockRequest> give(List<ClientBlockRequest> open) {
-        List<ClientBlockRequest> given = open.stream().filter(range -> billedBy(range.from(), range.to(), range.client(), range.project()).isEmpty()).toList();
-        given.forEach(range -> save(range.from(), range.to(), ClientNames.clean(range.client()), range.project()));
-        return given;
+    public List<ClientBlockRequest> give(Supplier<List<ClientBlockRequest>> search) {
+        blocks.lock();
+        List<ClientBlockRequest> open = search.get();
+        open.forEach(range -> save(range.from(), range.to(), ClientNames.clean(range.client()), range.project()));
+        return open;
+    }
+
+    /** Clears and answers only the parts that still belong to the client and project that got them. */
+    @Transactional
+    public List<ClientBlockRequest> takeBack(List<ClientBlockRequest> given) {
+        blocks.lock();
+        List<ClientBlockRequest> own = given.stream().flatMap(range -> blocks.findOverlapping(range.from(), range.to()).stream()
+            .filter(block -> block.client().equals(ClientNames.clean(range.client())) && Objects.equals(block.project(), range.project()))
+            .map(block -> partOf(block, range))).toList();
+        replace(own.stream().map(part -> new ClientBlockRequest(part.from(), part.to(), null, null)).toList());
+        return own;
+    }
+
+    private static ClientBlockRequest partOf(ClientBlock block, ClientBlockRequest range) {
+        return new ClientBlockRequest(latest(block.startedAt(), range.from()), earliest(block.endedAt(), range.to()), block.client(), block.project());
     }
 
     @Transactional
     public void rename(String from, String to) {
-        if (from == null || to == null || to.isBlank() || to.length() > MAX_NAME) throw badRequest("send the old and the new name");
+        if (from == null || to == null || to.isBlank() || to.length() > ClientNames.MAX_LENGTH) throw badRequest("send the old and the new name");
         String name = to.strip();
         if (ClientNames.isReserved(name)) throw new ResponseStatusException(HttpStatus.CONFLICT, name + " is reserved");
         boolean isTaken = !name.equalsIgnoreCase(from)
             && names.findAll().stream().anyMatch(known -> known.equalsIgnoreCase(name));
         if (isTaken) throw new ResponseStatusException(HttpStatus.CONFLICT, name + " already exists");
+        names.renameTimers(from, name);
+        blocks.lock();
+        names.renameEndedWork(from, name);
         rules.renameClient(from, name);
         blocks.findByClient(from).forEach(block ->
             blocks.save(new ClientBlock(block.id(), block.startedAt(), block.endedAt(), name, block.project(), block.billedId())));
         billed.findByClient(from).forEach(period -> billed.save(period.named(name)));
         notes.rename(from, name);
-        names.renameTimers(from, name);
         invoices.rename(from, name);
         profiles.rename(from, name);
     }
@@ -109,12 +131,9 @@ public class ClientBlockService {
     }
 
     void rejectIfBilled(Instant from, Instant to, String newClient, String newProject) {
-        billedBy(from, to, newClient, newProject).ifPresent(period -> { throw isBilledNow(period); });
-    }
-
-    private Optional<BilledPeriod> billedBy(Instant from, Instant to, String newClient, String newProject) {
-        return billed.findOverlapping(from, to).stream().filter(period -> holdsTime(period, from, to)
-            || newClient != null && period.holds(ClientNames.clean(newClient), newProject)).findFirst();
+        billed.findOverlapping(from, to).stream().filter(period -> holdsTime(period, from, to)
+            || newClient != null && period.holds(ClientNames.clean(newClient), newProject)).findFirst()
+            .ifPresent(period -> { throw isBilledNow(period); });
     }
 
     boolean isBilled(Instant from, Instant to) {
@@ -140,16 +159,16 @@ public class ClientBlockService {
             || Duration.between(request.from(), request.to()).compareTo(LONGEST) > 0) {
             throw badRequest("a block needs a start before its end and at most " + LONGEST.toHours() + " hours");
         }
-        if (request.client() != null && (request.client().isBlank() || request.client().length() > MAX_NAME)) {
+        if (request.client() != null && (request.client().isBlank() || request.client().length() > ClientNames.MAX_LENGTH)) {
             throw badRequest("the client name is empty or too long");
         }
     }
 
-    private static Instant latest(Instant a, Instant b) {
+    static Instant latest(Instant a, Instant b) {
         return a.isAfter(b) ? a : b;
     }
 
-    private static Instant earliest(Instant a, Instant b) {
+    static Instant earliest(Instant a, Instant b) {
         return a.isBefore(b) ? a : b;
     }
 

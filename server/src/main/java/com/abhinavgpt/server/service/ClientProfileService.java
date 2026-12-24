@@ -18,7 +18,6 @@ import java.util.stream.StreamSupport;
 public class ClientProfileService {
 
     static final int MAX_CURRENCY = 10;
-    private static final int MAX_NAME = 200;
     private static final int MAX_HOURS = 10_000;
     private static final int MAX_NOTE = 1000;
 
@@ -50,7 +49,7 @@ public class ClientProfileService {
         boolean isWrong = profile.client() == null || profile.client().isBlank() || isWrong(profile.rate(), StatementService.MAX_RATE) || isWrong(profile.monthlyHours(), MAX_HOURS)
             || currency != null && currency.length() > MAX_CURRENCY
             || profile.projectRates() != null && profile.projectRates().entrySet().stream().anyMatch(rate -> rate.getKey().isBlank()
-                || rate.getKey().length() > MAX_NAME || rate.getValue() == null || isWrong(rate.getValue(), StatementService.MAX_RATE));
+                || rate.getKey().length() > ClientNames.MAX_LENGTH || rate.getValue() == null || isWrong(rate.getValue(), StatementService.MAX_RATE));
         if (isWrong) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                 "a profile needs a client, no negative or too large numbers, a currency of at most " + MAX_CURRENCY + " characters and a rate for each named project");

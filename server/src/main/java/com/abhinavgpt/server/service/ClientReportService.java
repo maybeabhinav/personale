@@ -291,12 +291,12 @@ public class ClientReportService {
             largestFirst(moved).map(Map.Entry::getKey).toList(), matched / 1000, lost / 1000, days.size());
     }
 
-    /** The parts of a time that no client has. */
+    /** The parts of a time that no client has and that no billed period of this client closes. */
     public List<ClientBlockRequest> openRanges(Instant from, Instant to, String client, String project) {
         Function<Activity, Optional<ClientRule>> ownerOf = owners.now();
         List<ClientBlockRequest> open = new ArrayList<>();
         for (Span span : activities.spans(activities.load(from, to), from, to, to)) {
-            if (ownerOf.apply(span.activity()).isPresent()) continue;
+            if (ownerOf.apply(span.activity()).isPresent() || span.activity().isBilled(ClientNames.clean(client), project)) continue;
             ClientBlockRequest last = open.isEmpty() ? null : open.getLast();
             boolean continues = last != null && last.to().equals(span.from());
             if (continues) open.removeLast();

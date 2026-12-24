@@ -12,6 +12,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class StatementMathTest {
 
+    @Test
+    void theTaxOfAnOldInvoiceGivesItsPercentage() {
+        for (String[] sums : new String[][]{{"4321.09", "821.01", "19"}, {"1000", "70", "7"}, {"200", "15.40", "7.7"}, {"0.00", "0.00", "0"}, {"10", "0", "0"}}) {
+            assertThat(StatementMath.percentOf(new BigDecimal(sums[0]), new BigDecimal(sums[1]))).isEqualTo(new BigDecimal(sums[2]));
+        }
+    }
+
     private static List<Statement.Line> lines(int rounding, String rate, long... seconds) {
         List<TimesheetRow> rows = LongStream.of(seconds).mapToObj(value -> new TimesheetRow("2026-11-02", null, value, List.of(), null, true)).toList();
         return StatementMath.lines(rows, rounding, project -> new BigDecimal(rate));

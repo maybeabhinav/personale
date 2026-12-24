@@ -195,7 +195,7 @@ class ClientBillingIntegrationTest {
     void anInvoiceKeepsItsPageAndCannotUseANumberTwice() throws Exception {
         String invoice = """
             {"number":"%s","bill":{"client":"Acme","from":"2026-03-07","to":"2026-03-07","dayStartHour":0,"rate":85,"rounding":0},
-             "issuedOn":"2026-03-08","dueOn":"2026-03-22","net":85.00,"tax":16.15,"currency":"€","page":"<h1>Invoice</h1>"}
+             "issuedOn":"2026-03-08","dueOn":"2026-03-22","net":85.00,"tax":16.15,"taxPercent":19,"currency":"€","page":"<h1>Invoice</h1>"}
             """;
         int id = JsonPath.read(send("POST", "/api/invoices", invoice.formatted("2026-1")).andExpect(status().isOk()).andReturn().getResponse().getContentAsString(), "$.id");
         send("POST", "/api/invoices", invoice.formatted("2026-1")).andExpect(status().isConflict());

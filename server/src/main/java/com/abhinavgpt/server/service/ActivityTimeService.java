@@ -210,7 +210,7 @@ public class ActivityTimeService {
         checkYears(from, to);
     }
 
-    private static void checkYears(LocalDate from, LocalDate to) {
+    static void checkYears(LocalDate from, LocalDate to) {
         if (from.getYear() < 1 || to.getYear() > LAST_YEAR) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "dates must be in the years 1 to " + LAST_YEAR);
         }

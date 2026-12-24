@@ -141,11 +141,12 @@ The backend listens on 127.0.0.1 only, because the API has no login. Set `PERSON
 - `GET /api/clients/report?from=&to=` — Time per client, and the largest activities without a client
 - `GET /api/clients/search?text=&from=&to=` — Recorded activities that contain all words, with the last day of each
 - `GET /api/clients/current` — What is recorded now, for which client, and the running work for a client
-- `GET /api/clients/work` — "I work for this client now", or null. `POST` starts it and ends a running one. `DELETE` ends it: time that no rule and no block gives to a client goes to this client, and the answer has the ranges, for undo. It ends by itself at the next day start.
+- `GET /api/clients/work` — "I work for this client now", or null. `POST` starts it and ends a running one. `DELETE` ends it: time that no rule and no block gives to a client goes to this client, and the answer has the ranges. It ends by itself at the next day start.
+- `GET /api/clients/work/last` — The work that ended last, with the time it gave, or null. `POST /api/clients/work/{id}/undo` clears the given time that still belongs to that client. `POST /api/clients/work/{id}/resume` makes ended work run again from its start, or answers 409 while other work runs.
 - `GET /api/clients/projects` — Each client and project known from rules, exact times, rates and descriptions
 - `GET /api/clients/timesheet?client=&from=&to=` — Time per day and project, with descriptions
 - `GET /api/clients/timesheet/day?date=` — What each client got on one day, with descriptions
-- `GET /api/clients/statement?client=&from=&to=` — Hours, amounts, tax and total of a client. The timesheet, the invoice and the exports use these numbers. `layout=day|project|line` groups the invoice lines without a change of the sums. `POST` takes the same fields as JSON, and `items` for fixed prices, expenses and discounts.
+- `GET /api/clients/statement?client=&from=&to=` — Hours, amounts, tax and total of a client. The timesheet, the invoice and the exports use these numbers. `layout=day|project|line` groups the invoice lines without a change of the sums. `POST` takes the same fields as JSON, and `items` for fixed prices, expenses and discounts. For exactly the period of an invoice it answers the items and sums of that invoice.
 - `GET /api/clients/billing?from=&to=` — One row per client and project and one entry per client with its amount, billed period and invoice, and the totals per currency as they are invoiced
 - `GET /api/clients/billing/months?count=&today=` — The last completed months that still have open amounts or open time
 - `GET /api/clients/billed` — Billed periods. `POST` fixes the hours of a client in a period, `DELETE /api/clients/billed/{id}` reopens it, or answers 409 while an invoice holds it, and `POST /api/clients/billed/{id}/restore` fixes the same hours again. Both can hold one project.
@@ -157,6 +158,8 @@ The backend listens on 127.0.0.1 only, because the API has no login. Set `PERSON
 - `PUT /api/clients/entries/{id}` — Change the text, time or client of added time. `DELETE` removes it, and a break that it had replaced comes back. `POST /api/clients/entries/undo` takes both answers back.
 - `POST /api/clients/exclusions` — Leave recorded time out of all totals. `GET /api/clients/exclusions/preview?from=&to=` shows the effect first, `DELETE /api/clients/exclusions/{id}` brings the time back.
 - `GET /api/clients/profiles` — Hourly rate, rates per project, currency, tax, days to pay, text and layout of invoices, hours per month, billing address and archive state. `PUT` changes one.
+- `POST /api/pomodoro/start` — Start a focus session, with `goal`, `targetSeconds` and `client`. It answers 409 while one runs.
+- `POST /api/pomodoro/{id}/end?discard=` — End a session. Its client gets the open time. `discard=true` gives nothing. On a session that has ended, `discard=true` clears the given time that still belongs to its client. Work for a client that ran at that time gets the time of a discarded session.
 - `GET /api/pomodoro/active` — The running focus session, whatever day it started on, or null. The server ends a session when its time is over and gives its open time to its client.
 - `POST /api/pomodoro/{id}/extend?minutes=` — Make the running focus session longer
 - `GET /api/events/browsers` — The last page of each browser extension

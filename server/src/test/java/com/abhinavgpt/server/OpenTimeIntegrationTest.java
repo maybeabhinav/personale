@@ -1,18 +1,25 @@
 package com.abhinavgpt.server;
 
+import com.abhinavgpt.server.dto.BillRequest;
+import com.abhinavgpt.server.service.BillingService;
 import com.abhinavgpt.server.service.ClientWorkService;
 import com.abhinavgpt.server.service.PomodoroService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /** A focus session and work for a client give open time when they end, with or without an app. */
 class OpenTimeIntegrationTest extends ApiIntegrationTest {
@@ -21,6 +28,8 @@ class OpenTimeIntegrationTest extends ApiIntegrationTest {
 
     @Autowired private PomodoroService focus;
     @Autowired private ClientWorkService work;
+    @Autowired private BillingService billing;
+    @Autowired private TransactionTemplate transactions;
 
     private Instant start;
 
@@ -112,6 +121,99 @@ class OpenTimeIntegrationTest extends ApiIntegrationTest {
         assertThat(secondsOf("Globex")).isEqualTo(600);
     }
 
+    private String assign(int from, int to, String client) throws Exception {
+        return call(200, "PUT", "/api/clients/blocks", "[{\"from\":\"%s\",\"to\":\"%s\",\"client\":\"%s\"}]"
+            .formatted(start.plusSeconds(from), start.plusSeconds(to), client));
+    }
+
+    private void work(int from) throws Exception {
+        call(200, "POST", WORK, "{\"client\":\"Acme\"}");
+        database.sql("UPDATE client_work SET started_at = ?::timestamptz").param(start.plusSeconds(from).toString()).update();
+    }
+
+    @Test
+    void givenTimeThatSomebodyElseGotStaysThere() throws Exception {
+        long id = focus(1500, "Acme");
+        focus.endFinished();
+        assign(100, 200, "Globex");
+        call(200, "POST", "/api/pomodoro/" + id + "/end?discard=true", "");
+        assertThat(secondsOf("Acme")).isZero();
+        assertThat(secondsOf("Globex")).isEqualTo(700);
+
+        work(0);
+        int ended = value(call(200, "DELETE", WORK, ""), "$.id");
+        assertThat(secondsOf("Acme")).isEqualTo(1700);
+        assign(1300, 1400, "Globex");
+        String cleared = call(200, "POST", WORK + "/" + ended + "/undo", "");
+        assertThat(ApiIntegrationTest.<List<String>>value(cleared, "$[*].client")).containsOnly("Acme").hasSize(4);
+        assertThat(secondsOf("Acme")).isZero();
+        assertThat(secondsOf("Globex")).isEqualTo(800);
+        assertThat(ApiIntegrationTest.<List<Object>>value(read(WORK + "/last"), "$.given")).isEmpty();
+        assertThat(call(200, "POST", WORK + "/" + ended + "/undo", "")).isEqualTo("[]");
+    }
+
+    @Test
+    void startOverRunningWorkIsTakenBack() throws Exception {
+        assertThat(read(WORK + "/last")).isEqualTo("null");
+        work(300);
+        String started = call(200, "POST", WORK, "{\"client\":\"Globex\"}");
+        int first = value(started, "$.ended.id");
+        assertThat(ApiIntegrationTest.<Integer>value(started, "$.ended.seconds")).isEqualTo(1500);
+        call(409, "POST", WORK + "/" + first + "/resume", "");
+        String second = call(200, "DELETE", WORK, "");
+        assertThat(read(WORK + "/last")).isEqualTo(second);
+        call(200, "POST", WORK + "/" + value(second, "$.id") + "/undo", "");
+        String resumed = call(200, "POST", WORK + "/" + first + "/resume", "");
+        assertThat(ApiIntegrationTest.<String>value(resumed, "$.startedAt")).isEqualTo(start.plusSeconds(300).toString());
+        assertThat(read(WORK)).isEqualTo(resumed);
+        assertThat(secondsOf("Acme")).isZero();
+        assertThat(ApiIntegrationTest.<Integer>value(call(200, "DELETE", WORK, ""), "$.seconds")).isEqualTo(1500);
+        call(404, "POST", WORK + "/" + first + "/resume", "");
+    }
+
+    @Test
+    void workGetsTheTimeOfADiscardedSession() throws Exception {
+        long id = focus(200_000, "Globex");
+        work(-100);
+        assertThat(ApiIntegrationTest.<Integer>value(call(200, "DELETE", WORK, ""), "$.seconds")).isZero();
+        call(200, "POST", "/api/pomodoro/" + id + "/end?discard=true", "");
+        String last = read(WORK + "/last");
+        assertThat(ApiIntegrationTest.<Integer>value(last, "$.seconds")).isEqualTo(1800);
+        assertThat(secondsOf("Acme")).isEqualTo(1800);
+        call(200, "POST", WORK + "/" + value(last, "$.id") + "/undo", "");
+        assertThat(secondsOf("Acme")).isZero();
+    }
+
+    @Test
+    void openTimeIsCutAtABilledPeriod() throws Exception {
+        assign(1200, 1300, "Acme");
+        database.sql("INSERT INTO billed_periods (client, from_date, to_date, started_at, ended_at, seconds, billed_at) VALUES ('Acme', ?, ?, ?::timestamptz, ?::timestamptz, 100, now())")
+            .params(LocalDate.ofInstant(start, ZoneId.systemDefault()), LocalDate.ofInstant(start, ZoneId.systemDefault()),
+                start.plusSeconds(1200).toString(), start.plusSeconds(1500).toString()).update();
+        work(0);
+        String ended = call(200, "DELETE", WORK, "");
+        assertThat(ApiIntegrationTest.<List<String>>value(ended, "$.given[*].from")).containsExactly(start.toString(), start.plusSeconds(1500).toString());
+        assertThat(ApiIntegrationTest.<Integer>value(ended, "$.seconds")).isEqualTo(600 + 900);
+    }
+
+    @Test
+    void timeIsNotGivenWhileItIsBilled() throws Exception {
+        start = LocalDate.now().minusDays(3).atTime(9, 0).atZone(ZoneId.systemDefault()).toInstant();
+        window("late notes", 0, 600);
+        assign(0, 100, "Acme");
+        LocalDate day = LocalDate.ofInstant(start, ZoneId.systemDefault());
+        long id = focus(600, "Acme");
+        CompletableFuture<Void> ending = transactions.execute(status -> {
+            billing.bill(new BillRequest("Acme", null, day, day, 0, null, 0, null), ZoneId.systemDefault(), Instant.now());
+            CompletableFuture<Void> other = CompletableFuture.runAsync(focus::endFinished);
+            assertThatThrownBy(() -> other.get(1, TimeUnit.SECONDS)).isInstanceOf(TimeoutException.class);
+            return other;
+        });
+        ending.get(10, TimeUnit.SECONDS);
+        assertThat(ApiIntegrationTest.<List<Object>>value(call(200, "POST", "/api/pomodoro/" + id + "/end", ""), "$.given")).isEmpty();
+        assertThat(secondsOf("Acme")).isEqualTo(100);
+    }
+
     @Test
     void workEndsAtTheNextDayStart() throws Exception {
         call(200, "POST", WORK, "{\"client\":\"Acme\"}");
@@ -120,5 +222,12 @@ class OpenTimeIntegrationTest extends ApiIntegrationTest {
         work.endFinished();
         assertThat(read(WORK)).isEqualTo("null");
         assertThat(secondsOf("Acme")).isEqualTo(900);
+        String last = read(WORK + "/last");
+        assertThat(ApiIntegrationTest.<Boolean>value(last, "$.bySelf")).isTrue();
+        assertThat(ApiIntegrationTest.<List<String>>value(last, "$.given[*].from")).containsExactly(start.toString(), start.plusSeconds(1200).toString());
+        assertThat(call(200, "POST", WORK + "/" + value(last, "$.id") + "/resume", "")).isEqualTo("null");
+        assertThat(secondsOf("Acme")).isEqualTo(900);
+        call(200, "POST", WORK + "/" + value(read(WORK + "/last"), "$.id") + "/undo", "");
+        assertThat(secondsOf("Acme")).isZero();
     }
 }

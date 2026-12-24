@@ -77,13 +77,24 @@ public class BreakService {
         return ranges.stream().flatMap(range -> range.shared(time).stream()).toList();
     }
 
-    /** Joined with the breaks beside them, as one break was cut in parts. */
+    /** Only where nothing is recorded now. */
     void giveBack(List<TimeRange> breaks) {
         for (TimeRange range : breaks) {
-            AppSession idle = AppSession.idleBlock(range.from(), range.to());
-            joinTouchingBreaks(idle);
-            sessions.save(idle);
+            Instant at = range.from();
+            for (AppSession known : sessions.findSessionsOverlapping(range.from(), range.to())) {
+                giveBack(at, known.getStartedAt());
+                at = known.getEndedAt() == null ? range.to() : ClientBlockService.latest(at, known.getEndedAt());
+            }
+            giveBack(at, range.to());
         }
+    }
+
+    /** Joined with the breaks beside it, as one break was cut in parts. */
+    private void giveBack(Instant from, Instant to) {
+        if (!from.isBefore(to)) return;
+        AppSession idle = AppSession.idleBlock(from, to);
+        joinTouchingBreaks(idle);
+        sessions.save(idle);
     }
 
     private Optional<AppSession> breakAround(Instant from, Instant to) {

@@ -29,7 +29,7 @@ abstract class ApiIntegrationTest {
 
     void clear() {
         for (String table : List.of("invoices", "session_reviews", "timesheet_notes", "exclusions", "app_sessions", "title_events", "browser_events",
-            "client_rules", "client_blocks", "billed_periods", "client_profiles", "pomodoro_sessions", "client_work")) database.sql("DELETE FROM " + table).update();
+            "client_rules", "client_blocks", "billed_periods", "client_profiles", "pomodoro_sessions", "client_work", "client_work_ended")) database.sql("DELETE FROM " + table).update();
     }
 
     String call(int status, String method, String path, String body) throws Exception {
