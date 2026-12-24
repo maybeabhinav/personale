@@ -104,7 +104,7 @@ int main(int argc, char *argv[]) {
     const QString screenshot = qEnvironmentVariable("OMARCHY_LOOK_SCREENSHOT");
     const QString page = app.arguments().value(1);
     if (page == "-h" || page == "--help") {
-        QTextStream(stdout) << "Usage: personale-app [today|activity|clients|focus|insights|settings|categories|review]\n";
+        QTextStream(stdout) << "Usage: personale-app [today|activity|clients|billing|focus|insights|settings|categories|review]\n";
         return 0;
     }
 

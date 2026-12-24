@@ -7,7 +7,9 @@ Card {
     property bool showsActivity: false
     property bool isWriting: false
     property int focusedLine: -1
-    readonly property var rows: sheet.data ?? []
+    readonly property var rows: (sheet.data ?? []).map(row => Object.assign({
+            date: Session.date
+        }, row))
     readonly property bool canWrite: visible && rows.some(row => !row.billed)
     visible: isShown && rows.length > 0
     title: "What did you deliver?"
@@ -45,8 +47,9 @@ Card {
     }
 
     Repeater {
+        id: lines
         model: Rows {
-            keys: ["client", "project"]
+            keys: ["date", "client", "project"]
             items: root.rows
         }
         GridLayout {
@@ -55,6 +58,34 @@ Card {
             required property int index
             readonly property string name: modelData.client + (modelData.project ? " · " + modelData.project : "")
             readonly property bool isWide: root.width > 560
+            property string sent
+            function save() {
+                const [text, known] = [noteField.text.trim(), noteField.known]
+                if (text === sent)
+                    return
+                sent = text
+                Session.describeDay(modelData.client, {
+                    project: modelData.project,
+                    date: modelData.date,
+                    note: known
+                }, text, ok => {
+                    if (!ok && line)
+                        line.sent = known
+                })
+            }
+            function leave() {
+                save()
+                if (noteField.activeFocus)
+                    root.focusedLine = -1
+                Qt.callLater(root.checkWriting)
+            }
+            Connections {
+                target: lines
+                function onItemRemoved(index, item) {
+                    if (item === line)
+                        line.leave()
+                }
+            }
             Layout.fillWidth: true
             columns: isWide ? 3 : 2
             columnSpacing: 12
@@ -91,7 +122,10 @@ Card {
                 placeholderText: line.modelData.raw ? "What did you deliver?" : line.modelData.descriptions.join(", ")
                 maximumLength: 1000
                 text: known
-                onKnownChanged: text = known
+                onKnownChanged: {
+                    text = known
+                    line.sent = known
+                }
                 onAccepted: root.write(line.index + 1)
                 Connections {
                     target: root
@@ -101,12 +135,8 @@ Card {
                     }
                 }
                 onActiveFocusChanged: {
-                    if (!activeFocus && text.trim() !== known)
-                        Session.describeDay(line.modelData.client, {
-                            project: line.modelData.project,
-                            date: Session.date,
-                            note: known
-                        }, text.trim())
+                    if (!activeFocus)
+                        line.save()
                     if (activeFocus)
                         root.focusedLine = line.index
                     else if (root.focusedLine === line.index)

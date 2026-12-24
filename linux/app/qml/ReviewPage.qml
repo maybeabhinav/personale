@@ -8,6 +8,7 @@ Page {
     property string shown
     property bool always: false
     property var rule: null
+    property int asked: 0
     readonly property bool isBlank: !day.ready
     readonly property string problem: day.error
     readonly property var queue: !day.ready ? [] : day.open.filter(entry => !passed.includes(day.keyOf(entry)))
@@ -35,7 +36,6 @@ Page {
 
     onEntryKeyChanged: {
         always = false
-        rule = null
         visitRows.visible = false
         loadRule()
     }
@@ -45,15 +45,26 @@ Page {
             shown = queue.length ? day.keyOf(queue[0]) : ""
     }
 
+    onVisibleChanged: if (visible)
+        loadRule()
+    Connections {
+        target: Api
+        function onWritesChanged() {
+            if (root.visible && Api.writes === 0)
+                root.loadRule()
+        }
+    }
+
     function loadRule() {
         const words = isItem ? Session.narrowWords(entry) : []
-        const key = entryKey
+        const request = ++asked
+        rule = null
         if (words.length)
             Session.preview(words.map(word => ({
                         client: "?",
                         keyword: word
                     })), null, answers => {
-                if (key === entryKey)
+                if (request === asked)
                     rule = Session.narrowest(answers) ?? null
             })
     }
@@ -99,10 +110,10 @@ Page {
             Session.assignBlocks([entry], Session.internalClient)
         if (!entry?.away)
             return
-        const key = entryKey
+        const [date, key] = [Session.date, entryKey]
         Session.answer(key)
         Session.toast("It was a break", done => {
-            Session.takeBack(key)
+            Session.takeBack(date, key)
             done(true)
         })
     }

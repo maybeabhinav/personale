@@ -87,12 +87,14 @@ Dialog {
         if (!visible || candidates.length === 0)
             return
         const request = ++asked
-        Session.preview(candidates.map(rule), editing?.id ?? null, answers => {
+        const rules = candidates.map(rule)
+        Session.preview(rules, editing?.id ?? null, answers => {
             if (request !== asked)
                 return
             const found = {}
-            for (const answer of answers)
-                found[answer.keyword] = answer
+            answers.forEach((answer, at) => found[answer.keyword] = Object.assign({
+                rule: rules[at]
+            }, answer))
             preview = found
             problem.text = ""
             if (!picked && !customField.text)
@@ -161,7 +163,8 @@ Dialog {
             return
         }
         const wanted = rule(keyword.trim())
-        if (!preview[wanted.keyword]) {
+        const shown = preview[wanted.keyword]
+        if (JSON.stringify(shown?.rule) !== JSON.stringify(wanted)) {
             problem.text = "Wait until the time it covers is shown"
             loadPreview()
             return
@@ -175,7 +178,7 @@ Dialog {
         if (editing)
             Session.replaceRule(editing, wanted, finish)
         else
-            Session.saveRule(wanted, preview[wanted.keyword]?.seconds, finish)
+            Session.saveRule(wanted, shown.seconds, finish)
     }
 
     function finish(ok, message) {
@@ -383,6 +386,7 @@ Dialog {
             id: projectField
             Layout.fillWidth: true
             Accessible.name: "Project"
+            onTextEdited: later.restart()
             onAccepted: root.save()
         }
     }

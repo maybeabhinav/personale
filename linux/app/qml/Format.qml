@@ -115,6 +115,11 @@ QtObject {
         return parts[0] + parts[1] / 60 + (parts[2] ?? 0) / 3600
     }
 
+    function number(text) {
+        const plain = String(text).trim().replace(",", ".")
+        return plain === "" ? null : Number(plain)
+    }
+
     function plural(count, one, many) {
         return count + " " + (count === 1 ? one : many)
     }

@@ -3,8 +3,8 @@ import QtQuick.Layouts
 
 Page {
     id: root
+    maximumWidth: 1280
     readonly property bool wide: width > 860
-    readonly property bool roomy: width > 1400
     readonly property bool isToday: Session.date === Session.today
     readonly property bool byClient: Settings.byClient && !Session.hasNoRules
     readonly property var report: day.report
@@ -176,7 +176,7 @@ Page {
     GridLayout {
         id: area
         readonly property real space: Math.min(root.width - 40, root.maximumWidth)
-        readonly property real side: root.wide ? Math.round((space - Theme.gap) * (root.roomy ? 0.4 : 0.5)) : space
+        readonly property real side: root.wide ? Math.round((space - Theme.gap) / 2) : space
         visible: !root.isEmpty
         Layout.fillWidth: true
         columns: root.wide ? 2 : 1
@@ -187,7 +187,7 @@ Page {
             visible: root.byClient
             Layout.preferredWidth: area.side
             Layout.maximumWidth: area.side
-            Layout.alignment: Qt.AlignTop
+            Layout.fillHeight: true
             report: root.report
             selected: work.client
             project: work.project
@@ -197,7 +197,7 @@ Page {
             visible: !root.byClient
             Layout.preferredWidth: area.side
             Layout.maximumWidth: area.side
-            Layout.alignment: Qt.AlignTop
+            Layout.fillHeight: true
             apps: root.apps
             total: root.total
         }
@@ -205,11 +205,11 @@ Page {
             id: work
             Layout.fillWidth: true
             Layout.preferredWidth: root.wide ? area.space - area.side - Theme.gap : area.space
-            Layout.alignment: Qt.AlignTop
+            Layout.fillHeight: true
             report: root.report
             items: day.known
             shortest: day.shortestItem
-            limit: root.roomy ? 12 : 8
+            limit: 8
             page: root
             from: Session.date
             to: Session.date

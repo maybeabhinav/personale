@@ -86,7 +86,9 @@ Page {
 
     function step(direction) {
         const next = Format.month(from, direction)
-        month = direction === 0 || next === Format.month(Session.today, -1) || next > Session.today ? "" : next
+        if (direction > 0 && next > Session.today)
+            return
+        month = direction === 0 || next === Format.month(Session.today, -1) ? "" : next
     }
     function back() {
         Session.show("clients")
@@ -140,7 +142,7 @@ Page {
         const isExact = line.billed?.fromDate === from && line.billed?.toDate === to
         const create = option("Create invoice", "plus", () => openTimesheet(line, true))
         const isFree = line.periods.length === 0 && isOver
-        const actions = isFree ? [create, option("Mark as billed", "circle-check", () => Session.bill(line.client, line.project, from, to, period))] : line.billed && !line.invoice && isExact && !line.followsClient ? [create] : []
+        const actions = isFree ? [create, option("Mark as billed", "circle-check", () => Session.bill(line.client, line.project, from, to, period, line.source?.currency ?? Settings.currency))] : line.billed && !line.invoice && isExact && !line.followsClient ? [create] : []
         const ranges = line.isSplit || line.billed || line.periods.length === 0 ? [] : openRanges(line.periods)
         Session.choiceRequested(line.client + (line.isPart ? " · " + (line.project || "No project") : "") + ", " + period, [option("Timesheet", "calendar", () => openTimesheet(line, false)), ...actions, ...ranges.map(range => option("Timesheet " + dates(range), "calendar", () => Session.timesheetRequested(line.client, line.project, range.from, range.to, dates(range), false))), ...(line.invoice && recordOf(line.invoice.id) ? Session.invoiceOptions(recordOf(line.invoice.id)) : line.periods.map(reopen)), option("Rate, currency and address", "pencil", () => Session.profileRequested(line.client))])
     }
@@ -235,7 +237,8 @@ Page {
                 readonly property var record: modelData.invoice && modelData.billed.fromDate === root.from && modelData.billed.toDate === root.to && !modelData.followsClient ? modelData.invoice : null
                 readonly property real rate: source?.rate ?? 0
                 readonly property real amount: record?.net ?? source?.amount ?? 0
-                readonly property string money: amount > 0 ? Format.money(amount, record?.currency ?? source.currency) : source ? "–" : ""
+                readonly property bool isMixed: !record && !!source?.mixedCurrency
+                readonly property string money: isMixed ? "Several currencies" : amount > 0 ? Format.money(amount, record?.currency ?? source.currency) : source ? "–" : ""
                 readonly property string status: root.stateOf(modelData)
                 readonly property string name: modelData.isPart ? modelData.project || "No project" : modelData.client
                 Layout.fillWidth: true
@@ -270,7 +273,7 @@ Page {
                     swatch: row.modelData.isPart ? "transparent" : Session.clientColor(row.modelData.client)
                     recorded: Format.duration(row.modelData.seconds)
                     hours: row.source ? Format.decimal(row.source.hours) : ""
-                    rate: !row.source ? "" : row.source.uniformRate === false ? "By project" : row.rate > 0 ? Format.money(row.rate, row.source.currency) : "No rate"
+                    rate: !row.source || row.isMixed ? "" : row.source.uniformRate === false ? "By project" : row.rate > 0 ? Format.money(row.rate, row.source.currency) : "No rate"
                     amount: row.money
                     missing: row.modelData.allBilled ? "" : row.modelData.missing || ""
                     detail: [recorded, hours ? hours + " h" : "", missing ? missing + " no text" : ""].filter(text => text).join("  ·  ")
@@ -358,10 +361,10 @@ Page {
                     wide: root.wide
                     strong: true
                     name: root.billing.totals.length > 1 ? "Total " + total.modelData.currency : "Total"
-                    recorded: Format.duration(root.billing.rows.filter(row => row.currency === total.modelData.currency).reduce((sum, row) => sum + row.seconds, 0))
+                    recorded: root.billing.rows.some(row => row.mixedCurrency) ? "" : Format.duration(root.billing.rows.filter(row => row.currency === total.modelData.currency).reduce((sum, row) => sum + row.seconds, 0))
                     hours: Format.decimal(total.modelData.hours)
                     amount: total.modelData.amount > 0 ? total.money(total.modelData.amount) : "–"
-                    detail: recorded + "  ·  " + hours + " h"
+                    detail: [recorded, hours + " h"].filter(text => text).join("  ·  ")
                 }
                 Repeater {
                     model: total.modelData.amount > 0 ? [["Billed", total.modelData.billedAmount], ["Open", total.modelData.openAmount]] : []

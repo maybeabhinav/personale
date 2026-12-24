@@ -27,6 +27,10 @@ T.ApplicationWindow {
 
     function open(name) {
         const start = Date.parse(name.startsWith("break:") ? name.slice(6) : "")
+        if (name === "review") {
+            Session.tick()
+            Session.date = Session.today
+        }
         if (start)
             openBreak(new Date(start))
         else if (pages.includes(name))
@@ -64,8 +68,7 @@ T.ApplicationWindow {
 
     function onRow(action) {
         const row = list?.currentRow
-        const top = row && view.holds?.(row) && view.contentY !== undefined ? row.mapToItem(view, 0, 0).y : 0
-        if (top < 0 || row && top + row.height > view.height)
+        if (row && !view.shows(row))
             view.reveal(row)
         else
             action()
@@ -89,9 +92,14 @@ T.ApplicationWindow {
         if (view.toggleScope)
             view.toggleScope()
         else
-            onRow(() => assignDialog.get().show(Object.assign({}, item, {
+            onRow(() => openAssign(Object.assign({}, item, {
                     once: false
                 })))
+    }
+
+    function openAssign(item) {
+        if (!Session.refuseBilled(item))
+            assignDialog.get().show(item)
     }
 
     function markRow(step) {
@@ -133,6 +141,8 @@ T.ApplicationWindow {
         if (!item)
             return
         const marked = list?.marks?.items.length ?? 0
+        if (!marked && Session.refuseBilled(item))
+            return
         const title = Session.title(item) || Session.appName(item)
         const what = !item.client && (item.from || item.times?.length) && !view?.always ? Session.covered([item]) : "“" + title + "”"
         chooser.get().choose({
@@ -352,7 +362,7 @@ T.ApplicationWindow {
             toast.show(message, undo)
         }
         function onAssignRequested(item) {
-            assignDialog.get().show(item)
+            win.openAssign(item)
         }
         function onBreakRequested(entry) {
             if (entry.entryId)
@@ -447,6 +457,9 @@ T.ApplicationWindow {
         function onFailed(message) {
             toast.show(message, undefined, true)
         }
+        function onBaseUrlChanged() {
+            toast.forget()
+        }
         function onWritesChanged() {
             if (win.leaving && Api.writes === 0)
                 Qt.quit()
@@ -517,17 +530,17 @@ T.ApplicationWindow {
     Shortcut {
         sequence: "X"
         enabled: !win.typing && !!win.list?.marks && !!(win.list.markable ?? win.item)
-        onActivated: win.markRow(0)
+        onActivated: win.onRow(() => win.markRow(0))
     }
     Shortcut {
         sequences: ["Shift+J", "Shift+Down"]
         enabled: !win.typing && !!win.list?.marks && !!(win.list.markable ?? win.item)
-        onActivated: win.markRow(1)
+        onActivated: win.onRow(() => win.markRow(1))
     }
     Shortcut {
         sequences: ["Shift+K", "Shift+Up"]
         enabled: !win.typing && !!win.list?.marks && !!(win.list.markable ?? win.item)
-        onActivated: win.markRow(-1)
+        onActivated: win.onRow(() => win.markRow(-1))
     }
     Shortcut {
         sequence: "Ctrl+,"
@@ -609,7 +622,7 @@ T.ApplicationWindow {
     Shortcut {
         sequence: "Return"
         enabled: !win.typing && !win.focused && !!win.list?.currentBreak
-        onActivated: breakDialog.get().show(win.list.currentBreak)
+        onActivated: win.onRow(() => breakDialog.get().show(win.list.currentBreak))
     }
     Shortcut {
         sequence: "Return"
@@ -634,7 +647,7 @@ T.ApplicationWindow {
     Shortcut {
         sequence: "Return"
         enabled: !win.typing && !win.focused && !!win.item
-        onActivated: win.onRow(() => win.view.accept ? win.view.accept() : assignDialog.get().show(win.item))
+        onActivated: win.onRow(() => win.view.accept ? win.view.accept() : win.openAssign(win.item))
     }
     Shortcut {
         sequence: "A"
@@ -654,7 +667,7 @@ T.ApplicationWindow {
     Shortcut {
         sequences: ["M", "Menu", "Shift+F10"]
         enabled: !win.typing && (!!win.item || !!win.list?.openMenu || !!win.list?.currentExcluded)
-        onActivated: win.list.openMenu ? win.list.openMenu() : win.openMenu()
+        onActivated: win.list.openMenu ? win.list.openMenu() : win.onRow(win.openMenu)
     }
     Shortcut {
         sequences: ["/", "Ctrl+F"]

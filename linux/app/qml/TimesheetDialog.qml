@@ -16,14 +16,15 @@ Dialog {
     property string problem
     property var edited: ({})
     property var statement: null
-    property var waiting: null
+    property int asked: 0
     readonly property bool narrow: width < 620
     readonly property var profile: Session.profileOf(client)
     readonly property string currency: statement?.currency ?? Settings.currency
-    readonly property bool hasMoney: (statement?.net ?? 0) > 0
+    readonly property bool isMixed: rows.some(row => row.currency !== currency)
+    readonly property bool hasMoney: isMixed || (statement?.net ?? 0) > 0
 
-    readonly property var typedRate: numberOf(rateField.text)
-    readonly property var typedTax: numberOf(taxField.text)
+    readonly property var typedRate: Format.number(rateField.text)
+    readonly property var typedTax: Format.number(taxField.text)
     readonly property bool isRateWrong: isNaN(typedRate ?? 0) || typedRate < 0
     readonly property bool isTaxWrong: isNaN(typedTax ?? 0) || typedTax < 0 || typedTax >= 100
     readonly property var otherRate: isRateWrong || typedRate === null || typedRate === ownRate ? undefined : typedRate
@@ -54,12 +55,13 @@ Dialog {
     readonly property var rows: (statement?.lines ?? []).map(line => ({
                 date: line.date,
                 project: line.project ?? "",
-                text: edited[line.date + (line.project ?? "")] ?? line.note ?? (line.raw && !Settings.windowTitles ? line.project ?? "Work" : line.descriptions.join(", ")),
+                text: (edited[line.date + (line.project ?? "")] ?? line.note) || (line.raw && !Settings.windowTitles ? line.project ?? "Work" : line.descriptions.join(", ")),
                 titles: line.descriptions.join(", "),
                 note: line.note ?? "",
                 hours: line.hours,
                 rate: line.rate,
-                amount: line.amount
+                amount: line.amount,
+                currency: line.currency ?? statement.currency
             }))
     readonly property var warnings: [...(isRateWrong && invoicing ? ["The rate is not a number"] : []), ...(isTaxWrong && invoicing ? ["The tax is a number from 0 to 99"] : []), ...(areDatesWrong && invoicing ? ["Enter dates like 2026-11-30. The due date is not before the invoice date."] : []), ...(invoicing && !made && statement && !hasMoney ? ["An invoice needs a rate."] : []), ...(invoicing && !Settings.business ? ["This invoice has no sender. Add your business in Settings first."] : []), ...(printedTitles ? ["Window titles are printed on " + Format.plural(printedTitles, "line", "lines") + ". They can show private names."] : [])]
     readonly property string note: saved ? "Saved in Documents as " + saved.split("/").pop() : invoicing || !statement || rows.length === 0 ? "" : invoice ? "Invoice " + invoice.number + " holds this time. Its text is fixed." : billed ? "This time is billed" + (isExact ? "" : " with " + Format.shortDate(billed.fromDate) + " – " + Format.shortDate(billed.toDate)) + ". Its text is fixed." : !isOver ? "You can make an invoice when this period is over." : !canBill ? "A part of this time is billed already, so it cannot enter an invoice." : statement.missing && !printedTitles ? Format.plural(statement.missing, "line has", "lines have") + " no description yet. Click a line to write one." : ""
@@ -67,10 +69,11 @@ Dialog {
     width: Math.min(840, parent.width - 32)
     primary: invoicing ? null : canInvoice ? next : savePdf
 
-    function numberOf(text) {
-        const plain = text.trim().replace(",", ".")
-        return plain === "" ? null : Number(plain)
-    }
+    onInvoicingChanged: cancel()
+    onNumberChanged: cancel()
+    onIssuedOnChanged: cancel()
+    onDueOnChanged: cancel()
+    onClosed: cancel()
 
     function show(name, part, start, end, label, asInvoice) {
         client = name
@@ -84,7 +87,7 @@ Dialog {
         problem = ""
         edited = {}
         statement = null
-        waiting = null
+        cancel()
         for (const field of [numberField, issuedField, dueField, rateField, taxField])
             field.text = ""
         open()
@@ -98,38 +101,41 @@ Dialog {
         Qt.callLater(() => numberField.forceActiveFocus())
     }
 
-    /** Runs an action with the text that was just typed and with the answer of the server to it. */
+    /** Runs an action with the statement that the server answers after the last write. Any change before that answer cancels it. */
     function whenReady(action) {
+        const request = ++asked
         Session.whenSaved(() => {
-            if (sheet.ready)
-                action()
-            else
-                waiting = action
+            if (request === asked)
+                Api.ask("GET", sheet.path, undefined, (ok, answer) => {
+                    if (!ok || request !== asked)
+                        return
+                    takeStatement(answer)
+                    action()
+                })
         })
     }
 
-    function takeStatement() {
-        if (!sheet.ready)
-            return
-        statement = sheet.data
+    function cancel() {
+        asked++
+    }
+
+    function takeStatement(answer) {
+        statement = answer
         edited = {}
-        const action = waiting
-        waiting = null
-        action?.()
     }
 
     function table(isFile) {
-        const amount = value => hasMoney ? [value] : []
-        return Format.table([["Date", "Project", "Description", "Hours", ...amount("Amount " + currency)], ...rows.map(row => [row.date, row.project, row.text, row.hours.toFixed(2), ...amount(row.amount.toFixed(2))]), ["Total", "", "", statement.hours.toFixed(2), ...amount(statement.net.toFixed(2))]], isFile)
+        const amount = (value, unit) => isMixed ? [value, unit] : hasMoney ? [value] : []
+        return Format.table([["Date", "Project", "Description", "Hours", ...amount(isMixed ? "Amount" : "Amount " + currency, "Currency")], ...rows.map(row => [row.date, row.project, row.text, row.hours.toFixed(2), ...amount(row.amount.toFixed(2), row.currency)]), ["Total", "", "", statement.hours.toFixed(2), ...amount(isMixed ? "" : statement.net.toFixed(2), "Several currencies")]], isFile)
     }
 
     function page(number) {
         const safe = text => String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\n/g, "<br>")
-        const money = value => Format.money(value, currency)
+        const money = (value, unit) => Format.money(value, unit ?? currency)
         const longDate = date => Qt.formatDate(Format.parse(date), "d MMMM yyyy")
         const withProject = rows.some(row => row.project)
-        const withRate = hasMoney && !statement.uniformRate
-        const withTax = hasMoney && statement.taxPercent > 0
+        const withRate = isMixed || hasMoney && !statement.uniformRate
+        const withTax = hasMoney && !isMixed && statement.taxPercent > 0
         const numbers = withProject ? 3 : 2
         const widths = withProject ? ["12%", "16%", withRate ? "34%" : "42%"] : ["14%", withRate ? "44%" : "58%"]
         const cells = (values, tag) => "<tr>" + values.map((value, at) => "<" + tag + (tag === "th" ? " style='border-bottom: 1px solid #999999'" : "") + " align='" + (at >= numbers ? "right" : "left") + "' width='" + (widths[at] ?? "") + "'>" + safe(value) + "</" + tag + ">").join("") + "</tr>"
@@ -137,17 +143,21 @@ Dialog {
         const dates = number ? "<p>" + longDate(issuedOn) + (dueOn > issuedOn ? "<br>Due " + longDate(dueOn) : "") + "</p>" : ""
         const head = "<table width='100%'><tr><td width='55%'><h1>" + (number ? "Invoice " + safe(number) : "Timesheet") + "</h1><p>" + safe(period) + (hasMoney && !withRate ? "<br>Hourly rate " + money(statement.rate) : "") + "</p><p><b>" + safe(client) + "</b>" + (project ? "<br>" + safe(project) : "") + (profile.address ? "<br>" + safe(profile.address) : "") + "</p></td><td align='right'>" + safe(Settings.business) + dates + "</td></tr></table><p></p>"
         const titles = "<thead>" + cells(line("Date", "Project", "Description", "Hours", "Rate", "Amount"), "th") + "</thead>"
-        const lines = rows.map(row => cells(line(Qt.formatDate(Format.parse(row.date), row.date.slice(0, 4) === Session.today.slice(0, 4) ? "d MMM" : "d MMM yyyy").replace(/ /g, "\u00a0"), row.project, row.text, Format.decimal(row.hours), money(row.rate), money(row.amount)), "td")).join("")
-        const sums = cells(line(withTax ? "Subtotal" : "Total", "", "", Format.decimal(statement.hours), "", money(statement.net)), "th") + (withTax ? cells(line("Tax " + statement.taxPercent + "%", "", "", "", "", money(statement.tax)), "td") + cells(line("To pay", "", "", "", "", money(statement.gross)), "th") : "")
+        const lines = rows.map(row => cells(line(Qt.formatDate(Format.parse(row.date), row.date.slice(0, 4) === Session.today.slice(0, 4) ? "d MMM" : "d MMM yyyy").replace(/ /g, "\u00a0"), row.project, row.text, Format.decimal(row.hours), money(row.rate, row.currency), money(row.amount, row.currency)), "td")).join("")
+        const sums = cells(line(withTax ? "Subtotal" : "Total", "", "", Format.decimal(statement.hours), "", isMixed ? "Several currencies" : money(statement.net)), "th") + (withTax ? cells(line("Tax " + statement.taxPercent + "%", "", "", "", "", money(statement.tax)), "td") + cells(line("To pay", "", "", "", "", money(statement.gross)), "th") : "")
         return head + "<table width='100%' cellpadding='5' cellspacing='0'>" + titles + lines + sums + "</table>"
     }
 
     function write(row, wanted) {
         if (wanted === row.text)
             return
-        Session.describeDay(client, row, wanted)
+        cancel()
         edited = Object.assign({}, edited, {
-            [row.date + row.project]: wanted || undefined
+            [row.date + row.project]: wanted
+        })
+        Session.describeDay(client, row, wanted, ok => {
+            if (!ok)
+                cancel()
         })
     }
 
@@ -157,13 +167,13 @@ Dialog {
     }
 
     function createInvoice() {
-        if (creating || made || !hasMoney || areDatesWrong || isRateWrong || isTaxWrong)
+        if (creating || !canInvoice || !hasMoney || areDatesWrong || isRateWrong || isTaxWrong)
             return
         creating = true
         problem = ""
         Session.createInvoice({
             number: number,
-            bill: Session.billOf(client, project, from, to, statement.rounding, otherRate),
+            bill: Session.billOf(client, project, from, to, statement.rounding, currency, otherRate),
             issuedOn: issuedOn,
             dueOn: dueOn,
             net: statement.net,
@@ -197,7 +207,9 @@ Dialog {
         }, root.typedTax === null || root.isTaxWrong ? {} : {
             taxPercent: root.typedTax
         }))
-        onDataChanged: root.takeStatement()
+        onPathChanged: root.cancel()
+        onDataChanged: if (ready)
+            root.takeStatement(data)
     }
 
     component Entry: ColumnLayout {
@@ -336,7 +348,7 @@ Dialog {
                 Layout.preferredWidth: 90
                 horizontalAlignment: Text.AlignRight
                 font.features: Theme.figures
-                text: Format.money(line.modelData.amount, root.currency)
+                text: Format.money(line.modelData.amount, line.modelData.currency)
                 color: Theme.soft
             }
         }
@@ -509,7 +521,7 @@ Dialog {
             Label {
                 visible: root.hasMoney
                 Layout.fillWidth: root.narrow
-                text: !root.statement || !root.hasMoney ? "" : Format.money(root.statement.net, root.currency) + (root.statement.taxPercent ? "  +  " + Format.money(root.statement.tax, root.currency) + " tax  =  " + Format.money(root.statement.gross, root.currency) : "")
+                text: !root.statement || !root.hasMoney ? "" : root.isMixed ? "Several currencies" : Format.money(root.statement.net, root.currency) + (root.statement.taxPercent ? "  +  " + Format.money(root.statement.tax, root.currency) + " tax  =  " + Format.money(root.statement.gross, root.currency) : "")
                 font.weight: Font.DemiBold
                 font.features: Theme.figures
             }
@@ -571,7 +583,10 @@ Dialog {
                 text: "Mark as billed"
                 hint: "For an invoice you write elsewhere. Fixes the hours, the rate and the rounding"
                 enabled: Api.online && !root.isRateWrong && !root.creating
-                onClicked: root.whenReady(() => Session.bill(root.client, root.project, root.from, root.to, root.period, root.otherRate))
+                onClicked: root.whenReady(() => {
+                    if (root.canBill)
+                        Session.bill(root.client, root.project, root.from, root.to, root.period, root.currency, root.otherRate)
+                })
             }
             AppButton {
                 visible: !root.made

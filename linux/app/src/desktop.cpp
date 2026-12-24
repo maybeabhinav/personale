@@ -140,7 +140,7 @@ void Desktop::readColors() {
     emit colorsChanged();
 }
 
-void Desktop::run(const QStringList &arguments, const Done &done) {
+void Desktop::run(const QString &program, const QStringList &arguments, const Done &done) {
     auto *process = new QProcess(this);
     connect(process, &QProcess::finished, this, [process, done](int code, QProcess::ExitStatus status) {
         const bool ok = status == QProcess::NormalExit && code == 0;
@@ -153,12 +153,12 @@ void Desktop::run(const QStringList &arguments, const Done &done) {
         done(false, process->errorString().toUtf8());
         process->deleteLater();
     });
-    process->start("systemctl", QStringList{"--user"} + arguments);
+    process->start(program, QStringList{"--user"} + arguments);
 }
 
 void Desktop::refresh() {
     readColors();
-    run({"show", trackerUnit, backendUnit, "-p", "LoadState,ActiveState,UnitFileState"},
+    run("systemctl", {"show", trackerUnit, backendUnit, "-p", "LoadState,ActiveState,UnitFileState"},
         [this](bool ok, const QByteArray &output) {
             const QStringList units = ok ? QString::fromUtf8(output).split("\n\n") : QStringList{};
             State states[2];
@@ -173,14 +173,14 @@ void Desktop::refresh() {
         });
 }
 
-void Desktop::systemctl(const QStringList &arguments, const std::function<void()> &next) {
+void Desktop::change(const QString &program, const QStringList &arguments, const QString &problem, const std::function<void()> &next) {
     ++m_busy;
     emit servicesChanged();
-    run(arguments, [this, next](bool ok, const QByteArray &output) {
+    run(program, arguments, [this, problem, next](bool ok, const QByteArray &output) {
         --m_busy;
         emit servicesChanged();
         if (!ok)
-            emit failed(QString::fromUtf8(output).trimmed());
+            emit failed(problem + QString::fromUtf8(output).trimmed());
         else if (next)
             next();
         refresh();
@@ -194,11 +194,10 @@ void Desktop::setAutostart(bool enabled) {
 }
 
 void Desktop::stopTracker(int minutes) {
-    systemctl({"stop", resumeTimers, trackerUnit}, [minutes] {
+    systemctl({"stop", resumeTimers, trackerUnit}, [this, minutes] {
         if (minutes > 0)
-            QProcess::startDetached("systemd-run", {"--user", "--collect", QString("--unit=%1").arg(resumeUnit),
-                                                    QString("--on-active=%1min").arg(minutes),
-                                                    "systemctl", "--user", "start", trackerUnit});
+            change("systemd-run", {"--collect", QString("--unit=%1").arg(resumeUnit), QString("--on-active=%1min").arg(minutes),
+                                   "systemctl", "--user", "start", trackerUnit}, tr("Tracking stays paused until you resume it. "));
     });
 }
 

@@ -35,6 +35,8 @@ Item {
     readonly property bool isBlank: mode === "week" ? !week.ready : !logQuery.ready
     readonly property string problem: mode === "week" ? week.error : logQuery.error || sessionsQuery.error || reviewsQuery.error
 
+    onVisibleChanged: logList.marks.clear()
+
     function step(direction) {
         Session.stepDate(direction, mode === "day" ? 1 : 7)
     }
@@ -78,7 +80,7 @@ Item {
         const rows = []
         for (const entry of entries) {
             const last = rows[rows.length - 1]
-            const isSame = last && !last.away && !entry.away && !last.excluded && !entry.excluded && last.client === entry.client && last.app === entry.app && last.breakId === entry.breakId && last.bundleId === entry.bundleId && last.domain === entry.domain && last.assigned === entry.assigned && Session.title(last) === Session.title(entry) && Date.parse(entry.from) - Date.parse(last.to) < 60000
+            const isSame = last && !last.away && !entry.away && !last.excluded && !entry.excluded && last.client === entry.client && last.app === entry.app && last.breakId === entry.breakId && last.bundleId === entry.bundleId && last.domain === entry.domain && last.assigned === entry.assigned && last.billed === entry.billed && Session.title(last) === Session.title(entry) && Date.parse(entry.from) - Date.parse(last.to) < 60000
             if (isSame)
                 rows[rows.length - 1] = Object.assign({}, last, {
                     to: entry.to,
@@ -143,7 +145,6 @@ Item {
                 detail: "",
                 from: start,
                 to: end,
-                billed: inside.some(entry => Session.billedPeriodOf(entry)),
                 once: true
             })
     }
@@ -172,7 +173,20 @@ Item {
         return false
     }
 
+    function shows(row) {
+        const top = row.mapToItem(logList, 0, 0).y
+        return top > -1 && top + row.height < logList.height + 1
+    }
+
+    function showRow() {
+        logList.positionViewAtIndex(logList.currentIndex, ListView.Contain)
+    }
+
     function reveal(item) {
+        if (!holds(item)) {
+            showRow()
+            return
+        }
         const top = item.mapToItem(panel, 0, 0).y
         side.contentY = Math.max(0, Math.min(side.contentHeight - side.height, Math.max(top + item.height + 12 - side.height, Math.min(top - 12, side.contentY))))
     }
@@ -571,7 +585,7 @@ Item {
                             }
                             Label {
                                 visible: root.width > 480 && !!entry.modelData.client
-                                Layout.maximumWidth: root.width > 640 ? 100 : 70
+                                Layout.preferredWidth: root.width > 640 ? 100 : 70
                                 text: Session.label(entry.modelData.client)
                                 color: Theme.muted
                             }
@@ -591,6 +605,8 @@ Item {
                 }
                 MarkBar {
                     marks: logList.marks
+                    onHeightChanged: if (visible)
+                        Qt.callLater(root.showRow)
                 }
             }
 

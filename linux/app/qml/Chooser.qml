@@ -11,6 +11,7 @@ T.Popup {
     property var handler
     property var search
     property var results: []
+    property string searched
     property int asked: 0
     readonly property var matches: {
         const words = field.text.trim().toLowerCase().split(/\s+/)
@@ -83,12 +84,15 @@ T.Popup {
         onTriggered: {
             const request = ++root.asked
             const text = field.text.trim()
-            if (text.length < 2)
+            if (text.length < 2) {
                 root.results = []
-            else
+                root.searched = text
+            } else
                 root.search(text, found => {
-                    if (request === root.asked)
-                        root.results = found
+                    if (request !== root.asked)
+                        return
+                    root.results = found
+                    root.searched = text
                 })
         }
     }
@@ -113,7 +117,11 @@ T.Popup {
                 if (root.search)
                     later.restart()
             }
-            onAccepted: root.accept(root.matches[list.currentIndex])
+            onAccepted: {
+                const option = root.matches[list.currentIndex]
+                if (root.searched === text.trim() || !root.results.includes(option))
+                    root.accept(option)
+            }
             Keys.onDownPressed: list.incrementCurrentIndex()
             Keys.onUpPressed: list.decrementCurrentIndex()
             Icon {

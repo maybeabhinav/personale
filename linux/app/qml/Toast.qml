@@ -53,8 +53,13 @@ Rectangle {
             if (!ok && !isFinal)
                 return
             history = history.filter(entry => entry !== last)
-            show(ok ? "Undone: " + last.message : "This cannot be undone any more: " + last.message, undefined, !ok)
+            show(ok ? "Undone: " + last.message : "Not undone. " + (data.message || last.message), undefined, !ok)
         })
+    }
+
+    function forget() {
+        history = []
+        hide()
     }
 
     function hide() {

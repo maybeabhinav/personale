@@ -224,6 +224,11 @@ Item {
         return item.domain || Desktop.app(item.bundleId ?? "", item.app).name || item.app
     }
 
+    /** The server groups open time by these values, so one item and its parts have one key. */
+    function itemKey(item) {
+        return [item.app, item.bundleId, item.domain, item.detail, item.category].join("\n")
+    }
+
     function title(item) {
         const detail = item.detail ?? ""
         const start = [" - ", " — "].map(dash => item.domain + dash).find(start => item.domain && detail.startsWith(start))
@@ -249,11 +254,11 @@ Item {
     }
 
     function saveReview(path, review, before, failed) {
-        Api.send("PUT", path, review, ok => {
+        Api.send("PUT", path, review, (ok, answer) => {
             if (ok)
                 session.toast("Session saved", done => Api.send("PUT", path, before, done))
             else
-                failed()
+                failed(answer)
         })
     }
 
@@ -370,24 +375,28 @@ Item {
             session.waiting = []
             actions.forEach(action => action())
         }
+        function onBaseUrlChanged() {
+            session.renewed = {}
+        }
     }
 
     /** Without a rate the server uses the rates of the client and its projects. */
-    function billOf(client, project, from, to, rounding, rate) {
+    function billOf(client, project, from, to, rounding, currency, rate) {
         return Object.assign({
             client: client,
             project: project ?? null,
             from: from,
             to: to,
             dayStartHour: Settings.dayStartHour,
-            rounding: rounding
+            rounding: rounding,
+            currency: currency
         }, rate === undefined ? {} : {
             rate: rate
         })
     }
 
-    function bill(client, project, from, to, period, rate) {
-        Api.send("POST", "/api/clients/billed", billOf(client, project, from, to, Settings.rounding, rate), (ok, saved) => {
+    function bill(client, project, from, to, period, currency, rate) {
+        Api.send("POST", "/api/clients/billed", billOf(client, project, from, to, Settings.rounding, currency, rate), (ok, saved) => {
             if (ok)
                 session.toast(client + (project ? " · " + project : "") + ", " + period + " is billed. Its " + Format.duration(saved.seconds) + " cannot change now", done => Api.send("DELETE", "/api/clients/billed/" + saved.id, undefined, done))
         })
@@ -400,7 +409,7 @@ Item {
         })
     }
 
-    function describeDay(client, row, note) {
+    function describeDay(client, row, note, saved) {
         const path = "/api/clients/timesheet/note";
         const body = text => ({
                     client: client,
@@ -409,6 +418,7 @@ Item {
                     note: text
                 })
         Api.send("PUT", path, body(note), ok => {
+            saved?.(ok)
             if (ok)
                 session.toast("Description saved", done => Api.send("PUT", path, body(row.note), done))
         })
@@ -424,7 +434,7 @@ Item {
         Settings.answered = known
     }
 
-    function takeBack(key) {
+    function takeBack(date, key) {
         Settings.answered = Object.assign({}, Settings.answered, {
             [date]: (Settings.answered[date] ?? []).filter(other => other !== key)
         })
@@ -488,12 +498,8 @@ Item {
         return ["Excluded " + timesOf(row), Format.duration(row.seconds), row.detail].filter(part => part).join("  ·  ")
     }
 
-    function billedPeriodOf(item) {
-        return item?.client && item.from ? billedPeriods(item.client, item.project ?? null, date, date)[0] : undefined
-    }
-
     function canExcludeTime(item) {
-        return !!item?.from && !item.away && !item.excluded && !item.entryId && !item.billed && !billedPeriodOf(item)
+        return !!item?.from && !item.away && !item.excluded && !item.entryId && !item.billed
     }
 
     function exclude(range, done) {
@@ -629,15 +635,18 @@ Item {
     }
 
     function assignMany(marks, client) {
-        const items = marks.items.filter(item => item.client !== client)
+        const wanted = marks.items.filter(item => item.client !== client)
+        const items = wanted.filter(item => !item.billed)
+        const left = wanted.length - items.length
         const done = ok => {
             if (ok)
                 marks.clear()
         }
-        if (items.length === 0)
-            marks.clear()
-        else if (items[0].from || items[0].times?.length)
-            assignBlocks(items, client, done)
+        if (items.length === 0) {
+            if (!refuseBilled(wanted[0]))
+                marks.clear()
+        } else if (items[0].from || items[0].times?.length)
+            assignBlocks(items, client, done, undefined, left)
         else
             assignRules(items, client, done)
     }
@@ -735,21 +744,21 @@ Item {
     }
 
     /** Gives exact time on the day on screen and makes no rule. */
-    function assignBlocks(items, client, done, project) {
+    function assignBlocks(items, client, done, project, left) {
         const ranges = [].concat(...items.map(item => item.times ?? [
                 {
                     from: item.from,
                     to: item.to
                 }
             ]))
-        const message = covered(items) + (client === internalClient ? " is not client work" : " counts for " + client)
+        const message = covered(items) + (client === internalClient ? " is not client work" : " counts for " + client) + (left ? ". " + Format.plural(left, "billed row was", "billed rows were") + " left out" : "")
         putBlocks(ranges.map(range => Object.assign({
                 client: client,
                 project: project
             }, range)), (ok, answer, replaced) => {
             reply(done, ok, answer)
             if (ok)
-                session.toast(message, done => putBlocks([...ranges, ...replaced], done))
+                session.toast(message, done => putBlocks([...ranges, ...replaced], (ok, answer) => done(ok, answer)))
             else if (ranges.length > 200)
                 putBlocks([...ranges, ...replaced], () => {})
         })
@@ -835,13 +844,17 @@ Item {
             forgetRule(rules[0], (ok, data) => ok ? forgetRules(rules.slice(1), done) : done(false, data))
     }
 
+    function refuseBilled(item) {
+        if (item?.billed)
+            toast("This time is billed. Reopen its period in Clients, Billing to change it", undefined)
+        return !!item?.billed
+    }
+
     function assignClient(item, client) {
         if (item.client === client)
             return
-        if (item.billed) {
-            toast("This time is billed. Reopen its period in Clients, Billing to change it", undefined)
+        if (refuseBilled(item))
             return
-        }
         if (item.client && !item.ruleId && item.lastDate) {
             entryOpened(item)
             return
@@ -986,7 +999,7 @@ Item {
             Api.send("PUT", "/api/tracking-rules/browsers", {
                 browser: browser,
                 enabled: recorded
-            }, ok => ok ? save() : done(false))
+            }, (ok, answer) => ok ? save() : done(false, answer))
     }
 
     function ignoreApp(item, ignored) {

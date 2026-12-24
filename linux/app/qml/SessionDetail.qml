@@ -57,7 +57,16 @@ Card {
             title: titleField.text,
             description: notes.text
         }
-        Session.saveReview(path(""), review, stored, () => dirty = true)
+        const [key, before] = [loadedKey, stored]
+        Session.saveReview(path(""), review, before, answer => {
+            if (loadedKey !== key)
+                return
+            stored = before
+            if (answer?.status === 409)
+                load()
+            else
+                dirty = true
+        })
         stored = review
     }
 

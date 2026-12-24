@@ -23,6 +23,11 @@ Flickable {
         return false
     }
 
+    function shows(item) {
+        const top = item.mapToItem(page, 0, 0).y
+        return top > -1 && top + item.height < height + 1
+    }
+
     function reveal(item) {
         if (!item)
             return

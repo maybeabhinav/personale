@@ -60,8 +60,9 @@ private:
     using State = QHash<QString, QString>;
     using Done = std::function<void(bool ok, const QByteArray &output)>;
 
-    void run(const QStringList &arguments, const Done &done);
-    void systemctl(const QStringList &arguments, const std::function<void()> &next = {});
+    void run(const QString &program, const QStringList &arguments, const Done &done);
+    void change(const QString &program, const QStringList &arguments, const QString &problem, const std::function<void()> &next = {});
+    void systemctl(const QStringList &arguments, const std::function<void()> &next = {}) { change("systemctl", arguments, {}, next); }
     void indexApplications();
     void readColors();
     QString documentPath(const QString &name) const;

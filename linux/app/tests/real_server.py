@@ -133,7 +133,7 @@ class RealServerTest(unittest.TestCase):
         self.undo("today", "G Down Return")
 
     def test_a_rule_edit(self):
-        self.undo("clients", "/ Tab Tab Tab Tab Return x Return")
+        self.undo("clients", "/ Tab Tab Tab Tab Return x F5 F5 Return")
 
     def test_a_client_name(self):
         self.undo("clients", "/ Tab Tab Tab Return n e w Return")

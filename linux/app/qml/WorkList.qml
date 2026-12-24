@@ -57,7 +57,7 @@ Card {
         return root.client !== "" && !row.ruleId
     }
     function keyOf(row) {
-        return row ? [row.app, row.domain, row.detail].join("\n") : ""
+        return row ? Session.itemKey(row) : ""
     }
     function select(at) {
         index = Math.max(0, Math.min(rows.length - 1, at))
@@ -74,6 +74,14 @@ Card {
         select(0)
     }
     onProjectChanged: select(0)
+    onFromChanged: marks.clear()
+    onToChanged: marks.clear()
+    Connections {
+        target: root.page
+        function onVisibleChanged() {
+            root.marks.clear()
+        }
+    }
 
     function show(name, part) {
         const isOpen = client === name && project === part
@@ -213,5 +221,8 @@ Card {
                 once: false
             }))
         }
+    }
+    Item {
+        Layout.fillHeight: true
     }
 }

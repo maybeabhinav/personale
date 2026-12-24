@@ -25,18 +25,13 @@ Dialog {
         nameField.forceActiveFocus()
     }
 
-    function numberOf(text) {
-        const plain = String(text).trim().replace(",", ".")
-        return plain === "" ? null : Number(plain)
-    }
-
     function save() {
-        const rate = numberOf(rateField.text)
-        const hours = numberOf(hoursField.text)
+        const rate = Format.number(rateField.text)
+        const hours = Format.number(hoursField.text)
         const name = nameField.text.trim()
         const projectRates = {}
         for (const project of projects) {
-            const value = numberOf(projectTexts[project] ?? "")
+            const value = Format.number(projectTexts[project] ?? "")
             if (value !== null)
                 projectRates[project] = value
         }

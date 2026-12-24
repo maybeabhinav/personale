@@ -59,7 +59,7 @@ GridLayout {
     Cell {
         visible: true
         Layout.alignment: Qt.AlignRight
-        Layout.preferredWidth: line.wide ? 110 : -1
+        Layout.preferredWidth: line.wide ? 124 : -1
         text: line.amount
     }
     Item {

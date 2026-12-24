@@ -28,6 +28,8 @@ AppButton {
     }
 
     function amounts(row, currency) {
+        if (row.mixedCurrency)
+            return [row.seconds, row.hours.toFixed(2), "", "", "Several currencies"]
         return [row.seconds, row.hours.toFixed(2), row.rate.toFixed(2), row.amount.toFixed(2), currency]
     }
 
@@ -48,7 +50,7 @@ AppButton {
                 Api.ask("GET", Session.statementPath(row.client, row.project ?? "", from, to), undefined, (ok, statement) => {
                     if (!ok)
                         return
-                    lines.push(...statement.lines.map(line => [line.date, row.client, row.project ?? "", ...amounts(line, statement.currency)]))
+                    lines.push(...statement.lines.map(line => [line.date, row.client, row.project ?? "", ...amounts(line, line.currency ?? statement.currency)]))
                     next(at + 1)
                 })
             }

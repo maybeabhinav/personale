@@ -55,10 +55,10 @@ The colors, spacing and icons follow `design-system/`. These points differ from 
 - **A client opens to its time.** Select a client to see each activity and the rule that matched it.
 - **Clients has two views.** Time shows who got the time. Billing closes a month: one table with the hours, the amount and the state of each client and project. It opens on the last completed month.
 - **The server calculates all hours and money.** The app shows, prints and exports the numbers of `/api/clients/billing` and `/api/clients/statement`. It adds up recorded seconds only. Net and tax of an invoice are shown side by side, because no answer holds their sum.
-- **Money is only in Billing.** Time shows no amounts. "Not billed yet" there is a pointer: it asks for the last 3 completed months, and for 12 after "Earlier months".
+- **Money is in Billing.** Time shows one kind of amount: the open sum of each month in "Not billed yet". That card is a pointer to Billing. It asks for the last 3 completed months, and for 12 after "Earlier months".
 - **A client row holds the numbers of one invoice for the whole client.** Project rows hold the numbers of one invoice for the project. The total is the sum of what is or will be invoiced. All of them come from the server.
 - **A client that is billed in parts has no amount of its own.** Its projects show theirs, and the whole client cannot enter an invoice.
-- **Amounts of different currencies are never added.** Each currency has its own total. An invoice keeps the currency it was made with.
+- **Amounts of different currencies are never added.** Each currency has its own total. A row or a timesheet that holds more than one says "Several currencies". An invoice keeps the currency it was made with.
 - **One Export button.** It names its period, client and rounding, and gives totals or hours per day, with the recorded seconds.
 - **The timesheet has two steps.** First the hours, the descriptions and the direct exports. Then the invoice with its number, dates, rate, tax and a draft. The final PDF is made from the stored invoice.
 - **A rate typed for an invoice counts only there.** Gray text in these fields is the value that is used when you type nothing. The lasting rates are in the client settings, also per project.
@@ -79,7 +79,7 @@ The colors, spacing and icons follow `design-system/`. These points differ from 
 - **Excluded time counts nowhere.** It stays stored and visible in Activity, and you can restore it at any time. "Not client work" is different: it stays in the recorded time. "Do not record" is different too: it is about new time.
 - **An excluded row takes no client.** Number keys, marks and sums leave it out.
 - **Added time can be edited and deleted later.** The server knows each entry, so this works after a restart. The dialog always shows the whole entry, also if the log shows it in parts.
-- **Billed time offers no correction.** The menu says so and opens Billing.
+- **Billed time offers no correction.** The menu says so and opens Billing. When you select several rows, billed rows are left out and the message says how many.
 - **A focus session is time that you started.** "Focus categories" are the categories you switch on in Categories. Insights reports the time in them, and its averages use only days with recorded time.
 - **One timer resumes the tracker.** Each pause and each resume stops the unit `personale-resume`, so an old timed pause never ends a new one.
 - **Enter first completes a client name.** "glo" becomes Globex. A new client that starts like a known one needs the button.

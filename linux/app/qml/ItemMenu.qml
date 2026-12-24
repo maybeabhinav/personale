@@ -8,7 +8,7 @@ T.Popup {
     readonly property string where: Session.appName(item)
     readonly property bool canExclude: Session.canExclude(item)
     readonly property bool isExcluded: !!item.excluded
-    readonly property bool isBilled: !!Session.billedPeriodOf(item)
+    readonly property bool isBilled: !!item.billed
     padding: 6
     width: 300
     height: column.implicitHeight + 12
@@ -59,7 +59,7 @@ T.Popup {
             font.pixelSize: Theme.small
         }
         Repeater {
-            model: root.item.app ? Session.quickClients.filter(name => name !== root.item.client).slice(0, 4) : []
+            model: root.item.app && !root.isBilled ? Session.quickClients.filter(name => name !== root.item.client).slice(0, 4) : []
             MenuRow {
                 required property string modelData
                 swatch: Session.clientColor(modelData)
@@ -68,19 +68,19 @@ T.Popup {
             }
         }
         MenuRow {
-            visible: !!root.item.app && root.item.client !== Session.internalClient
+            visible: !!root.item.app && !root.isBilled && root.item.client !== Session.internalClient
             swatch: Session.clientColor(Session.internalClient)
             text: Session.label(Session.internalClient)
             onClicked: root.run(() => Session.assignClient(root.item, Session.internalClient))
         }
         MenuRow {
-            visible: !!root.item.app
+            visible: !!root.item.app && !root.isBilled
             glyph: "briefcase"
             text: "Assign to client…"
             onClicked: root.run(() => Session.assignRequested(root.item))
         }
         MenuRow {
-            visible: !!root.item.from && !root.item.assigned && !root.isExcluded
+            visible: !!root.item.from && !root.item.assigned && !root.isExcluded && !root.isBilled
             glyph: "timer"
             text: "Assign only this time…"
             onClicked: root.run(() => Session.assignRequested(Object.assign({}, root.item, {
@@ -88,7 +88,7 @@ T.Popup {
                 })))
         }
         MenuRow {
-            visible: !!root.item.assigned
+            visible: !!root.item.assigned && !root.isBilled
             glyph: "x"
             text: "Follow the rules again"
             onClicked: root.run(() => Session.assignBlock(root.item.from, root.item.to, null, null))
@@ -121,7 +121,7 @@ T.Popup {
             visible: root.isBilled
             glyph: "circle-check"
             text: "Billed. Reopen it in Billing to change it"
-            onClicked: root.run(() => Session.billingRequested(Format.month(Session.date, 0)))
+            onClicked: root.run(() => Session.billingRequested(Format.month(root.item.lastDate ?? Session.date, 0)))
         }
         MenuRow {
             visible: !!root.item.entryId && !root.isBilled
