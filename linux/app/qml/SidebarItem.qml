@@ -15,38 +15,35 @@ T.AbstractButton {
     HoverHandler {
         cursorShape: Qt.PointingHandCursor
     }
-    background: Rectangle {
-        radius: Theme.controlRadius
-        color: item.checked ? Theme.fade(Theme.primary, Theme.isLight ? 0.12 : 0.2) : item.hovered ? Theme.raised : "transparent"
-        FocusRing {
-            control: item
-        }
+    background: RowFill {
+        control: item
+        current: false
+        marked: item.checked
     }
     contentItem: Item {
         Icon {
-            x: 10
+            x: Theme.gap - Theme.line
             anchors.verticalCenter: parent.verticalCenter
             name: item.glyph
             color: item.checked ? Theme.primaryText : item.hovered ? Theme.text : Theme.muted
         }
         Label {
-            x: 36
+            x: Theme.wide + Theme.tight
             visible: !item.compact
             anchors.verticalCenter: parent.verticalCenter
             text: item.label
             color: item.checked || item.hovered ? Theme.text : Theme.soft
-            font.weight: item.checked ? Font.Medium : Font.Normal
         }
         KeyCap {
             anchors.right: parent.right
-            anchors.rightMargin: 10
+            anchors.rightMargin: Theme.gap
             visible: !item.compact && item.hovered
             anchors.verticalCenter: parent.verticalCenter
             text: item.keys
         }
     }
     Hint {
-        visible: item.compact && item.hovered
+        visible: item.compact && (item.hovered || item.visualFocus)
         beside: true
         text: item.label + "   " + item.keys
     }

@@ -4,17 +4,17 @@ import QtQuick
 Rectangle {
     id: cap
     property alias text: label.text
-    property color ink: Theme.muted
+    property color ink: Theme.soft
     visible: text !== ""
-    implicitWidth: Math.max(implicitHeight, label.implicitWidth + 8)
-    implicitHeight: 16
-    radius: 3
-    color: Theme.fade(ink, 0.16)
+    implicitWidth: Math.max(implicitHeight, label.implicitWidth + Theme.snug)
+    implicitHeight: Theme.icon
+    radius: Theme.innerRadius
+    color: Theme.clear
+    border.color: Theme.fade(ink, 0.5)
     Label {
         id: label
         anchors.centerIn: parent
         color: cap.ink
-        font.pixelSize: Theme.label
-        font.weight: Font.Medium
+        font.pixelSize: Theme.small
     }
 }

@@ -5,10 +5,7 @@ T.TextArea {
     id: field
     signal edited
     implicitHeight: Math.max(76, contentHeight + topPadding + bottomPadding)
-    leftPadding: 10
-    rightPadding: 10
-    topPadding: 8
-    bottomPadding: 8
+    padding: Theme.snug
     wrapMode: TextEdit.Wrap
     textFormat: TextEdit.PlainText
     color: Theme.text
@@ -17,15 +14,14 @@ T.TextArea {
     selectionColor: Theme.primary
     selectedTextColor: Theme.primaryInk
     selectByMouse: true
+    opacity: enabled ? 1 : 0.5
     onTextChanged: if (activeFocus)
         edited()
     Keys.onEscapePressed: focus = false
     Keys.onTabPressed: nextItemInFocusChain().forceActiveFocus(Qt.TabFocusReason)
     Keys.onBacktabPressed: nextItemInFocusChain(false).forceActiveFocus(Qt.BacktabFocusReason)
-    background: Rectangle {
-        radius: Theme.controlRadius
-        color: Theme.raised
-        border.width: field.activeFocus ? 2 : 1
-        border.color: field.activeFocus ? Theme.primaryText : field.hovered ? Theme.strongBorder : Theme.border
+    background: FieldEdge {
+        isActive: field.activeFocus
+        isHovered: field.hovered
     }
 }

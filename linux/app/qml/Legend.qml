@@ -19,7 +19,7 @@ Item {
     clip: true
     Row {
         id: row
-        spacing: 16
+        spacing: Theme.pad
         Repeater {
             id: items
             model: root.entries
@@ -28,9 +28,9 @@ Item {
                 required property var modelData
                 required property int index
                 opacity: index < root.shown ? 1 : 0
-                spacing: 7
+                spacing: Theme.snug
                 Swatch {
-                    color: entry.modelData.color
+                    tint: entry.modelData.color
                     anchors.verticalCenter: parent.verticalCenter
                 }
                 Label {

@@ -5,14 +5,14 @@ Shape {
     id: ring
     property real value: 0
     property color color: Theme.accent
-    property int thickness: 4
+    property int thickness: Theme.tight
     implicitWidth: 64
     implicitHeight: 64
     preferredRendererType: Shape.CurveRenderer
     ShapePath {
         strokeWidth: ring.thickness
         strokeColor: Theme.secondary
-        fillColor: "transparent"
+        fillColor: Theme.clear
         PathAngleArc {
             centerX: ring.width / 2
             centerY: ring.height / 2
@@ -24,8 +24,8 @@ Shape {
     }
     ShapePath {
         strokeWidth: ring.thickness
-        strokeColor: ring.value > 0 ? ring.color : "transparent"
-        fillColor: "transparent"
+        strokeColor: ring.value > 0 ? ring.color : Theme.clear
+        fillColor: Theme.clear
         capStyle: ShapePath.RoundCap
         PathAngleArc {
             centerX: ring.width / 2

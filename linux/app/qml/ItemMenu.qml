@@ -9,16 +9,12 @@ T.Popup {
     readonly property bool canExclude: Apps.canExclude(item)
     readonly property bool isExcluded: !!item.excluded
     readonly property bool isBilled: Session.isBilled(item)
-    padding: 6
+    padding: Theme.snug
     width: 300
-    height: column.implicitHeight + 12
-    margins: 8
+    height: column.implicitHeight + 2 * padding
+    margins: Theme.snug
     focus: true
-    background: Rectangle {
-        color: Theme.secondary
-        border.color: Theme.strongBorder
-        radius: Theme.radius
-    }
+    background: Surface {}
 
     onOpened: if (byKey)
         step(1)
@@ -50,8 +46,8 @@ T.Popup {
         Keys.onReturnPressed: focused?.click()
         Keys.onEnterPressed: focused?.click()
         Label {
-            leftPadding: 10
-            height: Theme.compactHeight
+            leftPadding: Theme.snug
+            height: Theme.smallHeight
             width: parent.width
             verticalAlignment: Text.AlignVCenter
             text: root.isExcluded ? Entries.excludedText(root.item) : Session.nameOf(root.item)
@@ -140,12 +136,10 @@ T.Popup {
             text: "Change category…"
             onClicked: root.run(() => Session.categoryRequested(root.item))
         }
-        Rectangle {
+        Line {
             visible: !root.item.breakId && !root.isExcluded
             width: parent.width
-            height: 1
-            color: Theme.strongBorder
-            opacity: 0.4
+            color: Theme.chosen
         }
         MenuRow {
             visible: !root.item.breakId && !root.isExcluded

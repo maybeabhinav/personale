@@ -1,10 +1,15 @@
 import QtQuick
 
-/** The dot in the color of a client or a category. */
+/** The dot in the color of a client or a category. A hollow one is a proposal or nobody. */
 Rectangle {
-    implicitWidth: 8
-    implicitHeight: 8
-    width: 8
-    height: 8
-    radius: 4
+    property color tint: Theme.strongBorder
+    property bool hollow: false
+    implicitWidth: Theme.dot
+    implicitHeight: Theme.dot
+    width: Theme.dot
+    height: Theme.dot
+    radius: Theme.dot / 2
+    color: hollow ? Theme.clear : tint
+    border.width: hollow ? Theme.line : 0
+    border.color: tint
 }

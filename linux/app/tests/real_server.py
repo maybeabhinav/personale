@@ -6,6 +6,7 @@ import json
 import os
 import pathlib
 import re
+import resource
 import signal
 import subprocess
 import sys
@@ -19,6 +20,7 @@ SERVER = APP.parent.parent / "server"
 JAR = SERVER / "build/libs/server-0.0.1-SNAPSHOT.jar"
 START_SECONDS = 60
 TODAY = datetime.date.today()
+resource.setrlimit(resource.RLIMIT_CORE, (1, 1))
 GROUPS = [
     ["test_a_month_is_invoiced_paid_and_opened_again", "test_an_invoice_with_the_terms_of_its_client_has_one_total_everywhere",
      "test_work_for_a_client_gives_its_open_time_and_is_undone", "test_a_category"],

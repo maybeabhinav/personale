@@ -21,19 +21,19 @@ GridLayout {
     readonly property bool isStacked: needed > 0 && needed + (origin ? way.width : 0) + heading.implicitWidth + details.implicitWidth + (isTimed ? navigator.implicitWidth : 0) + 4 * columnSpacing > width
 
     Layout.fillWidth: true
-    columnSpacing: 12
-    rowSpacing: 10
+    columnSpacing: Theme.gap
+    rowSpacing: Theme.gap
     RowLayout {
         Layout.fillWidth: true
         Layout.minimumHeight: Theme.controlHeight
-        spacing: 12
+        spacing: Theme.gap
         AppButton {
             id: way
             visible: root.origin !== ""
-            Layout.leftMargin: -8
-            Layout.rightMargin: -8
+            Layout.leftMargin: -Theme.snug
+            Layout.rightMargin: -Theme.snug
             glyph: "chevron-left"
-            quiet: true
+            variant: "quiet"
             hint: "Back to " + root.origin + "  Esc"
             onClicked: root.returned()
         }
@@ -41,7 +41,7 @@ GridLayout {
             id: heading
             text: root.title
             font.pixelSize: Theme.title
-            font.weight: Font.DemiBold
+            font.weight: Theme.strong
         }
         Label {
             id: details
@@ -59,14 +59,14 @@ GridLayout {
         Layout.columnSpan: root.isStacked ? 2 : 1
         Layout.fillWidth: root.isStacked
         Layout.preferredWidth: Math.max(0, root.needed)
-        spacing: root.isNarrow ? 6 : 8
+        spacing: root.isNarrow ? Theme.snug : Theme.snug
     }
     DateNavigator {
         id: navigator
         visible: root.isTimed
         Layout.row: 0
         Layout.column: root.isStacked ? 1 : 2
-        Layout.rightMargin: -8
+        Layout.rightMargin: -Theme.snug
         isNow: root.isNow
         isHome: root.isHome
         nowLabel: root.nowLabel

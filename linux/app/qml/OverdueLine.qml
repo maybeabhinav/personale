@@ -7,7 +7,7 @@ AppButton {
     text: Format.plural(late.reduce((sum, late) => sum + late.overdueCount, 0), "invoice", "invoices") + " overdue  ·  " + late.map(late => Format.money(late.overdue, late.currency)).join(", ")
     glyph: "briefcase"
     hint: "Opens Billing"
-    quiet: true
+    variant: "quiet"
     onClicked: Session.show("billing")
 
     Query {

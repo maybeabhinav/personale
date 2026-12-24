@@ -15,12 +15,12 @@ Card {
     visible: isShown && rows.length > 0
     title: "What did you deliver?"
     hint: width > 480 ? "Optional, kept with the hours of the day. " + startKey + " to write." : "Optional"
-    spacing: 14
+    spacing: Theme.gap
     actions: AppButton {
         visible: root.rows.some(row => row.raw)
         text: root.showsActivity ? "Hide activity" : "Show activity"
         hint: "What was recorded. Only you see it"
-        quiet: true
+        variant: "quiet"
         compact: true
         onClicked: root.showsActivity = !root.showsActivity
     }
@@ -89,15 +89,15 @@ Card {
             }
             Layout.fillWidth: true
             columns: isWide ? 3 : 2
-            columnSpacing: 12
-            rowSpacing: 6
+            columnSpacing: Theme.gap
+            rowSpacing: Theme.snug
             RowLayout {
                 Layout.fillWidth: !line.isWide
                 Layout.preferredWidth: line.isWide ? 170 : -1
                 Layout.maximumWidth: line.isWide ? 170 : Infinity
-                spacing: 10
+                spacing: Theme.gap
                 Swatch {
-                    color: Session.clientColor(line.modelData.client)
+                    tint: Session.clientColor(line.modelData.client)
                 }
                 Label {
                     Layout.fillWidth: true

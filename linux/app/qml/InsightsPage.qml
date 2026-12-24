@@ -73,11 +73,11 @@ Page {
     Card {
         visible: !root.isEmpty
         Layout.fillWidth: true
-        spacing: 20
+        spacing: Theme.loose
         GridLayout {
             Layout.fillWidth: true
             columns: root.wide ? 4 : 2
-            rowSpacing: 16
+            rowSpacing: Theme.pad
             uniformCellWidths: true
             Repeater {
                 model: root.overview ? [
@@ -104,12 +104,12 @@ Page {
                     Layout.fillWidth: true
                     Layout.preferredWidth: 1
                     Layout.alignment: Qt.AlignTop
-                    spacing: 2
+                    spacing: 0
                     Label {
                         Layout.fillWidth: true
                         text: stat.modelData.value
                         font.pixelSize: Theme.title
-                        font.weight: Font.DemiBold
+                        font.weight: Theme.strong
                     }
                     Label {
                         Layout.fillWidth: true
@@ -122,7 +122,7 @@ Page {
         }
         RowLayout {
             Layout.fillWidth: true
-            spacing: 12
+            spacing: Theme.gap
             Segmented {
                 compact: true
                 options: [["focus", "Focus"], ["clients", "Clients"], ["categories", "Categories"]].filter(([value]) => value !== "clients" || !Session.hasNoRules).map(([value, label]) => ({
@@ -143,7 +143,7 @@ Page {
         }
         DayChart {
             Layout.fillWidth: true
-            Layout.preferredHeight: 200 + (visibleChildren.length > 1 ? 34 : 0)
+            Layout.preferredHeight: 200 + (visibleChildren.length > 1 ? Theme.rowHeight : 0)
             by: root.by
             from: root.from
             to: root.to
@@ -183,14 +183,14 @@ Page {
             title: "Focus categories by hour"
             ColumnLayout {
                 Layout.fillWidth: true
-                spacing: 3
+                spacing: Theme.tight
                 Repeater {
                     model: 7
                     RowLayout {
                         id: line
                         required property int index
                         Layout.fillWidth: true
-                        spacing: 3
+                        spacing: Theme.tight
                         Label {
                             Layout.preferredWidth: 32
                             text: root.weekdays[line.index]
@@ -221,9 +221,9 @@ Page {
                                 onClicked: if (!isEmpty)
                                     root.openSlot(modelData)
                                 Layout.fillWidth: true
-                                Layout.preferredHeight: 18
+                                Layout.preferredHeight: 20
                                 background: Rectangle {
-                                    radius: 2
+                                    radius: Theme.innerRadius
                                     color: Theme.raised
                                     FocusRing {
                                         control: cell
@@ -231,7 +231,7 @@ Page {
                                 }
                                 Rectangle {
                                     anchors.fill: parent
-                                    radius: 2
+                                    radius: Theme.innerRadius
                                     color: Theme.focus
                                     opacity: cell.modelData.productiveSeconds / heat.strongest
                                 }
@@ -241,7 +241,7 @@ Page {
                                 }
                                 Hint {
                                     visible: cell.visualFocus || cell.hovered && !cell.isEmpty
-                                    delay: 100
+                                    delay: Theme.markHintDelay
                                     text: cell.summary
                                 }
                             }
@@ -250,12 +250,12 @@ Page {
                 }
                 Item {
                     Layout.fillWidth: true
-                    Layout.preferredHeight: 16
+                    Layout.preferredHeight: Theme.icon
                     Repeater {
                         model: [0, 6, 12, 18]
                         Label {
                             required property int modelData
-                            x: 35 + (parent.width - 35) * modelData / 24
+                            x: 36 + (parent.width - 36) * modelData / 24
                             text: String(modelData).padStart(2, "0") + ":00"
                             color: Theme.muted
                             font.pixelSize: Theme.small
@@ -282,7 +282,7 @@ Page {
             Layout.fillHeight: true
             title: "Categories"
             hint: comparable ? "Change against the " + root.days + " days before, in points" : ""
-            spacing: 10
+            spacing: Theme.gap
             Repeater {
                 model: mix.rows
                 RowLayout {
@@ -290,7 +290,7 @@ Page {
                     required property var modelData
                     readonly property int change: modelData.percent - (mix.before[modelData.category] ?? 0)
                     Layout.fillWidth: true
-                    spacing: 12
+                    spacing: Theme.gap
                     Label {
                         Layout.preferredWidth: 120
                         text: part.modelData.category
@@ -315,7 +315,7 @@ Page {
                         color: Theme.muted
                     }
                     Label {
-                        Layout.preferredWidth: 70
+                        Layout.preferredWidth: Theme.figureWidth
                         horizontalAlignment: Text.AlignRight
                         text: Format.duration(part.modelData.totalSeconds)
                         color: Theme.soft
@@ -331,7 +331,7 @@ Page {
             Layout.fillWidth: true
             Layout.fillHeight: true
             title: "Longest stretches in focus categories"
-            spacing: 2
+            spacing: 0
             Repeater {
                 model: (root.overview?.longestFocusSessions ?? []).slice(0, 6)
                 RowButton {
@@ -343,7 +343,7 @@ Page {
                         Session.activityRequested(modelData.startTime)
                     }
                     contentItem: RowLayout {
-                        spacing: 10
+                        spacing: Theme.gap
                         AppIcon {
                             icon: Desktop.app("", longest.modelData.label ?? "").icon
                             label: longest.modelData.label || longest.modelData.category
@@ -366,7 +366,7 @@ Page {
                             color: Theme.muted
                         }
                         Label {
-                            Layout.preferredWidth: 70
+                            Layout.preferredWidth: Theme.figureWidth
                             horizontalAlignment: Text.AlignRight
                             text: Format.duration(longest.modelData.durationSeconds)
                             color: Theme.soft
@@ -428,7 +428,6 @@ Page {
             Layout.fillWidth: true
             Layout.maximumWidth: 720
             wrapMode: Text.WordWrap
-            lineHeight: 1.4
             color: root.narrative ? Theme.text : Theme.muted
             text: root.narrative ? [root.narrative.summary, ...[].concat(...["patterns", "wins", "watchouts"].map(key => root.narrative[key] ?? [])).map(line => "•  " + line)].join("\n\n") : "Sends app names, window titles and totals to Anthropic. Needs an API key on the server."
         }

@@ -13,7 +13,7 @@ Dialog {
     property var made: null
     property string madePage
     property string saved
-    property string problem
+    property string failure
     /** The texts that are on their way, and those the server refused with its reason. */
     property var edited: ({})
     property int visit: 0
@@ -63,7 +63,7 @@ Dialog {
         }
     })
     readonly property var refused: rows.filter(row => row.problem)
-    readonly property var problems: [...(problem ? [problem] : []), ...(refused.length ? ["The text of " + refused.map(row => Format.shortDate(row.date)).join(", ") + " is not saved, so nothing is exported. Press Enter in the line to try again, or use the saved text."] : [])]
+    readonly property var problems: [...(failure ? [failure] : []), ...(refused.length ? ["The text of " + refused.map(row => Format.shortDate(row.date)).join(", ") + " is not saved, so nothing is exported. Press Enter in the line to try again, or use the saved text."] : [])]
     readonly property int missing: rows.filter(row => row.isMissing && !row.isFixed).length
     readonly property int printedTitles: Settings.windowTitles && !made && (!invoicing || statement?.layout === "day") ? rows.filter(row => row.isMissing && row.titles).length : 0
     readonly property var warnings: [...(invoicing && !made ? form?.problems ?? [] : []), ...(invoicing && !made && statement && !hasMoney ? [statement.net < 0 ? "The discount is larger than the rest of the invoice." : "An invoice needs a rate or an extra line."] : []), ...(printedTitles ? [Format.plural(printedTitles, "line shows", "lines show") + " window titles. They can show private names."] : [])]
@@ -101,7 +101,7 @@ Dialog {
         wantsInvoice = false
         made = null
         saved = ""
-        problem = ""
+        failure = ""
         edited = {}
         emptyOnly = null
         statement = null
@@ -129,7 +129,7 @@ Dialog {
         Api.ask(body ? "POST" : "GET", body ? "/api/clients/statement" : sheet.path, body, (ok, answer) => {
             if (current !== visit || !isWanted())
                 return
-            problem = ok ? "" : answer.message
+            failure = ok ? "" : answer.message
             if (!ok)
                 return
             takeStatement(answer)
@@ -260,7 +260,7 @@ Dialog {
             const isHere = current === visit
             if (isHere) {
                 creating = false
-                problem = ok ? "" : message
+                failure = ok ? "" : message
                 made = ok ? invoice : null
             } else if (!ok)
                 Session.problemFound("Invoice " + number + " is not saved. " + message)
@@ -316,27 +316,14 @@ Dialog {
         onActivated: lines.writeEmpty(0)
     }
 
-    RowLayout {
-        id: head
-        Layout.fillWidth: true
-        spacing: 10
-        Label {
-            text: root.invoicing ? "Invoice" : Settings.billing ? "Timesheet" : "Hours"
-            font.pixelSize: Theme.heading
-            font.weight: Font.DemiBold
-        }
-        Label {
-            Layout.fillWidth: true
-            text: root.client + (root.project === undefined ? "" : " · " + (root.project || "No project")) + ", " + root.period
-            color: Theme.muted
-        }
-        AppButton {
-            glyph: "x"
-            quiet: true
-            hint: "Close  Esc"
-            compact: true
-            onClicked: root.close()
-        }
+    heading: invoicing ? "Invoice" : Settings.billing ? "Timesheet" : "Hours"
+    detail: client + (project === undefined ? "" : " · " + (project || "No project")) + ", " + period
+    tools: AppButton {
+        glyph: "x"
+        variant: "quiet"
+        hint: "Close  Esc"
+        compact: true
+        onClicked: root.close()
     }
 
     GridLayout {
@@ -344,8 +331,8 @@ Dialog {
         visible: Settings.billing && !root.invoicing
         Layout.fillWidth: true
         columns: root.narrow ? 1 : 2
-        columnSpacing: 12
-        rowSpacing: 6
+        columnSpacing: Theme.gap
+        rowSpacing: Theme.snug
         Label {
             Layout.fillWidth: true
             text: "Round each line up to"
@@ -366,7 +353,7 @@ Dialog {
         id: titlesRow
         visible: !root.invoicing && (root.missing > 0 || Settings.windowTitles && root.printedTitles > 0)
         Layout.fillWidth: true
-        spacing: 12
+        spacing: Theme.gap
         Label {
             Layout.fillWidth: true
             wrapMode: Text.WordWrap
@@ -383,7 +370,7 @@ Dialog {
         id: emptyRow
         visible: !root.invoicing && (root.missing > 0 || root.emptyOnly !== null)
         Layout.fillWidth: true
-        spacing: 12
+        spacing: Theme.gap
         Label {
             text: root.missing ? Format.plural(root.missing, "line has", "lines have") + " no text" : "Every line has a text"
         }
@@ -405,7 +392,7 @@ Dialog {
     }
     TimesheetLines {
         id: lines
-        readonly property real rest: head.implicitHeight + [options, titlesRow, emptyRow].filter(row => row.visible).reduce((sum, row) => sum + row.implicitHeight + 14, 0) + closing.implicitHeight + 96
+        readonly property real rest: headHeight + [options, titlesRow, emptyRow].filter(row => row.visible).reduce((sum, row) => sum + row.implicitHeight + Theme.pad, 0) + closing.implicitHeight + 96
         visible: !root.invoicing
         Layout.fillWidth: true
         Layout.preferredHeight: Math.min(contentHeight, Math.max(108, root.parent.height - rest))
@@ -420,7 +407,7 @@ Dialog {
     }
     EmptyState {
         visible: root.rows.length === 0
-        title: sheet.error || root.problem || (root.statement ? "No time in this period" : "Loading…")
+        title: sheet.error || root.failure || (root.statement ? "No time in this period" : "Loading…")
     }
 
     Loader {
@@ -444,9 +431,9 @@ Dialog {
         visible: active
         Layout.fillWidth: true
         sourceComponent: ColumnLayout {
-            spacing: 8
+            spacing: Theme.snug
             RowLayout {
-                spacing: 8
+                spacing: Theme.snug
                 SectionTitle {
                     text: root.made ? "Saved" : "Draft"
                 }
@@ -459,20 +446,21 @@ Dialog {
             }
             Rectangle {
                 Layout.fillWidth: true
-                implicitHeight: preview.implicitHeight * preview.scale + 56
+                implicitHeight: preview.implicitHeight * preview.scale + 2 * Theme.wide
                 radius: Theme.controlRadius
-                color: "#fafafa"
+                color: Theme.paper
                 Text {
                     id: preview
-                    readonly property real space: parent.width - 56
-                    x: 28
-                    y: 28
+                    readonly property real space: parent.width - 2 * Theme.wide
+                    x: Theme.wide
+                    y: Theme.wide
                     width: Math.max(360, Math.min(Paper.width, space))
                     scale: space / width
                     transformOrigin: Item.TopLeft
+                    renderType: Text.CurveRendering
                     textFormat: Text.RichText
                     wrapMode: Text.WordWrap
-                    color: "#101014"
+                    color: Theme.paperInk
                     text: root.made ? root.madePage : root.form && root.invoicing && root.statement ? root.page(root.form.number) : ""
                 }
             }
@@ -482,7 +470,7 @@ Dialog {
     buttons: ColumnLayout {
         id: closing
         Layout.fillWidth: true
-        spacing: 10
+        spacing: Theme.gap
         Repeater {
             model: [...root.problems, ...root.warnings]
             Label {
@@ -497,7 +485,7 @@ Dialog {
         RowLayout {
             visible: root.note !== ""
             Layout.fillWidth: true
-            spacing: 8
+            spacing: Theme.snug
             Label {
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap
@@ -523,7 +511,7 @@ Dialog {
             visible: Settings.billing && root.rows.length > 0
             Layout.fillWidth: true
             columns: root.narrow ? 1 : 2
-            rowSpacing: 2
+            rowSpacing: 0
             Label {
                 Layout.fillWidth: true
                 text: !root.statement ? "" : (root.statement.rounding ? Format.duration(root.statement.seconds) + " recorded  ·  " : "") + Format.decimal(root.statement.hours) + " h" + (root.statement.rounding ? " billable" : "")
@@ -533,23 +521,23 @@ Dialog {
                 visible: root.hasMoney
                 Layout.fillWidth: root.narrow
                 text: !root.statement || !root.hasMoney ? "" : root.isMixed ? "Several currencies" : Format.money(root.statement.net, root.currency) + (root.statement.taxPercent ? "  +  " + Format.money(root.statement.tax, root.currency) + " tax  =  " + Format.money(root.statement.gross, root.currency) : "")
-                font.weight: Font.DemiBold
+                font.weight: Theme.strong
                 font.features: Theme.figures
             }
         }
         RowLayout {
             visible: !root.invoicing
             Layout.fillWidth: true
-            spacing: 8
+            spacing: Theme.snug
             Label {
                 visible: !Settings.billing
                 Layout.fillWidth: true
                 text: root.statement && root.rows.length ? Format.decimal(root.statement.hours) + " hours" : ""
-                font.weight: Font.DemiBold
+                font.weight: Theme.strong
             }
             AppButton {
                 text: "Copy"
-                quiet: true
+                variant: "quiet"
                 enabled: root.rows.length > 0
                 onClicked: root.whenReady(() => {
                     Desktop.copy(root.table(false))
@@ -559,7 +547,7 @@ Dialog {
             AppButton {
                 id: saveCsv
                 text: "Save CSV"
-                primary: !Settings.billing
+                variant: Settings.billing ? "" : "primary"
                 enabled: root.rows.length > 0
                 onClicked: root.whenReady(() => root.save("csv"))
             }
@@ -568,7 +556,7 @@ Dialog {
                 visible: Settings.billing
                 text: "Save PDF"
                 hint: "The timesheet without an invoice number"
-                primary: !root.canInvoice
+                variant: root.canInvoice ? "" : "primary"
                 enabled: root.rows.length > 0
                 onClicked: root.whenReady(() => root.save("pdf"))
             }
@@ -581,19 +569,19 @@ Dialog {
                 visible: root.canInvoice
                 text: "Invoice…"
                 hint: "Number, rate, tax and a preview  Enter"
-                primary: true
+                variant: "primary"
                 onClicked: root.startInvoice()
             }
         }
         RowLayout {
             visible: root.invoicing
             Layout.fillWidth: true
-            spacing: 8
+            spacing: Theme.snug
             AppButton {
                 visible: !root.made
                 text: "Back"
                 glyph: "chevron-left"
-                quiet: true
+                variant: "quiet"
                 onClicked: root.wantsInvoice = false
             }
             Item {
@@ -613,14 +601,14 @@ Dialog {
                 visible: !root.made
                 text: root.creating ? "Saving…" : "Create invoice"
                 hint: root.form?.business ? "Keeps the invoice, fixes its hours and saves the PDF" : "Write your business first"
-                primary: true
+                variant: "primary"
                 enabled: Api.online && !root.creating && invoicesQuery.ready && root.hasMoney && !root.form?.isWrong
                 onClicked: root.whenReady(root.createInvoice)
             }
             AppButton {
                 visible: !!root.made
                 text: "Done"
-                primary: true
+                variant: "primary"
                 onClicked: root.close()
             }
         }

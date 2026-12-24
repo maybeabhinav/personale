@@ -20,6 +20,7 @@ std::unique_ptr<QObject> notificationTests();
 
 int main(int argc, char *argv[]) {
     qputenv("DBUS_SESSION_BUS_ADDRESS", "disabled:");
+    qunsetenv("HYPRLAND_INSTANCE_SIGNATURE");
     const QTemporaryDir home;
     qputenv("HOME", home.path().toUtf8());
     QGuiApplication app(argc, argv);

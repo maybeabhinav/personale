@@ -38,14 +38,14 @@ Rectangle {
         } : null
     }
     visible: notice !== null
-    implicitHeight: visible ? Math.max(44, words.implicitHeight + 16) : 0
+    implicitHeight: visible ? Math.max(Theme.controlHeight, words.implicitHeight) + 2 * Theme.snug : 0
     color: Theme.fade(Theme.warning, Tracking.problem ? 0.2 : 0.12)
 
     RowLayout {
         anchors.fill: parent
-        anchors.leftMargin: Theme.margin
-        anchors.rightMargin: 12
-        spacing: 12
+        anchors.leftMargin: Theme.loose
+        anchors.rightMargin: Theme.gap
+        spacing: Theme.gap
         Icon {
             name: "triangle-alert"
             color: Theme.warning

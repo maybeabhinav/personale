@@ -5,19 +5,19 @@ Item {
     required property string icon
     required property string label
     property color tint: Theme.muted
-    property int size: 20
+    property int size: Theme.largeIcon
     implicitWidth: size
     implicitHeight: size
     Rectangle {
         anchors.fill: parent
         visible: root.icon === "" || image.status !== Image.Ready
-        radius: 5
+        radius: Theme.innerRadius
         color: Theme.fade(root.tint, 0.22)
         Label {
             anchors.centerIn: parent
             text: root.label.charAt(0).toUpperCase()
             font.pixelSize: Math.round(root.size * 0.55)
-            font.weight: Font.DemiBold
+            font.weight: Theme.strong
         }
     }
     Image {

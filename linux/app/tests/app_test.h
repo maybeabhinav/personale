@@ -526,7 +526,7 @@ protected:
     QStringList rowMenu() {
         press(Qt::Key_M);
         const bool isOpen = QTest::qWaitFor([this] { return evaluate("menu.get().opened").toBool(); });
-        return isOpen ? evaluate("(() => { const found = []; const walk = item => { if (!item.visible) return; if (item.swatch !== undefined) found.push(item.text); for (const child of item.children) walk(child) }; walk(menu.get().contentItem); return found })()").toStringList() : QStringList();
+        return isOpen ? evaluate("(() => { const found = []; const walk = item => { if (!item.visible) return; if (item.hasMark !== undefined) found.push(item.text); for (const child of item.children) walk(child) }; walk(menu.get().contentItem); return found })()").toStringList() : QStringList();
     }
 
     void pressInRowMenu(const char *label) {

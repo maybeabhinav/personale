@@ -2,6 +2,7 @@
 
 #include <QFileSystemWatcher>
 #include <QHash>
+#include <QLocalSocket>
 #include <QObject>
 #include <QTimer>
 #include <QVariantMap>
@@ -20,6 +21,7 @@ class Desktop : public QObject {
     Q_PROPERTY(bool autostart READ autostart WRITE setAutostart NOTIFY servicesChanged)
     Q_PROPERTY(bool hasT3Code READ hasT3Code CONSTANT)
     Q_PROPERTY(QVariantMap colors READ colors NOTIFY colorsChanged)
+    Q_PROPERTY(int rounding READ rounding NOTIFY roundingChanged)
     Q_PROPERTY(bool busy READ busy NOTIFY servicesChanged)
 
 public:
@@ -37,6 +39,8 @@ public:
     bool busy() const { return m_busy > 0; }
     bool hasT3Code() const;
     QVariantMap colors() const { return m_colors; }
+    /** The corners of the windows of Hyprland, or -1 without it. */
+    int rounding() const { return m_rounding; }
     void setAutostart(bool enabled);
 
     Q_INVOKABLE void startTracker();
@@ -62,6 +66,7 @@ public slots:
 signals:
     void servicesChanged();
     void colorsChanged();
+    void roundingChanged();
     void failed(const QString &message);
     void notified(const QString &title, const QString &body);
 
@@ -81,6 +86,8 @@ private:
     void systemctl(const QStringList &arguments, const std::function<void()> &next = {}) { change("systemctl", arguments, {}, next); }
     void indexApplications();
     void readColors();
+    void followRounding();
+    void readRounding();
     QString documentPath(const QString &name) const;
 
     State m_tracker, m_resume;
@@ -90,6 +97,9 @@ private:
     bool m_isCardWanted = false;
     bool m_indexed = false;
     QVariantMap m_colors;
+    int m_rounding = -1;
+    QString m_hyprland;
+    QLocalSocket m_events;
     QFileSystemWatcher m_themes;
     QTimer m_soon;
     QHash<QString, QVariantMap> m_applications;

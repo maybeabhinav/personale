@@ -181,7 +181,7 @@ Page {
     RowLayout {
         visible: root.span === "custom"
         Layout.fillWidth: true
-        spacing: 8
+        spacing: Theme.snug
         Label {
             text: "From"
             color: Theme.soft
@@ -204,12 +204,10 @@ Page {
             Accessible.name: "Last day"
             onEditingFinished: root.setRange(firstDay.text, text)
         }
-        Label {
+        Problem {
             id: rangeProblem
-            Layout.fillWidth: true
             visible: false
             text: "Enter two dates, at most one year apart"
-            color: Theme.destructive
         }
         Item {
             Layout.fillWidth: true
@@ -236,19 +234,18 @@ Page {
         GridLayout {
             Layout.fillWidth: true
             columns: root.wide ? 2 : 1
-            columnSpacing: 32
+            columnSpacing: Theme.wide
             rowSpacing: Theme.gap
             ColumnLayout {
                 Layout.alignment: Qt.AlignTop
                 Layout.fillWidth: !root.wide
                 Layout.preferredWidth: root.wide ? 210 : -1
                 Layout.maximumWidth: root.wide ? 210 : Infinity
-                spacing: 2
+                spacing: 0
                 Label {
                     text: Format.duration(work.client ? work.total : root.clientSeconds)
                     font.pixelSize: Theme.display
-                    font.weight: Font.DemiBold
-                    font.letterSpacing: -0.6
+                    font.weight: Theme.strong
                 }
                 Label {
                     Layout.fillWidth: true
@@ -294,7 +291,7 @@ Page {
                 actions: AppButton {
                     text: "Add client"
                     glyph: "plus"
-                    quiet: true
+                    variant: "quiet"
                     compact: true
                     onClicked: Session.profileRequested("")
                 }
@@ -338,7 +335,7 @@ Page {
             Layout.alignment: Qt.AlignTop
             title: "Rules"
             hint: Session.clientRules.length || ""
-            spacing: 6
+            spacing: Theme.snug
             actions: [
                 Field {
                     id: filter
@@ -351,7 +348,7 @@ Page {
                 AppButton {
                     text: "Add rule"
                     glyph: "plus"
-                    quiet: true
+                    variant: "quiet"
                     compact: true
                     onClicked: Session.assignRequested({
                         app: "",
@@ -366,11 +363,11 @@ Page {
                     required property var modelData
                     readonly property bool isClient: modelData.client !== Session.internalClient
                     Layout.fillWidth: true
-                    spacing: 10
+                    spacing: Theme.gap
                     Swatch {
                         Layout.alignment: Qt.AlignTop
-                        Layout.topMargin: 10
-                        color: Session.clientColor(group.modelData.client)
+                        Layout.topMargin: (Theme.smallHeight - height) / 2
+                        tint: Session.clientColor(group.modelData.client)
                     }
                     AppButton {
                         id: name
@@ -379,7 +376,7 @@ Page {
                         text: Session.label(group.modelData.client)
                         leftPadding: 0
                         compact: true
-                        quiet: true
+                        variant: "quiet"
                         enabled: group.isClient
                         opacity: 1
                         hint: "Edit " + group.modelData.client
@@ -393,7 +390,7 @@ Page {
                     Label {
                         visible: group.modelData.rules.length === 0
                         Layout.alignment: Qt.AlignTop
-                        Layout.topMargin: 6
+                        Layout.topMargin: Theme.tight
                         Layout.fillWidth: true
                         text: Session.hasRulesAnswer ? "Only time set by hand" : "–"
                         color: Theme.muted
@@ -401,7 +398,7 @@ Page {
                     Flow {
                         visible: group.modelData.rules.length > 0
                         Layout.fillWidth: true
-                        spacing: 6
+                        spacing: Theme.snug
                         Repeater {
                             model: group.modelData.rules
                             AppButton {
@@ -422,7 +419,7 @@ Page {
             Places {
                 visible: !filter.text && names.length > 0
                 Layout.fillWidth: true
-                Layout.topMargin: 10
+                Layout.topMargin: Theme.gap
             }
             EmptyState {
                 visible: Session.hasNoRules || (filter.text && root.groups.length === 0)

@@ -15,7 +15,7 @@ ColumnLayout {
             }))
     signal accepted
 
-    spacing: 14
+    spacing: Theme.gap
 
     function load(profile) {
         rateField.text = Format.typed(profile.rate)
@@ -83,26 +83,15 @@ ColumnLayout {
         }
     }
 
-    component Entry: ColumnLayout {
-        property alias label: caption.text
-        Layout.fillWidth: true
-        spacing: 6
-        Label {
-            id: caption
-            Layout.fillWidth: true
-            color: Theme.soft
-        }
-    }
-
     ColumnLayout {
         visible: root.part === "client"
         Layout.fillWidth: true
-        spacing: 14
+        spacing: Theme.gap
         RowLayout {
             Layout.fillWidth: true
-            spacing: 12
+            spacing: Theme.gap
             uniformCellSizes: true
-            Entry {
+            FormField {
                 label: "Hourly rate"
                 Field {
                     id: rateField
@@ -112,7 +101,7 @@ ColumnLayout {
                     onAccepted: root.accepted()
                 }
             }
-            Entry {
+            FormField {
                 label: "Currency"
                 Field {
                     id: currencyField
@@ -124,7 +113,7 @@ ColumnLayout {
                 }
             }
         }
-        Entry {
+        FormField {
             label: "Rate per project. Empty means the hourly rate."
             Repeater {
                 model: root.projects
@@ -133,10 +122,10 @@ ColumnLayout {
                     required property string modelData
                     readonly property string known: root.rates[modelData] ?? ""
                     Layout.fillWidth: true
-                    spacing: 12
+                    spacing: Theme.gap
                     Label {
                         Layout.fillWidth: true
-                        leftPadding: 10
+                        leftPadding: Theme.gap
                         text: line.modelData
                     }
                     Field {
@@ -151,7 +140,7 @@ ColumnLayout {
             }
             RowLayout {
                 Layout.fillWidth: true
-                spacing: 12
+                spacing: Theme.gap
                 Field {
                     id: projectField
                     Layout.fillWidth: true
@@ -176,8 +165,8 @@ ColumnLayout {
     ColumnLayout {
         visible: root.part === "invoices"
         Layout.fillWidth: true
-        spacing: 14
-        Entry {
+        spacing: Theme.gap
+        FormField {
             label: "Billing address"
             NotesField {
                 id: addressField
@@ -187,9 +176,9 @@ ColumnLayout {
         }
         RowLayout {
             Layout.fillWidth: true
-            spacing: 12
+            spacing: Theme.gap
             uniformCellSizes: true
-            Entry {
+            FormField {
                 label: "Tax, %"
                 Field {
                     id: taxField
@@ -199,7 +188,7 @@ ColumnLayout {
                     onAccepted: root.accepted()
                 }
             }
-            Entry {
+            FormField {
                 label: "Days to pay"
                 Field {
                     id: dueField
@@ -210,7 +199,7 @@ ColumnLayout {
                 }
             }
         }
-        Entry {
+        FormField {
             label: "Lines on an invoice"
             Segmented {
                 options: root.layouts
@@ -218,7 +207,7 @@ ColumnLayout {
                 onPicked: value => root.layout = value
             }
         }
-        Entry {
+        FormField {
             label: "Text below the total"
             NotesField {
                 id: noteField

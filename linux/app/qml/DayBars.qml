@@ -34,17 +34,15 @@ Item {
             required property int index
             width: root.width
             y: Math.round(root.plot * (1 - index * root.hourStep / root.ceiling))
-            Rectangle {
+            Line {
                 x: root.gutter
                 width: parent.width - x
-                height: 1
-                color: Theme.border
             }
             Label {
                 anchors.verticalCenter: parent.top
                 text: hourLine.index * root.hourStep + "h"
                 color: Theme.muted
-                font.pixelSize: Theme.label
+                font.pixelSize: Theme.small
             }
         }
     }
@@ -77,7 +75,7 @@ Item {
             }
             background: Rectangle {
                 height: root.plot
-                color: bar.hovered ? Theme.fade(Theme.text, 0.05) : "transparent"
+                color: bar.hovered ? Theme.fade(Theme.text, 0.05) : Theme.clear
                 FocusRing {
                     control: bar
                     anchors.margins: 0
@@ -90,7 +88,7 @@ Item {
                 width: bar.barWidth
                 height: bar.heightOf(bar.modelData.total)
                 visible: height >= 1
-                radius: Math.min(3, width / 2)
+                radius: Math.min(Theme.innerRadius, width / 2)
                 color: Theme.strongBorder
             }
             Column {
@@ -106,7 +104,7 @@ Item {
                         Rectangle {
                             width: parent.width
                             height: Math.max(0, parent.height - 1)
-                            radius: Math.min(3, width / 2)
+                            radius: Math.min(Theme.innerRadius, width / 2)
                             color: part.modelData.color
                         }
                     }
@@ -126,11 +124,11 @@ Item {
                 y: root.plot + 7
                 text: root.nameOf(bar.modelData.date)
                 color: bar.modelData.date === Session.today ? Theme.text : Theme.muted
-                font.pixelSize: Theme.label
+                font.pixelSize: Theme.small
             }
             Hint {
                 visible: bar.hovered || bar.visualFocus
-                delay: 100
+                delay: Theme.markHintDelay
                 text: bar.modelData.summary
             }
         }

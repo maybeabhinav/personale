@@ -7,7 +7,7 @@ ColumnLayout {
     readonly property var names: query.data ?? []
     property bool showsAll: false
     readonly property int limit: 5
-    spacing: 2
+    spacing: 0
 
     function stateOf(place) {
         const clients = place.clients.map(part => Session.label(part.client))
@@ -57,10 +57,10 @@ ColumnLayout {
             required property var modelData
             Layout.fillWidth: true
             Layout.preferredHeight: Theme.tallRowHeight
-            spacing: 6
+            spacing: Theme.snug
             ColumnLayout {
                 Layout.fillWidth: true
-                spacing: 1
+                spacing: 0
                 Label {
                     Layout.fillWidth: true
                     text: place.modelData.name
@@ -77,7 +77,7 @@ ColumnLayout {
                 text: "Give to…"
                 hint: "All of it counts for one client. Shows what it covers first"
                 compact: true
-                quiet: true
+                variant: "quiet"
                 onClicked: root.map(place.modelData)
             }
             AppButton {
@@ -85,7 +85,7 @@ ColumnLayout {
                 text: place.modelData.state === "shared" ? "Mark as not shared" : "Mark as shared"
                 hint: place.modelData.state === "shared" ? "It can then count for one client" : "Several clients use it, so it never names one"
                 compact: true
-                quiet: true
+                variant: "quiet"
                 enabled: Api.online
                 onClicked: Rules.markPlace(place.modelData.name, place.modelData.state !== "shared")
             }
@@ -94,7 +94,7 @@ ColumnLayout {
                 visible: !!rule
                 text: "Edit rule"
                 compact: true
-                quiet: true
+                variant: "quiet"
                 onClicked: Session.ruleOpened(rule)
             }
         }
@@ -102,7 +102,7 @@ ColumnLayout {
     AppButton {
         visible: root.names.length > root.limit
         text: root.showsAll ? "Show less" : Format.plural(root.names.length - root.limit, "more", "more")
-        quiet: true
+        variant: "quiet"
         compact: true
         onClicked: root.showsAll = !root.showsAll
     }

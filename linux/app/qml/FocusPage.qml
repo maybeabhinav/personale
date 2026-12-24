@@ -33,31 +33,30 @@ Page {
 
     Card {
         Layout.fillWidth: true
-        spacing: 20
+        spacing: Theme.loose
         Item {
             readonly property bool isGone: root.isShort && !FocusTimer.active
             Layout.fillWidth: true
-            Layout.preferredHeight: isGone ? 0 : root.isShort ? 64 : root.ringSize + 8
-            Layout.topMargin: root.isShort ? 0 : 12
-            Layout.bottomMargin: isGone ? -20 : 0
+            Layout.preferredHeight: isGone ? 0 : root.isShort ? 64 : root.ringSize + Theme.snug
+            Layout.topMargin: root.isShort ? 0 : Theme.gap
+            Layout.bottomMargin: isGone ? -Theme.loose : 0
             Ring {
                 visible: !root.isShort
                 anchors.centerIn: parent
                 width: root.ringSize
                 height: root.ringSize
-                thickness: 8
+                thickness: Theme.snug
                 value: FocusTimer.progress
             }
             Column {
                 visible: !parent.isGone
                 anchors.centerIn: parent
-                spacing: 4
+                spacing: Theme.tight
                 Label {
                     anchors.horizontalCenter: parent.horizontalCenter
                     text: Format.clock(FocusTimer.active ? FocusTimer.remaining : Settings.focusMinutes * 60)
                     font.pixelSize: Math.round(root.ringSize * 0.207)
-                    font.weight: Font.DemiBold
-                    font.letterSpacing: -1
+                    font.weight: Theme.strong
                 }
                 Label {
                     width: root.ringSize * 0.73
@@ -72,14 +71,14 @@ Page {
             Layout.alignment: Qt.AlignHCenter
             Layout.fillWidth: true
             Layout.maximumWidth: 420
-            spacing: 14
+            spacing: Theme.gap
             RowLayout {
                 Layout.alignment: Qt.AlignHCenter
-                spacing: 6
+                spacing: Theme.snug
                 AppButton {
                     glyph: "minus"
                     hint: "5 minutes less"
-                    quiet: true
+                    variant: "quiet"
                     enabled: Settings.focusMinutes > 5
                     onClicked: Settings.focusMinutes = Math.max(5, Settings.focusMinutes - 5)
                 }
@@ -94,7 +93,7 @@ Page {
                 AppButton {
                     glyph: "plus"
                     hint: "5 minutes more"
-                    quiet: true
+                    variant: "quiet"
                     enabled: Settings.focusMinutes < 180
                     onClicked: Settings.focusMinutes = Math.min(180, Settings.focusMinutes + 5)
                 }
@@ -103,17 +102,12 @@ Page {
                 Layout.fillWidth: true
                 text: "Start focus"
                 glyph: "play"
-                primary: true
+                variant: "primary"
                 enabled: Api.online && FocusTimer.isKnown
                 onClicked: root.start()
             }
-            ColumnLayout {
-                Layout.fillWidth: true
-                spacing: 6
-                Label {
-                    text: "What will you finish?"
-                    color: Theme.soft
-                }
+            FormField {
+                label: "What will you finish?"
                 Field {
                     id: goal
                     Layout.fillWidth: true
@@ -139,8 +133,8 @@ Page {
         RowLayout {
             visible: FocusTimer.active
             Layout.alignment: Qt.AlignHCenter
-            Layout.bottomMargin: 8
-            spacing: 8
+            Layout.bottomMargin: Theme.snug
+            spacing: Theme.snug
             AppButton {
                 text: "Finish now"
                 glyph: "check"
@@ -153,7 +147,7 @@ Page {
             }
             AppButton {
                 text: "Discard"
-                quiet: true
+                variant: "quiet"
                 onClicked: FocusTimer.end(true)
             }
         }
@@ -162,7 +156,7 @@ Page {
     Card {
         Layout.fillWidth: true
         title: "Today"
-        spacing: 2
+        spacing: 0
         Repeater {
             model: root.past
             RowLayout {
@@ -171,7 +165,7 @@ Page {
                 readonly property bool isDone: modelData.status === "completed"
                 Layout.fillWidth: true
                 Layout.preferredHeight: Theme.rowHeight
-                spacing: 12
+                spacing: Theme.gap
                 Icon {
                     name: entry.isDone ? "circle-check" : "x"
                     color: entry.isDone ? Theme.success : Theme.muted
@@ -186,7 +180,7 @@ Page {
                     color: Theme.muted
                 }
                 Label {
-                    Layout.preferredWidth: 70
+                    Layout.preferredWidth: Theme.figureWidth
                     horizontalAlignment: Text.AlignRight
                     text: Format.duration(entry.modelData.durationSeconds)
                     color: Theme.soft

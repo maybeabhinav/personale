@@ -301,10 +301,10 @@ Page {
     Card {
         visible: !!root.entry
         Layout.fillWidth: true
-        spacing: 16
+        spacing: Theme.pad
         RowLayout {
             Layout.fillWidth: true
-            spacing: 12
+            spacing: Theme.gap
             Label {
                 Layout.fillWidth: true
                 text: root.queue.length + " to go" + (day.openSeconds ? "  ·  " + Format.duration(day.openSeconds) + " with no client" : "")
@@ -314,21 +314,21 @@ Page {
                 keys: "S"
                 text: "Skip"
                 hint: "It keeps no client. K shows the last one again"
-                quiet: true
+                variant: "quiet"
                 compact: true
                 onClicked: root.skip()
             }
         }
         ColumnLayout {
             Layout.fillWidth: true
-            spacing: 6
+            spacing: Theme.snug
             Label {
                 id: heading
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap
                 maximumLineCount: 3
                 font.pixelSize: Theme.title
-                font.weight: Font.DemiBold
+                font.weight: Theme.strong
                 text: root.entry ? root.nameOf(root.entry) : ""
             }
             Label {
@@ -354,7 +354,7 @@ Page {
         ColumnLayout {
             visible: root.isItem
             Layout.fillWidth: true
-            spacing: 2
+            spacing: 0
             KeywordOption {
                 text: "Only " + (Session.date === Session.today ? "today" : Format.shortDate(Session.date))
                 effect: root.isItem ? Format.duration(root.entry.seconds) + ", no rule" : ""
@@ -382,7 +382,7 @@ Page {
             }
             Label {
                 Layout.fillWidth: true
-                Layout.leftMargin: 32
+                Layout.leftMargin: Theme.wide
                 visible: root.always
                 wrapMode: Text.WordWrap
                 text: !root.rule ? "Choose a client. You then see what the words cover before you save." : (Rules.takes(root.rule) ? "It takes " + Rules.takes(root.rule) + ". " : "") + (root.rule.scope ? Format.sentence(Rules.textOf(root.rule, root.entry)) + " counts" : "Matches “" + root.rule.keyword + "”") + " in the last 12 months and from now on."
@@ -393,13 +393,13 @@ Page {
         Flow {
             visible: root.isItem
             Layout.fillWidth: true
-            spacing: 8
+            spacing: Theme.snug
             AppButton {
                 visible: root.suggested !== null
                 readonly property int key: root.hasKey ? Session.quickClients.indexOf(root.suggested.client) + 1 : 0
                 keys: key ? "Enter or " + key : "Enter"
                 text: root.suggested ? Session.fullName(root.suggested.client, root.suggested.project) + "  ·  " + root.scope : ""
-                primary: true
+                variant: "primary"
                 onClicked: root.accept()
             }
             Repeater {
@@ -440,12 +440,12 @@ Page {
         Flow {
             visible: !!root.entry && !root.isItem
             Layout.fillWidth: true
-            spacing: 8
+            spacing: Theme.snug
             AppButton {
                 visible: !!root.entry?.away
                 keys: "Enter"
                 text: "Say what you did"
-                primary: true
+                variant: "primary"
                 onClicked: Session.breakRequested(root.entry)
             }
             AppButton {
@@ -459,7 +459,7 @@ Page {
                 keys: "Enter"
                 text: "Add time…"
                 hint: "Say how long it took"
-                primary: true
+                variant: "primary"
                 onClicked: Session.pointRequested(root.entry)
             }
             AppButton {
@@ -472,7 +472,7 @@ Page {
                 visible: !!root.entry?.visits
                 keys: "0"
                 text: "Not client work  ·  " + Format.duration(root.entry?.seconds ?? 0)
-                primary: true
+                variant: "primary"
                 onClicked: root.finish()
             }
             AppButton {
@@ -539,38 +539,38 @@ Page {
     Card {
         visible: root.isDone && day.totalSeconds > 0
         Layout.fillWidth: true
-        spacing: 16
+        spacing: Theme.pad
         RowLayout {
             Layout.fillWidth: true
-            spacing: 10
+            spacing: Theme.gap
             Icon {
                 visible: root.unsettled === 0
                 name: "circle-check"
-                size: 20
+                size: Theme.largeIcon
                 color: Theme.success
             }
             Label {
                 Layout.fillWidth: true
                 text: root.unsettled === 0 ? "Finished" : day.openSeconds ? Format.duration(day.openSeconds) + " with no client" : day.openText + " left"
                 font.pixelSize: Theme.title
-                font.weight: Font.DemiBold
+                font.weight: Theme.strong
             }
         }
         Flow {
             visible: root.nextText !== "" || root.unsettled > 0
             Layout.fillWidth: true
-            spacing: 8
+            spacing: Theme.snug
             AppButton {
                 visible: root.nextText !== ""
                 keys: "Enter"
                 text: root.nextText
-                primary: true
+                variant: "primary"
                 onClicked: root.openNext()
             }
             AppButton {
                 visible: root.unsettled > 0
                 text: "Show skipped again"
-                primary: root.nextText === ""
+                variant: root.nextText === "" ? "primary" : ""
                 onClicked: root.passed = []
             }
         }
@@ -584,7 +584,7 @@ Page {
                     name: modelData.name
                     detail: modelData.detail ?? ""
                     seconds: modelData.seconds
-                    swatch: modelData.color ?? "transparent"
+                    swatch: modelData.color ?? Theme.clear
                     strong: !!modelData.strong
                 }
             }

@@ -2,22 +2,26 @@ import QtQuick
 import QtQuick.Layouts
 import QtQuick.Templates as T
 
+/** The title and its tools, the body, then the problem and the buttons. */
 T.Dialog {
     id: dialog
     default property alias body: column.data
     property string heading
     property string detail
+    property alias tools: toolRow.data
     property alias buttons: foot.data
+    property string problem
     property T.AbstractButton primary: null
     readonly property alias isTyping: pane.isTyping
+    readonly property real headHeight: head.implicitHeight
     parent: T.Overlay.overlay
     x: Math.round((parent.width - width) / 2)
     y: Math.round(Math.min(120, (parent.height - height) / 2))
-    width: Math.min(460, parent.width - 32)
+    width: Math.min(460, parent.width - Theme.wide)
     modal: true
     focus: true
-    padding: 20
-    height: Math.min(column.implicitHeight + (foot.children.length ? foot.implicitHeight + 16 : 0) + topPadding + bottomPadding, parent.height - 24)
+    padding: Theme.loose
+    height: Math.min(column.implicitHeight + [trouble, foot].filter(part => part.visible).reduce((sum, part) => sum + part.implicitHeight + pane.spacing, 0) + topPadding + bottomPadding, parent.height - Theme.loose)
     contentItem: ColumnLayout {
         id: pane
         focus: true
@@ -25,58 +29,72 @@ T.Dialog {
         readonly property bool isTyping: Window.activeFocusItem instanceof TextInput || Window.activeFocusItem instanceof TextEdit
         Keys.onReturnPressed: dialog.press()
         Keys.onEnterPressed: dialog.press()
-        spacing: 16
+        spacing: Theme.pad
         Flickable {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            Layout.rightMargin: -12
+            Layout.rightMargin: -Theme.gap
             contentHeight: column.implicitHeight
             boundsBehavior: Flickable.StopAtBounds
             clip: contentHeight > height
             T.ScrollBar.vertical: ScrollThumb {}
             ColumnLayout {
                 id: column
-                width: parent.width - 12
-                spacing: Theme.gap
-                ColumnLayout {
+                width: parent.width - Theme.gap
+                spacing: Theme.pad
+                RowLayout {
+                    id: head
                     visible: dialog.heading !== ""
                     Layout.fillWidth: true
-                    spacing: 2
-                    Label {
+                    spacing: Theme.gap
+                    ColumnLayout {
                         Layout.fillWidth: true
-                        text: dialog.heading
-                        font.pixelSize: Theme.heading
-                        font.weight: Font.DemiBold
+                        spacing: Theme.tight
+                        Label {
+                            Layout.fillWidth: true
+                            text: dialog.heading
+                            font.pixelSize: Theme.heading
+                            font.weight: Theme.strong
+                        }
+                        Label {
+                            visible: text !== ""
+                            Layout.fillWidth: true
+                            text: dialog.detail
+                            color: Theme.muted
+                        }
                     }
-                    Label {
-                        visible: text !== ""
-                        Layout.fillWidth: true
-                        text: dialog.detail
-                        color: Theme.muted
+                    RowLayout {
+                        id: toolRow
+                        visible: visibleChildren.length > 0
+                        spacing: Theme.snug
                     }
                 }
             }
+        }
+        Problem {
+            id: trouble
+            text: dialog.problem
         }
         RowLayout {
             id: foot
             visible: children.length > 0
             Layout.fillWidth: true
-            spacing: 8
+            spacing: Theme.snug
         }
     }
-    enter: Transition {
-        NumberAnimation {
-            property: "opacity"
-            from: 0
-            to: 1
-            duration: Theme.quick
-        }
-    }
-    background: Rectangle {
+    background: Surface {
         color: Theme.card
-        border.color: Theme.strongBorder
-        radius: Theme.dialogRadius
     }
+
+    /** Says what is wrong. The field that is wrong gets the mark and the focus. */
+    function refuse(message, field) {
+        problem = message
+        if (!field)
+            return
+        field.isWrong = true
+        field.forceActiveFocus()
+    }
+
     function press() {
         const button = pane.focused?.visualFocus ? pane.focused : pane.isTyping ? null : primary
         if (button?.enabled)

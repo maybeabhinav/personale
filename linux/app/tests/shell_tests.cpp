@@ -1,5 +1,10 @@
 #include "app_test.h"
 
+#include <QLocalServer>
+#include <QLocalSocket>
+
+#include "desktop.h"
+
 class ShellTests : public AppTest {
     Q_OBJECT
 
@@ -261,23 +266,84 @@ private slots:
         evaluate("view.anchor = '2026-01-06'");
         QTRY_VERIFY(!evaluate("view.isBlank").toBool());
         QTest::qWait(60);
-        const QStringList bars = evaluate("(() => { const found = []; const walk = item => { if (item.barWidth !== undefined) found.push([...item.children].some(child => child.visible && child.width === item.barWidth && child.radius === 3)); for (const child of item.children) walk(child) }; walk(view); return found.map(String) })()").toStringList();
+        const QStringList bars = evaluate("(() => { const found = []; const walk = item => { if (item.barWidth !== undefined) found.push([...item.children].some(child => child.visible && child.width === item.barWidth && child.radius === 4)); for (const child of item.children) walk(child) }; walk(view); return found.map(String) })()").toStringList();
         QCOMPARE(bars.size(), 30);
         QCOMPARE(bars.mid(28), (QStringList{"true", "false"}));
         evaluate("view.anchor = ''");
     }
 
     void eachThemeIsReadable() {
-        for (const char *theme : {"dark", "light"}) {
-            evaluate(QString("Settings.appearance = '%1'").arg(theme));
-            QCOMPARE(evaluate("Theme.isLight").toBool(), QLatin1String(theme) == "light");
-            for (const char *ink : {"text", "soft", "muted", "primaryText", "warning", "destructive", "success"})
-                for (const char *surface : {"card", "background", "raised"})
-                    QVERIFY2(evaluate(QString("Theme.contrast(Theme.%1, Theme.%2)").arg(ink, surface)).toReal() >= 4.5, qPrintable(QString("%1: %2 on %3").arg(theme, ink, surface)));
-            QCOMPARE(evaluate("[...Theme.clients, ...Object.values(Theme.categories), Theme.strongBorder].filter(color => Theme.contrast(color, Theme.card) < 2.6).join()").toString(), "");
-            QCOMPARE(evaluate("[...Theme.clients, ...Object.values(Theme.categories), Theme.strongBorder, Theme.primary].filter(color => Theme.contrast(color, Theme.inkOn(color)) < 4.2).join()").toString(), "");
+        QStringList looks{"dark", "light"};
+        const QDir themes("/usr/share/omarchy/themes");
+        for (const QString &name : themes.entryList(QDir::Dirs | QDir::NoDotAndDotDot))
+            looks << themes.filePath(name);
+        const QByteArray state = qgetenv("XDG_STATE_HOME");
+        for (const QString &look : looks) {
+            const QTemporaryDir folder;
+            const bool isDesktop = look.startsWith('/');
+            if (isDesktop) {
+                QDir(folder.path()).mkpath("omarchy/current");
+                QVERIFY(QFile::link(look, folder.filePath("omarchy/current/theme")));
+                qputenv("XDG_STATE_HOME", folder.path().toUtf8());
+                evaluate("Desktop.refresh()");
+            }
+            evaluate(QString("Settings.appearance = '%1'").arg(isDesktop ? "desktop" : look));
+            QCOMPARE(evaluate("Theme.follows").toBool(), isDesktop);
+            QCOMPARE(evaluate("Theme.isLight").toBool(), look == "light");
+            const QString weak = evaluate(R"((() => {
+                const weak = []
+                const check = (inks, places, wanted) => {
+                    for (const [ink, color] of Object.entries(inks))
+                        for (const [place, surface] of Object.entries(places))
+                            if (Theme.contrast(color, surface) < wanted)
+                                weak.push(ink + " on " + place + " " + Theme.contrast(color, surface).toFixed(2))
+                }
+                const named = names => Object.fromEntries(names.map(name => [name, Theme[name]]))
+                const blocks = Object.assign({}, Theme.clients, Theme.categories, named(["strongBorder", "muted"]))
+                const surfaces = named(["background", "card", "raised", "secondary", "marked"])
+                check(named(["text", "soft", "muted", "primaryText"]), surfaces, 4.5)
+                check(named(["success", "warning", "destructive"]), named(["card", "raised", "secondary"]), 4.5)
+                check(named(["text", "soft", "primaryText"]), named(["hover", "chosen"]), 4.5)
+                check(named(["primaryInk"]), named(["primary", "primaryHover", "primaryPressed"]), 4.5)
+                check(named(["strongBorder", "accent", "focus"]), named(["background", "card", "raised", "secondary"]), 3)
+                check(blocks, named(["card", "raised", "secondary"]), 3)
+                for (const [name, color] of Object.entries(blocks))
+                    check({ ["ink of " + name]: Theme.inkOn(color) }, { [name]: color }, 4.5)
+                return weak.join("\n")
+            })())").toString();
+            QVERIFY2(weak.isEmpty(), qPrintable(look + "\n" + weak));
         }
+        state.isEmpty() ? qunsetenv("XDG_STATE_HOME") : qputenv("XDG_STATE_HOME", state);
+        evaluate("Desktop.refresh()");
         evaluate("Settings.appearance = 'dark'");
+    }
+
+    void theCornersFollowHyprland() {
+        const QTemporaryDir folder;
+        const QByteArray runtime = qgetenv("XDG_RUNTIME_DIR");
+        QVERIFY(QDir(folder.path()).mkpath("hypr/test"));
+        QLocalServer answers, events;
+        QVERIFY(answers.listen(folder.filePath("hypr/test/.socket.sock")) && events.listen(folder.filePath("hypr/test/.socket2.sock")));
+        int rounding = 3;
+        connect(&answers, &QLocalServer::newConnection, this, [&] {
+            QLocalSocket *socket = answers.nextPendingConnection();
+            connect(socket, &QLocalSocket::readyRead, socket, [&rounding, socket] {
+                QCOMPARE(socket->readAll(), "j/getoption decoration:rounding");
+                socket->write(QString("{\"option\": \"decoration:rounding\", \"int\": %1}").arg(rounding).toUtf8());
+                socket->disconnectFromServer();
+            });
+        });
+        qputenv("XDG_RUNTIME_DIR", folder.path().toUtf8());
+        qputenv("HYPRLAND_INSTANCE_SIGNATURE", "test");
+        Desktop desktop;
+        qunsetenv("HYPRLAND_INSTANCE_SIGNATURE");
+        runtime.isEmpty() ? qunsetenv("XDG_RUNTIME_DIR") : qputenv("XDG_RUNTIME_DIR", runtime);
+        QTRY_COMPARE(desktop.rounding(), 3);
+        rounding = 0;
+        QVERIFY(events.waitForNewConnection(1000));
+        QLocalSocket *event = events.nextPendingConnection();
+        event->write("workspace>>2\nconfigreloaded>>\n");
+        QTRY_COMPARE(desktop.rounding(), 0);
     }
 
     void allControlsShareOneTooltip() {

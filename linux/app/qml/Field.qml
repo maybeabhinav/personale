@@ -6,10 +6,12 @@ T.TextField {
     property string glyph
     property bool leavesOnEscape: glyph === "search"
     property bool compact: false
-    implicitHeight: compact ? Theme.compactHeight : Theme.controlHeight
+    /** Its text was refused. Typing takes the mark away. */
+    property bool isWrong: false
+    implicitHeight: compact ? Theme.smallHeight : Theme.controlHeight
     implicitWidth: 200
-    leftPadding: glyph ? 32 : 10
-    rightPadding: 10
+    leftPadding: glyph ? 2 * Theme.snug + Theme.smallIcon : Theme.snug
+    rightPadding: Theme.snug
     verticalAlignment: TextInput.AlignVCenter
     color: Theme.text
     font.family: Theme.family
@@ -18,26 +20,27 @@ T.TextField {
     selectionColor: Theme.primary
     selectedTextColor: Theme.primaryInk
     selectByMouse: true
+    opacity: enabled ? 1 : 0.5
+    onTextChanged: isWrong = false
     Keys.onEscapePressed: event => {
         event.accepted = leavesOnEscape
         if (!leavesOnEscape)
             return
         focus = false
     }
-    background: Rectangle {
-        radius: Theme.controlRadius
-        color: Theme.raised
-        border.width: field.activeFocus ? 2 : 1
-        border.color: field.activeFocus ? Theme.primaryText : field.hovered ? Theme.strongBorder : Theme.border
+    background: FieldEdge {
+        isActive: field.activeFocus
+        isHovered: field.hovered
+        isWrong: field.isWrong
         Icon {
             visible: field.glyph !== ""
             name: field.glyph
-            x: 10
+            x: Theme.snug
             anchors.verticalCenter: parent.verticalCenter
-            size: 14
+            size: Theme.smallIcon
         }
     }
-    Text {
+    Label {
         x: field.leftPadding
         width: field.width - field.leftPadding - field.rightPadding
         anchors.verticalCenter: parent.verticalCenter
@@ -45,6 +48,5 @@ T.TextField {
         text: field.placeholderText
         color: Theme.muted
         font: field.font
-        elide: Text.ElideRight
     }
 }

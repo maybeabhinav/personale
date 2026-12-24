@@ -15,7 +15,7 @@ Card {
     visible: invoices.length > 0
     title: "All invoices"
     hint: amounts("open") ? amounts("open") + " not paid" : ""
-    spacing: 2
+    spacing: 0
     actions: [
         Label {
             visible: root.amounts("overdue") !== ""
@@ -26,7 +26,7 @@ Card {
         AppButton {
             visible: root.invoices.length > 6
             text: root.showsAll ? "Show less" : "Show all"
-            quiet: true
+            variant: "quiet"
             compact: true
             onClicked: root.showsAll = !root.showsAll
         }
@@ -44,19 +44,17 @@ Card {
             id: row
             required property var modelData
             readonly property string status: Billing.invoiceState(modelData)
-            Layout.leftMargin: -8
-            Layout.rightMargin: -8
-            implicitHeight: 46
+            implicitHeight: Theme.tallRowHeight
             Accessible.name: "Invoice " + modelData.number + ", " + modelData.client + ", " + status
             onClicked: Billing.chooseForInvoice(modelData)
             contentItem: RowLayout {
-                spacing: 10
+                spacing: Theme.gap
                 Swatch {
-                    color: Session.clientColor(row.modelData.client)
+                    tint: Session.clientColor(row.modelData.client)
                 }
                 ColumnLayout {
                     Layout.fillWidth: true
-                    spacing: 1
+                    spacing: 0
                     Label {
                         Layout.fillWidth: true
                         text: row.modelData.number + "  ·  " + row.modelData.client + (row.modelData.project ? " · " + row.modelData.project : "")
@@ -69,7 +67,7 @@ Card {
                     }
                 }
                 ColumnLayout {
-                    spacing: 1
+                    spacing: 0
                     Label {
                         Layout.alignment: Qt.AlignRight
                         text: Format.money(row.modelData.gross, row.modelData.currency)

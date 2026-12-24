@@ -11,7 +11,7 @@ GridLayout {
     property string amount
     property string missing
     property string detail
-    property color swatch: "transparent"
+    property color swatch: Theme.clear
     property int indent: 0
     property bool strong: false
     property bool heading: false
@@ -23,23 +23,23 @@ GridLayout {
         horizontalAlignment: Text.AlignRight
         color: line.heading ? Theme.muted : line.strong ? Theme.text : Theme.soft
         font.pixelSize: line.heading ? Theme.small : Theme.body
-        font.weight: line.strong ? Font.DemiBold : Font.Normal
+        font.weight: line.strong ? Theme.strong : Theme.regular
         font.features: Theme.figures
     }
 
     columns: wide ? 8 : 3
-    columnSpacing: 12
-    rowSpacing: 2
+    columnSpacing: Theme.gap
+    rowSpacing: 0
     Swatch {
         Layout.leftMargin: line.indent
-        color: line.swatch
+        tint: line.swatch
     }
     Label {
         Layout.fillWidth: true
         text: line.name
         color: line.ink
         font.pixelSize: line.heading ? Theme.small : Theme.body
-        font.weight: line.strong ? Font.DemiBold : Font.Normal
+        font.weight: line.strong ? Theme.strong : Theme.regular
     }
     Cell {
         Layout.preferredWidth: 80
@@ -83,6 +83,6 @@ GridLayout {
         Layout.alignment: Qt.AlignRight
         Layout.preferredWidth: line.wide ? 176 : -1
         Layout.maximumWidth: line.wide ? 176 : Infinity
-        Layout.leftMargin: line.wide ? 12 : 0
+        Layout.leftMargin: line.wide ? Theme.gap : 0
     }
 }

@@ -184,8 +184,8 @@ Page {
         RowLayout {
             visible: (root.billing?.unassignedSeconds ?? 0) >= 60
             Layout.fillWidth: true
-            Layout.bottomMargin: 12
-            spacing: 12
+            Layout.bottomMargin: Theme.gap
+            spacing: Theme.gap
             Label {
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap
@@ -204,7 +204,7 @@ Page {
             wide: true
             heading: true
             Layout.fillWidth: true
-            Layout.preferredHeight: 28
+            Layout.preferredHeight: Theme.smallHeight
             name: "Client"
             recorded: "Recorded"
             hours: "Billable"
@@ -212,18 +212,16 @@ Page {
             amount: "Amount"
             missing: "No text"
             Label {
-                Layout.leftMargin: 8
+                Layout.leftMargin: Theme.snug
                 text: "State"
                 color: Theme.muted
                 font.pixelSize: Theme.small
             }
         }
-        Rectangle {
+        Line {
             visible: root.lines.length > 0
             Layout.fillWidth: true
-            Layout.bottomMargin: 4
-            implicitHeight: 1
-            color: Theme.border
+            Layout.bottomMargin: Theme.tight
         }
         Repeater {
             id: rows
@@ -231,7 +229,7 @@ Page {
                 keys: ["client", "project", "isPart"]
                 items: root.lines
             }
-            T.AbstractButton {
+            RowButton {
                 id: row
                 required property var modelData
                 required property int index
@@ -243,13 +241,8 @@ Page {
                 readonly property string money: isMixed ? "Several currencies" : amount > 0 ? Format.money(amount, record?.currency ?? source.currency) : source ? "–" : ""
                 readonly property string status: root.stateOf(modelData)
                 readonly property string name: modelData.isPart ? modelData.project || "No project" : modelData.client
-                Layout.fillWidth: true
-                Layout.leftMargin: -8
-                Layout.rightMargin: -8
-                implicitHeight: root.wide ? (modelData.isPart ? 36 : 42) : 52
-                leftPadding: 8
-                rightPadding: 8
-                focusPolicy: Qt.TabFocus
+                current: root.list.index === index
+                implicitHeight: root.wide && modelData.isPart ? Theme.rowHeight : Theme.tallRowHeight
                 Accessible.name: [name, Format.duration(modelData.seconds), money, status].filter(text => text).join(", ")
                 onVisualFocusChanged: if (visualFocus)
                     root.list.select(index)
@@ -257,22 +250,12 @@ Page {
                     root.list.select(index)
                     root.openTimesheet(modelData, false)
                 }
-                HoverHandler {
-                    cursorShape: Qt.PointingHandCursor
-                }
-                background: Rectangle {
-                    radius: Theme.controlRadius
-                    color: root.list.index === row.index ? Theme.raised : row.hovered ? Theme.fade(Theme.raised, 0.6) : "transparent"
-                    FocusRing {
-                        control: row
-                    }
-                }
                 contentItem: BillingLine {
                     wide: root.wide
                     name: row.name
-                    indent: row.modelData.isPart ? 16 : 0
+                    indent: row.modelData.isPart ? Theme.pad : 0
                     ink: row.modelData.isPart ? Theme.soft : Theme.text
-                    swatch: row.modelData.isPart ? "transparent" : Session.clientColor(row.modelData.client)
+                    swatch: row.modelData.isPart ? Theme.clear : Session.clientColor(row.modelData.client)
                     recorded: Format.duration(row.modelData.seconds)
                     hours: row.source ? Format.decimal(row.source.hours) : ""
                     rate: !row.source || row.isMixed ? "" : row.source.uniformRate === false ? "Mixed" : row.rate > 0 ? Format.money(row.rate, row.source.currency) : "No rate"
@@ -283,7 +266,7 @@ Page {
                         id: mark
                         visible: row.status !== ""
                         Layout.fillWidth: root.wide
-                        implicitHeight: root.wide ? 28 : 22
+                        implicitHeight: Theme.smallHeight
                         implicitWidth: markRow.implicitWidth
                         focusPolicy: Qt.TabFocus
                         Accessible.name: row.name + ", " + row.status + ", actions"
@@ -294,12 +277,8 @@ Page {
                         HoverHandler {
                             cursorShape: Qt.PointingHandCursor
                         }
-                        background: Rectangle {
-                            radius: Theme.controlRadius
-                            color: mark.hovered ? Theme.hover : "transparent"
-                            FocusRing {
-                                control: mark
-                            }
+                        background: RowFill {
+                            control: mark
                         }
                         Hint {
                             readonly property var invoice: row.record
@@ -310,24 +289,19 @@ Page {
                             id: markRow
                             readonly property bool isPaid: row.status.endsWith(" paid")
                             readonly property bool isLate: row.status.endsWith(" overdue")
-                            spacing: 7
+                            spacing: Theme.snug
                             Icon {
                                 visible: !!row.modelData.billed || row.modelData.allBilled
-                                Layout.leftMargin: 8
+                                Layout.leftMargin: Theme.snug
                                 name: "circle-check"
-                                size: 13
+                                size: Theme.smallIcon
                                 color: markRow.isPaid ? Theme.success : Theme.muted
                             }
-                            Rectangle {
+                            Swatch {
                                 visible: !row.modelData.billed && !row.modelData.allBilled
-                                Layout.leftMargin: 8
-                                Layout.rightMargin: 2
-                                implicitWidth: 11
-                                implicitHeight: 11
-                                radius: 6
-                                color: "transparent"
-                                border.width: 1.5
-                                border.color: row.status === "Open" ? Theme.strongBorder : Theme.primaryText
+                                Layout.leftMargin: Theme.snug
+                                hollow: true
+                                tint: row.status === "Open" ? Theme.strongBorder : Theme.primaryText
                             }
                             Label {
                                 Layout.fillWidth: true
@@ -336,22 +310,20 @@ Page {
                                 font.pixelSize: root.wide ? Theme.body : Theme.small
                             }
                             Icon {
-                                Layout.rightMargin: 6
+                                Layout.rightMargin: Theme.snug
                                 name: "chevron-down"
-                                size: 13
+                                size: Theme.smallIcon
                             }
                         }
                     }
                 }
             }
         }
-        Rectangle {
+        Line {
             visible: root.lines.length > 0
             Layout.fillWidth: true
-            Layout.topMargin: 4
-            Layout.bottomMargin: 8
-            implicitHeight: 1
-            color: Theme.border
+            Layout.topMargin: Theme.tight
+            Layout.bottomMargin: Theme.snug
         }
         Repeater {
             model: root.billing?.totals ?? []
@@ -361,8 +333,8 @@ Page {
                 required property int index
                 readonly property var money: value => Format.money(value, modelData.currency)
                 Layout.fillWidth: true
-                Layout.topMargin: index ? 14 : 0
-                spacing: 4
+                Layout.topMargin: index ? Theme.gap : 0
+                spacing: Theme.tight
                 BillingLine {
                     Layout.fillWidth: true
                     wide: root.wide

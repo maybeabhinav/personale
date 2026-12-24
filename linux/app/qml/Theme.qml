@@ -12,18 +12,17 @@ QtObject {
             secondary: "#26262d",
             hover: "#30303a",
             border: "#2b2b31",
-            strongBorder: "#5c5c68",
+            strongBorder: "#74747f",
             text: "#e6e6ea",
             soft: "#b4b4be",
             muted: "#92929e",
             primary: "#7b56d2",
-            primaryHover: "#8a67dc",
             primaryText: "#ab8ff2",
             accent: "#00ccb8",
             success: "#2bab7c",
             warning: "#f59f0a",
-            destructive: "#f0605f",
-            clients: ["#b7a3f5", "#74cfe0", "#efc674", "#f295ad", "#8fd6a3", "#8fb5f2", "#f0a47e", "#dd9fe6", "#c5d67a", "#cfb093", "#86cfbd"]
+            destructive: "#f47271",
+            clients: ["#a28df5", "#83e1f3", "#eabc5b", "#e191a2", "#a3e7b7", "#95bafa", "#e79568", "#cb90d1", "#d0e483", "#e1b692", "#82d5c3"]
         })
     readonly property var light: ({
             background: "#f4f3f7",
@@ -32,18 +31,17 @@ QtObject {
             secondary: "#eae8f0",
             hover: "#dedbe7",
             border: "#dfdde7",
-            strongBorder: "#9390a2",
+            strongBorder: "#827f91",
             text: "#1c1b22",
             soft: "#454350",
-            muted: "#696676",
+            muted: "#605d6d",
             primary: "#6b46c8",
-            primaryHover: "#5a37b3",
             primaryText: "#6340bd",
-            accent: "#007f73",
+            accent: "#00736a",
             success: "#17734f",
-            warning: "#96600a",
-            destructive: "#c22f2f",
-            clients: ["#9a7de6", "#1f97b0", "#bd8210", "#d35a7c", "#38965a", "#4a7fd8", "#cc6a36", "#b05cc0", "#7b8f1c", "#a0714f", "#1f957d"]
+            warning: "#8a5608",
+            destructive: "#b32828",
+            clients: ["#8c74ca", "#006883", "#b3771e", "#c40062", "#365d3e", "#245fcb", "#a75c28", "#a139a9", "#788b58", "#834004", "#107164"]
         })
     readonly property var base: isLight ? light : dark
 
@@ -55,27 +53,38 @@ QtObject {
     readonly property color secondary: follows ? mix(0.12) : base.secondary
     readonly property color hover: follows ? mix(0.18) : base.hover
     readonly property color border: follows ? mix(0.14) : base.border
-    readonly property color strongBorder: follows ? mix(0.42) : base.strongBorder
+    /** Edges of controls, marks and the time without a client. */
+    readonly property color strongBorder: follows ? readable(0.42, 3) : base.strongBorder
     readonly property color soft: follows ? readable(0.8, 6) : base.soft
     readonly property color muted: follows ? readable(0.62, 4.6) : base.muted
-    readonly property color primaryHover: follows ? Qt.tint(primary, fade(text, 0.15)) : base.primaryHover
-    readonly property color primaryText: follows ? legible(primary) : base.primaryText
     readonly property color primaryInk: inkOn(primary)
+    readonly property color primaryHover: Qt.tint(primary, fade(primaryInk === inks[0] ? inks[1] : inks[0], 0.12))
+    readonly property color primaryPressed: Qt.tint(primary, fade(primaryInk === inks[0] ? inks[1] : inks[0], 0.24))
+    readonly property color primaryText: follows ? adapted(primary, 4.5) : base.primaryText
     readonly property color accent: follows ? primaryText : base.accent
     readonly property color focus: follows ? primaryText : categories["Code"]
-    readonly property color success: base.success
-    readonly property color warning: base.warning
-    readonly property color destructive: base.destructive
+    readonly property color success: adapted(base.success, 4.5)
+    readonly property color warning: adapted(base.warning, 4.5)
+    readonly property color destructive: adapted(base.destructive, 4.5)
+    /** A row that is selected with others, and the open page. */
+    readonly property color marked: Qt.tint(card, fade(primary, isLight ? 0.14 : 0.2))
     /** The chosen part of a switch, on a control. */
-    readonly property color chosen: isLight ? card : follows ? mix(0.26) : "#3a3a46"
+    readonly property color chosen: isLight ? card : hover
     readonly property color scrim: isLight ? "#661c1b22" : "#99000000"
+    readonly property color clear: "transparent"
+    readonly property color paper: "#fafafa"
+    readonly property color paperInk: "#101014"
+    readonly property var surfaces: [card, secondary, marked]
+    readonly property var inks: [Qt.color("#000000"), Qt.color("#ffffff")]
 
-    readonly property int label: 11
-    readonly property int small: 12
+    readonly property int small: 11
     readonly property int body: 13
     readonly property int heading: 15
     readonly property int title: 20
     readonly property int display: 34
+    readonly property int regular: Font.Normal
+    readonly property int strong: Font.DemiBold
+    readonly property real lineHeight: 1.2
     readonly property string family: "Inter Variable"
     readonly property string figureStarts: "0123456789<+−€$£¥₹"
     readonly property var figures: ({
@@ -83,24 +92,40 @@ QtObject {
         })
     readonly property var words: ({})
 
-    readonly property int gap: 14
+    readonly property int tight: 4
+    readonly property int snug: 8
+    readonly property int gap: 12
     readonly property int pad: 16
-    readonly property int margin: 20
-    readonly property int radius: 8
-    readonly property int controlRadius: 6
-    readonly property int innerRadius: 4
-    readonly property int dialogRadius: 12
+    readonly property int loose: 24
+    readonly property int wide: 32
+
+    /** The corners of the windows, never rounder than the design. */
+    readonly property int corner: follows && Desktop.rounding >= 0 ? Desktop.rounding : 8
+    readonly property int radius: Math.min(8, corner)
+    readonly property int controlRadius: Math.min(6, corner)
+    readonly property int innerRadius: Math.min(4, corner)
+
     readonly property int controlHeight: 32
-    readonly property int compactHeight: 28
+    readonly property int smallHeight: 26
     readonly property int rowHeight: 34
     readonly property int tallRowHeight: 46
+    readonly property int icon: 16
+    readonly property int smallIcon: 14
+    readonly property int largeIcon: 20
+    readonly property int dot: 8
+    readonly property int bar: 6
+    readonly property int line: 1
+    readonly property int ring: 2
+    /** A column of durations. */
+    readonly property int figureWidth: 70
     readonly property int narrowPage: 760
     readonly property int widePage: 1320
 
+    readonly property int hintDelay: 400
+    readonly property int markHintDelay: 100
     /** 0 everywhere when the desktop asks for less motion. Qt knows this from 6.12 on. */
     readonly property bool isStill: Application.styleHints["accessibility"]?.motionPreference === 1
-    readonly property int quick: isStill ? 0 : 90
-    readonly property int calm: isStill ? 0 : 150
+    readonly property int motion: isStill ? 0 : 150
     readonly property int easing: Easing.OutCubic
 
     readonly property var categories: {
@@ -130,10 +155,10 @@ QtObject {
         }
         const found = {}
         for (const name of Object.keys(known))
-            found[name] = onCard(known[name])
+            found[name] = adapted(known[name], 3)
         return found
     }
-    readonly property var clients: base.clients.map(color => onCard(color))
+    readonly property var clients: base.clients.map(color => adapted(color, 3))
 
     function category(name) {
         return categories[name] ?? strongBorder
@@ -149,25 +174,21 @@ QtObject {
         return (high + 0.05) / (low + 0.05)
     }
     function inkOn(color) {
-        return contrast(color, "#101014") > contrast(color, "#fafafa") ? "#101014" : "#fafafa"
+        return contrast(color, inks[0]) > contrast(color, inks[1]) ? inks[0] : inks[1]
+    }
+    function stands(color, wanted) {
+        return surfaces.every(surface => contrast(color, surface) >= wanted)
     }
     function readable(share, wanted) {
         let at = share
-        while (at < 1 && contrast(mix(at), raised) < wanted)
+        while (at < 1 && !stands(mix(at), wanted))
             at += 0.02
         return mix(Math.min(1, at))
     }
-    /** A color that stands out from a card, as a bar or a dot. */
-    function onCard(color) {
-        const isDark = luminance(card) < 0.18
-        let at = 1
-        while (at < 3 && contrast(isDark ? Qt.lighter(color, at) : Qt.darker(color, at), card) < 2.9)
-            at += 0.1
-        return at === 1 ? color : isDark ? Qt.lighter(color, at) : Qt.darker(color, at)
-    }
-    function legible(color) {
+    /** The same color, moved toward the text until it stands out from each surface. */
+    function adapted(color, wanted) {
         let at = 0
-        while (at < 1 && contrast(Qt.tint(color, fade(text, at)), raised) < 4.5)
+        while (at < 1 && !stands(Qt.tint(color, fade(text, at)), wanted))
             at += 0.05
         return Qt.tint(color, fade(text, at))
     }

@@ -1,5 +1,6 @@
 import json
 import os
+import resource
 import shutil
 import subprocess
 import tempfile
@@ -11,6 +12,7 @@ from pathlib import Path
 
 RUNNER = shutil.which("qmltestrunner", path=os.pathsep.join([os.environ.get("PATH", ""), "/usr/lib/qt6/bin"]))
 WIDGET = Path(__file__).resolve().parent.parent / "omarchy/abhinav.personale"
+resource.setrlimit(resource.RLIMIT_CORE, (1, 1))
 REQUESTS = """
 import QtQuick
 import QtTest

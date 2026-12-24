@@ -36,34 +36,31 @@ Rectangle {
 
     implicitWidth: compact ? 52 : 184
     color: Theme.card
-    Rectangle {
+    Line {
         anchors.right: parent.right
-        width: 1
         height: parent.height
-        color: Theme.border
-        opacity: 0.6
     }
 
     ColumnLayout {
         anchors.fill: parent
-        anchors.margins: 8
-        anchors.topMargin: 12
-        spacing: 2
+        anchors.margins: Theme.snug
+        anchors.topMargin: Theme.gap
+        spacing: 0
         Label {
             visible: !root.compact
-            Layout.leftMargin: 10
-            Layout.preferredHeight: 36
+            Layout.leftMargin: Theme.snug
+            Layout.preferredHeight: Theme.rowHeight
             verticalAlignment: Text.AlignVCenter
-            text: "PERSONALE"
-            font.weight: Font.DemiBold
-            font.letterSpacing: 3
+            text: "Personale"
+            font.weight: Theme.strong
+            font.pixelSize: Theme.heading
         }
         SidebarItem {
             compact: root.compact
             label: "Search"
             glyph: "search"
             keys: "Ctrl K"
-            Layout.bottomMargin: 10
+            Layout.bottomMargin: Theme.gap
             onClicked: root.search()
         }
         Repeater {

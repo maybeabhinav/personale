@@ -6,23 +6,23 @@ RowLayout {
     required property string name
     property string detail
     required property real seconds
-    property color swatch: "transparent"
+    property color swatch: Theme.clear
     property string trailing: Format.duration(seconds)
     property bool strong: false
     Layout.fillWidth: true
     Layout.preferredHeight: Theme.rowHeight
-    spacing: 10
+    spacing: Theme.gap
 
     Swatch {
         visible: root.swatch.a > 0
-        color: root.swatch
+        tint: root.swatch
     }
     Label {
         Layout.fillWidth: true
         Layout.maximumWidth: Math.ceil(implicitWidth)
         text: root.name
         color: root.strong ? Theme.text : Theme.soft
-        font.weight: root.strong ? Font.DemiBold : Font.Normal
+        font.weight: root.strong ? Theme.strong : Theme.regular
     }
     Label {
         Layout.fillWidth: true
@@ -31,10 +31,10 @@ RowLayout {
         font.pixelSize: Theme.small
     }
     Label {
-        Layout.preferredWidth: 70
+        Layout.preferredWidth: Theme.figureWidth
         horizontalAlignment: Text.AlignRight
         text: root.trailing
         color: root.strong ? Theme.text : Theme.soft
-        font.weight: root.strong ? Font.DemiBold : Font.Normal
+        font.weight: root.strong ? Theme.strong : Theme.regular
     }
 }

@@ -48,7 +48,7 @@ ColumnLayout {
     readonly property bool isWrong: isRateWrong || isTaxWrong || areDatesWrong || areItemsWrong || !business
     readonly property var problems: [[isRateWrong, "The rate is not a number"], [isTaxWrong, "The tax is a number from 0 to 99"], [areDatesWrong, "Enter dates like 2026-11-30. The due date is not before the invoice date."], [areItemsWrong, "An extra line needs a text, a quantity above 0 and a price."]].filter(([isWrong]) => isWrong).map(([, text]) => text)
 
-    spacing: 14
+    spacing: Theme.gap
 
     function dueAfter(days) {
         return issuedOn && days > 0 ? Format.addDays(issuedOn, days) : null
@@ -76,17 +76,6 @@ ColumnLayout {
             Settings.business = business
     }
 
-    component Entry: ColumnLayout {
-        property alias label: caption.text
-        Layout.fillWidth: true
-        spacing: 6
-        Label {
-            id: caption
-            Layout.fillWidth: true
-            color: Theme.soft
-        }
-    }
-
     component Cell: Field {
         property string known
         text: known
@@ -94,16 +83,9 @@ ColumnLayout {
             text = known
     }
 
-    ColumnLayout {
+    FormField {
         visible: root.asksBusiness
-        Layout.fillWidth: true
-        spacing: 6
-        Label {
-            Layout.fillWidth: true
-            wrapMode: Text.WordWrap
-            text: "Your business: name, address, tax number and bank details. Needed once, and kept in Settings."
-            color: Theme.soft
-        }
+        label: "Your business: name, address, tax number and bank details. Needed once, and kept in Settings."
         NotesField {
             id: businessField
             Layout.fillWidth: true
@@ -116,9 +98,9 @@ ColumnLayout {
         Layout.fillWidth: true
         uniformCellWidths: true
         columns: root.narrow ? 3 : 5
-        columnSpacing: 12
-        rowSpacing: 12
-        Entry {
+        columnSpacing: Theme.gap
+        rowSpacing: Theme.gap
+        FormField {
             label: "Number"
             Field {
                 id: numberField
@@ -127,7 +109,7 @@ ColumnLayout {
                 Accessible.name: "Invoice number"
             }
         }
-        Entry {
+        FormField {
             label: "Date"
             Field {
                 id: issuedField
@@ -136,7 +118,7 @@ ColumnLayout {
                 Accessible.name: "Invoice date"
             }
         }
-        Entry {
+        FormField {
             label: "Due"
             Field {
                 id: dueField
@@ -149,7 +131,7 @@ ColumnLayout {
                 }
             }
         }
-        Entry {
+        FormField {
             label: "Rate, " + root.currency
             Field {
                 id: rateField
@@ -159,7 +141,7 @@ ColumnLayout {
                 Accessible.name: "Hourly rate"
             }
         }
-        Entry {
+        FormField {
             label: "Tax, %"
             Field {
                 id: taxField
@@ -172,8 +154,8 @@ ColumnLayout {
     GridLayout {
         Layout.fillWidth: true
         columns: root.narrow ? 1 : 2
-        columnSpacing: 12
-        rowSpacing: 8
+        columnSpacing: Theme.gap
+        rowSpacing: Theme.snug
         Segmented {
             options: [["day", "Per day"], ["project", "Per project"], ["line", "One line"]].map(([value, label]) => ({
                         value,
@@ -184,7 +166,7 @@ ColumnLayout {
         }
         RowLayout {
             Layout.fillWidth: true
-            spacing: 8
+            spacing: Theme.snug
             Label {
                 Layout.fillWidth: true
                 text: "Counts only for this invoice"
@@ -194,7 +176,7 @@ ColumnLayout {
             AppButton {
                 text: "Terms of " + root.client
                 hint: "The rates, tax, days to pay and text for each invoice"
-                quiet: true
+                variant: "quiet"
                 compact: true
                 onClicked: Session.profileRequested(root.client)
             }
@@ -202,7 +184,7 @@ ColumnLayout {
     }
     ColumnLayout {
         Layout.fillWidth: true
-        spacing: 8
+        spacing: Theme.snug
         Repeater {
             model: root.extras.length
             RowLayout {
@@ -216,7 +198,7 @@ ColumnLayout {
                 readonly property var line: root.lines[index]
                 readonly property var priced: line && root.isComplete(line) ? root.statement?.items?.[root.lines.slice(0, index).filter(root.isComplete).length] : undefined
                 Layout.fillWidth: true
-                spacing: 8
+                spacing: Theme.snug
                 Cell {
                     known: extra.typed.text
                     Layout.fillWidth: true
@@ -261,7 +243,7 @@ ColumnLayout {
                 }
                 AppButton {
                     glyph: "x"
-                    quiet: true
+                    variant: "quiet"
                     hint: "Remove this line"
                     compact: true
                     onClicked: root.extras = root.extras.filter((_, at) => at !== extra.index)
@@ -270,12 +252,12 @@ ColumnLayout {
         }
         RowLayout {
             Layout.fillWidth: true
-            spacing: 8
+            spacing: Theme.snug
             AppButton {
                 text: "Add line"
                 glyph: "plus"
                 hint: "A fixed price or an expense"
-                quiet: true
+                variant: "quiet"
                 compact: true
                 enabled: root.extras.length < 50
                 onClicked: root.extras = [...root.extras,

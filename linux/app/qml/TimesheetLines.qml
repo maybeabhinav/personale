@@ -67,8 +67,8 @@ ListView {
         }
         RowLayout {
             Layout.fillWidth: true
-            Layout.preferredHeight: 36
-            spacing: 12
+            Layout.preferredHeight: Theme.rowHeight
+            spacing: Theme.gap
             Label {
                 Layout.preferredWidth: 48
                 text: Qt.formatDate(Format.parse(line.modelData.date), root.isOneMonth ? "ddd d" : "d MMM")
@@ -84,7 +84,7 @@ ListView {
                 id: field
                 readonly property string known: line.modelData.wanted
                 Layout.fillWidth: true
-                implicitHeight: 28
+                compact: true
                 text: known
                 placeholderText: line.modelData.text
                 readOnly: line.modelData.isFixed
@@ -137,18 +137,15 @@ ListView {
             visible: line.modelData.problem !== ""
             Layout.fillWidth: true
             Layout.leftMargin: 60
-            Layout.bottomMargin: 6
-            spacing: 12
-            Label {
-                Layout.fillWidth: true
-                wrapMode: Text.WordWrap
+            Layout.bottomMargin: Theme.snug
+            spacing: Theme.gap
+            Problem {
                 text: "Not saved. " + line.modelData.problem
-                color: Theme.destructive
-                font.pixelSize: Theme.small
+                size: Theme.small
             }
             AppButton {
                 text: "Use the saved text"
-                quiet: true
+                variant: "quiet"
                 focusPolicy: Qt.NoFocus
                 compact: true
                 onClicked: root.dropped(line.modelData)
@@ -158,7 +155,7 @@ ListView {
             visible: field.activeFocus && line.modelData.raw
             Layout.fillWidth: true
             Layout.leftMargin: 60
-            Layout.bottomMargin: 6
+            Layout.bottomMargin: Theme.snug
             wrapMode: Text.WordWrap
             maximumLineCount: 3
             text: (Settings.windowTitles && line.modelData.isMissing ? "Used:  " : "Only for you:  ") + line.modelData.titles

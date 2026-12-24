@@ -27,7 +27,7 @@ Dialog {
         what.text = entry.detail ?? ""
         clientField.fill(entry.client, entry.project)
         showTimes()
-        problem.text = ""
+        problem = ""
         isPartlyTaken = false
         open()
         what.forceActiveFocus()
@@ -132,7 +132,7 @@ Dialog {
         if (ok)
             close()
         else
-            problem.text = message
+            problem = message
     }
 
     function timeOf(instant) {
@@ -150,11 +150,11 @@ Dialog {
             to
         } = isFree ? rangeOn(date) : typedRange()
         if (!title)
-            problem.text = "Say what you did, or choose a client"
+            refuse("Say what you did, or choose a client", what)
         else if (isFree && !date)
-            problem.text = "Enter a date, for example 15.11 or 2026-11-15"
+            refuse("Enter a date, for example 15.11 or 2026-11-15", dateField)
         else if (!from || !to || Date.parse(from) >= Date.parse(to))
-            problem.text = isFree ? "Enter a start and a later end, for example 09:00 and 10:30, or 09:00 and 45m" : "Use times from " + timeOf(entry.from) + " to " + timeOf(entry.to)
+            refuse(isFree ? "Enter a start and a later end, for example 09:00 and 10:30, or 09:00 and 45m" : "Use times from " + timeOf(entry.from) + " to " + timeOf(entry.to), from ? toField : fromField)
         else {
             saving = true
             const work = {
@@ -185,19 +185,14 @@ Dialog {
         text: ["One action at " + timeOf(root.entry.from ?? 0) + " on another device. How long it took was not measured, so the end is a proposal.", Rules.evidence(root.entry)].filter(part => part).join("\n")
         color: Theme.soft
     }
-    ColumnLayout {
-        Layout.fillWidth: true
-        spacing: 6
-        Label {
-            text: "What did you do?"
-            color: Theme.soft
-        }
+    FormField {
+        label: "What did you do?"
         Field {
             id: what
             Layout.fillWidth: true
             Accessible.name: "What did you do?"
             placeholderText: "Call about the launch"
-            onTextEdited: problem.text = ""
+            onTextEdited: root.problem = ""
             onAccepted: root.save()
         }
     }
@@ -206,17 +201,12 @@ Dialog {
         Layout.fillWidth: true
         offersProjects: true
         project: projectField
-        onEdited: problem.text = ""
+        onEdited: root.problem = ""
         onAccepted: root.save()
     }
-    ColumnLayout {
+    FormField {
         visible: root.client !== ""
-        Layout.fillWidth: true
-        spacing: 6
-        Label {
-            text: "Project (optional)"
-            color: Theme.soft
-        }
+        label: "Project (optional)"
         Field {
             id: projectField
             placeholderText: Session.projectsOf(root.client).join(", ")
@@ -226,7 +216,7 @@ Dialog {
         }
     }
     RowLayout {
-        spacing: 8
+        spacing: Theme.snug
         Label {
             visible: root.isFree
             text: "On"
@@ -274,11 +264,8 @@ Dialog {
         color: Theme.muted
     }
     buttons: [
-        Label {
-            id: problem
+        Item {
             Layout.fillWidth: true
-            wrapMode: Text.WordWrap
-            color: Theme.destructive
         },
         AppButton {
             visible: root.isPartlyTaken
@@ -287,13 +274,14 @@ Dialog {
         },
         AppButton {
             text: "Cancel"
-            quiet: true
+            variant: "quiet"
             onClicked: root.close()
         },
         AppButton {
             text: root.editing ? "Save" : root.isFree ? "Add" : "Record"
-            primary: true
+            variant: "primary"
             enabled: Api.online && !root.saving
+            busy: root.saving
             onClicked: root.save()
         }
     ]

@@ -8,12 +8,12 @@ T.ToolTip {
     parent: hint?.parent ?? null
     text: hint?.text ?? ""
     delay: hint?.delay ?? 0
-    x: !parent ? 0 : hint?.beside ? parent.width + 8 : Math.round((parent.width - width) / 2)
-    y: !parent ? 0 : hint?.beside ? (parent.height - height) / 2 : -height - 6
-    margins: 8
-    padding: 8
-    topPadding: 6
-    bottomPadding: 6
+    x: !parent ? 0 : hint?.beside ? parent.width + Theme.snug : Math.round((parent.width - width) / 2)
+    y: !parent ? 0 : hint?.beside ? (parent.height - height) / 2 : -height - Theme.snug
+    margins: Theme.snug
+    padding: Theme.snug
+    topPadding: Theme.tight
+    bottomPadding: Theme.tight
     implicitWidth: contentItem.implicitWidth + leftPadding + rightPadding
     implicitHeight: contentItem.implicitHeight + topPadding + bottomPadding
     onWantedChanged: {
@@ -27,9 +27,7 @@ T.ToolTip {
         font.pixelSize: Theme.small
         elide: Text.ElideNone
     }
-    background: Rectangle {
-        color: Theme.secondary
-        border.color: Theme.strongBorder
+    background: Surface {
         radius: Theme.controlRadius
     }
 }

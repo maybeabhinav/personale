@@ -49,7 +49,7 @@ Item {
         return at >= 0 && isInView(pieces[at]) ? at : pieces.findIndex(isInView)
     }
 
-    implicitHeight: barHeight + 24
+    implicitHeight: barHeight + Theme.loose
     onChosenStartChanged: Qt.callLater(showChosen)
 
     function offset(time) {
@@ -236,14 +236,14 @@ Item {
             target: root
             property: "shownHours"
             to: root.wantedHours
-            duration: Theme.calm
+            duration: Theme.motion
             easing.type: Theme.easing
         }
         NumberAnimation {
             target: root
             property: "origin"
             to: root.wantedOrigin
-            duration: Theme.calm
+            duration: Theme.motion
             easing.type: Theme.easing
         }
         onFinished: if (!root.isZoomed)
@@ -277,18 +277,16 @@ Item {
             required property int index
             readonly property real hour: (Math.ceil(root.from / root.step - 0.001) + index) * root.step
             x: root.at(hour)
-            Rectangle {
-                width: 1
+            Line {
                 height: root.barHeight
-                color: Theme.border
                 visible: parent.x > 0 && parent.x < root.width
             }
             Label {
                 x: Math.max(-parent.x, Math.min(root.width - parent.x - width, -width / 2))
-                y: root.barHeight + 7
+                y: root.barHeight + Theme.snug
                 text: root.timeAt(parent.hour)
                 color: Theme.muted
-                font.pixelSize: Theme.label
+                font.pixelSize: Theme.small
             }
         }
     }
@@ -311,7 +309,7 @@ Item {
             width: Math.max(root.thinnest, root.edge(modelData.end) - x - (modelData.end - modelData.start > 4 * root.pixel ? 1 : 0))
             visible: root.isInView(modelData)
             height: root.barHeight
-            readonly property color tint: isPlain ? block.color ?? "transparent" : "transparent"
+            readonly property color tint: isPlain ? block.color ?? Theme.clear : Theme.clear
             readonly property color ink: isPlain ? Theme.inkOn(tint) : Theme.muted
             focusPolicy: activeFocus || index === root.tabStop ? Qt.TabFocus : Qt.NoFocus
             readonly property bool isDimmed: root.marked.length > 0
@@ -326,10 +324,10 @@ Item {
                 cursorShape: Qt.PointingHandCursor
             }
             background: Rectangle {
-                radius: Math.min(3, width / 2)
+                radius: Math.min(Theme.innerRadius, width / 2)
                 color: span.isPlain ? Theme.card : span.hovered ? Theme.secondary : Theme.raised
-                border.width: span.away ? 1 : 0
-                border.color: Theme.border
+                border.width: span.away ? Theme.line : 0
+                border.color: Theme.strongBorder
                 Rectangle {
                     visible: span.isPlain
                     anchors.fill: parent
@@ -344,7 +342,7 @@ Item {
                         required property int index
                         y: Math.round((index + 0.5) * parent.height / 4 - height / 2)
                         width: parent.width
-                        height: 3
+                        height: Theme.ring
                         color: Theme.muted
                         opacity: span.isDimmed ? 0.5 : 1
                     }
@@ -353,7 +351,7 @@ Item {
                     visible: !!span.excluded
                     y: Math.round(parent.height / 2) - 1
                     width: parent.width
-                    height: 2
+                    height: Theme.ring
                     color: Theme.strongBorder
                 }
                 Loader {
@@ -363,31 +361,31 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     sourceComponent: Column {
                         visible: nameLabel.implicitWidth <= width
-                        spacing: 1
+                        spacing: 0
                         Label {
                             id: nameLabel
                             width: parent.width
                             text: span.block.name
                             color: span.ink
                             font.pixelSize: Theme.small
-                            font.weight: Font.Medium
+                            font.weight: Theme.strong
                         }
                         Label {
                             visible: root.barHeight >= 52
                             width: parent.width
                             text: Format.duration(span.block.durationSeconds)
                             color: span.ink
-                            font.pixelSize: Theme.label
+                            font.pixelSize: Theme.small
                         }
                     }
                 }
-                FocusRing {
-                    control: span
+                Outline {
+                    visible: span.visualFocus
                 }
             }
             Hint {
                 visible: span.hovered || span.visualFocus
-                delay: 100
+                delay: Theme.markHintDelay
                 text: span.summary
             }
         }
@@ -400,7 +398,7 @@ Item {
             readonly property real hour: root.hourOf(modelData.from)
             visible: hour >= root.from && hour <= root.to
             x: root.edge(hour) - width / 2
-            width: 14
+            width: Theme.smallHeight
             height: root.barHeight
             focusPolicy: Qt.NoFocus
             Accessible.name: tip.text
@@ -410,16 +408,16 @@ Item {
             }
             Rectangle {
                 anchors.centerIn: parent
-                width: 7
-                height: 7
-                radius: 4
+                width: Theme.dot
+                height: Theme.dot
+                radius: Theme.dot / 2
                 color: point.hovered ? Theme.text : Theme.muted
                 border.color: Theme.raised
             }
             Hint {
                 id: tip
                 visible: point.hovered
-                delay: 100
+                delay: Theme.markHintDelay
                 text: Format.timeOf(point.modelData.from) + "   " + Session.nameOf(point.modelData) + "\nOne action, time not measured"
             }
         }
@@ -434,10 +432,11 @@ Item {
             readonly property real room: root.edge(span.end) - x
             width: Math.max(root.thinnest, room)
             height: root.barHeight
-            radius: Math.min(3, width / 2)
-            color: room < (root.isChosen ? root.thinnest : 7) ? Theme.text : modelData.away || modelData.excluded ? "transparent" : root.tintOf(modelData)
-            border.width: root.isChosen ? 0 : 2
-            border.color: Theme.text
+            radius: Math.min(Theme.innerRadius, width / 2)
+            color: room < (root.isChosen ? root.thinnest : 7) ? Theme.text : modelData.away || modelData.excluded ? Theme.clear : root.tintOf(modelData)
+            Outline {
+                visible: !root.isChosen
+            }
         }
     }
     Rectangle {
@@ -449,10 +448,9 @@ Item {
         x: Math.min(root.width - 3, root.edge(root.chosenStart))
         width: Math.max(3, root.edge(root.chosenEnd) - x)
         height: root.barHeight
-        radius: Math.min(3, width / 2)
-        color: width < 7 ? Theme.text : "transparent"
-        border.width: 2
-        border.color: Theme.text
+        radius: Math.min(Theme.innerRadius, width / 2)
+        color: width < 7 ? Theme.text : Theme.clear
+        Outline {}
     }
     DragHandler {
         id: drag
@@ -476,7 +474,7 @@ Item {
         x: root.edge(Math.min(drag.from, drag.to))
         width: root.edge(Math.max(drag.from, drag.to)) - x
         height: root.barHeight
-        radius: 3
+        radius: Theme.innerRadius
         color: Theme.fade(Theme.text, 0.25)
         border.color: Theme.text
         Hint {
@@ -487,18 +485,18 @@ Item {
     }
     Rectangle {
         visible: root.isToday && root.now >= root.from && root.now <= root.to
-        x: root.at(root.now)
-        y: -3
-        width: 2
-        height: root.barHeight + 6
-        radius: 1
+        x: root.at(root.now) - Theme.line
+        y: -Theme.tight
+        width: Theme.ring + 2 * Theme.line
+        height: root.barHeight + 2 * Theme.tight
         color: Theme.accent
+        border.color: Theme.card
     }
     ScrollThumb {
         orientation: Qt.Horizontal
         y: root.barHeight
         width: parent.width
-        height: 7
+        height: Theme.snug
         size: root.hours / (root.last - root.first)
         position: (root.from - root.first) / (root.last - root.first)
         onPositionChanged: if (pressed)
@@ -510,15 +508,15 @@ Item {
         visible: root.draggable && (pointer.hovered || drag.active)
         x: root.edge(hour)
         Rectangle {
-            width: 1
+            width: Theme.line
             height: root.barHeight
             color: Theme.fade(Theme.text, 0.6)
         }
         Rectangle {
             x: Math.max(-parent.x, Math.min(root.width - parent.x - width, -width / 2))
-            y: root.barHeight + 5
-            width: time.width + 12
-            height: 18
+            y: root.barHeight + Theme.tight
+            width: time.width + 2 * Theme.tight
+            height: Theme.icon + Theme.tight
             radius: Theme.innerRadius
             color: Theme.hover
             Label {
@@ -537,6 +535,22 @@ Item {
         onDoubleTapped: root.reset()
     }
 
+    /** Seen on a block of any color, because a line of the card is on each side of it. */
+    component Outline: Rectangle {
+        anchors.fill: parent
+        radius: parent.radius
+        color: Theme.clear
+        border.width: Theme.ring + 2 * Theme.line
+        border.color: Theme.card
+        Rectangle {
+            anchors.fill: parent
+            anchors.margins: Theme.line
+            radius: Math.max(0, parent.radius - Theme.line)
+            color: Theme.clear
+            border.width: Theme.ring
+            border.color: Theme.text
+        }
+    }
     component Wheel: WheelHandler {
         enabled: root.draggable
         acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad

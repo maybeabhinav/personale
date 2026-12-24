@@ -10,7 +10,7 @@ GiveBar {
 
     AppButton {
         compact: true
-        quiet: true
+        variant: "quiet"
         keys: "Esc"
         text: "Clear"
         onClicked: root.marks.clear()

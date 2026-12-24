@@ -121,6 +121,7 @@ int main(int argc, char *argv[]) {
     font.setPixelSize(12);
     app.setFont(font);
     QQuickStyle::setStyle("Basic");
+    QQuickWindow::setTextRenderType(QQuickWindow::NativeTextRendering);
 
     Api::instance()->setBaseUrl(Settings().serverUrl());
     QQmlApplicationEngine engine;

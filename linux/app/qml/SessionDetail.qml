@@ -70,22 +70,19 @@ Card {
         stored = review
     }
 
-    spacing: 16
+    spacing: Theme.pad
 
     RowLayout {
         Layout.fillWidth: true
-        spacing: 10
-        Rectangle {
-            implicitWidth: 10
-            implicitHeight: 10
-            radius: 5
-            color: Theme.category(root.session?.name ?? "")
+        spacing: Theme.gap
+        Swatch {
+            tint: Theme.category(root.session?.name ?? "")
         }
         Label {
             Layout.fillWidth: true
             text: root.session ? Session.headingOf(root.session, [root.review].filter(review => review)) || root.session.name : ""
             font.pixelSize: Theme.heading
-            font.weight: Font.DemiBold
+            font.weight: Theme.strong
         }
         AppButton {
             text: "Set client"
@@ -101,7 +98,7 @@ Card {
         }
         AppButton {
             glyph: "x"
-            quiet: true
+            variant: "quiet"
             hint: "Close  Esc"
             onClicked: root.closed()
         }
@@ -109,41 +106,38 @@ Card {
     Label {
         text: root.session ? root.session.startTime + " – " + root.session.endTime + "  ·  " + Format.duration(root.session.durationSeconds) : ""
         color: Theme.muted
-        Layout.topMargin: -12
+        Layout.topMargin: -Theme.gap
     }
 
     ColumnLayout {
         Layout.fillWidth: true
-        spacing: 6
-        Label {
-            text: "Title"
-            color: Theme.soft
+        spacing: Theme.gap
+        FormField {
+            label: "Title"
+            Field {
+                id: titleField
+                enabled: root.loadedKey !== ""
+                leavesOnEscape: true
+                Layout.fillWidth: true
+                Accessible.name: "Title"
+                placeholderText: root.session ? Session.headingOf(root.session, []) || "What did you do?" : ""
+                onTextEdited: root.dirty = true
+                onEditingFinished: root.save()
+            }
         }
-        Field {
-            id: titleField
-            enabled: root.loadedKey !== ""
-            leavesOnEscape: true
-            Layout.fillWidth: true
-            Accessible.name: "Title"
-            placeholderText: root.session ? Session.headingOf(root.session, []) || "What did you do?" : ""
-            onTextEdited: root.dirty = true
-            onEditingFinished: root.save()
-        }
-        Label {
-            Layout.topMargin: 6
-            text: "Notes"
-            color: Theme.soft
-        }
-        NotesField {
-            id: notes
-            enabled: root.loadedKey !== ""
-            Layout.fillWidth: true
-            Accessible.name: "Notes"
-            onEdited: root.dirty = true
-            onEditingFinished: root.save()
+        FormField {
+            label: "Notes"
+            NotesField {
+                id: notes
+                enabled: root.loadedKey !== ""
+                Layout.fillWidth: true
+                Accessible.name: "Notes"
+                onEdited: root.dirty = true
+                onEditingFinished: root.save()
+            }
         }
         AppButton {
-            Layout.topMargin: 6
+            busy: root.writing
             text: root.writing ? "Writing…" : "Write with AI"
             hint: "Sends app names and window titles to Anthropic"
             enabled: !root.writing && Api.online && root.loadedKey !== ""
@@ -156,7 +150,7 @@ Card {
         spacing: 0
         SectionTitle {
             text: "Apps"
-            Layout.bottomMargin: 6
+            Layout.bottomMargin: Theme.snug
         }
         Repeater {
             model: (root.session?.apps ?? []).slice(0, 8)
@@ -180,7 +174,7 @@ Card {
         spacing: 0
         SectionTitle {
             text: "Websites"
-            Layout.bottomMargin: 6
+            Layout.bottomMargin: Theme.snug
         }
         Repeater {
             model: root.session?.topDomains ?? []

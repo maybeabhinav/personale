@@ -81,12 +81,12 @@ Card {
     actions: AppButton {
         visible: !Session.hasNoRules
         glyph: "x"
-        quiet: true
+        variant: "quiet"
         hint: "Do not show this again"
         compact: true
         onClicked: Settings.setupDone = true
     }
-    spacing: 14
+    spacing: Theme.gap
 
     Query {
         id: browsers
@@ -101,14 +101,14 @@ Card {
             id: step
             required property var modelData
             Layout.fillWidth: true
-            spacing: 12
+            spacing: Theme.gap
             Icon {
                 name: step.modelData.done ? "circle-check" : "square"
                 color: step.modelData.done ? Theme.success : Theme.muted
             }
             ColumnLayout {
                 Layout.fillWidth: true
-                spacing: 2
+                spacing: 0
                 Label {
                     Layout.fillWidth: true
                     text: step.modelData.title
@@ -132,7 +132,7 @@ Card {
     ColumnLayout {
         visible: Session.hasNoRules
         Layout.fillWidth: true
-        spacing: 6
+        spacing: Theme.snug
         Label {
             Layout.fillWidth: true
             wrapMode: Text.WordWrap
@@ -140,7 +140,7 @@ Card {
         }
         RowLayout {
             Layout.fillWidth: true
-            spacing: 8
+            spacing: Theme.snug
             Field {
                 id: namesField
                 Layout.fillWidth: true
@@ -152,7 +152,7 @@ Card {
             AppButton {
                 id: addClients
                 text: root.names.length > 1 ? "Add " + root.names.length + " clients" : "Add client"
-                primary: true
+                variant: "primary"
                 enabled: root.canAdd
                 onClicked: {
                     const names = root.names
@@ -171,9 +171,9 @@ Card {
         Flow {
             visible: root.suggestions.length > 0
             Layout.fillWidth: true
-            spacing: 6
+            spacing: Theme.snug
             Label {
-                height: 26
+                height: Theme.smallHeight
                 verticalAlignment: Text.AlignVCenter
                 text: "From your recorded time:"
                 color: Theme.muted

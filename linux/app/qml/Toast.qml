@@ -18,15 +18,13 @@ T.Popup {
     parent: T.Overlay.overlay
     z: isRaised ? 2 : -1
     x: Math.round((parent.width + start - width) / 2)
-    y: isRaised ? 12 : parent.height - height - 4
-    width: Math.min(row.implicitWidth + 28, parent.width - start - 40)
-    height: Math.max(40, row.implicitHeight + 16)
-    leftPadding: 14
-    rightPadding: 14
+    y: isRaised ? Theme.gap : parent.height - height - Theme.tight
+    width: Math.min(row.implicitWidth + 2 * Theme.gap, parent.width - start - Theme.wide)
+    height: row.implicitHeight + 2 * Theme.snug
+    leftPadding: Theme.gap
+    rightPadding: Theme.gap
     closePolicy: T.Popup.NoAutoClose
-    background: Rectangle {
-        radius: Theme.radius
-        color: Theme.secondary
+    background: Surface {
         border.color: toast.isError ? Theme.destructive : Theme.strongBorder
     }
     enter: Transition {
@@ -34,14 +32,8 @@ T.Popup {
             property: "opacity"
             from: 0
             to: 1
-            duration: Theme.calm
-        }
-    }
-    exit: Transition {
-        NumberAnimation {
-            property: "opacity"
-            to: 0
-            duration: Theme.calm
+            duration: Theme.motion
+            easing.type: Theme.easing
         }
     }
 
@@ -113,7 +105,7 @@ T.Popup {
     }
     contentItem: RowLayout {
         id: row
-        spacing: 10
+        spacing: Theme.gap
         HoverHandler {
             onHoveredChanged: hovered ? timer.stop() : timer.restart()
         }
@@ -132,14 +124,14 @@ T.Popup {
         AppButton {
             visible: toast.undo !== undefined
             text: "Undo"
-            quiet: true
+            variant: "quiet"
             hint: "Ctrl+Z"
             compact: true
             onClicked: toast.undoLast()
         }
         AppButton {
             glyph: "x"
-            quiet: true
+            variant: "quiet"
             hint: "Close"
             focusPolicy: Qt.NoFocus
             compact: true

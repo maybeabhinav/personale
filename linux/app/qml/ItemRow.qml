@@ -1,8 +1,7 @@
 import QtQuick
 import QtQuick.Layouts
-import QtQuick.Templates as T
 
-T.AbstractButton {
+RowButton {
     id: row
     required property var item
     property string heading: Session.appName(item)
@@ -10,8 +9,6 @@ T.AbstractButton {
     property string trailing: Format.duration(item.seconds)
     property real share: -1
     property color tint: Theme.category(item.category ?? "Other")
-    property bool current: false
-    property bool marked: false
     property bool assignable: false
     property string verb: "Assign"
     signal picked
@@ -19,33 +16,13 @@ T.AbstractButton {
     signal activated
     signal markToggled
 
-    Layout.fillWidth: true
-    Layout.leftMargin: -8
-    Layout.rightMargin: -8
     implicitHeight: subheading ? Theme.tallRowHeight : Theme.rowHeight
-    leftPadding: 8
-    rightPadding: 8
-    focusPolicy: Qt.TabFocus
     Accessible.role: Accessible.ListItem
     Accessible.name: [heading, subheading, trailing].filter(text => text).join(", ")
     onClicked: picked()
     onDoubleClicked: activated()
     onVisualFocusChanged: if (visualFocus && assignable)
         picked()
-    background: Rectangle {
-        radius: Theme.controlRadius
-        color: row.marked ? Theme.fade(Theme.primary, 0.28) : row.current ? Theme.secondary : row.hovered ? Theme.fade(Theme.raised, 0.6) : "transparent"
-        Rectangle {
-            visible: row.marked && row.current
-            anchors.fill: parent
-            radius: parent.radius
-            color: "transparent"
-            border.color: Theme.primaryText
-        }
-        FocusRing {
-            control: row
-        }
-    }
 
     function act() {
         activated()
@@ -62,7 +39,7 @@ T.AbstractButton {
     }
 
     contentItem: RowLayout {
-        spacing: 10
+        spacing: Theme.gap
         AppIcon {
             icon: row.item.domain ? "" : Desktop.app(row.item.bundleId ?? "", row.item.app).icon
             label: Session.appName(row.item)
@@ -70,7 +47,7 @@ T.AbstractButton {
         }
         ColumnLayout {
             Layout.fillWidth: true
-            spacing: 1
+            spacing: 0
             Label {
                 Layout.fillWidth: true
                 text: row.heading
@@ -91,9 +68,9 @@ T.AbstractButton {
         }
         Row {
             visible: row.showsCategory
-            spacing: 6
+            spacing: Theme.snug
             Swatch {
-                color: row.tint
+                tint: row.tint
                 anchors.verticalCenter: parent.verticalCenter
             }
             Label {
@@ -109,7 +86,7 @@ T.AbstractButton {
             fill: row.tint
         }
         Label {
-            Layout.preferredWidth: 70
+            Layout.preferredWidth: Theme.figureWidth
             horizontalAlignment: Text.AlignRight
             text: row.trailing
             color: Theme.soft

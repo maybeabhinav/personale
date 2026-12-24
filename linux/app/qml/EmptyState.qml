@@ -13,16 +13,16 @@ ColumnLayout {
     Layout.fillWidth: true
     Layout.fillHeight: true
     Layout.minimumHeight: minimumHeight
-    spacing: 6
+    spacing: Theme.snug
     Item {
         Layout.fillHeight: true
     }
     Icon {
         Layout.alignment: Qt.AlignHCenter
-        Layout.bottomMargin: 4
+        Layout.bottomMargin: Theme.tight
         visible: root.glyph !== ""
         name: root.glyph
-        size: 20
+        size: Theme.largeIcon
         color: Theme.strongBorder
     }
     Label {
@@ -30,7 +30,7 @@ ColumnLayout {
         horizontalAlignment: Text.AlignHCenter
         text: root.title
         color: Theme.soft
-        font.weight: Font.Medium
+        font.weight: Theme.strong
     }
     Label {
         Layout.alignment: Qt.AlignHCenter
@@ -41,11 +41,10 @@ ColumnLayout {
         wrapMode: Text.WordWrap
         text: root.detail
         color: Theme.muted
-        lineHeight: 1.3
     }
     AppButton {
         Layout.alignment: Qt.AlignHCenter
-        Layout.topMargin: 6
+        Layout.topMargin: Theme.snug
         visible: root.action !== ""
         text: root.action
         onClicked: root.triggered()

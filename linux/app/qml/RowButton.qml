@@ -2,25 +2,24 @@ import QtQuick
 import QtQuick.Layouts
 import QtQuick.Templates as T
 
-/** A row of a list that opens something. */
+/** A row of a list. Its content starts at the edge of the card, and its background goes beyond it. */
 T.AbstractButton {
     id: row
     property bool current: false
+    property bool marked: false
     Layout.fillWidth: true
-    Layout.leftMargin: -8
-    Layout.rightMargin: -8
+    Layout.leftMargin: -Theme.snug
+    Layout.rightMargin: -Theme.snug
     implicitHeight: Theme.rowHeight
-    leftPadding: 8
-    rightPadding: 8
+    leftPadding: Theme.snug
+    rightPadding: Theme.snug
     focusPolicy: Qt.TabFocus
     HoverHandler {
         cursorShape: Qt.PointingHandCursor
     }
-    background: Rectangle {
-        radius: Theme.controlRadius
-        color: row.current || row.checked ? Theme.secondary : row.hovered ? Theme.raised : "transparent"
-        FocusRing {
-            control: row
-        }
+    background: RowFill {
+        control: row
+        current: row.current || row.checked
+        marked: row.marked
     }
 }

@@ -293,7 +293,7 @@ Item {
         }
     }
 
-    readonly property int margin: width < 560 ? 16 : Theme.margin
+    readonly property int margin: width < 560 ? Theme.pad : Theme.loose
 
     ColumnLayout {
         x: Math.round((root.width - width) / 2)
@@ -339,7 +339,7 @@ Item {
             enabled: !root.isBlank
             RowLayout {
                 Layout.fillWidth: true
-                spacing: 6
+                spacing: Theme.snug
                 Legend {
                     visible: !root.isTight
                     entries: timeline.legend
@@ -363,7 +363,7 @@ Item {
                 AppButton {
                     glyph: "minus"
                     hint: "Show more of the day  –"
-                    quiet: true
+                    variant: "quiet"
                     compact: true
                     enabled: timeline.isZoomed
                     onClicked: root.zoom(0.5)
@@ -371,7 +371,7 @@ Item {
                 AppButton {
                     glyph: "plus"
                     hint: "Zoom in  +"
-                    quiet: true
+                    variant: "quiet"
                     compact: true
                     enabled: timeline.hours > 1
                     onClicked: root.zoom(2)
@@ -417,7 +417,7 @@ Item {
                         text: "No client"
                         hint: "Show only time with no client"
                         compact: true
-                        quiet: !root.onlyOpen
+                        variant: root.onlyOpen ? "" : "quiet"
                         checkable: true
                         checked: root.onlyOpen
                         onClicked: root.onlyOpen = !root.onlyOpen
@@ -486,8 +486,8 @@ Item {
                         }
                     }
                     Layout.fillWidth: true
-                    Layout.leftMargin: -8
-                    Layout.rightMargin: -8
+                    Layout.leftMargin: -Theme.snug
+                    Layout.rightMargin: -Theme.snug
                     Layout.fillHeight: true
                     Layout.minimumHeight: 120
                     clip: true
@@ -495,7 +495,7 @@ Item {
                     boundsBehavior: Flickable.StopAtBounds
                     highlightMoveDuration: 0
                     T.ScrollBar.vertical: ScrollThumb {}
-                    delegate: Rectangle {
+                    delegate: RowFill {
                         id: entry
                         required property var modelData
                         required property int index
@@ -513,8 +513,9 @@ Item {
                         readonly property string note: isPoint ? "activity, time not measured" : ""
                         width: ListView.view.width
                         height: root.width > 480 || isQuiet ? Theme.rowHeight : Theme.tallRowHeight
-                        radius: Theme.controlRadius
-                        color: logList.marks.has(modelData) ? Theme.fade(Theme.primary, ListView.isCurrentItem ? 0.42 : 0.28) : ListView.isCurrentItem ? Theme.secondary : hover.hovered ? Theme.fade(Theme.raised, 0.6) : "transparent"
+                        marked: logList.marks.has(modelData)
+                        current: ListView.isCurrentItem
+                        hovered: hover.hovered
                         Accessible.role: Accessible.ListItem
                         Accessible.name: [modelData.time.slice(0, 5), kind, modelData.detail, (modelData.clients ?? [modelData.client]).map(client => Session.label(client) || (isGroup ? "no client" : "")).filter(name => name).join(" and "), isPoint ? note : Format.duration(modelData.seconds)].filter(text => text).join(", ")
                         HoverHandler {
@@ -545,17 +546,16 @@ Item {
                         }
                         RowLayout {
                             anchors.fill: parent
-                            anchors.leftMargin: 8
-                            anchors.rightMargin: 14
-                            spacing: 12
+                            anchors.leftMargin: Theme.snug
+                            anchors.rightMargin: Theme.gap
+                            spacing: Theme.gap
                             Label {
                                 text: entry.modelData.time.slice(0, 5)
                                 color: Theme.muted
                             }
                             Swatch {
-                                color: entry.isQuiet || entry.isGroup ? "transparent" : Theme.category(entry.modelData.category)
-                                border.width: entry.isQuiet || entry.isGroup ? 1 : 0
-                                border.color: Theme.strongBorder
+                                hollow: entry.isQuiet || entry.isGroup
+                                tint: hollow ? Theme.strongBorder : Theme.category(entry.modelData.category)
                             }
                             Label {
                                 id: appLabel
@@ -565,13 +565,13 @@ Item {
                                 color: entry.isQuiet ? Theme.muted : Theme.text
                                 Hint {
                                     visible: hover.hovered && appLabel.truncated
-                                    delay: 600
+                                    delay: Theme.hintDelay
                                     text: appLabel.text
                                 }
                             }
                             ColumnLayout {
                                 Layout.fillWidth: true
-                                spacing: 1
+                                spacing: 0
                                 Label {
                                     id: titleLabel
                                     Layout.fillWidth: true
@@ -579,7 +579,7 @@ Item {
                                     color: entry.isExcluded ? Theme.muted : Theme.soft
                                     Hint {
                                         visible: hover.hovered && titleLabel.truncated
-                                        delay: 600
+                                        delay: Theme.hintDelay
                                         text: [titleLabel.text, entry.why].filter(part => part).join("\n")
                                     }
                                 }
@@ -617,21 +617,19 @@ Item {
                             Row {
                                 visible: entry.isGroup
                                 Layout.preferredWidth: root.width > 640 ? 118 : root.width > 480 ? 88 : -1
-                                spacing: 4
+                                spacing: Theme.tight
                                 Repeater {
                                     model: entry.modelData.clients ?? []
                                     Swatch {
                                         required property string modelData
-                                        color: modelData ? Session.clientColor(modelData) : Theme.strongBorder
+                                        tint: modelData ? Session.clientColor(modelData) : Theme.strongBorder
                                     }
                                 }
                             }
                             Swatch {
                                 visible: root.width > 480 && entry.owner !== "" && entry.conflict === ""
-                                readonly property color tint: Session.clientColor(entry.modelData.client ?? Rules.offerOf(entry.modelData)?.client)
-                                color: entry.suggestion ? "transparent" : tint
-                                border.width: entry.suggestion ? 1 : 0
-                                border.color: tint
+                                hollow: entry.suggestion !== ""
+                                tint: Session.clientColor(entry.modelData.client ?? Rules.offerOf(entry.modelData)?.client)
                             }
                             Label {
                                 id: ownerLabel
@@ -641,7 +639,7 @@ Item {
                                 color: Theme.muted
                                 Hint {
                                     visible: hover.hovered && !titleLabel.truncated && entry.why !== ""
-                                    delay: 600
+                                    delay: Theme.hintDelay
                                     text: entry.why
                                 }
                             }
@@ -689,11 +687,11 @@ Item {
                 ListView {
                     id: sessionList
                     Layout.fillWidth: true
-                    Layout.leftMargin: -8
-                    Layout.rightMargin: -8
+                    Layout.leftMargin: -Theme.snug
+                    Layout.rightMargin: -Theme.snug
                     Layout.fillHeight: true
                     clip: true
-                    spacing: 2
+                    spacing: 0
                     boundsBehavior: Flickable.StopAtBounds
                     T.ScrollBar.vertical: ScrollThumb {}
                     model: Rows {
@@ -704,7 +702,7 @@ Item {
                         required property var modelData
                         required property int index
                         width: ListView.view.width
-                        rightPadding: 14
+                        rightPadding: Theme.gap
                         session: modelData
                         heading: Session.headingOf(modelData, root.reviews)
                         onVisualFocusChanged: if (visualFocus)
@@ -743,15 +741,6 @@ Item {
                         visible: root.session !== undefined
                         Layout.fillWidth: true
                         session: root.session
-                        onVisibleChanged: if (visible)
-                            appear.restart()
-                        NumberAnimation on opacity {
-                            id: appear
-                            from: 0
-                            to: 1
-                            duration: Theme.calm
-                            easing.type: Theme.easing
-                        }
                         review: root.review
                         onClosed: root.selected = ""
                     }

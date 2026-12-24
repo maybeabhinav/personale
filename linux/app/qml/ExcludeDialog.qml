@@ -13,7 +13,7 @@ Dialog {
         root.range = range
         seconds = 0
         reason.text = ""
-        problem.text = ""
+        problem = ""
         open()
         reason.forceActiveFocus()
         const request = ++asked
@@ -25,7 +25,7 @@ Dialog {
                 return
             if (ok && !Session.isBilled(answer))
                 seconds = answer.seconds
-            problem.text = !ok ? Session.reasonOf(answer.message, answer) : Session.isBilled(answer) ? Session.billedText : answer.seconds > 0 ? "" : "No time is recorded here"
+            problem = !ok ? Session.reasonOf(answer.message, answer) : Session.isBilled(answer) ? Session.billedText : answer.seconds > 0 ? "" : "No time is recorded here"
         }, true)
     }
 
@@ -42,7 +42,7 @@ Dialog {
             if (ok)
                 close()
             else
-                problem.text = message
+                problem = message
         })
     }
 
@@ -52,13 +52,8 @@ Dialog {
         text: (root.seconds ? Format.duration(root.seconds) : "This time") + " will count nowhere: not in the day, for a client or in Insights. It stays stored, and you can restore it in Activity."
         color: Theme.soft
     }
-    ColumnLayout {
-        Layout.fillWidth: true
-        spacing: 6
-        Label {
-            text: "Reason (optional)"
-            color: Theme.soft
-        }
+    FormField {
+        label: "Reason (optional)"
         Field {
             id: reason
             Layout.fillWidth: true
@@ -76,22 +71,20 @@ Dialog {
         font.pixelSize: Theme.small
     }
     buttons: [
-        Label {
-            id: problem
+        Item {
             Layout.fillWidth: true
-            wrapMode: Text.WordWrap
-            color: Theme.destructive
         },
         AppButton {
             text: "Cancel"
-            quiet: true
+            variant: "quiet"
             onClicked: root.close()
         },
         AppButton {
             id: confirm
             text: root.seconds ? "Exclude " + Format.duration(root.seconds) : "Exclude"
-            primary: true
+            variant: "primary"
             enabled: Api.online && !root.saving && root.seconds > 0
+            busy: root.saving
             onClicked: root.save()
         }
     ]

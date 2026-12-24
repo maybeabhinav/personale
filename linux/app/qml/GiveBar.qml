@@ -23,14 +23,14 @@ Flow {
     signal given(string client)
     signal chosen
     Layout.fillWidth: true
-    Layout.minimumHeight: Theme.compactHeight
-    spacing: 6
+    Layout.minimumHeight: Theme.smallHeight
+    spacing: Theme.snug
 
     Label {
         visible: text !== ""
         width: Math.min(implicitWidth, root.width)
-        height: Theme.compactHeight
-        rightPadding: 6
+        height: Theme.smallHeight
+        rightPadding: Theme.snug
         verticalAlignment: Text.AlignVCenter
         text: root.text
         color: Theme.muted

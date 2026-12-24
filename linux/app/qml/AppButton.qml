@@ -5,19 +5,24 @@ T.Button {
     id: button
     property string glyph
     property string keys
-    property bool primary: false
-    property bool quiet: false
-    property bool danger: false
+    /** "primary", "quiet", "danger" or nothing. */
+    property string variant
     property bool compact: false
+    /** Its work is on the way. It keeps its label and takes no second click. */
+    property bool busy: false
     property string hint
-    readonly property real iconSpace: (glyph === "" ? 0 : text === "" ? 15 : 21) + (keys === "" ? 0 : cap.implicitWidth + row.spacing)
-    readonly property color ink: primary ? Theme.primaryInk : danger ? Theme.destructive : quiet && !hovered ? Theme.soft : Theme.text
+    readonly property bool isPrimary: variant === "primary"
+    readonly property bool isQuiet: variant === "quiet" || variant === "danger"
+    readonly property int iconSize: compact ? Theme.smallIcon : Theme.icon
+    readonly property real iconSpace: (glyph === "" ? 0 : iconSize + (text === "" ? 0 : row.spacing)) + (keys === "" ? 0 : cap.implicitWidth + row.spacing)
+    readonly property color ink: isPrimary ? Theme.primaryInk : variant === "danger" ? Theme.destructive : isQuiet && !hovered && !checked ? Theme.soft : Theme.text
+    readonly property color fill: isPrimary ? (down || busy ? Theme.primaryPressed : hovered ? Theme.primaryHover : Theme.primary) : down || busy || checked ? Theme.hover : hovered ? (isQuiet ? Theme.secondary : Theme.hover) : isQuiet ? Theme.clear : Theme.secondary
 
-    implicitHeight: compact ? Theme.compactHeight : Theme.controlHeight
+    implicitHeight: compact ? Theme.smallHeight : Theme.controlHeight
     implicitWidth: Math.max(implicitHeight, Math.ceil(iconSpace + label.implicitWidth) + leftPadding + rightPadding)
-    leftPadding: text === "" ? 0 : keys ? 8 : compact ? 10 : 12
-    rightPadding: text === "" ? 0 : compact ? 10 : 12
-    opacity: enabled ? 1 : 0.5
+    leftPadding: text === "" ? 0 : compact || keys ? Theme.snug : Theme.gap
+    rightPadding: text === "" ? 0 : compact ? Theme.snug : Theme.gap
+    opacity: enabled || busy ? 1 : 0.5
     focusPolicy: Qt.StrongFocus
     font.pixelSize: compact ? Theme.small : Theme.body
     Accessible.name: text || hint
@@ -29,18 +34,18 @@ T.Button {
         Row {
             id: row
             anchors.centerIn: parent
-            spacing: 6
+            spacing: button.compact ? Theme.tight : Theme.snug
             KeyCap {
                 id: cap
                 text: button.keys
-                ink: button.primary ? Theme.primaryInk : Theme.muted
+                ink: button.isPrimary ? Theme.primaryInk : Theme.soft
                 anchors.verticalCenter: parent.verticalCenter
             }
             Icon {
                 visible: button.glyph !== ""
                 name: button.glyph
                 color: button.ink
-                size: 15
+                size: button.iconSize
                 anchors.verticalCenter: parent.verticalCenter
             }
             Label {
@@ -50,25 +55,20 @@ T.Button {
                 width: Math.min(Math.ceil(implicitWidth), button.width - button.leftPadding - button.rightPadding - button.iconSpace)
                 color: button.ink
                 font.pixelSize: button.font.pixelSize
-                font.weight: Font.Medium
+                font.weight: Theme.strong
                 anchors.verticalCenter: parent.verticalCenter
             }
         }
     }
     background: Rectangle {
         radius: Theme.controlRadius
-        color: button.primary ? (button.hovered ? Theme.primaryHover : Theme.primary) : button.down || button.checked ? Theme.hover : button.hovered ? (button.quiet ? Theme.secondary : Theme.hover) : button.quiet ? Theme.fade(Theme.secondary, 0) : Theme.secondary
-        Behavior on color {
-            ColorAnimation {
-                duration: Theme.quick
-            }
-        }
+        color: button.fill
         FocusRing {
             control: button
         }
     }
     Hint {
         text: button.hint
-        visible: button.hovered && button.hint !== ""
+        visible: (button.hovered || button.visualFocus && button.text === "") && button.hint !== ""
     }
 }

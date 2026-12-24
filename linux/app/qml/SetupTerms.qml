@@ -27,20 +27,14 @@ ColumnLayout {
         done()
     }
 
-    component RateField: ColumnLayout {
+    component RateField: FormField {
         id: rate
         required property string modelData
         property alias text: field.text
         function start() {
             field.forceActiveFocus()
         }
-        Layout.fillWidth: true
-        spacing: 6
-        Label {
-            Layout.fillWidth: true
-            text: rate.modelData + ", per hour"
-            color: Theme.soft
-        }
+        label: modelData + ", per hour"
         Field {
             id: field
             Layout.fillWidth: true
@@ -51,7 +45,7 @@ ColumnLayout {
         }
     }
 
-    spacing: 12
+    spacing: Theme.gap
     Label {
         Layout.fillWidth: true
         wrapMode: Text.WordWrap
@@ -60,20 +54,15 @@ ColumnLayout {
     GridLayout {
         Layout.fillWidth: true
         columns: root.width > 560 ? 4 : 2
-        columnSpacing: 12
-        rowSpacing: 8
+        columnSpacing: Theme.gap
+        rowSpacing: Theme.snug
         Repeater {
             id: rateFields
             model: root.clients
             RateField {}
         }
-        ColumnLayout {
-            Layout.fillWidth: true
-            spacing: 6
-            Label {
-                text: "Currency"
-                color: Theme.soft
-            }
+        FormField {
+            label: "Currency"
             Field {
                 id: currencyField
                 text: Settings.currency
@@ -85,15 +74,8 @@ ColumnLayout {
             }
         }
     }
-    ColumnLayout {
-        Layout.fillWidth: true
-        spacing: 6
-        Label {
-            Layout.fillWidth: true
-            wrapMode: Text.WordWrap
-            text: "Your business: name, address, tax number and bank details"
-            color: Theme.soft
-        }
+    FormField {
+        label: "Your business: name, address, tax number and bank details"
         NotesField {
             id: businessField
             text: Settings.business
@@ -103,20 +85,21 @@ ColumnLayout {
     }
     RowLayout {
         Layout.fillWidth: true
-        spacing: 8
-        Label {
-            Layout.fillWidth: true
+        spacing: Theme.snug
+        Problem {
             text: root.isWrong ? "Enter numbers, for example 85 or " + Format.decimal(85.5) : ""
-            color: Theme.destructive
+        }
+        Item {
+            Layout.fillWidth: true
         }
         AppButton {
             text: "Skip"
-            quiet: true
+            variant: "quiet"
             onClicked: root.done()
         }
         AppButton {
             text: "Save"
-            primary: true
+            variant: "primary"
             enabled: Api.online
             onClicked: root.save()
         }

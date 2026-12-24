@@ -1,10 +1,10 @@
 import QtQuick
 import QtQuick.Layouts
 
-ColumnLayout {
+FormField {
     id: root
     readonly property alias text: field.text
-    property string label: "Client (optional)"
+    label: "Client (optional)"
     property bool offersProjects: false
     property bool offersInternal: false
     property Field project: null
@@ -41,21 +41,7 @@ ColumnLayout {
         filled = ""
     }
 
-    spacing: 6
-    RowLayout {
-        Layout.fillWidth: true
-        Label {
-            Layout.fillWidth: true
-            text: root.label
-            color: Theme.soft
-        }
-        Label {
-            visible: root.isNew
-            text: "New client"
-            color: Theme.accent
-            font.pixelSize: Theme.small
-        }
-    }
+    note: isNew ? "New client" : ""
     Field {
         id: field
         Layout.fillWidth: true
@@ -76,7 +62,7 @@ ColumnLayout {
     Flow {
         visible: root.suggestions.length > 0 || internal.visible
         Layout.fillWidth: true
-        spacing: 6
+        spacing: Theme.snug
         Repeater {
             model: root.suggestions
             AppButton {

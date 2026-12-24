@@ -3,7 +3,7 @@ import QtQuick
 Image {
     required property string name
     property color color: Theme.muted
-    property int size: 16
+    property int size: Theme.icon
     width: size
     height: size
     sourceSize: Qt.size(Math.ceil(size * Screen.devicePixelRatio), Math.ceil(size * Screen.devicePixelRatio))

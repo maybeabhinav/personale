@@ -61,7 +61,7 @@ Card {
             project: root.project
         }) : ""
     }
-    spacing: 2
+    spacing: 0
 
     onRowsChanged: {
         const at = rows.findIndex(row => keyOf(row) === chosen)
@@ -132,14 +132,14 @@ Card {
         AppButton {
             visible: root.showsSmall
             text: "Show less"
-            quiet: true
+            variant: "quiet"
             compact: true
             onClicked: root.showsSmall = false
         },
         AppButton {
             visible: root.canEdit
             glyph: "pencil"
-            quiet: true
+            variant: "quiet"
             hint: Settings.billing ? "Rates, hours per month, address" : "Name, hours per month, archive"
             compact: true
             onClicked: Session.profileRequested(root.client)
@@ -147,7 +147,7 @@ Card {
         AppButton {
             visible: root.client !== ""
             glyph: "x"
-            quiet: true
+            variant: "quiet"
             hint: "Close  Esc"
             compact: true
             onClicked: root.client = ""
@@ -186,7 +186,7 @@ Card {
     AppButton {
         visible: root.hidden.length > 0
         Layout.fillWidth: true
-        quiet: true
+        variant: "quiet"
         readonly property var visits: root.hidden.every(item => item.seconds < root.shortest) ? [].concat(...root.hidden.map(item => item.times ?? [])) : []
         text: (visits.length ? Format.plural(visits.length, "short visit", "short visits") : Format.plural(root.hidden.length, "smaller item", "smaller items")) + "  ·  " + Format.duration(root.rest)
         onClicked: root.showsSmall = true
@@ -201,20 +201,20 @@ Card {
         query: root.client ? matched : null
     }
     MarkBar {
-        Layout.topMargin: 8
+        Layout.topMargin: Theme.snug
         marks: root.marks
     }
     Label {
         visible: root.canAssign && text !== ""
         Layout.fillWidth: true
-        Layout.topMargin: 10
+        Layout.topMargin: Theme.gap
         color: Theme.muted
         font.pixelSize: Theme.small
         text: !root.current || root.isByHand(root.current) ? "" : root.isDay ? "Give " + Format.duration(root.current.seconds) + " " + Session.dayName() + " to" : "Make a rule that gives “" + Session.nameOf(root.current) + "” to"
     }
     GiveBar {
         visible: root.canAssign
-        Layout.topMargin: 6
+        Layout.topMargin: Theme.snug
         hint: root.scopeHint
         except: root.client
         item: root.current
@@ -223,7 +223,7 @@ Card {
         AppButton {
             visible: root.isDay
             compact: true
-            quiet: true
+            variant: "quiet"
             keys: "A"
             text: "Always…"
             hint: "Makes a rule. Shows what it covers first"

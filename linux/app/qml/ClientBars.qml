@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Layouts
-import QtQuick.Templates as T
 
 Card {
     id: root
@@ -67,41 +66,26 @@ Card {
             keys: ["client", "project", "isPart"]
             items: root.rows
         }
-        T.AbstractButton {
+        RowButton {
             id: entry
             required property var modelData
             readonly property real wanted: root.monthly && !modelData.isPart ? (Billing.profileOf(modelData.client).monthlyHours ?? 0) * 3600 : 0
-            Layout.fillWidth: true
-            Layout.leftMargin: -8
-            Layout.rightMargin: -8
             implicitHeight: modelData.isPart ? Theme.rowHeight : Theme.tallRowHeight
-            verticalPadding: 6
+            verticalPadding: Theme.snug
             enabled: modelData.client !== "" || root.selected !== ""
-            focusPolicy: Qt.TabFocus
             checked: root.selected === modelData.client && root.selected !== "" && (modelData.isPart ? root.project === modelData.project : root.project === undefined)
             Accessible.name: modelData.name
             onClicked: root.picked(modelData.client, modelData.isPart ? modelData.project : undefined)
-            HoverHandler {
-                cursorShape: Qt.PointingHandCursor
-            }
-            background: Rectangle {
-                radius: Theme.controlRadius
-                color: entry.checked ? Theme.secondary : entry.hovered ? Theme.raised : "transparent"
-                FocusRing {
-                    control: entry
-                }
-            }
             contentItem: ColumnLayout {
-                spacing: 4
+                spacing: Theme.tight
                 RowLayout {
                     Layout.fillWidth: true
-                    Layout.leftMargin: entry.modelData.isPart ? 24 : 8
-                    Layout.rightMargin: 8
-                    spacing: 12
+                    Layout.leftMargin: entry.modelData.isPart ? Theme.pad : 0
+                    spacing: Theme.gap
                     Icon {
                         visible: Settings.billing && root.from !== "" && !!Billing.coveringPeriod(entry.modelData.client, entry.modelData.isPart ? entry.modelData.project : undefined, root.from, root.to)
                         name: "circle-check"
-                        size: 14
+                        size: Theme.smallIcon
                         color: Theme.success
                     }
                     Label {
@@ -115,7 +99,7 @@ Card {
                         color: Theme.muted
                     }
                     Label {
-                        Layout.preferredWidth: 70
+                        Layout.preferredWidth: Theme.figureWidth
                         horizontalAlignment: Text.AlignRight
                         text: Format.duration(entry.modelData.seconds)
                         color: Theme.soft
@@ -124,26 +108,22 @@ Card {
                 Bar {
                     visible: !entry.modelData.isPart
                     Layout.fillWidth: true
-                    Layout.leftMargin: 8
-                    Layout.rightMargin: 8
                     value: entry.modelData.seconds / Math.max(1, root.report.totalSeconds)
                     fill: entry.modelData.color
                 }
                 Bar {
                     visible: entry.wanted > 0
                     Layout.fillWidth: true
-                    Layout.leftMargin: 8
-                    Layout.rightMargin: 8
-                    implicitHeight: 3
+                    implicitHeight: Theme.tight
                     value: entry.modelData.seconds / entry.wanted
                     fill: entry.modelData.seconds > entry.wanted ? Theme.destructive : Theme.muted
                     Rectangle {
                         visible: root.isThisMonth
                         x: Math.round(parent.width * root.expected) - 1
-                        y: -3
-                        width: 2
-                        height: parent.height + 6
-                        radius: 1
+                        y: -Theme.tight
+                        width: Theme.ring
+                        height: parent.height + 2 * Theme.tight
+                        radius: Theme.line
                         color: Theme.soft
                     }
                 }

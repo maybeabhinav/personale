@@ -12,16 +12,13 @@ RowButton {
     onClicked: activated()
 
     contentItem: RowLayout {
-        spacing: 12
-        Rectangle {
-            implicitWidth: 4
-            implicitHeight: 28
-            radius: 2
-            color: Theme.category(row.session.name)
+        spacing: Theme.gap
+        Swatch {
+            tint: Theme.category(row.session.name)
         }
         ColumnLayout {
             Layout.fillWidth: true
-            spacing: 1
+            spacing: 0
             Label {
                 Layout.fillWidth: true
                 text: row.heading || row.session.name
@@ -34,7 +31,7 @@ RowButton {
             }
         }
         Label {
-            Layout.preferredWidth: 70
+            Layout.preferredWidth: Theme.figureWidth
             horizontalAlignment: Text.AlignRight
             text: Format.duration(row.session.durationSeconds)
             color: Theme.soft

@@ -29,11 +29,11 @@ Page {
         id: figure
         required property string name
         required property real seconds
-        spacing: 2
+        spacing: Theme.tight
         Label {
             text: day.ready ? Format.duration(figure.seconds) : "–"
             font.pixelSize: Theme.title
-            font.weight: Font.DemiBold
+            font.weight: Theme.strong
             color: figure.seconds > 0 ? Theme.text : Theme.muted
         }
         Label {
@@ -64,19 +64,18 @@ Page {
     Card {
         visible: !root.isEmpty
         Layout.fillWidth: true
-        spacing: 18
+        spacing: Theme.pad
         GridLayout {
             Layout.fillWidth: true
             columns: root.width > 760 ? 3 : 1
-            columnSpacing: 40
-            rowSpacing: 16
+            columnSpacing: Theme.wide
+            rowSpacing: Theme.pad
             ColumnLayout {
-                spacing: 2
+                spacing: Theme.tight
                 Label {
                     text: day.ready ? Format.duration(root.total) : "–"
                     font.pixelSize: Theme.display
-                    font.weight: Font.DemiBold
-                    font.letterSpacing: -0.6
+                    font.weight: Theme.strong
                 }
                 Label {
                     text: (root.isToday ? "recorded so far" : "recorded") + root.target
@@ -87,7 +86,7 @@ Page {
                 visible: !Session.hasNoRules
                 Layout.alignment: Qt.AlignBottom
                 Layout.fillWidth: true
-                spacing: root.width > 480 ? 36 : 24
+                spacing: root.width > 480 ? Theme.wide : Theme.loose
                 Figure {
                     name: "Client time"
                     seconds: day.clientSeconds
@@ -114,8 +113,7 @@ Page {
                 keys: isOpen ? "R" : ""
                 text: !isOpen ? (day.isSettled ? "Nothing to review" : Api.writes ? "Saving…" : "Checking…") : "Review " + (day.openSeconds ? Format.duration(day.openSeconds) + "  ·  " + Format.plural(day.open.length, "item", "items") : day.openText)
                 glyph: isOpen || !day.isSettled ? "" : "circle-check"
-                primary: isOpen
-                quiet: !isOpen
+                variant: isOpen ? "primary" : "quiet"
                 hint: isOpen ? day.openText : "See the day and write what you delivered  R"
                 onClicked: Session.show("review")
             }
@@ -129,7 +127,7 @@ Page {
         Label {
             visible: root.isToday && !!Work.running
             Layout.fillWidth: true
-            Layout.topMargin: -4
+            Layout.topMargin: -Theme.tight
             wrapMode: Text.WordWrap
             text: Work.running ? "Working for " + Work.name + " since " + Format.timeOf(Work.running.startedAt) + ": time with no client goes to it when you stop" : ""
             color: Theme.muted

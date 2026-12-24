@@ -13,6 +13,8 @@
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QIcon>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QPageSize>
 #include <QPainter>
 #include <QPdfWriter>
@@ -168,7 +170,38 @@ Desktop::Desktop(QObject *parent) : QObject(parent) {
     connect(&m_themes, &QFileSystemWatcher::directoryChanged, this, &Desktop::readColors);
     connect(&m_themes, &QFileSystemWatcher::fileChanged, this, &Desktop::readColors);
     readColors();
+    followRounding();
     refresh();
+}
+
+/** Hyprland says when its settings are in effect, so nothing asks in between. */
+void Desktop::followRounding() {
+    const QString instance = qEnvironmentVariable("HYPRLAND_INSTANCE_SIGNATURE");
+    if (instance.isEmpty())
+        return;
+    m_hyprland = qEnvironmentVariable("XDG_RUNTIME_DIR") + "/hypr/" + instance;
+    connect(&m_events, &QLocalSocket::readyRead, this, [this] {
+        while (m_events.canReadLine())
+            if (m_events.readLine().startsWith("configreloaded>>"))
+                readRounding();
+    });
+    m_events.connectToServer(m_hyprland + "/.socket2.sock", QIODevice::ReadOnly);
+    readRounding();
+}
+
+void Desktop::readRounding() {
+    auto *socket = new QLocalSocket(this);
+    connect(socket, &QLocalSocket::connected, socket, [socket] { socket->write("j/getoption decoration:rounding"); });
+    connect(socket, &QLocalSocket::errorOccurred, socket, &QObject::deleteLater);
+    connect(socket, &QLocalSocket::disconnected, this, [this, socket] {
+        const QJsonValue value = QJsonDocument::fromJson(socket->readAll()).object().value("int");
+        socket->deleteLater();
+        if (!value.isDouble() || value.toInt() == m_rounding)
+            return;
+        m_rounding = value.toInt();
+        emit roundingChanged();
+    });
+    socket->connectToServer(m_hyprland + "/.socket.sock");
 }
 
 void Desktop::readColors() {

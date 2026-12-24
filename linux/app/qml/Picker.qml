@@ -9,8 +9,9 @@ T.ComboBox {
     implicitHeight: Theme.controlHeight
     implicitWidth: 180
     focusPolicy: Qt.TabFocus
-    leftPadding: 10
-    rightPadding: 28
+    opacity: enabled ? 1 : 0.5
+    leftPadding: Theme.gap
+    rightPadding: Theme.wide
     textRole: "label"
     valueRole: "value"
     HoverHandler {
@@ -29,11 +30,11 @@ T.ComboBox {
     }
 
     contentItem: Row {
-        spacing: 8
+        spacing: Theme.snug
         Swatch {
             visible: picker.swatches && picker.currentText !== ""
             anchors.verticalCenter: parent.verticalCenter
-            color: Theme.category(picker.currentText)
+            tint: Theme.category(picker.currentText)
         }
         Label {
             width: parent.width - x
@@ -45,49 +46,31 @@ T.ComboBox {
     }
     indicator: Icon {
         name: "chevron-down"
-        size: 14
-        x: picker.width - width - 9
+        size: Theme.smallIcon
+        x: picker.width - width - Theme.snug
         y: (picker.height - height) / 2
     }
     background: Rectangle {
         radius: Theme.controlRadius
-        color: picker.hovered || picker.popup.visible ? Theme.hover : Theme.secondary
+        color: picker.hovered || picker.down || picker.popup.visible ? Theme.hover : Theme.secondary
         FocusRing {
             control: picker
         }
     }
-    delegate: T.ItemDelegate {
-        id: option
+    delegate: MenuRow {
         required property var modelData
         required property int index
-        width: ListView.view.width
-        implicitHeight: Theme.compactHeight
+        text: modelData.label
+        swatch: picker.swatches ? Theme.category(modelData.label) : undefined
         highlighted: picker.highlightedIndex === index
-        contentItem: Row {
-            leftPadding: 8
-            spacing: 8
-            Swatch {
-                visible: picker.swatches
-                anchors.verticalCenter: parent.verticalCenter
-                color: Theme.category(option.modelData.label)
-            }
-            Label {
-                anchors.verticalCenter: parent.verticalCenter
-                text: option.modelData.label
-                font.weight: picker.currentIndex === option.index ? Font.DemiBold : Font.Normal
-            }
-        }
-        background: Rectangle {
-            radius: 4
-            color: option.highlighted ? Theme.hover : "transparent"
-        }
+        isChosen: picker.currentIndex === index
     }
     popup: T.Popup {
-        y: picker.height + 4
+        y: picker.height + Theme.tight
         width: Math.max(picker.width, 180)
-        height: Math.min(contentItem.implicitHeight + 8, 320)
-        padding: 4
-        margins: 8
+        height: Math.min(contentItem.implicitHeight + 2 * padding, 320)
+        padding: Theme.tight
+        margins: Theme.snug
         contentItem: ListView {
             clip: true
             implicitHeight: contentHeight
@@ -96,10 +79,6 @@ T.ComboBox {
             boundsBehavior: Flickable.StopAtBounds
             T.ScrollBar.vertical: ScrollThumb {}
         }
-        background: Rectangle {
-            color: Theme.secondary
-            border.color: Theme.strongBorder
-            radius: Theme.radius
-        }
+        background: Surface {}
     }
 }

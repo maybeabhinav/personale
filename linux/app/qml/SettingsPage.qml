@@ -54,14 +54,14 @@ Page {
         AppButton {
             text: "Keyboard shortcuts"
             keys: "?"
-            quiet: true
+            variant: "quiet"
             onClicked: Session.show("shortcuts")
         }
     }
 
     component Group: Card {
         Layout.fillWidth: true
-        spacing: 12
+        spacing: Theme.gap
     }
 
     Group {
@@ -169,7 +169,7 @@ Page {
                     required property var modelData
                     Layout.fillWidth: true
                     Layout.preferredHeight: Theme.rowHeight
-                    spacing: 10
+                    spacing: Theme.gap
                     Icon {
                         name: entry.modelData.ignored ? "monitor-off" : "eye-off"
                     }
@@ -183,7 +183,7 @@ Page {
                     }
                     AppButton {
                         glyph: "x"
-                        quiet: true
+                        variant: "quiet"
                         hint: "Record again"
                         onClicked: entry.modelData.ignored ? Apps.ignoreApp(entry.modelData.item, false) : Apps.recordTitles(entry.modelData.item, true)
                     }
@@ -272,7 +272,7 @@ Page {
                 visible: (backup.data?.files ?? backup.data?.count ?? 0) > 0
                 text: "Open folder"
                 hint: backup.data?.folder ?? ""
-                quiet: true
+                variant: "quiet"
                 onClicked: Desktop.openUrl("file://" + backup.data.folder)
             }
             AppButton {
@@ -313,7 +313,7 @@ Page {
     AppButton {
         id: advanced
         checkable: true
-        quiet: true
+        variant: "quiet"
         glyph: checked ? "chevron-down" : "chevron-right"
         text: "Advanced"
         hint: "The start of the day and the server"
@@ -362,14 +362,14 @@ Page {
             AppButton {
                 visible: server.editing
                 text: "Cancel"
-                quiet: true
+                variant: "quiet"
                 onClicked: server.editing = false
             }
             AppButton {
                 id: useAddress
                 visible: server.editing
                 text: "Use"
-                primary: true
+                variant: "primary"
                 onClicked: {
                     Settings.serverUrl = address.text
                     server.editing = false

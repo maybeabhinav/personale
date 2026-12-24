@@ -2,7 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 
 ColumnLayout {
-    spacing: 16
+    spacing: Theme.pad
     SettingRow {
         label: "Currency"
         help: "For clients without a currency of their own. Old invoices keep theirs."
@@ -62,7 +62,7 @@ ColumnLayout {
     }
     ColumnLayout {
         Layout.fillWidth: true
-        spacing: 6
+        spacing: Theme.snug
         Label {
             text: "Your business"
         }

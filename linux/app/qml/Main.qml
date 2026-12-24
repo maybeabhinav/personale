@@ -902,14 +902,14 @@ T.ApplicationWindow {
                     isWaiting: !!win.view?.isBlank && !unreachable.visible
                     x: Math.round((parent.width - width) / 2)
                     y: 100
-                    width: Math.min(parent.width - 2 * Theme.margin, Theme.narrowPage)
+                    width: Math.min(parent.width - 2 * Theme.loose, Theme.narrowPage)
                     rows: 6
                 }
                 EmptyState {
                     id: unreachable
                     glyph: "triangle-alert"
                     anchors.fill: parent
-                    anchors.topMargin: 96
+                    anchors.topMargin: Theme.wide
                     visible: !!win.view?.isBlank && (!Api.online || !!win.view.problem)
                     title: Api.online ? "The server could not load this page" : "Your time cannot be shown yet"
                     detail: Api.online ? (win.view?.problem ?? "") + (/[.!?]$/.test(win.view?.problem ?? "") ? "" : ".") + " Your recorded time is safe. Try again, or restart the server if this stays." : "The server does not answer. Your recorded time is safe. This page loads by itself when the server is back."

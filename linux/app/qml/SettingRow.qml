@@ -9,11 +9,11 @@ GridLayout {
     Layout.fillWidth: true
     Layout.minimumHeight: Theme.rowHeight
     columns: control.implicitWidth + 180 > width ? 1 : 2
-    columnSpacing: 20
-    rowSpacing: 8
+    columnSpacing: Theme.loose
+    rowSpacing: Theme.snug
     ColumnLayout {
         Layout.fillWidth: true
-        spacing: 3
+        spacing: 0
         Label {
             Layout.fillWidth: true
             text: row.label
@@ -30,6 +30,6 @@ GridLayout {
     }
     RowLayout {
         id: control
-        spacing: 8
+        spacing: Theme.snug
     }
 }

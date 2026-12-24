@@ -15,7 +15,7 @@ Card {
     visible: isShown
     title: isNow ? "This week" : "Week of " + Format.shortDate(from)
     hint: !weekQuery.ready ? "" : Format.duration(days.reduce((sum, day) => sum + day.clientSeconds, 0)) + " client time"
-    spacing: 2
+    spacing: 0
 
     function pathOf(date) {
         const from = Format.week(date)
@@ -58,14 +58,13 @@ Card {
             required property var modelData
             readonly property bool isOpen: modelData.openSeconds >= 60
             readonly property string summary: [Format.longDate(modelData.date), Format.duration(modelData.clientSeconds) + " client time", isOpen ? Format.duration(modelData.openSeconds) + " no client" : "all time has a client"].join(", ")
-            implicitHeight: Theme.compactHeight
             enabled: modelData.date <= Session.today
             opacity: enabled ? 1 : 0.5
             checked: modelData.date === Session.date
             Accessible.name: summary
             onClicked: Session.date = modelData.date
             contentItem: RowLayout {
-                spacing: 12
+                spacing: Theme.gap
                 Label {
                     Layout.preferredWidth: 48
                     text: Qt.formatDate(Format.parse(day.modelData.date), "ddd d")
@@ -74,8 +73,8 @@ Card {
                 Rectangle {
                     id: track
                     Layout.fillWidth: true
-                    implicitHeight: 6
-                    radius: 3
+                    implicitHeight: Theme.bar
+                    radius: height / 2
                     color: day.checked ? Theme.hover : Theme.secondary
                     Row {
                         Repeater {
@@ -88,8 +87,8 @@ Card {
                             Rectangle {
                                 required property var modelData
                                 width: track.width * modelData.seconds / root.most
-                                height: 6
-                                radius: 3
+                                height: track.height
+                                radius: height / 2
                                 color: modelData.color
                             }
                         }

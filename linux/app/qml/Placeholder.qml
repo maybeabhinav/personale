@@ -12,7 +12,7 @@ ColumnLayout {
 
     visible: isWaiting
     Layout.fillWidth: true
-    spacing: 12
+    spacing: Theme.gap
     onIsWaitingChanged: isLate = false
     Accessible.role: Accessible.StaticText
     Accessible.name: problem || "Loading"
@@ -35,7 +35,7 @@ ColumnLayout {
             id: row
             required property int index
             Layout.fillWidth: true
-            implicitHeight: 16
+            implicitHeight: Theme.icon
             Rectangle {
                 visible: root.isLate
                 width: parent.width * (row.index % 2 ? 0.6 : 0.85)

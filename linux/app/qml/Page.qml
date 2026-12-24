@@ -8,7 +8,7 @@ Flickable {
     property alias header: head.data
     property int maximumWidth: Theme.widePage
     property bool isBlank: false
-    readonly property int margin: width < 560 ? 16 : Theme.margin
+    readonly property int margin: width < 560 ? Theme.pad : Theme.loose
     contentWidth: width
     contentHeight: column.implicitHeight + 2 * margin
     boundsBehavior: Flickable.StopAtBounds
@@ -57,7 +57,7 @@ Flickable {
             Behavior on opacity {
                 enabled: !page.isBlank
                 NumberAnimation {
-                    duration: Theme.calm
+                    duration: Theme.motion
                     easing.type: Theme.easing
                 }
             }

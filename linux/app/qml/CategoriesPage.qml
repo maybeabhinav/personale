@@ -62,7 +62,7 @@ Page {
         Layout.fillWidth: true
         RowLayout {
             Layout.fillWidth: true
-            spacing: 12
+            spacing: Theme.gap
             Label {
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap
@@ -71,7 +71,7 @@ Page {
             }
             AppButton {
                 text: "Accept " + Format.plural(root.suggested.length, "suggestion", "suggestions")
-                primary: true
+                variant: "primary"
                 onClicked: root.acceptAll()
             }
         }
@@ -80,7 +80,7 @@ Page {
     Card {
         Layout.fillWidth: true
         title: "Apps and websites"
-        spacing: 2
+        spacing: 0
         actions: Field {
             id: filter
             glyph: "search"
@@ -106,11 +106,11 @@ Page {
                 readonly property var apps: root[modelData.name]
                 visible: apps.length > 0
                 Layout.fillWidth: true
-                Layout.bottomMargin: 10
-                spacing: 2
+                Layout.bottomMargin: Theme.gap
+                spacing: 0
                 RowLayout {
-                    Layout.minimumHeight: Theme.compactHeight
-                    spacing: 8
+                    Layout.minimumHeight: Theme.smallHeight
+                    spacing: Theme.snug
                     SectionTitle {
                         text: group.modelData.title
                     }
@@ -130,7 +130,7 @@ Page {
                         required property var modelData
                         Layout.fillWidth: true
                         Layout.preferredHeight: Theme.tallRowHeight
-                        spacing: 12
+                        spacing: Theme.gap
                         AppIcon {
                             icon: row.modelData.domain ? "" : Desktop.app(row.modelData.bundleId ?? "", row.modelData.app).icon
                             label: Session.appName(row.modelData)
@@ -161,7 +161,7 @@ Page {
         AppButton {
             visible: !root.showsAll && (root.sorted.length > 40 || root.unsorted.length > 40)
             Layout.fillWidth: true
-            quiet: true
+            variant: "quiet"
             text: "Show all"
             onClicked: root.showsAll = true
         }
@@ -179,8 +179,8 @@ Page {
         GridLayout {
             Layout.fillWidth: true
             columns: root.width > 740 ? 3 : root.width > 480 ? 2 : 1
-            columnSpacing: 24
-            rowSpacing: 10
+            columnSpacing: Theme.loose
+            rowSpacing: Theme.gap
             uniformCellWidths: true
             Repeater {
                 model: Session.categoryNames.filter(name => name !== "Break")
@@ -188,9 +188,9 @@ Page {
                     id: kind
                     required property string modelData
                     Layout.fillWidth: true
-                    spacing: 8
+                    spacing: Theme.snug
                     Swatch {
-                        color: Theme.category(kind.modelData)
+                        tint: Theme.category(kind.modelData)
                     }
                     Label {
                         Layout.fillWidth: true

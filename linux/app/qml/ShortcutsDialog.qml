@@ -34,8 +34,8 @@ Dialog {
     GridLayout {
         Layout.fillWidth: true
         columns: root.width > 560 ? 2 : 1
-        columnSpacing: 32
-        rowSpacing: 20
+        columnSpacing: Theme.wide
+        rowSpacing: Theme.loose
         uniformCellWidths: true
         Repeater {
             model: root.groups
@@ -44,7 +44,7 @@ Dialog {
                 required property var modelData
                 Layout.fillWidth: true
                 Layout.alignment: Qt.AlignTop
-                spacing: 8
+                spacing: Theme.snug
                 SectionTitle {
                     text: group.modelData.title
                 }

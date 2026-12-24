@@ -33,7 +33,7 @@ Card {
     AppButton {
         visible: root.apps.length > 8
         Layout.fillWidth: true
-        quiet: true
+        variant: "quiet"
         text: root.showsAll ? "Show less" : (root.apps.length - 8) + " more"
         onClicked: root.showsAll = !root.showsAll
     }

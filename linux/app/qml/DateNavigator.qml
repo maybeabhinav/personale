@@ -6,23 +6,23 @@ Row {
     property bool isHome: isNow
     property string nowLabel: "Today"
     signal stepped(int direction)
-    spacing: 4
+    spacing: Theme.tight
     AppButton {
         visible: !root.isHome
         text: root.nowLabel
-        quiet: true
+        variant: "quiet"
         hint: "T"
         onClicked: root.stepped(0)
     }
     AppButton {
         glyph: "chevron-left"
-        quiet: true
+        variant: "quiet"
         hint: "Earlier  ←"
         onClicked: root.stepped(-1)
     }
     AppButton {
         glyph: "chevron-right"
-        quiet: true
+        variant: "quiet"
         hint: "Later  →"
         enabled: !root.isNow
         onClicked: root.stepped(1)

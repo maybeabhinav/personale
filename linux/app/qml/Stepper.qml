@@ -9,7 +9,7 @@ Row {
     property var format: value => String(value)
     signal moved(int value)
 
-    spacing: 4
+    spacing: Theme.tight
     AppButton {
         glyph: "minus"
         hint: "Less"

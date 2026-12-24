@@ -42,25 +42,16 @@ T.Popup {
     parent: T.Overlay.overlay
     x: Math.round((parent.width - width) / 2)
     y: Math.min(110, parent.height * 0.15)
-    width: Math.min(520, parent.width - 32)
-    height: Math.min(parent.height - y - 24, 52 + Math.max(1, Math.min(matches.length, 9)) * Theme.rowHeight + 13)
+    width: Math.min(520, parent.width - Theme.wide)
+    height: Math.min(parent.height - y - Theme.loose, headHeight + Theme.line + 2 * Theme.snug + Math.max(1, Math.min(matches.length, 9)) * Theme.rowHeight)
+    readonly property int headHeight: Theme.tallRowHeight
     modal: true
     focus: true
     T.Overlay.modal: Rectangle {
         color: Theme.scrim
     }
-    enter: Transition {
-        NumberAnimation {
-            property: "opacity"
-            from: 0
-            to: 1
-            duration: Theme.quick
-        }
-    }
-    background: Rectangle {
+    background: Surface {
         color: Theme.card
-        border.color: Theme.strongBorder
-        radius: Theme.dialogRadius
     }
 
     function choose(settings) {
@@ -112,21 +103,21 @@ T.Popup {
         Label {
             visible: root.heading !== ""
             Layout.fillWidth: true
-            Layout.preferredHeight: 48
-            leftPadding: 16
-            rightPadding: 16
+            Layout.preferredHeight: root.headHeight
+            leftPadding: Theme.pad
+            rightPadding: Theme.pad
             verticalAlignment: Text.AlignVCenter
             text: root.heading
             font.pixelSize: Theme.heading
-            font.weight: Font.DemiBold
+            font.weight: Theme.strong
         }
         T.TextField {
             id: field
             visible: root.heading === ""
             Layout.fillWidth: true
-            Layout.preferredHeight: 48
-            leftPadding: 44
-            rightPadding: 16
+            Layout.preferredHeight: root.headHeight
+            leftPadding: 2 * Theme.pad + Theme.icon
+            rightPadding: Theme.pad
             verticalAlignment: TextInput.AlignVCenter
             color: Theme.text
             font.family: Theme.family
@@ -149,11 +140,11 @@ T.Popup {
             Keys.onUpPressed: list.decrementCurrentIndex()
             Icon {
                 name: "search"
-                x: 16
+                x: Theme.pad
                 anchors.verticalCenter: parent.verticalCenter
             }
             Label {
-                x: 44
+                x: field.leftPadding
                 anchors.verticalCenter: parent.verticalCenter
                 visible: field.text === ""
                 text: root.placeholder
@@ -161,16 +152,14 @@ T.Popup {
                 font.pixelSize: Theme.heading
             }
         }
-        Rectangle {
+        Line {
             Layout.fillWidth: true
-            Layout.preferredHeight: 1
-            color: Theme.border
         }
         ListView {
             id: list
             Layout.fillWidth: true
             Layout.fillHeight: true
-            Layout.margins: 6
+            Layout.margins: Theme.snug
             clip: true
             model: root.matches
             Accessible.name: root.heading
@@ -180,52 +169,20 @@ T.Popup {
             keyNavigationWraps: true
             highlightMoveDuration: 0
             T.ScrollBar.vertical: ScrollThumb {}
-            delegate: Rectangle {
+            delegate: MenuRow {
                 id: option
                 required property var modelData
                 required property int index
-                width: ListView.view.width
-                height: Theme.rowHeight
-                radius: Theme.controlRadius
-                color: ListView.isCurrentItem ? Theme.secondary : "transparent"
-                HoverHandler {
-                    onHoveredChanged: if (hovered)
-                        list.currentIndex = option.index
-                    cursorShape: Qt.PointingHandCursor
-                }
-                TapHandler {
-                    onTapped: root.accept(option.modelData)
-                }
-                RowLayout {
-                    anchors.fill: parent
-                    anchors.leftMargin: 10
-                    anchors.rightMargin: 12
-                    spacing: 12
-                    Item {
-                        implicitWidth: 16
-                        implicitHeight: 16
-                        Icon {
-                            name: option.modelData.glyph ?? ""
-                        }
-                        Swatch {
-                            anchors.centerIn: parent
-                            visible: option.modelData.color !== undefined
-                            color: option.modelData.color ?? "transparent"
-                        }
-                    }
-                    Label {
-                        Layout.fillWidth: true
-                        text: option.modelData.label
-                    }
-                    Label {
-                        text: option.modelData.detail ?? ""
-                        color: Theme.muted
-                        font.pixelSize: Theme.small
-                    }
-                    KeyCap {
-                        text: option.modelData.keys ?? ""
-                    }
-                }
+                focusPolicy: Qt.NoFocus
+                highlighted: ListView.isCurrentItem
+                glyph: modelData.glyph ?? ""
+                swatch: modelData.color
+                text: modelData.label
+                detail: modelData.detail ?? ""
+                keys: modelData.keys ?? ""
+                onHoveredChanged: if (hovered)
+                    list.currentIndex = index
+                onClicked: root.accept(modelData)
             }
             Label {
                 anchors.centerIn: parent

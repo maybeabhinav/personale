@@ -57,7 +57,7 @@ Dialog {
         preview = {}
         onlyApp = false
         picked = !!item.choice
-        problem.text = ""
+        problem = ""
         open()
         clientField.start()
         if (item.app || item.detail || item.isPlace)
@@ -130,7 +130,7 @@ Dialog {
                     rule: rules[at]
                 }, answer))
             preview = found
-            problem.text = ""
+            problem = ""
             if (picked && !isShared(choice) || customField.text || editing)
                 return
             const own = item.keyword ? choices.find(choice => choice.keyword === item.keyword) : undefined
@@ -161,7 +161,7 @@ Dialog {
                 from: from,
                 to: to
             }
-        problem.text = "Use times from " + Format.timeOf(item.from) + " to " + Format.timeOf(item.to)
+        problem = "Use times from " + Format.timeOf(item.from) + " to " + Format.timeOf(item.to)
         return null
     }
 
@@ -177,7 +177,7 @@ Dialog {
         if (saving)
             return
         if (!clientField.text.trim()) {
-            problem.text = "Enter a client"
+            problem = "Enter a client"
             clientField.start()
             return
         }
@@ -195,11 +195,11 @@ Dialog {
             return
         }
         if (isShared(choice)) {
-            problem.text = effect(choice)
+            problem = effect(choice)
             return
         }
         if (keyword.trim().length < 2) {
-            problem.text = "Enter a word of at least 2 characters"
+            problem = "Enter a word of at least 2 characters"
             customField.forceActiveFocus()
             return
         }
@@ -208,13 +208,13 @@ Dialog {
         }))
         const shown = preview[idOf(wanted)]
         if (JSON.stringify(shown?.rule) !== JSON.stringify(wanted)) {
-            problem.text = "Wait until the time it covers is shown"
+            problem = "Wait until the time it covers is shown"
             loadPreview()
             return
         }
         const other = editing ? Session.clientRules.find(saved => saved.id !== editing.id && Rules.sameRule(saved, wanted)) : undefined
         if (other) {
-            problem.text = "This word already counts for " + Session.label(other.client)
+            problem = "This word already counts for " + Session.label(other.client)
             return
         }
         saving = true
@@ -239,7 +239,7 @@ Dialog {
                 return
             const others = ok ? answer.conflicts.filter(part => part.client !== item.client) : []
             if (!ok)
-                problem.text = Session.outcomeOf(answer)
+                problem = Session.outcomeOf(answer)
             else if (others.length)
                 split = Object.assign({
                     conflicts: others,
@@ -261,7 +261,7 @@ Dialog {
         if (ok)
             close()
         else
-            problem.text = message
+            problem = message
     }
 
     Timer {
@@ -273,7 +273,7 @@ Dialog {
     RowLayout {
         visible: !!root.ruleNow
         Layout.fillWidth: true
-        spacing: 8
+        spacing: Theme.snug
         Label {
             Layout.fillWidth: true
             wrapMode: Text.WordWrap
@@ -301,7 +301,7 @@ Dialog {
         offersInternal: true
         project: projectField
         onEdited: {
-            problem.text = ""
+            root.problem = ""
             root.split = null
             later.restart()
         }
@@ -335,7 +335,7 @@ Dialog {
     }
     RowLayout {
         visible: root.once && !root.isDay
-        spacing: 8
+        spacing: Theme.snug
         Label {
             text: "From"
             color: Theme.soft
@@ -372,7 +372,7 @@ Dialog {
         spacing: 0
         Label {
             Layout.fillWidth: true
-            Layout.bottomMargin: 4
+            Layout.bottomMargin: Theme.tight
             wrapMode: Text.WordWrap
             text: root.split?.apart.length ? "Others have a part of this time:" : "All of this time has another client:"
         }
@@ -383,13 +383,13 @@ Dialog {
                 required property var modelData
                 Layout.fillWidth: true
                 Layout.preferredHeight: Theme.rowHeight
-                spacing: 10
+                spacing: Theme.gap
                 Label {
                     text: Entries.timesOf(conflict.modelData)
                     color: Theme.soft
                 }
                 Swatch {
-                    color: Session.clientColor(conflict.modelData.client)
+                    tint: Session.clientColor(conflict.modelData.client)
                 }
                 Label {
                     Layout.fillWidth: true
@@ -411,10 +411,10 @@ Dialog {
     ColumnLayout {
         visible: !root.once
         Layout.fillWidth: true
-        spacing: 2
+        spacing: 0
         RowLayout {
             Layout.fillWidth: true
-            Layout.bottomMargin: 4
+            Layout.bottomMargin: Theme.tight
             Label {
                 Layout.fillWidth: true
                 text: root.hasEvidence ? "What always counts for this client" : "When the title or address contains"
@@ -443,8 +443,8 @@ Dialog {
         RowLayout {
             visible: root.hasWords
             Layout.fillWidth: true
-            Layout.topMargin: 4
-            spacing: 10
+            Layout.topMargin: Theme.tight
+            spacing: Theme.gap
             Field {
                 id: customField
                 Layout.fillWidth: true
@@ -464,13 +464,8 @@ Dialog {
         }
     }
 
-    ColumnLayout {
-        Layout.fillWidth: true
-        spacing: 6
-        Label {
-            text: "Project (optional)"
-            color: Theme.soft
-        }
+    FormField {
+        label: "Project (optional)"
         Field {
             id: projectField
             Layout.fillWidth: true
@@ -483,14 +478,9 @@ Dialog {
         }
     }
 
-    ColumnLayout {
+    FormField {
         visible: root.isGeneral && !root.once && root.hasWords
-        Layout.fillWidth: true
-        spacing: 6
-        Label {
-            text: "Only in this app or website (optional)"
-            color: Theme.soft
-        }
+        label: "Only in this app or website (optional)"
         Field {
             id: appField
             Layout.fillWidth: true
@@ -523,9 +513,9 @@ Dialog {
         AppButton {
             visible: !!root.editing
             text: "Remove"
-            danger: true
-            quiet: true
+            variant: "danger"
             enabled: Api.online && !root.saving
+            busy: root.saving
             onClicked: {
                 root.saving = true
                 Rules.deleteRule(root.editing, root.finish)
@@ -534,40 +524,41 @@ Dialog {
         AppButton {
             visible: root.once && !root.isDay && !root.editing && !root.split && Entries.canExcludeTime(root.item)
             text: "Exclude this time…"
-            quiet: true
+            variant: "quiet"
             enabled: Api.online && !root.saving
+            busy: root.saving
             onClicked: root.exclude()
         },
-        Label {
-            id: problem
+        Item {
             Layout.fillWidth: true
-            wrapMode: Text.WordWrap
-            color: Theme.destructive
         },
         AppButton {
             text: "Cancel"
-            quiet: true
+            variant: "quiet"
             onClicked: root.close()
         },
         AppButton {
             visible: !!root.split
             text: "Give all of it"
-            quiet: true
+            variant: "quiet"
             enabled: Api.online && !root.saving
+            busy: root.saving
             onClicked: root.giveRange()
         },
         AppButton {
             visible: !!root.split && root.split.apart.length > 0
             text: "Keep them apart"
-            primary: true
+            variant: "primary"
             enabled: Api.online && !root.saving
+            busy: root.saving
             onClicked: root.save()
         },
         AppButton {
             visible: !root.split
             text: root.editing ? "Save" : root.isNewClient ? "Create and assign" : "Assign"
-            primary: true
+            variant: "primary"
             enabled: Api.online && !root.saving && clientField.text.trim() !== ""
+            busy: root.saving
             onClicked: root.save()
         }
     ]
