@@ -78,6 +78,7 @@ MIN_CHECK_SECONDS = 1
 REMOTE_POLL_SECONDS = 10
 SUSPEND_GAP_SECONDS = 30
 MIN_OPEN_SECONDS = 15 * 60
+RETRY_SECONDS = 5 * 60
 HEARTBEAT_SECONDS = 10 * 60
 MAX_PENDING_EVENTS = 20_000
 MAX_EVENTS_PER_FLUSH = 200
@@ -101,6 +102,11 @@ def clean_title(title):
 def iso(timestamp):
     moment = datetime.datetime.fromtimestamp(timestamp, datetime.timezone.utc)
     return moment.isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+def duration(seconds):
+    hours, rest = divmod(int(seconds) // 60, 60)
+    return f"{hours}h {rest:02}m" if hours else f"{rest}m"
 
 
 def ask_about(started_at, ended_at):
@@ -131,19 +137,21 @@ class Reminder:
         self.load = load
         self.show = show
         self.done_on = None
+        self.next_try = 0
 
     def check(self, now):
         moment = datetime.datetime.fromtimestamp(now)
-        if not REMIND_HOUR or moment.hour < REMIND_HOUR or self.done_on == moment.date():
+        if not REMIND_HOUR or moment.hour < REMIND_HOUR or self.done_on == moment.date() or now < self.next_try:
             return
-        self.done_on = moment.date()
         try:
             seconds = self.load((moment - datetime.timedelta(hours=DAY_START_HOUR)).date())
         except (OSError, ValueError, KeyError) as error:
             print(f"cannot read the day: {error}", file=sys.stderr, flush=True)
+            self.next_try = now + RETRY_SECONDS
             return
+        self.done_on = moment.date()
         if seconds >= MIN_OPEN_SECONDS:
-            self.show(f"{int(seconds // 3600)}h {int(seconds % 3600 // 60):02}m need a client", "Two minutes now save a guess at the end of the month.", "Review", "review")
+            self.show(f"{duration(seconds)} need a client", "Two minutes now save a guess at the end of the month.", "Review", "review")
 
 
 class Tracker:

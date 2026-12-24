@@ -41,7 +41,7 @@ The first start builds the app and adds it to the launcher. It shows today, all 
 
 If port 5432 is in use, set `PERSONALE_DB_PORT` before you start.
 
-On [Omarchy](https://omarchy.org), `./personale install` also adds a bar widget. It shows the tracked time today, the countdown of a focus session, or that tracking is paused. Click it for the current client and the time per client. There you can also pause or resume tracking, start or end a focus session, and open the review when time today has no client.
+On [Omarchy](https://omarchy.org), `./personale install` also adds a bar widget. It shows the tracked time today, the countdown of a focus session, the client you work for now, or that tracking is paused. Click it for the current client and the time per client. There you can also pause or resume tracking, start or end a focus session, choose the client you work for until you stop, and open the review when time today has no client.
 
 #### Work from another device with T3 Code
 

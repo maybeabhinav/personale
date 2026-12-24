@@ -123,12 +123,24 @@ class TrackerTest(unittest.TestCase):
         shown = []
         evening = datetime.datetime(2026, 12, 1, 18, 5).timestamp()
         pt.apply_settings({"remindAtHour": 18})
-        for seconds, expected in ((600, 0), (5400, 1)):
+        for seconds, expected in ((600, 0), (5400, 1), (1500, 2)):
             reminder = pt.Reminder(lambda date: seconds, lambda *parts: shown.append(parts))
             for moment in (evening - 3600, evening, evening + 600):
                 reminder.check(moment)
             self.assertEqual(len(shown), expected)
-        self.assertEqual(shown[0][0], "1h 30m need a client")
+        self.assertEqual([parts[0] for parts in shown], ["1h 30m need a client", "25m need a client"])
+        pt.apply_settings({})
+
+    def test_the_reminder_tries_again_after_a_failed_read(self):
+        evening = datetime.datetime(2026, 12, 1, 18, 5).timestamp()
+        pt.apply_settings({"remindAtHour": 18})
+        load = mock.Mock(side_effect=[OSError("down"), 5400])
+        shown = []
+        reminder = pt.Reminder(load, lambda *parts: shown.append(parts))
+        with contextlib.redirect_stderr(io.StringIO()):
+            for wait in (0, 10, pt.RETRY_SECONDS, pt.RETRY_SECONDS + 10):
+                reminder.check(evening + wait)
+        self.assertEqual((load.call_count, len(shown)), (2, 1))
         pt.apply_settings({})
 
     def test_never_ask_about_breaks_stays_never(self):

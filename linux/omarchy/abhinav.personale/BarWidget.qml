@@ -4,6 +4,7 @@ import Quickshell.Io
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
+import "Logic.js" as Logic
 
 BarWidget {
   id: root
@@ -25,20 +26,25 @@ BarWidget {
   readonly property string resumeUnit: "personale-resume"
   /** A pattern, because systemctl fails for the name of a timer that is not there. */
   readonly property string resumeTimers: resumeUnit + "*.timer"
-  property bool installed: false
-  property bool paused: false
-  property real resumesAt: 0
-  property bool choosingPause: false
+  property var tracker: ({ installed: false, paused: false, resumesAt: 0 })
+  readonly property bool paused: tracker.paused
+  property string choosing: ""
   property var steps: []
   property bool failed: false
+  readonly property bool busy: command.running || workRequest.running
+  readonly property var work: Logic.readWork(current)
+  property var endedWork: null
+  property var names: null
+  property var profiles: null
+  readonly property var clientChoices: Logic.clientChoices(report.clients, names, profiles)
   readonly property int focusMinutes: Math.max(5, Math.min(180, Number.isInteger(sharedSettings.focusMinutes) ? sharedSettings.focusMinutes : 25))
-  property int focusId: 0
-  property real focusEndsAt: 0
+  property var focusSession: null
   property real now: Date.now()
-  readonly property real focusLeft: Math.max(0, Math.ceil((focusEndsAt - now) / 1000))
+  readonly property bool focusing: Logic.secondsLeft(focusSession, now) > 0
+  readonly property bool focusEnded: focusSession !== null && !focusing
   readonly property string glyph: paused ? "󰏤" : "󰔟"
-  readonly property string barText: paused ? strings.t("paused") : focusLeft > 0 ? clock(focusLeft) : duration(todaySeconds)
-  readonly property string pauseDetail: resumesAt > 0 ? strings.t("resumesAt").arg(timeOf(resumesAt)) : strings.t("notRecorded")
+  readonly property string barText: Logic.barText({ paused: paused, online: online, focus: focusSession, now: now, work: work, todaySeconds: todaySeconds }, translate)
+  readonly property string pauseDetail: tracker.resumesAt > 0 ? strings.t("resumesAt").arg(timeOf(tracker.resumesAt)) : strings.t("notRecorded")
   readonly property string currentClient: !current ? "" : !current.app ? strings.t("away")
     : current.client === "Internal" ? strings.t("notClient") : oneLine(current.client || strings.t("noClient"))
   property var report: ({ totalSeconds: 0, clients: [], unmatchedSeconds: 0, unmatched: [] })
@@ -55,25 +61,17 @@ BarWidget {
   readonly property real longest: rows.reduce((most, row) => Math.max(most, row.seconds), 1)
 
   onDayStartHourChanged: refresh()
+  onFocusEndedChanged: if (focusEnded) refreshTimer.restart()
 
   function hourOr(value, fallback) { return Number.isInteger(value) && value >= 0 && value <= 23 ? value : fallback }
 
   function close() { popupOpen = false }
 
-  function oneLine(text) { return String(text).replace(/\s+/g, " ").slice(0, 120) }
+  function translate(key) { return strings.t(key) }
 
-  function duration(seconds) {
-    const minutes = Math.floor(seconds / 60)
-    const rest = String(minutes % 60)
-    return minutes >= 60 ? strings.t("hours").arg(Math.floor(minutes / 60)).arg(rest.padStart(2, "0"))
-                         : strings.t("minutes").arg(rest)
-  }
+  function oneLine(text) { return Logic.oneLine(text, 120) }
 
-  function clock(seconds) {
-    const hours = Math.floor(seconds / 3600)
-    const minutes = Math.floor(seconds / 60) % 60
-    return (hours > 0 ? hours + ":" + String(minutes).padStart(2, "0") : minutes) + ":" + String(seconds % 60).padStart(2, "0")
-  }
+  function duration(seconds) { return Logic.duration(seconds, translate) }
 
   function timeOf(instant) { return new Date(instant).toLocaleTimeString(Qt.locale(Commons.I18n.formatLocale), "HH:mm") }
 
@@ -92,8 +90,8 @@ BarWidget {
   function refresh() {
     load(todayRequest, "today")
     if (popupOpen && range !== "today") load(rangeRequest, range)
-    if (popupOpen) ask(currentRequest, "/api/clients/current")
-    ask(focusRequest, "/api/pomodoro?date=" + firstDay("today") + "&dayStartHour=" + dayStartHour)
+    ask(currentRequest, "/api/clients/current")
+    ask(focusRequest, "/api/pomodoro/active")
     run(trackerRequest, ["systemctl", "--user", "show", trackerUnit, resumeUnit + ".timer", "--timestamp=unix",
       "-p", "Id,LoadState,ActiveState,ActiveEnterTimestamp,TimersMonotonic"])
   }
@@ -111,8 +109,8 @@ BarWidget {
   }
 
   function act(commands) {
-    if (command.running) return
-    choosingPause = false
+    if (busy) return
+    choosing = ""
     failed = false
     steps = commands
     nextStep()
@@ -124,9 +122,27 @@ BarWidget {
     run(command, next)
   }
 
-  function post(path, body) {
-    act([["curl", "-sf", "-m", "180", "-o", "/dev/null", "--proto", "=http,https", "-H", "Content-Type: application/json",
-      "--data", body, "--", baseUrl + path]])
+  function write(method, path, body, output) {
+    return ["curl", "-sf", "-m", "180", "--max-filesize", "1000000", "-o", output, "--proto", "=http,https", "-X", method,
+      "-H", "Content-Type: application/json", "--data", body, "--", baseUrl + path]
+  }
+
+  function post(path, body) { act([write("POST", path, body, "/dev/null")]) }
+
+  function changeWork(method, body) {
+    if (busy) return
+    choosing = ""
+    failed = false
+    endedWork = null
+    run(workRequest, write(method, "/api/clients/work", body, "-"))
+  }
+
+  function startWork(client) {
+    changeWork("POST", JSON.stringify({ client: client, project: null, dayStartHour: dayStartHour }))
+  }
+
+  function undoWork() {
+    act(Logic.undoBodies(endedWork.given).map(body => write("PUT", "/api/clients/blocks", body, "/dev/null")))
   }
 
   function pause(minutes) {
@@ -140,59 +156,25 @@ BarWidget {
   }
 
   function toggleFocus() {
-    if (focusId > 0) post("/api/pomodoro/" + focusId + "/end?discard=false", "")
+    if (focusing) post("/api/pomodoro/" + focusSession.id + "/end?discard=false", "")
     else post("/api/pomodoro/start", JSON.stringify({ goal: "", targetSeconds: focusMinutes * 60, client: null }))
   }
+
+  function choose(what) { choosing = choosing === what ? "" : what }
 
   function openApp(page) {
     popupOpen = false
     Quickshell.execDetached(["personale-app"].concat(page))
   }
 
-  function readUnits(text) {
-    return text.trim().split("\n\n").map(block => block.split("\n").reduce((unit, line) => {
-      const at = line.indexOf("=")
-      unit[line.slice(0, at)] = line.slice(at + 1)
-      return unit
-    }, {}))
-  }
-
-  function resumeTime(timer) {
-    const started = /^@(\d+)/.exec(timer.ActiveEnterTimestamp)
-    const delay = /OnActiveUSec=(?:(\d+)h ?)?(?:(\d+)min)? ;/.exec(timer.TimersMonotonic)
-    return started && delay ? (Number(started[1]) + Number(delay[1] ?? 0) * 3600 + Number(delay[2] ?? 0) * 60) * 1000 : 0
-  }
-
-  function readTracker(text) {
-    const units = readUnits(text)
-    const tracker = units.find(unit => unit.Id === trackerUnit)
-    if (!tracker) return
-    const timer = units.find(unit => unit.Id === resumeUnit + ".timer" && unit.ActiveState === "active")
-    installed = tracker.LoadState === "loaded"
-    paused = installed && tracker.ActiveState !== "active"
-    resumesAt = paused && timer ? resumeTime(timer) : 0
-  }
-
-  function json(text) {
-    try { return JSON.parse(text) } catch (error) { return null }
-  }
-
-  function parse(text) {
-    try {
-      const data = JSON.parse(text)
-      const valid = Array.isArray(data.clients) && Array.isArray(data.unmatched)
-        && typeof data.totalSeconds === "number" && typeof data.unmatchedSeconds === "number"
-      if (valid) data.unmatched = data.unmatched.slice(0, 3)
-      return valid ? data : null
-    } catch (error) {
-      return null
-    }
-  }
-
   onPopupOpenChanged: {
-    choosingPause = false
+    choosing = ""
     failed = false
-    if (popupOpen) refresh()
+    endedWork = null
+    if (!popupOpen) return
+    refresh()
+    ask(namesRequest, "/api/clients/names")
+    ask(profilesRequest, "/api/clients/profiles")
   }
   onRangeChanged: refresh()
 
@@ -208,11 +190,13 @@ BarWidget {
 
   Commons.Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
 
+  Component.onCompleted: refresh()
+
   Timer {
+    id: refreshTimer
     interval: root.popupOpen ? 15000 : 60000
     running: true
     repeat: true
-    triggeredOnStart: true
     onTriggered: root.refresh()
   }
 
@@ -220,7 +204,7 @@ BarWidget {
     id: todayRequest
     stdout: StdioCollector {
       onStreamFinished: {
-        const data = root.parse(text)
+        const data = Logic.readReport(text)
         root.online = data !== null
         if (data) root.todaySeconds = data.totalSeconds
         if (data) root.todayOpen = data.unmatchedSeconds
@@ -233,7 +217,7 @@ BarWidget {
     id: rangeRequest
     stdout: StdioCollector {
       onStreamFinished: {
-        const data = root.parse(text)
+        const data = Logic.readReport(text)
         if (data && root.range !== "today") root.report = data
       }
     }
@@ -241,39 +225,61 @@ BarWidget {
 
   Process {
     id: currentRequest
-    stdout: StdioCollector { onStreamFinished: root.current = root.json(text) }
+    stdout: StdioCollector { onStreamFinished: root.current = Logic.readJson(text) }
   }
 
   Process {
     id: focusRequest
     stdout: StdioCollector {
       onStreamFinished: {
-        const sessions = root.json(text)
-        const running = Array.isArray(sessions) ? sessions.find(session => session.status === "running") : null
         root.now = Date.now()
-        root.focusId = Number.isInteger(running?.id) ? running.id : 0
-        root.focusEndsAt = running ? Date.parse(running.startedAt) + running.targetSeconds * 1000 : 0
+        root.focusSession = Logic.readFocus(text)
       }
     }
   }
 
   Process {
     id: trackerRequest
-    stdout: StdioCollector { onStreamFinished: root.readTracker(text) }
+    stdout: StdioCollector {
+      onStreamFinished: root.tracker = Logic.readTracker(text, root.trackerUnit, root.resumeUnit + ".timer") ?? root.tracker
+    }
+  }
+
+  Process {
+    id: namesRequest
+    stdout: StdioCollector { onStreamFinished: root.names = Logic.readJson(text) }
+  }
+
+  Process {
+    id: profilesRequest
+    stdout: StdioCollector { onStreamFinished: root.profiles = Logic.readJson(text) }
+  }
+
+  Process {
+    id: workRequest
+    stdout: StdioCollector {
+      onStreamFinished: {
+        const answer = Logic.readJson(text)
+        root.failed = answer === null
+        root.endedWork = Logic.readEndedWork(answer)
+        root.refresh()
+      }
+    }
   }
 
   Process {
     id: command
     onExited: code => {
       root.failed = code !== 0
-      if (!root.failed && root.steps.length > 0) root.nextStep()
-      else root.refresh()
+      if (!root.failed && root.steps.length > 0) return root.nextStep()
+      if (!root.failed) root.endedWork = null
+      root.refresh()
     }
   }
 
   Timer {
     interval: 1000
-    running: root.focusLeft > 0
+    running: root.focusing
     repeat: true
     onTriggered: root.now = Date.now()
   }
@@ -282,7 +288,7 @@ BarWidget {
     id: button
     anchors.fill: parent
     bar: root.bar
-    text: (root.online || root.paused) && !root.vertical ? root.glyph + " " + root.barText : root.glyph
+    text: root.barText && !root.vertical ? root.glyph + " " + root.barText : root.glyph
     dimmed: !root.online && !root.paused
     tooltipText: root.paused ? strings.t("trackingPaused") + "\n" + root.pauseDetail : root.online ? strings.t("tooltip") : strings.t("offline")
     onPressed: root.popupOpen = !root.popupOpen
@@ -388,13 +394,13 @@ BarWidget {
         visible: root.online || root.paused
         title: root.paused ? strings.t("trackingPaused") : root.currentClient
         detail: root.paused ? root.pauseDetail : root.current?.app ? root.oneLine(root.current.domain || root.current.app) : ""
-        action: !root.installed ? "" : root.paused ? strings.t("resume") : root.choosingPause ? strings.t("cancel") : strings.t("pause")
-        busy: command.running
-        onActed: root.paused ? root.resume() : root.choosingPause = !root.choosingPause
+        action: !root.tracker.installed ? "" : root.paused ? strings.t("resume") : root.choosing === "pause" ? strings.t("cancel") : strings.t("pause")
+        busy: root.busy
+        onActed: root.paused ? root.resume() : root.choose("pause")
       }
 
       Flow {
-        visible: root.choosingPause && root.online && !root.paused
+        visible: root.choosing === "pause" && root.online && !root.paused
         width: parent.width
         spacing: Style.space(6)
 
@@ -413,11 +419,50 @@ BarWidget {
       }
 
       ActionRow {
+        visible: root.online && (root.work !== null || root.clientChoices.length > 0)
+        title: root.work ? strings.t("workingFor").arg(root.oneLine(root.work.client)) : strings.t("workFor")
+        detail: root.work ? strings.t("since").arg(root.timeOf(root.work.startedAt)) : root.choosing === "work" ? strings.t("workHint") : ""
+        action: root.work ? strings.t("stop") : root.choosing === "work" ? strings.t("cancel") : strings.t("choose")
+        busy: root.busy
+        onActed: root.work ? root.changeWork("DELETE", "") : root.choose("work")
+      }
+
+      Flow {
+        visible: root.choosing === "work" && root.online && !root.work
+        width: parent.width
+        spacing: Style.space(6)
+
+        Repeater {
+          model: root.clientChoices
+
+          Button {
+            required property string modelData
+            width: Math.min(implicitWidth, parent.width)
+            text: root.oneLine(modelData)
+            bordered: true
+            foreground: Commons.Color.popups.text
+            fontSize: Style.font.bodySmall
+            onClicked: root.startWork(modelData)
+          }
+        }
+      }
+
+      ActionRow {
+        readonly property bool gave: root.endedWork?.given.length > 0
+        visible: root.online && root.endedWork !== null
+        title: !root.endedWork ? "" : gave ? strings.t("counts").arg(root.duration(root.endedWork.seconds)).arg(root.oneLine(root.endedWork.client))
+          : strings.t("nothingCounts").arg(root.oneLine(root.endedWork.client))
+        action: gave ? strings.t("undo") : ""
+        busy: root.busy
+        onActed: root.undoWork()
+      }
+
+      ActionRow {
         visible: root.online
         title: strings.t("focus")
-        detail: root.focusId > 0 ? strings.t("focusLeft").arg(root.clock(root.focusLeft)) : ""
-        action: root.focusId > 0 ? strings.t("endFocus") : strings.t("startFocus").arg(root.focusMinutes)
-        busy: command.running
+        detail: Logic.focusText(root.focusSession, root.now, root.translate)
+        action: root.focusing ? strings.t("endFocus") : strings.t("startFocus").arg(root.focusMinutes)
+        busy: root.busy
         onActed: root.toggleFocus()
       }
 
