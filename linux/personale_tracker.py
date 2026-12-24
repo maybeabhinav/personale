@@ -129,21 +129,22 @@ def duration(seconds):
     return f"{hours}h {rest:02}m" if hours else f"{rest}m"
 
 
-def ask_about(started_at, ended_at):
-    """Asks once what the user did while away. A click opens the day review."""
-    if not ASK_SECONDS or ended_at - started_at < ASK_SECONDS:
+def ask_about(started_at, ended_at, seen_seconds):
+    """Asks once what the user did while away. Sleep and a changed clock are not in the seen time, so they alone never ask."""
+    if not ASK_SECONDS or seen_seconds < ASK_SECONDS:
         return
     start, end = (datetime.datetime.fromtimestamp(at).strftime("%H:%M") for at in (started_at, ended_at))
     notify(f"Away {start} – {end}", "Was it work, for example a call?", "Add work", f"break:{iso(started_at)}")
 
 
 def notify(title, text, action, page):
-    command = ["notify-send", "--app-name=Personale", "--icon=personale", "--expire-time=30000", f"--action=open={action}", title, text]
+    command = ["notify-send", "--app-name=Personale", "--icon=personale", "--urgency=normal", "--hint=string:desktop-entry:personale",
+               "--hint=boolean:suppress-sound:true", f"--action=open={action}", title, text]
 
     def ask():
         try:
             if subprocess.run(command, capture_output=True, text=True, timeout=600).stdout.strip() == "open":
-                subprocess.Popen(["personale-app", page], start_new_session=True)
+                subprocess.Popen(["personale-app", page], start_new_session=True).wait()
         except (OSError, subprocess.TimeoutExpired) as error:
             print(f"cannot show a notification: {error}", file=sys.stderr, flush=True)
 
@@ -151,7 +152,7 @@ def notify(title, text, action, page):
 
 
 class Reminder:
-    """Once a day, after the chosen hour, tells how much time has no client."""
+    """Once per Personale day, after the chosen hour, tells how much time has no client. The day starts at the day start hour."""
 
     def __init__(self, load, show=notify, path=None):
         self.load = load
@@ -179,27 +180,29 @@ class Reminder:
             print(f"cannot keep the day of the reminder: {error}", file=sys.stderr, flush=True)
 
     def check(self, now):
-        moment = datetime.datetime.fromtimestamp(now)
-        if not REMIND_HOUR or moment.hour < REMIND_HOUR or self.done_on == moment.date().isoformat() or now < self.next_try:
+        moment = datetime.datetime.fromtimestamp(now) - datetime.timedelta(hours=DAY_START_HOUR)
+        day = moment.date().isoformat()
+        if not REMIND_HOUR or moment.hour < (REMIND_HOUR - DAY_START_HOUR) % 24 or self.done_on == day or now < self.next_try:
             return
         try:
-            seconds = self.load((moment - datetime.timedelta(hours=DAY_START_HOUR)).date())
+            seconds = self.load(day)
         except (OSError, http.client.HTTPException, ValueError, KeyError) as error:
             print(f"cannot read the day: {error}", file=sys.stderr, flush=True)
             self.next_try = now + RETRY_SECONDS
             return
-        self.finish(moment.date().isoformat())
+        self.finish(day)
         if seconds >= MIN_OPEN_SECONDS:
-            self.show(f"{duration(seconds)} need a client", "Two minutes now save a guess at the end of the month.", "Review", "review")
+            self.show(f"{duration(seconds)} need a client", "Two minutes now save a guess at the end of the month.", "Review", f"review:{day}")
 
 
 class Tracker:
-    def __init__(self, send, returned=lambda started_at, ended_at: None):
+    def __init__(self, send, returned=lambda started_at, ended_at, seen_seconds: None):
         self.send = send
         self.returned = returned
         self.window = None
         self.started_at = None
         self.idle_since = None
+        self.unseen_seconds = 0
         self.last_tick = None
         self.remote_at = None
         self.closed_at = 0
@@ -209,8 +212,14 @@ class Tracker:
     def tick(self, now, window):
         if self.idle_since is None:
             self.follow(now, window)
+        else:
+            self.skip_jump(now)
         self.last_tick = now
         self.report_alive(now)
+
+    def skip_jump(self, now):
+        if self.last_tick is not None and now - self.last_tick > SUSPEND_GAP_SECONDS:
+            self.unseen_seconds += now - self.last_tick
 
     def report_alive(self, now):
         if self.window is None and not 0 <= now - self.alive_at <= HEARTBEAT_SECONDS:
@@ -271,15 +280,18 @@ class Tracker:
     def resumed(self, now):
         if self.idle_since is None:
             return
+        self.skip_jump(now)
         self.end_remote()
-        self.returned(self.idle_since, now)
+        away = self.idle_since, now, now - self.idle_since - self.unseen_seconds
         self.away_until(now)
+        self.returned(*away)
         self.idle_since = None
         self.last_tick = now
 
     def away_until(self, now):
         self.send("/api/events/idle", {"startedAt": iso(self.idle_since), "endedAt": iso(now)})
         self.idle_since = self.counts_from = now
+        self.unseen_seconds = 0
 
     def remote(self, now, actions):
         for at, title in actions:
@@ -295,6 +307,7 @@ class Tracker:
             elif title != self.window[1]:
                 self.retitle(at, window)
             self.remote_at = at
+            self.unseen_seconds = 0
         self.end_remote_after_gap(now)
 
     def end_remote_after_gap(self, now):
