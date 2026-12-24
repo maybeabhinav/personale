@@ -6,6 +6,7 @@ Page {
     maximumWidth: 720
     readonly property bool isBlank: !FocusTimer.ready
     readonly property string problem: FocusTimer.problem
+    readonly property int ringSize: Math.max(120, Math.min(232, height - 420))
     readonly property var past: FocusTimer.sessions.filter(session => session.status !== "running")
     readonly property var done: FocusTimer.sessions.filter(session => session.status === "completed")
 
@@ -17,7 +18,7 @@ Page {
 
     PageHeader {
         title: "Focus"
-        detail: root.done.length ? Format.duration(root.done.reduce((sum, session) => sum + session.durationSeconds, 0)) + " in " + Format.plural(root.done.length, "finished session", "finished sessions") + " today" : ""
+        detail: root.done.length ? Format.duration(root.done.reduce((sum, session) => sum + session.durationSeconds, 0)) + " in " + Format.plural(root.done.length, "focus session", "focus sessions") + " today" : ""
     }
 
     Card {
@@ -25,12 +26,12 @@ Page {
         spacing: 20
         Item {
             Layout.fillWidth: true
-            Layout.preferredHeight: 240
+            Layout.preferredHeight: root.ringSize + 8
             Layout.topMargin: 12
             Ring {
                 anchors.centerIn: parent
-                width: 232
-                height: 232
+                width: root.ringSize
+                height: root.ringSize
                 thickness: 8
                 value: FocusTimer.progress
             }
@@ -40,12 +41,12 @@ Page {
                 Label {
                     anchors.horizontalCenter: parent.horizontalCenter
                     text: Format.clock(FocusTimer.active ? FocusTimer.remaining : Settings.focusMinutes * 60)
-                    font.pixelSize: 48
+                    font.pixelSize: Math.round(root.ringSize * 0.207)
                     font.weight: Font.DemiBold
                     font.letterSpacing: -1
                 }
                 Label {
-                    width: 170
+                    width: root.ringSize * 0.73
                     horizontalAlignment: Text.AlignHCenter
                     text: FocusTimer.active ? [FocusTimer.running.goal, FocusTimer.running.client].filter(part => part).join(", ") : "Ready"
                     color: Theme.muted
@@ -146,7 +147,7 @@ Page {
 
     Card {
         Layout.fillWidth: true
-        title: "Today"
+        title: "Focus sessions today"
         spacing: 2
         Repeater {
             model: root.past

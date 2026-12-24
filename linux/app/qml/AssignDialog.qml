@@ -114,6 +114,26 @@ Dialog {
         }) + moved + (editing ? lost : "")
     }
 
+    function chosenRange() {
+        const from = Format.instantIn(fromField.text, item.from, item)
+        const to = Format.instantIn(toField.text, item.to, item)
+        if (from && to && Date.parse(from) < Date.parse(to))
+            return {
+                from: from,
+                to: to
+            }
+        problem.text = "Use times from " + Format.timeOf(item.from) + " to " + Format.timeOf(item.to)
+        return null
+    }
+
+    function exclude() {
+        const range = chosenRange()
+        if (!range)
+            return
+        close()
+        Session.exclusionRequested(range)
+    }
+
     function save() {
         if (saving)
             return
@@ -128,14 +148,11 @@ Dialog {
             return
         }
         if (once) {
-            const from = Format.instantIn(fromField.text, item.from, item)
-            const to = Format.instantIn(toField.text, item.to, item)
-            if (!from || !to || Date.parse(from) >= Date.parse(to)) {
-                problem.text = "Use times from " + Format.timeOf(item.from) + " to " + Format.timeOf(item.to)
+            const range = chosenRange()
+            if (!range)
                 return
-            }
             saving = true
-            Session.assignBlock(from, to, clientName(), projectField.text.trim() || null, finish)
+            Session.assignBlock(range.from, range.to, clientName(), projectField.text.trim() || null, finish)
             return
         }
         if (keyword.trim().length < 2) {
@@ -417,6 +434,13 @@ Dialog {
                 root.saving = true
                 Session.deleteRule(root.editing, root.finish)
             }
+        },
+        AppButton {
+            visible: root.once && !root.isDay && !root.editing && Session.canExcludeTime(root.item)
+            text: "Exclude this time…"
+            quiet: true
+            enabled: Api.online && !root.saving
+            onClicked: root.exclude()
         },
         Label {
             id: problem

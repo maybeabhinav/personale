@@ -32,7 +32,7 @@ public:
     QVariantMap colors() const { return m_colors; }
     void setAutostart(bool enabled);
 
-    Q_INVOKABLE void startTracker() { systemctl({"start", trackerUnit}); }
+    Q_INVOKABLE void startTracker();
     Q_INVOKABLE void stopTracker(int minutes = 0);
     Q_INVOKABLE void startBackend() { systemctl({"restart", backendUnit}); }
     Q_INVOKABLE void notify(const QString &title, const QString &body);
@@ -53,12 +53,15 @@ signals:
 
 private:
     static constexpr auto trackerUnit = "personale-tracker.service";
+    static constexpr auto resumeUnit = "personale-resume";
+    /** A pattern, because systemctl fails for the name of a timer that is not there. */
+    static constexpr auto resumeTimers = "personale-resume*.timer";
     static constexpr auto backendUnit = "personale-backend.service";
     using State = QHash<QString, QString>;
     using Done = std::function<void(bool ok, const QByteArray &output)>;
 
     void run(const QStringList &arguments, const Done &done);
-    void systemctl(const QStringList &arguments);
+    void systemctl(const QStringList &arguments, const std::function<void()> &next = {});
     void indexApplications();
     void readColors();
     QString documentPath(const QString &name) const;

@@ -21,7 +21,7 @@ qmlformat -i qml/*.qml    # format, settings are in .qmlformat.ini
 | ← → | Earlier, later: a day, or the week, month or year on screen |
 | T | Today |
 | J K | Move in the list |
-| Enter | Assign the selected row to a client, or say what you did while away |
+| Enter | Assign the selected row to a client, say what you did while away, or restore excluded time |
 | 1 to 9 | Assign it to client 1 to 9. On a day this gives only the time of that day |
 | 0 | It is not client work |
 | A | Always: make a rule for the row. Shows the time and the days it covers first |
@@ -29,9 +29,12 @@ qmlformat -i qml/*.qml    # format, settings are in .qmlformat.ini
 | C, G | Choose a client, choose a category |
 | N | Add time that no device recorded |
 | R, S | Review the day, skip an item |
-| M | Menu of the selected row. In Billing: timesheet, invoice, billed, paid, reopen |
-| Esc | Close an open session or client |
+| M | Menu of the selected row, also to exclude time and to edit or delete added time. In Billing: timesheet, invoice, billed, paid, reopen |
+| Esc | Close an open session or client, or deselect the row in Activity |
 | Tab, Enter | Move to a control, press it. In the timeline and the charts, ← → move between items |
+| + − | Zoom the timeline in Activity around the selected row, the focused block or the pointer. Ctrl+wheel zooms at the pointer |
+| W | Show the whole day again. A double click does the same |
+| Wheel | Move the zoomed timeline. You can also drag the bar below it |
 | / | Filter |
 | Ctrl+Z | Undo the last change |
 | Ctrl+Enter | Start or end a focus session |
@@ -53,6 +56,7 @@ The colors, spacing and icons follow `design-system/`. These points differ from 
 - **Clients has two views.** Time shows who got the time. Billing closes a month: one table with the hours, the amount and the state of each client and project. It opens on the last completed month.
 - **The server calculates all hours and money.** The app shows, prints and exports the numbers of `/api/clients/billing` and `/api/clients/statement`. It adds up recorded seconds only. Net and tax of an invoice are shown side by side, because no answer holds their sum.
 - **Money is only in Billing.** Time shows no amounts. "Not billed yet" there is a pointer: it asks for the last 3 completed months, and for 12 after "Earlier months".
+- **A client row holds the numbers of one invoice for the whole client.** Project rows hold the numbers of one invoice for the project. The total is the sum of what is or will be invoiced. All of them come from the server.
 - **A client that is billed in parts has no amount of its own.** Its projects show theirs, and the whole client cannot enter an invoice.
 - **Amounts of different currencies are never added.** Each currency has its own total. An invoice keeps the currency it was made with.
 - **One Export button.** It names its period, client and rounding, and gives totals or hours per day, with the recorded seconds.
@@ -70,7 +74,14 @@ The colors, spacing and icons follow `design-system/`. These points differ from 
 - **A client row holds all its projects.** The rows below it open one project or the time without a project.
 - **The timesheet prints your business, the billing address, tax and the amount to pay.** Lines are rounded first and then added, so the sum of the lines is the total. A changed description stays on its day and project.
 - **A focus session with a client gives it the open time.** When it ends, only time without a client goes to that client.
-- **Drag on the timeline in Activity to choose a range.** Recorded time opens "Only this time", free time opens "Add time".
+- **Drag on the timeline in Activity to choose a range.** Recorded time opens "Only this time" with "Exclude this time…" beside it, free time opens "Add time". The whole day snaps to 5 minutes, a zoomed timeline to 1 minute.
+- **Zoom stays until you change the day.** The closest view is one hour. An edit or a refresh keeps the position. A selected row shows all its time of that day on the timeline.
+- **Excluded time counts nowhere.** It stays stored and visible in Activity, and you can restore it at any time. "Not client work" is different: it stays in the recorded time. "Do not record" is different too: it is about new time.
+- **An excluded row takes no client.** Number keys, marks and sums leave it out.
+- **Added time can be edited and deleted later.** The server knows each entry, so this works after a restart. The dialog always shows the whole entry, also if the log shows it in parts.
+- **Billed time offers no correction.** The menu says so and opens Billing.
+- **A focus session is time that you started.** "Focus categories" are the categories you switch on in Categories. Insights reports the time in them, and its averages use only days with recorded time.
+- **One timer resumes the tracker.** Each pause and each resume stops the unit `personale-resume`, so an old timed pause never ends a new one.
 - **Enter first completes a client name.** "glo" becomes Globex. A new client that starts like a known one needs the button.
 - **Added time never counts twice.** It fills only time without recorded work.
 - **Several rows are safe too.** In Activity and Today they get exact time. On Clients they get one rule each, but only rules that take no time from another client. A list shows the time and days of each rule before you save. The others stay for a closer look.

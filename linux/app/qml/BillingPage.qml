@@ -21,7 +21,7 @@ Page {
             clients[row.client] = [...(clients[row.client] ?? []), row]
         return [].concat(...Object.entries(clients).map(([client, rows]) => {
             const isSplit = rows.some(row => row.project)
-            return [lineOf(client, undefined, rows, isSplit), ...(isSplit ? rows.map(row => lineOf(client, row.project ?? "", [row], false)) : [])]
+            return [lineOf(client, undefined, rows, isSplit, wholeOf(client, rows)), ...(isSplit ? rows.map(row => lineOf(client, row.project ?? "", [row], false)) : [])]
         }))
     }
     readonly property QtObject list: QtObject {
@@ -44,7 +44,7 @@ Page {
     }
 
     /** One client with all its projects, or one project. A client that is billed in parts has no amount of its own. */
-    function lineOf(client, project, parts, isSplit) {
+    function lineOf(client, project, parts, isSplit, whole) {
         const isPart = project !== undefined
         const isBilled = parts.every(part => part.billed && (!isSplit || part.billed.project === null))
         const periods = [].concat(...parts.map(part => part.billed ? [part.billed] : part.billedParts))
@@ -53,15 +53,23 @@ Page {
             project: project,
             isPart: isPart,
             isSplit: isSplit,
-            source: isSplit ? null : parts[0],
-            seconds: parts.reduce((sum, part) => sum + part.seconds, 0),
-            missing: parts.reduce((sum, part) => sum + part.missing, 0),
+            source: whole ? (whole.perProject && isSplit ? null : whole) : isSplit ? null : parts[0],
+            seconds: whole?.seconds ?? parts.reduce((sum, part) => sum + part.seconds, 0),
+            missing: whole?.missing ?? parts.reduce((sum, part) => sum + part.missing, 0),
             billed: isBilled ? parts[0].billed : null,
             invoice: isBilled ? parts[0].invoice : null,
             periods: periods.filter((period, at) => periods.findIndex(other => other.id === period.id) === at),
             followsClient: isPart && parts[0].billed?.project === null,
             allBilled: parts.every(part => part.billed)
         }
+    }
+
+    function wholeOf(client, rows) {
+        const whole = billing.clients?.find(entry => entry.client === client)
+        return whole ? Object.assign({}, whole, {
+            rate: rows[0].rate,
+            uniformRate: rows.every(row => row.rate === rows[0].rate)
+        }) : undefined
     }
 
     function stateOf(line) {
@@ -223,11 +231,10 @@ Page {
                 id: row
                 required property var modelData
                 required property int index
-                readonly property bool hasOwnTotal: modelData.isSplit && (modelData.billed || !modelData.allBilled && !modelData.periods.length)
-                readonly property var source: modelData.isSplit ? whole.data : modelData.source
+                readonly property var source: modelData.source
                 readonly property var record: modelData.invoice && modelData.billed.fromDate === root.from && modelData.billed.toDate === root.to && !modelData.followsClient ? modelData.invoice : null
                 readonly property real rate: source?.rate ?? 0
-                readonly property real amount: record?.net ?? source?.amount ?? source?.net ?? 0
+                readonly property real amount: record?.net ?? source?.amount ?? 0
                 readonly property string money: amount > 0 ? Format.money(amount, record?.currency ?? source.currency) : source ? "–" : ""
                 readonly property string status: root.stateOf(modelData)
                 readonly property string name: modelData.isPart ? modelData.project || "No project" : modelData.client
@@ -238,7 +245,7 @@ Page {
                 leftPadding: 8
                 rightPadding: 8
                 focusPolicy: Qt.TabFocus
-                Accessible.name: [name, Format.duration(modelData.seconds), money, state].filter(text => text).join(", ")
+                Accessible.name: [name, Format.duration(modelData.seconds), money, status].filter(text => text).join(", ")
                 onVisualFocusChanged: if (visualFocus)
                     root.list.select(index)
                 onClicked: {
@@ -247,11 +254,6 @@ Page {
                 }
                 HoverHandler {
                     cursorShape: Qt.PointingHandCursor
-                }
-                Query {
-                    id: whole
-                    live: false
-                    path: row.hasOwnTotal ? Session.statementPath(row.modelData.client, undefined, root.from, root.to) : ""
                 }
                 background: Rectangle {
                     radius: Theme.controlRadius
@@ -373,15 +375,6 @@ Page {
                     }
                 }
             }
-        }
-        Label {
-            visible: !Settings.rounding && root.lines.some(line => line.isSplit)
-            Layout.fillWidth: true
-            Layout.topMargin: 12
-            wrapMode: Text.WordWrap
-            text: "Exact hours are rounded for each project here and once for the whole client on its timesheet, so they can differ by 0.01 h."
-            color: Theme.muted
-            font.pixelSize: Theme.small
         }
         EmptyState {
             visible: root.lines.length === 0

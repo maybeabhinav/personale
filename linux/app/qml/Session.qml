@@ -53,6 +53,7 @@ Item {
     signal momentRequested(string date, string time)
     signal timeRequested
     signal rangeAdded(string from, string to)
+    signal exclusionRequested(var range)
     signal profileRequested(string client)
     signal timesheetRequested(string client, var project, string from, string to, string period, bool asInvoice)
     signal billingRequested(string month)
@@ -434,8 +435,105 @@ Item {
             reply(done, ok, data)
             if (!ok)
                 return
-            session.toast("Added “" + entry.title + "”", done => Api.send("POST", "/api/clients/entries/undo", data, done))
+            session.toast("Added “" + entry.title + "”", undoEntry(data))
         }, true)
+    }
+
+    function undoEntry(answer) {
+        return done => Api.send("POST", "/api/clients/entries/undo", answer, done)
+    }
+
+    function changeEntry(id, entry, done) {
+        Api.send("PUT", "/api/clients/entries/" + id, entry, (ok, data) => {
+            reply(done, ok, data)
+            if (ok)
+                session.toast("Saved “" + entry.title + "”", undoEntry(data))
+        }, true)
+    }
+
+    function deleteEntry(item) {
+        Api.send("DELETE", "/api/clients/entries/" + item.entryId, undefined, (ok, data) => {
+            if (ok)
+                session.toast("Deleted “" + item.detail + "”, " + timesOf(data.entries[0]), undoEntry(data))
+        })
+    }
+
+    /** The log cuts long rows at the start of the day and between clients. This puts one back together from the days around it. */
+    function whole(item, key, done) {
+        const logs = []
+        const days = [-1, 0, 1].map(shift => Format.addDays(date, shift))
+        days.forEach(day => Api.ask("GET", "/api/clients/log" + Format.query({
+                date: day,
+                dayStartHour: Settings.dayStartHour
+            }), undefined, (ok, log) => {
+                if (!ok)
+                    return
+                logs.push(log)
+                if (logs.length < days.length)
+                    return
+                const parts = [item, ...[].concat(...logs).filter(row => row[key] === item[key])]
+                done(Object.assign({}, item, {
+                    from: parts.map(row => row.from).sort((a, b) => Date.parse(a) - Date.parse(b))[0],
+                    to: parts.map(row => row.to).sort((a, b) => Date.parse(b) - Date.parse(a))[0],
+                    clients: [...new Set(parts.map(row => row.client ?? ""))]
+                }))
+            }))
+    }
+
+    function timesOf(range) {
+        return Format.timeOf(range.from) + " – " + Format.timeOf(range.to)
+    }
+
+    function excludedText(row) {
+        return ["Excluded " + timesOf(row), Format.duration(row.seconds), row.detail].filter(part => part).join("  ·  ")
+    }
+
+    function billedPeriodOf(item) {
+        return item?.client && item.from ? billedPeriods(item.client, item.project ?? null, date, date)[0] : undefined
+    }
+
+    function canExcludeTime(item) {
+        return !!item?.from && !item.away && !item.excluded && !item.entryId && !item.billed && !billedPeriodOf(item)
+    }
+
+    function exclude(range, done) {
+        Api.send("POST", "/api/clients/exclusions", {
+            from: range.from,
+            to: range.to,
+            reason: range.reason || null
+        }, done, true)
+    }
+
+    function excludeTime(range, done) {
+        exclude(range, (ok, data) => {
+            reply(done, ok, data)
+            if (ok)
+                session.toast(timesOf(range) + " is excluded  ·  " + Format.duration(data.seconds), done => Api.send("DELETE", exclusionPath(data.id), undefined, done))
+        })
+    }
+
+    property var renewed: ({})
+
+    /** Time that is excluded again gets a new id. An earlier undo must still find it. */
+    function exclusionPath(id) {
+        while (renewed[id])
+            id = renewed[id]
+        return "/api/clients/exclusions/" + id
+    }
+
+    function restoreTime(row) {
+        whole(row, "exclusionId", range => Api.send("DELETE", exclusionPath(row.exclusionId), undefined, ok => {
+                if (ok)
+                    session.toast(timesOf(range) + " counts again", done => exclude({
+                            from: range.from,
+                            to: range.to,
+                            reason: range.detail
+                        }, (ok, data) => {
+                            if (ok)
+                                renewed[row.exclusionId] = data.id
+                            done(ok, data)
+                        }))
+            }))
     }
 
     function renameClient(from, to, done) {
@@ -772,7 +870,7 @@ Item {
         }, done)
     }
 
-    function describeBreak(range, title, client, project, before, done) {
+    function describeBreak(range, title, client, project, done) {
         const block = {
             from: range.from,
             to: range.to
@@ -780,11 +878,11 @@ Item {
         const blocks = client ? [Object.assign({
                 client: client,
                 project: project
-            }, block)] : before.client ? [block] : []
+            }, block)] : []
         setBreak(range, title, blocks, (ok, data) => {
             reply(done, ok, data)
             if (ok)
-                session.toast("“" + title + "” is recorded as offline work", done => setBreak(range, before.away === false ? before.detail : null, blocks.length ? [block, ...data] : [], done))
+                session.toast("“" + title + "” is recorded as offline work", done => setBreak(range, null, blocks.length ? [block, ...data] : [], done))
         })
     }
 
@@ -823,7 +921,7 @@ Item {
             focus: focus
         }, ok => {
             if (ok)
-                session.toast(category + (focus ? " counts as focus work" : " no longer counts as focus work"), done => Api.send("PUT", path, {
+                session.toast(category + (focus ? " is a focus category" : " is no longer a focus category"), done => Api.send("PUT", path, {
                         focus: !focus
                     }, done))
         })

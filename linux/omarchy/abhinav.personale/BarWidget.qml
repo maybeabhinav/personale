@@ -22,6 +22,9 @@ BarWidget {
   property var current: null
   property real todayOpen: 0
   readonly property string trackerUnit: "personale-tracker.service"
+  readonly property string resumeUnit: "personale-resume"
+  /** A pattern, because systemctl fails for the name of a timer that is not there. */
+  readonly property string resumeTimers: resumeUnit + "*.timer"
   property bool installed: false
   property bool paused: false
   property real resumesAt: 0
@@ -91,8 +94,8 @@ BarWidget {
     if (popupOpen && range !== "today") load(rangeRequest, range)
     if (popupOpen) ask(currentRequest, "/api/clients/current")
     ask(focusRequest, "/api/pomodoro?date=" + firstDay("today") + "&dayStartHour=" + dayStartHour)
-    run(trackerRequest, ["systemctl", "--user", "show", trackerUnit, "run-*.timer", "--timestamp=unix",
-      "-p", "Id,LoadState,ActiveState,ActiveEnterTimestamp,Description,TimersMonotonic"])
+    run(trackerRequest, ["systemctl", "--user", "show", trackerUnit, resumeUnit + ".timer", "--timestamp=unix",
+      "-p", "Id,LoadState,ActiveState,ActiveEnterTimestamp,TimersMonotonic"])
   }
 
   function load(request, name) { ask(request, reportUrl(name)) }
@@ -127,12 +130,14 @@ BarWidget {
   }
 
   function pause(minutes) {
-    const stop = ["systemctl", "--user", "stop", trackerUnit]
-    const resume = ["systemd-run", "--user", "--collect", "--on-active=" + minutes + "min", "systemctl", "--user", "start", trackerUnit]
+    const stop = ["systemctl", "--user", "stop", resumeTimers, trackerUnit]
+    const resume = ["systemd-run", "--user", "--collect", "--unit=" + resumeUnit, "--on-active=" + minutes + "min", "systemctl", "--user", "start", trackerUnit]
     act(minutes > 0 ? [stop, resume] : [stop])
   }
 
-  function resume() { act([["systemctl", "--user", "start", trackerUnit]]) }
+  function resume() {
+    act([["systemctl", "--user", "start", trackerUnit], ["systemctl", "--user", "stop", resumeTimers]])
+  }
 
   function toggleFocus() {
     if (focusId > 0) post("/api/pomodoro/" + focusId + "/end?discard=false", "")
@@ -162,11 +167,10 @@ BarWidget {
     const units = readUnits(text)
     const tracker = units.find(unit => unit.Id === trackerUnit)
     if (!tracker) return
-    const resumes = units.filter(unit => unit.ActiveState === "active" && unit.Description?.endsWith(" start " + trackerUnit))
-      .map(resumeTime).filter(time => time > Date.now())
+    const timer = units.find(unit => unit.Id === resumeUnit + ".timer" && unit.ActiveState === "active")
     installed = tracker.LoadState === "loaded"
     paused = installed && tracker.ActiveState !== "active"
-    resumesAt = paused && resumes.length > 0 ? Math.min(...resumes) : 0
+    resumesAt = paused && timer ? resumeTime(timer) : 0
   }
 
   function json(text) {

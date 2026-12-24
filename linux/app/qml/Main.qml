@@ -9,7 +9,7 @@ T.ApplicationWindow {
     property real refreshedAt: Date.now()
     readonly property var pages: ["today", "activity", "clients", "billing", "focus", "insights", "settings", "categories", "review"]
     readonly property bool typing: activeFocusItem instanceof TextInput || activeFocusItem instanceof TextEdit || hasPopup
-    readonly property bool hasPopup: [chooser, assignDialog, breakDialog, timesheet, profile, shortcuts, menu].some(popup => popup.visible)
+    readonly property bool hasPopup: [chooser, assignDialog, breakDialog, excludeDialog, timesheet, profile, shortcuts, menu].some(popup => popup.visible)
     readonly property T.Control control: activeFocusItem as T.Control
     readonly property var focused: control?.visualFocus ? control : null
     readonly property Loader stage: stages.count ? stages.itemAt(pages.indexOf(page)) : null
@@ -113,7 +113,7 @@ T.ApplicationWindow {
 
     function openMenu() {
         const row = list.currentRow
-        menu.get().show(item, row ? row.mapToItem(contentItem, 40, row.height) : Qt.point((width - menu.get().width) / 2, height / 4), true)
+        menu.get().show(item ?? list.currentExcluded, row ? row.mapToItem(contentItem, 40, row.height) : Qt.point((width - menu.get().width) / 2, height / 4), true)
     }
 
     function openClient(client) {
@@ -219,12 +219,41 @@ T.ApplicationWindow {
             dateLabel: "Go to %1",
             options: [...onRow, go("Today", "today", "Ctrl 1", "house"), go("Activity", "activity", "Ctrl 2", "activity"), go("Clients", "clients", "Ctrl 3", "briefcase"), go("Focus", "focus", "Ctrl 4", "timer"), go("Insights", "insights", "Ctrl 5", "sparkles"), go("Settings", "settings", "Ctrl ,", "settings"), go("Categories", "categories", "", "tag"), go("Keyboard shortcuts", "shortcuts", "?", "keyboard"),
                 {
-                    label: FocusTimer.active ? "End focus" : "Start focus, " + Settings.focusMinutes + " min",
+                    label: FocusTimer.active ? "End the focus session" : "Start a focus session, " + Settings.focusMinutes + " min",
                     detail: "Ctrl Enter",
                     glyph: FocusTimer.active ? "square" : "play",
                     value: () => FocusTimer.toggle()
                 },
-                ...tracking, ...Session.sortedClients.map(name => ({
+                ...tracking,
+                {
+                    label: "Add time",
+                    detail: "N",
+                    glyph: "plus",
+                    value: () => breakDialog.get().add()
+                },
+                go("Review day", "review", "R", "check"),
+                {
+                    label: "Review yesterday",
+                    glyph: "check",
+                    value: () => {
+                        Session.date = Format.addDays(Session.today, -1)
+                        Session.show("review")
+                    }
+                },
+                ...(Session.hasNoRules ? [] : [
+                        {
+                            label: "Timeline: show " + (Settings.byClient ? "categories" : "clients"),
+                            glyph: "activity",
+                            value: () => Settings.byClient = !Settings.byClient
+                        }
+                    ]),
+                {
+                    label: "Undo the last change",
+                    detail: "Ctrl Z",
+                    glyph: "undo",
+                    value: () => toast.undoLast()
+                },
+                ...Session.sortedClients.map(name => ({
                             label: name,
                             detail: "Client",
                             color: Session.clientColor(name),
@@ -235,19 +264,6 @@ T.ApplicationWindow {
                     detail: "Billing",
                     glyph: "circle-check",
                     value: () => Session.billingRequested(months[0].from)
-                },
-                {
-                    label: "Add time",
-                    detail: "N",
-                    glyph: "plus",
-                    value: () => breakDialog.get().add()
-                },
-                go("Review day", "review", "R", "check"),
-                {
-                    label: "Undo the last change",
-                    detail: "Ctrl Z",
-                    glyph: "undo",
-                    value: () => toast.undoLast()
                 },
                 {
                     label: "Add client rule",
@@ -339,7 +355,13 @@ T.ApplicationWindow {
             assignDialog.get().show(item)
         }
         function onBreakRequested(entry) {
-            breakDialog.get().show(entry)
+            if (entry.entryId)
+                Session.whole(entry, "entryId", whole => breakDialog.get().show(whole))
+            else
+                breakDialog.get().show(entry)
+        }
+        function onExclusionRequested(range) {
+            excludeDialog.get().show(range)
         }
         function onClientRequested(item) {
             win.chooseClient(item)
@@ -591,6 +613,26 @@ T.ApplicationWindow {
     }
     Shortcut {
         sequence: "Return"
+        enabled: !win.typing && !win.focused && !!win.list?.currentExcluded && Api.online
+        onActivated: win.onRow(() => Session.restoreTime(win.list.currentExcluded))
+    }
+    Shortcut {
+        sequences: ["+", "="]
+        enabled: !win.typing && !!win.view?.zoom
+        onActivated: win.view.zoom(2)
+    }
+    Shortcut {
+        sequence: "-"
+        enabled: !win.typing && !!win.view?.zoom
+        onActivated: win.view.zoom(0.5)
+    }
+    Shortcut {
+        sequence: "W"
+        enabled: !win.typing && !!win.view?.zoom
+        onActivated: win.view.zoom(0)
+    }
+    Shortcut {
+        sequence: "Return"
         enabled: !win.typing && !win.focused && !!win.item
         onActivated: win.onRow(() => win.view.accept ? win.view.accept() : assignDialog.get().show(win.item))
     }
@@ -611,7 +653,7 @@ T.ApplicationWindow {
     }
     Shortcut {
         sequences: ["M", "Menu", "Shift+F10"]
-        enabled: !win.typing && (!!win.item || !!win.list?.openMenu)
+        enabled: !win.typing && (!!win.item || !!win.list?.openMenu || !!win.list?.currentExcluded)
         onActivated: win.list.openMenu ? win.list.openMenu() : win.openMenu()
     }
     Shortcut {
@@ -724,6 +766,11 @@ T.ApplicationWindow {
         id: breakDialog
         host: win.contentItem
         BreakDialog {}
+    }
+    Lazy {
+        id: excludeDialog
+        host: win.contentItem
+        ExcludeDialog {}
     }
     Lazy {
         id: timesheet

@@ -15,7 +15,11 @@ Dialog {
         },
         {
             title: "Time",
-            keys: [["N", "Add time"], ["R", "Review the day"], ["S", "Skip in the review"], ["Ctrl Enter", "Start or end focus"]]
+            keys: [["N", "Add time"], ["R", "Review the day"], ["S", "Skip in the review"], ["Ctrl Enter", "Start or end a focus session"]]
+        },
+        {
+            title: "Timeline in Activity",
+            keys: [["+ –", "Zoom, also Ctrl and wheel"], ["W", "Whole day"], ["Wheel", "Move when zoomed"], ["Drag", "Choose a time"]]
         },
         {
             title: "Undo",

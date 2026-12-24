@@ -59,7 +59,7 @@ class RealServerTest(unittest.TestCase):
         wait_for(lambda: cls.get("/api/health"))
 
     def setUp(self):
-        tables = "app_sessions, title_events, client_rules, client_blocks, billed_periods"
+        tables = "app_sessions, title_events, client_rules, client_blocks, billed_periods, exclusions"
         subprocess.run(["docker", "exec", self.container, "psql", "-q", "-U", "personale", "-c", f"TRUNCATE {tables} CASCADE"], check=True)
         self.record_a_day()
 
@@ -87,7 +87,7 @@ class RealServerTest(unittest.TestCase):
     def state(self):
         report = self.get(f"/api/clients/report?from={TODAY}&to={TODAY}")
         rules = sorted((rule["client"], rule["keyword"], rule["app"] or "") for rule in self.get("/api/clients/rules"))
-        log = [(row["time"], row["away"], row["client"], row["category"]) for row in self.get(f"/api/clients/log?date={TODAY}")]
+        log = [(row["time"], row["away"], row["client"], row["category"], row["detail"]) for row in self.get(f"/api/clients/log?date={TODAY}")]
         return {entry["client"]: entry["seconds"] for entry in report["clients"]}, report["unmatchedSeconds"], rules, log
 
     def press(self, page, keys):
@@ -146,6 +146,32 @@ class RealServerTest(unittest.TestCase):
 
     def test_added_time(self):
         self.undo("activity", "N c a l l Tab g l o b e x Return")
+
+    def test_added_time_is_changed_and_deleted_after_a_restart(self):
+        entry = lambda: next(((row["detail"], row["client"], row["seconds"]) for row in self.get(f"/api/clients/log?date={TODAY}") if row.get("entryId")), None)
+        before = self.state()
+        self.press("activity", "N c a l l Tab g l o b e x Return F5")
+        self.assertEqual(entry(), ("call", "Globex", 1800))
+        edit = "J M " + "Down " * 4 + "Return F5 Ctrl+A v i s i t Return"
+        self.undo("activity", edit)
+        self.press("activity", edit + " F5")
+        self.assertEqual(entry(), ("visit", "Globex", 1800))
+        delete = "J M " + "Down " * 5 + "Return"
+        self.undo("activity", delete)
+        self.press("activity", delete + " F5")
+        self.assertEqual(self.state(), before)
+
+    def test_excluded_time_counts_nowhere_until_it_is_restored(self):
+        total = lambda: self.get(f"/api/clients/report?from={TODAY}&to={TODAY}")["totalSeconds"]
+        exclude = "/ c o n t r a c t Return M " + "Down " * 4 + "Return F5 p r i v a t e Return"
+        restore = "/ e x c l u d e d Return Return"
+        before, recorded = self.state(), total()
+        self.undo("activity", exclude)
+        self.press("activity", exclude + " F5")
+        self.assertEqual(total(), recorded - 360)
+        self.undo("activity", restore)
+        self.press("activity", restore + " F5")
+        self.assertEqual((self.state(), total()), (before, recorded))
 
     def test_only_this_day_in_the_review(self):
         self.undo("review", "1")

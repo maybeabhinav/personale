@@ -46,7 +46,9 @@ public:
     bool hasShortVisits = false;
     bool isAssigned = false;
     bool broken = false;
+    QJsonArray addedTime;
     QJsonArray billingRows;
+    QJsonArray billingClients;
     QJsonArray billingTotals;
     QJsonObject billedPeriod;
     QJsonArray rules{QJsonObject{{"id", 1}, {"client", "Globex"}, {"keyword", "globex"}}};
@@ -137,7 +139,7 @@ private:
                 {"seconds", 7400}, {"hours", 1.57}, {"net", 111.12}, {"tax", tax ? 21.07 : 0}, {"gross", tax ? 132.19 : 111.12}, {"missing", 0}}).toJson();
         }
         if (path == "/api/clients/billing")
-            return QJsonDocument(QJsonObject{{"unassignedSeconds", 5400}, {"rows", billingRows}, {"totals", billingTotals}}).toJson();
+            return QJsonDocument(QJsonObject{{"unassignedSeconds", 5400}, {"rows", billingRows}, {"clients", billingClients}, {"totals", billingTotals}}).toJson();
         if (path == "/api/clients/billed" && request.method == "GET")
             return QJsonDocument(billedPeriod.isEmpty() ? QJsonArray() : QJsonArray{billedPeriod}).toJson();
         if (path == "/api/invoices/4/page")
@@ -150,6 +152,13 @@ private:
             return request.method == "POST" ? R"({"id":4,"number":"2026-08","client":"Globex"})" : R"([{"id":3,"number":"2026-07","client":"Globex","project":null,"fromDate":"2025-12-01","toDate":"2025-12-31","issuedOn":"2026-01-02","dueOn":"2026-01-16","net":100,"tax":19,"currency":"NOK","billedId":1,"paidOn":null,"canceled":false}])";
         if (path == "/api/clients/entries")
             return R"({"ids":[1],"breaks":[],"blocks":[]})";
+        if (path.startsWith("/api/clients/entries/"))
+            return R"({"ids":[],"breaks":[],"blocks":[{"from":"2026-01-05T09:30:00Z","to":"2026-01-05T09:40:00Z","client":"Globex"}],
+                "entries":[{"id":21,"title":"call","from":"2026-01-05T09:30:20Z","to":"2026-01-05T10:00:00Z"}]})";
+        if (path == "/api/clients/exclusions/preview")
+            return R"({"seconds":1260,"billed":false})";
+        if (path == "/api/clients/exclusions")
+            return R"({"id":31,"from":"2026-01-05T09:00:00Z","to":"2026-01-05T09:10:00Z","reason":null,"seconds":1260})";
         if (path == "/api/clients/timesheet/day")
             return R"([{"client":"Globex","project":"Shop","seconds":3000,"note":null,"descriptions":["secret title"],"raw":true,"billed":false},
                 {"client":"Globex","project":null,"seconds":600,"note":null,"descriptions":["old"],"raw":false,"billed":true}])";
@@ -165,11 +174,14 @@ private:
                 log = {entry("07:00", "07:40", "firefox", plan, 2400), entry("07:40", "07:50", "foot", "notes", 600), entry("07:50", "08:00", "firefox", plan, 600)};
             if (hasShortVisits && !isAssigned)
                 log << entry("08:00", "08:01", "mpv", "clip", 45) << entry("08:10", "08:11", "mpv", "clip", 45);
-            QJsonObject excluded = entry("08:20", "08:40", "mpv", "clip", 1200);
+            QJsonObject excluded = entry("08:20", "08:40", "", "private", 1200);
             excluded["excluded"] = true;
+            excluded["exclusionId"] = 8;
             log << excluded;
             for (const QJsonValue &row : QJsonDocument::fromJson(R"([{"time":"09:00:00","from":"2026-01-05T09:00:00Z","to":"2026-01-05T09:10:00Z","assigned":false,"away":false,"app":"foot","bundleId":"foot","domain":null,"detail":"notes","category":"Code","client":"Globex","seconds":600},
                 {"time":"09:10:00","from":"2026-01-05T09:10:00Z","to":"2026-01-05T09:20:00Z","assigned":false,"away":true,"app":null,"bundleId":null,"domain":null,"detail":null,"category":null,"client":null,"breakId":5,"seconds":600}])").array())
+                log << row;
+            for (const QJsonValue &row : std::as_const(addedTime))
                 log << row;
             return QJsonDocument(log).toJson();
         }
@@ -245,6 +257,37 @@ class AppTests : public QObject {
 
     QStringList menuLabels() { return evaluate("chooser.get().options.map(option => option.label)").toStringList(); }
 
+    QStringList rowMenu() {
+        press(Qt::Key_M);
+        const bool isOpen = QTest::qWaitFor([this] { return evaluate("menu.get().opened").toBool(); });
+        return isOpen ? evaluate("(() => { const found = []; const walk = item => { if (!item.visible) return; if (item.swatch !== undefined) found.push(item.text); for (const child of item.children) walk(child) }; walk(menu.get().contentItem); return found })()").toStringList() : QStringList();
+    }
+
+    void pressInRowMenu(const char *label) {
+        for (int i = 0; i < 14 && evaluate("activeFocusItem.text").toString() != QString::fromUtf8(label); ++i)
+            press(Qt::Key_Down);
+        press(Qt::Key_Return);
+        QTRY_VERIFY(!evaluate("menu.visible").toBool());
+    }
+
+    void openLog() {
+        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "activity"));
+        evaluate("Session.date = '2026-01-05'");
+        QTRY_VERIFY(evaluate("list?.count > 1").toBool());
+        QTest::qWait(60);
+    }
+
+    void selectInLog(const QString &condition) {
+        evaluate(QString("list.select(view.log.findIndex(row => %1))").arg(condition));
+        QTest::qWait(20);
+    }
+
+    QStringList takeCommands() {
+        QFile file(m_config.filePath("commands"));
+        const QString text = file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll()) : QString();
+        return text.split('\n', Qt::SkipEmptyParts).filter(QRegularExpression("^(?!systemctl --user show)"));
+    }
+
     void openMenuOf(int row) {
         evaluate(QString("list.select(%1)").arg(row));
         press(Qt::Key_M);
@@ -266,10 +309,11 @@ private slots:
         qputenv("XDG_CONFIG_HOME", m_config.path().toUtf8());
         qputenv("XDG_CACHE_HOME", m_config.filePath("cache").toUtf8());
         qputenv("PERSONALE_BASE_URL", "http://127.0.0.1:" + QByteArray::number(m_server.serverPort()));
-        QFile systemctl(m_config.filePath("systemctl"));
-        QVERIFY(systemctl.open(QIODevice::WriteOnly) && systemctl.write("#!/bin/sh\nexit 0\n") > 0);
-        systemctl.setPermissions(QFile::ReadOwner | QFile::ExeOwner);
-        systemctl.close();
+        for (const char *name : {"systemctl", "systemd-run"}) {
+            QFile program(m_config.filePath(name));
+            QVERIFY(program.open(QIODevice::WriteOnly) && program.write("#!/bin/sh\necho \"$(basename \"$0\") $*\" >> \"$(dirname \"$0\")/commands\"\n") > 0);
+            program.setPermissions(QFile::ReadOwner | QFile::ExeOwner);
+        }
         qputenv("PATH", m_config.path().toUtf8() + ":" + qgetenv("PATH"));
         QQuickStyle::setStyle("Basic");
         qInstallMessageHandler(collectWarnings);
@@ -1123,7 +1167,7 @@ private slots:
     void addedTimeIsSentWithItsDateAndClient() {
         evaluate("Session.date = '2026-01-05'");
         press(Qt::Key_N);
-        QTRY_VERIFY(evaluate("breakDialog.get().opened && breakDialog.get().adding").toBool());
+        QTRY_VERIFY(evaluate("breakDialog.get().opened && breakDialog.get().isFree").toBool());
         for (const char letter : QByteArray("visit"))
             QTest::keyClick(m_window, letter);
         press(Qt::Key_Tab);
@@ -1498,6 +1542,184 @@ private slots:
         QVERIFY(evaluate("list.count").toInt() == 0);
         press(Qt::Key_Escape);
         QTRY_VERIFY(evaluate("list.count").toInt() > 0);
+    }
+
+    void aZoomedDragChoosesTheExactMinutes() {
+        openLog();
+        const QString bar = "(() => { const find = item => { if (item.draggable) return item; for (const child of item.children) { const found = find(child); if (found) return found } return null }; return find(view) })()";
+        selectInLog("row.detail === 'notes' && !row.client");
+        for (int i = 0; i < 3; ++i)
+            press(Qt::Key_Plus);
+        QVERIFY(evaluate(bar + ".isZoomed").toBool());
+        const auto pointAt = [&](const char *instant) {
+            return evaluate(QString("(() => { const bar = %1; const at = bar.mapToItem(contentItem, bar.at(bar.hourOf('%2')), 18); return Qt.point(at.x, at.y) })()").arg(bar, instant)).toPointF().toPoint();
+        };
+        const QPoint start = pointAt("2026-01-05T07:41:00Z"), end = pointAt("2026-01-05T07:45:00Z");
+        QVERIFY(end.x() - start.x() > 40);
+        QTest::mousePress(m_window, Qt::LeftButton, {}, start);
+        for (int step = 1; step <= 10; ++step)
+            QTest::mouseMove(m_window, start + (end - start) * step / 10, 5);
+        QTest::mouseRelease(m_window, Qt::LeftButton, {}, end);
+        QTRY_VERIFY(evaluate("assignDialog.get().opened && assignDialog.get().once").toBool());
+        QCOMPARE(evaluate("[assignDialog.get().item.from, assignDialog.get().item.to].join()").toString(), "2026-01-05T07:41:00.000Z,2026-01-05T07:45:00.000Z");
+        QVERIFY(evaluate("Session.canExcludeTime(assignDialog.get().item)").toBool());
+        evaluate("assignDialog.get().close()");
+        QTRY_VERIFY(!evaluate("assignDialog.visible").toBool());
+        const QString place = evaluate("(bar => bar.from + ' ' + bar.hours)(" + bar + ")").toString();
+        evaluate("Api.changed()");
+        QTest::qWait(100);
+        QCOMPARE(evaluate("(bar => bar.from + ' ' + bar.hours)(" + bar + ")").toString(), place);
+        press(Qt::Key_W);
+        QVERIFY(!evaluate(bar + ".isZoomed").toBool());
+    }
+
+    void aSelectedRowShowsAllItsTimeOnTheTimeline() {
+        openLog();
+        selectInLog("row.detail?.startsWith('Q3 plan')");
+        QCOMPARE(evaluate("(() => { const find = item => { if (item.draggable) return item; for (const child of item.children) { const found = find(child); if (found) return found } return null }; return find(view) })().marked.map(range => range.from).join()").toString(), "2026-01-05T07:00:00Z,2026-01-05T07:50:00Z");
+        press(Qt::Key_Escape);
+        QCOMPARE(evaluate("(() => { const find = item => { if (item.draggable) return item; for (const child of item.children) { const found = find(child); if (found) return found } return null }; return find(view) })().marked.length").toInt(), 0);
+    }
+
+    void anAddedEntryIsChangedDeletedAndPutBack() {
+        const auto part = [](const char *from, const char *to, const QJsonValue &client, int seconds) {
+            return QJsonObject{{"time", "09:30:20"}, {"from", from}, {"to", to}, {"away", false}, {"app", "Offline work"}, {"bundleId", "offline"}, {"domain", QJsonValue()},
+                {"detail", "call"}, {"category", "Meetings"}, {"client", client}, {"project", QJsonValue()}, {"assigned", true}, {"breakId", 21}, {"entryId", 21}, {"seconds", seconds}};
+        };
+        m_server.addedTime = {part("2026-01-05T09:30:20Z", "2026-01-05T09:40:00Z", "Globex", 580), part("2026-01-05T09:40:00Z", "2026-01-05T10:00:00Z", QJsonValue(), 1200)};
+        openLog();
+        evaluate("Api.changed()");
+        QTRY_VERIFY(evaluate("view.log.some(row => row.entryId)").toBool());
+        selectInLog("row.entryId && row.client");
+        QVERIFY(!rowMenu().contains(QString::fromUtf8("Exclude this time…")));
+        pressInRowMenu("Edit…");
+        QTRY_VERIFY(evaluate("breakDialog.get().opened && breakDialog.get().editing").toBool());
+        press(Qt::Key_End);
+        press(Qt::Key_X);
+        press(Qt::Key_Return);
+        QTRY_COMPARE(m_server.writes.size(), 1);
+        QCOMPARE(m_server.writes[0].method + m_server.writes[0].path, "PUT/api/clients/entries/21");
+        const QJsonObject saved = QJsonDocument::fromJson(m_server.writes[0].body).object();
+        QCOMPARE(saved["title"].toString(), "callx");
+        QCOMPARE(saved["from"].toString(), "2026-01-05T09:30:20Z");
+        QCOMPARE(saved["to"].toString(), "2026-01-05T10:00:00Z");
+        QCOMPARE(saved["client"].toString(), "Globex");
+        const auto undo = [this](int writes) {
+            QTRY_VERIFY(!evaluate("breakDialog.visible").toBool());
+            press(Qt::Key_Z, Qt::ControlModifier);
+            QTRY_COMPARE(m_server.writes.size(), writes);
+            QCOMPARE(m_server.writes.last().path, "/api/clients/entries/undo");
+            const QJsonObject answer = QJsonDocument::fromJson(m_server.writes.last().body).object();
+            QCOMPARE(answer["entries"][0]["title"].toString(), "call");
+            QCOMPARE(answer["blocks"].toArray().size(), 1);
+        };
+        undo(2);
+        selectInLog("row.entryId && row.client");
+        QVERIFY(rowMenu().contains("Delete"));
+        pressInRowMenu("Delete");
+        QTRY_COMPARE(m_server.writes.size(), 3);
+        QCOMPARE(m_server.writes[2].method + m_server.writes[2].path, "DELETE/api/clients/entries/21");
+        QTRY_VERIFY(evaluate("toast.message").toString().startsWith(QString::fromUtf8("Deleted “call”")));
+        undo(4);
+    }
+
+    void aBilledRowOffersNoCorrection() {
+        m_server.billedPeriod = {{"id", 1}, {"client", "Globex"}, {"project", QJsonValue()}, {"fromDate", "2026-01-01"}, {"toDate", "2026-01-31"}, {"seconds", 7200}};
+        openLog();
+        evaluate("Api.changed()");
+        QTRY_COMPARE(evaluate("Session.billed.length").toInt(), 1);
+        for (const char *row : {"row.entryId && row.client", "row.client && !row.entryId"}) {
+            selectInLog(row);
+            const QStringList labels = rowMenu();
+            QVERIFY2(!labels.contains(QString::fromUtf8("Edit…")) && !labels.contains("Delete") && !labels.contains(QString::fromUtf8("Exclude this time…")), qPrintable(labels.join(", ")));
+            QVERIFY(labels.contains("Billed. Reopen it in Billing to change it"));
+            press(Qt::Key_Escape);
+            QTRY_VERIFY(!evaluate("menu.visible").toBool());
+        }
+        m_server.billedPeriod = {};
+        m_server.addedTime = {};
+        evaluate("Api.changed()");
+        QTRY_COMPARE(evaluate("Session.billed.length").toInt(), 0);
+    }
+
+    void excludedTimeShowsItsEffectFirstAndComesBack() {
+        openLog();
+        selectInLog("row.client === 'Globex'");
+        QVERIFY(rowMenu().contains(QString::fromUtf8("Exclude this time…")));
+        m_server.reads.clear();
+        pressInRowMenu("Exclude this time…");
+        QTRY_COMPARE(evaluate("excludeDialog.get().seconds").toInt(), 1260);
+        QCOMPARE(m_server.reads.filter("/api/clients/exclusions/preview?from=2026-01-05T09%3A00%3A00Z&to=2026-01-05T09%3A10%3A00Z").size(), 1);
+        QVERIFY(m_server.writes.isEmpty());
+        press(Qt::Key_H);
+        press(Qt::Key_Return);
+        QTRY_COMPARE(m_server.writes.size(), 1);
+        QCOMPARE(m_server.writes[0].method + m_server.writes[0].path, "POST/api/clients/exclusions");
+        QCOMPARE(QJsonDocument::fromJson(m_server.writes[0].body).object(), (QJsonObject{{"from", "2026-01-05T09:00:00Z"}, {"to", "2026-01-05T09:10:00Z"}, {"reason", "h"}}));
+        QTRY_VERIFY(!evaluate("excludeDialog.visible").toBool());
+        press(Qt::Key_Z, Qt::ControlModifier);
+        QTRY_COMPARE(m_server.writes.size(), 2);
+        QCOMPARE(m_server.writes[1].method + m_server.writes[1].path, "DELETE/api/clients/exclusions/31");
+
+        QCOMPARE(evaluate("(() => { const find = item => { if (item.draggable) return item; for (const child of item.children) { const found = find(child); if (found) return found } return null }; return find(view) })().legend.reduce((sum, entry) => sum + entry.seconds, 0)").toInt(), 4200);
+        selectInLog("row.excluded");
+        QVERIFY(evaluate("item === null").toBool());
+        press(Qt::Key_1);
+        QCOMPARE(rowMenu(), QStringList{"Restore"});
+        press(Qt::Key_Escape);
+        QTRY_VERIFY(!evaluate("menu.visible").toBool());
+        press(Qt::Key_Return);
+        QTRY_COMPARE(m_server.writes.size(), 3);
+        QCOMPARE(m_server.writes[2].method + m_server.writes[2].path, "DELETE/api/clients/exclusions/8");
+        QTRY_VERIFY(evaluate("toast.message").toString().endsWith("counts again"));
+        press(Qt::Key_Z, Qt::ControlModifier);
+        QTRY_COMPARE(m_server.writes.size(), 4);
+        QCOMPARE(QJsonDocument::fromJson(m_server.writes[3].body).object(), (QJsonObject{{"from", "2026-01-05T08:20:00Z"}, {"to", "2026-01-05T08:40:00Z"}, {"reason", "private"}}));
+        QTRY_COMPARE(evaluate("Session.exclusionPath(8)").toString(), "/api/clients/exclusions/31");
+        evaluate("Session.date = Session.today");
+    }
+
+    void aPauseReplacesTheTimerOfTheLastPause() {
+        const QString stop = "systemctl --user stop personale-resume*.timer personale-tracker.service";
+        const QString resume = "systemd-run --user --collect --unit=personale-resume --on-active=15min systemctl --user start personale-tracker.service";
+        QFile::remove(m_config.filePath("commands"));
+        evaluate("Desktop.stopTracker(15)");
+        QTRY_COMPARE(takeCommands(), (QStringList{stop, resume}));
+        evaluate("Desktop.stopTracker(0)");
+        QTRY_COMPARE(takeCommands(), (QStringList{stop, resume, stop}));
+        QFile::remove(m_config.filePath("commands"));
+        evaluate("Desktop.startTracker()");
+        QTRY_COMPARE(takeCommands(), (QStringList{"systemctl --user start personale-tracker.service", "systemctl --user stop personale-resume*.timer"}));
+        QTRY_VERIFY(!evaluate("Desktop.busy").toBool());
+    }
+
+    void startFocusIsVisibleInASmallWindow() {
+        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "focus"));
+        m_window->resize(800, 640);
+        QTest::qWait(120);
+        QVERIFY(evaluate("(() => { const find = item => { if (item.visible && item.text === 'Start focus' && item.iconSpace !== undefined) return item; for (const child of item.children) { const found = find(child); if (found) return found } return null }; const button = find(view); return button.mapToItem(view, 0, button.height).y <= view.height })()").toBool());
+        m_window->resize(1280, 860);
+    }
+
+    void aClientRowShowsTheNumbersOfTheWholeClient() {
+        const QJsonArray rows{billingRow("Globex", QJsonValue(), 1.11, 11.11, "CHF"), billingRow("Globex", "Shop", 2.22, 22.22, "CHF")};
+        const QJsonArray totals{QJsonObject{{"currency", "CHF"}, {"hours", 3.34}, {"amount", 33.34}, {"billedAmount", 0}, {"openAmount", 33.34}}};
+        QJsonObject whole{{"client", "Globex"}, {"seconds", 14400}, {"hours", 3.34}, {"amount", 33.34}, {"currency", "CHF"}, {"lines", 4}, {"missing", 2},
+            {"billed", QJsonValue()}, {"invoice", QJsonValue()}, {"perProject", false}};
+        m_server.billingClients = {whole};
+        m_server.reads.clear();
+        openBilling(rows, totals);
+        QCOMPARE(shownTexts().count("3.34"), 2);
+        QVERIFY(shownTexts().contains("CHF 11.11") && shownTexts().contains("CHF 22.22"));
+        QCOMPARE(m_server.reads.filter("/api/clients/statement").size(), 0);
+        whole["perProject"] = true;
+        m_server.billingClients = {whole};
+        openBilling(rows, totals);
+        QTRY_COMPARE(shownTexts().count("3.34"), 1);
+        m_server.billingClients = {};
+        openBilling({billingRow("Globex", QJsonValue(), 1.11, 11.11, "CHF")}, {});
+        QVERIFY(shownTexts().contains("CHF 11.11"));
+        openBilling({}, {});
     }
 };
 

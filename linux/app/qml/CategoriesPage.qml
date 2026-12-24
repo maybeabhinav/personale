@@ -167,7 +167,8 @@ Page {
 
     Card {
         Layout.fillWidth: true
-        title: "Counts as focus work"
+        title: "Focus categories"
+        hint: root.width > 480 ? "Insights adds up the time in these" : ""
         GridLayout {
             Layout.fillWidth: true
             columns: root.width > 740 ? 3 : root.width > 480 ? 2 : 1
@@ -193,7 +194,7 @@ Page {
                     }
                     Toggle {
                         checked: Session.focusCategories.includes(kind.modelData)
-                        Accessible.name: kind.modelData + " counts as focus work"
+                        Accessible.name: kind.modelData + " is a focus category"
                         onToggled: Session.setFocus(kind.modelData, checked)
                     }
                 }

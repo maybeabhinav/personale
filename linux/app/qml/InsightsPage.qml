@@ -81,7 +81,7 @@ Page {
                 model: root.overview ? [
                     {
                         value: Format.duration(root.perDay(root.overview.totalProductiveSeconds)),
-                        label: "focus work per day"
+                        label: "in focus categories per day"
                     },
                     {
                         value: Format.duration(root.perDay(root.overview.totalTrackedSeconds)),
@@ -93,7 +93,7 @@ Page {
                     },
                     {
                         value: root.best && root.best.avgProductiveSeconds ? root.weekdays[root.best.weekday - 1] : "–",
-                        label: "best day for focus work"
+                        label: "best day for focus categories"
                     }
                 ] : []
                 ColumnLayout {
@@ -101,6 +101,7 @@ Page {
                     required property var modelData
                     Layout.fillWidth: true
                     Layout.preferredWidth: 1
+                    Layout.alignment: Qt.AlignTop
                     spacing: 2
                     Label {
                         Layout.fillWidth: true
@@ -109,10 +110,30 @@ Page {
                         font.weight: Font.DemiBold
                     }
                     Label {
+                        Layout.fillWidth: true
+                        wrapMode: Text.WordWrap
                         text: stat.modelData.label
                         color: Theme.muted
                     }
                 }
+            }
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 12
+            Label {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                text: (Session.focusCategories.length ? "Focus categories: " + Session.focusCategories.join(", ") : "No category counts as focus") + ". Averages use the " + Format.plural(root.overview?.daysWithData ?? 0, "day", "days") + " with recorded time" + (root.overview?.dailyTrend.some(day => day.date === Session.today && day.totalSeconds > 0) ? ", today included." : ".")
+                color: Theme.muted
+                font.pixelSize: Theme.small
+            }
+            AppButton {
+                text: "Change"
+                hint: "Choose the focus categories"
+                quiet: true
+                implicitHeight: 28
+                onClicked: Session.show("categories")
             }
         }
     }
@@ -121,7 +142,7 @@ Page {
         visible: !root.isEmpty && query.ready
         Layout.fillWidth: true
         title: "Per day"
-        hint: "Purple is focus work"
+        hint: "Purple is time in focus categories"
         Item {
             id: trend
             readonly property int gutter: 30
@@ -173,7 +194,7 @@ Page {
                     x: trend.gutter + index * width
                     width: (trend.width - trend.gutter) / trend.points.length
                     height: trend.height
-                    readonly property string summary: Qt.formatDate(Format.parse(modelData.date), "ddd d MMM") + "   " + Format.duration(modelData.productiveSeconds) + " focus, " + Format.duration(modelData.totalSeconds) + " tracked"
+                    readonly property string summary: Qt.formatDate(Format.parse(modelData.date), "ddd d MMM") + "   " + Format.duration(modelData.productiveSeconds) + " in focus categories, " + Format.duration(modelData.totalSeconds) + " tracked"
                     focusPolicy: index === Math.min(trend.current, trend.points.length - 1) ? Qt.TabFocus : Qt.NoFocus
                     Accessible.name: summary
                     Keys.onShortcutOverride: event => event.accepted = event.key === Qt.Key_Left || event.key === Qt.Key_Right
@@ -262,7 +283,7 @@ Page {
             readonly property real strongest: Math.max(1, ...cells.map(cell => cell.productiveSeconds))
             Layout.fillWidth: true
             Layout.fillHeight: true
-            title: "When you focus"
+            title: "Focus categories by hour"
             ColumnLayout {
                 Layout.fillWidth: true
                 spacing: 3
@@ -289,7 +310,7 @@ Page {
                                 required property var modelData
                                 required property int index
                                 readonly property bool isEmpty: modelData.totalSeconds === 0
-                                readonly property string summary: root.weekdays[line.index] + " " + String(modelData.hour).padStart(2, "0") + ":00   " + Format.duration(modelData.productiveSeconds) + " focus" + (isEmpty ? "" : "\nOpens the last " + root.weekdays[line.index])
+                                readonly property string summary: root.weekdays[line.index] + " " + String(modelData.hour).padStart(2, "0") + ":00   " + Format.duration(modelData.productiveSeconds) + " in focus categories" + (isEmpty ? "" : "\nOpens the last " + root.weekdays[line.index])
                                 readonly property bool isWanted: index >= 0 && line.index * 24 + index === heat.wanted
                                 onIsWantedChanged: if (isWanted)
                                     forceActiveFocus(Qt.TabFocusReason)
@@ -412,7 +433,7 @@ Page {
         Card {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            title: "Longest stretches of focus work"
+            title: "Longest stretches in focus categories"
             spacing: 2
             Repeater {
                 model: (root.overview?.longestFocusSessions ?? []).slice(0, 6)
@@ -473,7 +494,7 @@ Page {
             }
             EmptyState {
                 visible: (root.overview?.longestFocusSessions ?? []).length === 0
-                title: "No focus work"
+                title: "No time in focus categories"
             }
             Item {
                 Layout.fillHeight: true
@@ -483,7 +504,7 @@ Page {
         Card {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            title: "Most time outside focus work"
+            title: "Most time outside focus categories"
             spacing: 0
             Repeater {
                 model: (root.overview?.topDistractions ?? []).slice(0, 6)

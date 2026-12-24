@@ -8,52 +8,120 @@ Item {
     property var marked: []
     property bool isToday: false
     property int current: 0
-    signal picked(var block)
+    signal picked(var block, string time)
     property bool draggable: false
     signal dragged(real from, real to)
 
-    function hourAt(x) {
-        return Math.round((first + Math.max(0, Math.min(width, x)) / width * (last - first)) * 12) / 12
-    }
-    function timeAt(hour) {
-        const minutes = Math.round((hour + dayStart) * 60)
-        return String(Math.floor(minutes / 60) % 24).padStart(2, "0") + ":" + String(minutes % 60).padStart(2, "0")
-    }
-
-    function move(step) {
-        const next = Math.max(0, Math.min(spans.length - 1, current + step))
-        bars.itemAt(next).forceActiveFocus(Qt.TabFocusReason)
-        current = next
-    }
-
+    /** The hours on screen after a zoom. 0 is the whole day. */
+    property real shownHours: 0
+    property real origin: 0
+    property real chosenStart: -1
+    property real chosenEnd: -1
     readonly property int dayStart: Settings.dayStartHour
-    readonly property var spans: blocks.map(block => {
-        const start = offset(block.startTime)
-        let end = offset(block.endTime)
-        if (end < start)
-            end += 24
-        return {
-            block: block,
-            start: start,
-            end: end
-        }
-    })
+    readonly property var spans: blocks.map(block => Object.assign({
+            block: block
+        }, spanOf(block.from ?? block.startedAt, block.to ?? block.endedAt)))
     readonly property real now: isToday ? offset(Qt.formatTime(Session.clock, "HH:mm")) : 0
     readonly property real first: Math.floor(Math.min(spans.length ? spans[0].start : offset("09:00"), isToday ? now : 24))
     readonly property real last: Math.min(24, Math.max(first + 8, Math.ceil(Math.max(now, ...spans.map(span => span.end)))))
-    readonly property int step: (last - first) * 56 > width ? ((last - first) * 28 > width ? 4 : 2) : 1
+    readonly property bool isZoomed: shownHours > 0 && shownHours < last - first
+    readonly property real hours: isZoomed ? shownHours : last - first
+    readonly property real from: isZoomed ? within(origin) : first
+    readonly property real to: from + hours
+    readonly property real step: [1 / 12, 1 / 4, 1 / 2, 1, 2, 4].find(step => (isZoomed || step >= 1) && step / hours * width >= 56) ?? 4
+    readonly property int tabStop: {
+        const at = Math.min(current, spans.length - 1)
+        return at >= 0 && isInView(spans[at]) ? at : spans.findIndex(isInView)
+    }
 
     implicitHeight: 60
+    onChosenStartChanged: Qt.callLater(showChosen)
 
     function offset(time) {
         return (Format.hours(time) - dayStart + 24) % 24
     }
     function hourOf(instant) {
-        const time = new Date(instant)
-        return (time.getHours() + time.getMinutes() / 60 + time.getSeconds() / 3600 - dayStart + 24) % 24
+        return offset(Qt.formatTime(new Date(instant), "HH:mm:ss"))
+    }
+    function spanOf(from, to) {
+        const [start, end] = [hourOf(from), hourOf(to)]
+        return {
+            start: start,
+            end: end < start ? end + 24 : end
+        }
     }
     function at(hour) {
-        return (hour - first) / (last - first) * width
+        return (hour - from) / hours * width
+    }
+    function edge(hour) {
+        return Math.max(0, Math.min(width, at(hour)))
+    }
+    function isInView(span) {
+        return span.end > from && span.start < to
+    }
+    function hourAt(x) {
+        return from + Math.max(0, Math.min(width, x)) / width * hours
+    }
+    function snapped(x) {
+        const parts = isZoomed ? 60 : 12
+        return Math.round(hourAt(x) * parts) / parts
+    }
+    function clock(hour) {
+        const seconds = Math.round((hour + dayStart) * 3600)
+        return [Math.floor(seconds / 3600) % 24, Math.floor(seconds / 60) % 60, seconds % 60].map(part => String(part).padStart(2, "0")).join(":")
+    }
+    function timeAt(hour) {
+        return clock(hour).slice(0, 5)
+    }
+
+    function within(hour) {
+        return Math.max(first, Math.min(last - hours, hour))
+    }
+    function pan(distance) {
+        origin = within(from + distance)
+    }
+    function reveal(span) {
+        if (isZoomed && (span.start < from || span.end > to))
+            origin = within((span.start + span.end - hours) / 2)
+    }
+    function showChosen() {
+        if (chosenStart >= 0)
+            reveal({
+                start: chosenStart,
+                end: chosenEnd
+            })
+    }
+    function reset() {
+        shownHours = 0
+    }
+
+    /** Keeps the hour at its share of the width. The closest view is one hour. */
+    function zoom(factor, hour, share) {
+        const wanted = Math.max(1, hours / factor)
+        shownHours = wanted < last - first ? wanted : 0
+        origin = within(hour - share * hours)
+    }
+    function zoomAt(x, factor) {
+        zoom(factor, hourAt(x), x / width)
+    }
+    /** Zooms around the focused block, the selected row, the pointer or the middle. */
+    function zoomStep(factor) {
+        const focused = spans.find((span, index) => (bars.itemAt(index) as T.AbstractButton)?.visualFocus)
+        const span = focused ?? (chosenStart >= 0 ? {
+                start: chosenStart,
+                end: chosenEnd
+            } : null)
+        if (span)
+            zoom(factor, (span.start + span.end) / 2, 0.5)
+        else
+            zoomAt(pointer.hovered ? pointer.point.position.x : width / 2, factor)
+    }
+
+    function move(step) {
+        const next = Math.max(0, Math.min(spans.length - 1, current + step))
+        reveal(spans[next])
+        bars.itemAt(next).forceActiveFocus(Qt.TabFocusReason)
+        current = next
     }
 
     Rectangle {
@@ -63,10 +131,10 @@ Item {
         color: Theme.raised
     }
     Repeater {
-        model: Math.floor((root.last - root.first) / root.step) + 1
+        model: Math.floor(root.to / root.step + 0.001) - Math.ceil(root.from / root.step - 0.001) + 1
         Item {
             required property int index
-            readonly property real hour: root.first + index * root.step
+            readonly property real hour: (Math.ceil(root.from / root.step - 0.001) + index) * root.step
             x: root.at(hour)
             Rectangle {
                 width: 1
@@ -75,10 +143,9 @@ Item {
                 visible: parent.x > 0 && parent.x < root.width
             }
             Label {
-                readonly property bool isLast: parent.x > root.width - 30
-                x: parent.index === 0 ? 0 : isLast ? -width : -width / 2
+                x: Math.max(-parent.x, Math.min(root.width - parent.x - width, -width / 2))
                 y: 42
-                text: String((parent.hour + root.dayStart) % 24).padStart(2, "0") + ":00"
+                text: root.timeAt(parent.hour)
                 color: Theme.muted
                 font.pixelSize: Theme.small
             }
@@ -96,15 +163,18 @@ Item {
             required property int index
             readonly property bool isSelected: root.selected === modelData.block.startTime
             readonly property var away: modelData.block.away
-            readonly property string name: modelData.block.color || away ? "" : Session.headingOf(modelData.block, [])
-            readonly property string summary: away ? "Away " + modelData.block.startTime + " – " + modelData.block.endTime + "  ·  Click to say what you did" : modelData.block.startTime + " – " + modelData.block.endTime + "   " + modelData.block.name + "   " + Format.duration(modelData.block.durationSeconds)
-            x: root.at(modelData.start)
-            width: Math.max(3, root.at(modelData.end) - x - 1)
+            readonly property var excluded: modelData.block.excluded
+            readonly property string name: modelData.block.color || away || excluded ? "" : Session.headingOf(modelData.block, [])
+            readonly property string summary: away ? "Away " + modelData.block.startTime + " – " + modelData.block.endTime + "  ·  Click to say what you did" : excluded ? Session.excludedText(excluded) : modelData.block.startTime + " – " + modelData.block.endTime + "   " + modelData.block.name + "   " + Format.duration(modelData.block.durationSeconds)
+            x: Math.min(root.width - 3, root.edge(modelData.start))
+            width: Math.max(3, root.edge(modelData.end) - x - 1)
+            visible: root.isInView(modelData)
             height: 36
-            focusPolicy: index === Math.min(root.current, root.spans.length - 1) ? Qt.TabFocus : Qt.NoFocus
-            opacity: root.marked.length || root.selected && !isSelected ? 0.35 : hovered || visualFocus ? 1 : 0.88
+            focusPolicy: activeFocus || index === root.tabStop ? Qt.TabFocus : Qt.NoFocus
+            opacity: excluded ? 1 : root.marked.length || root.selected && !isSelected ? 0.35 : hovered || visualFocus ? 1 : 0.88
             Accessible.name: summary
-            onClicked: away ? Session.breakRequested(away) : root.picked(modelData.block)
+            onClicked: away ? Session.breakRequested(away) : root.picked(modelData.block, visualFocus && modelData.block.lastTime ? modelData.block.lastTime : root.clock(Math.max(modelData.start, Math.min(modelData.end - 1 / 3600, root.hourAt(x + pressX)))))
+            onDoubleClicked: root.reset()
             Keys.onShortcutOverride: event => event.accepted = event.key === Qt.Key_Left || event.key === Qt.Key_Right
             Keys.onLeftPressed: root.move(-1)
             Keys.onRightPressed: root.move(1)
@@ -113,9 +183,16 @@ Item {
             }
             background: Rectangle {
                 radius: 3
-                color: span.away ? (span.hovered ? Theme.secondary : Theme.card) : span.modelData.block.color ?? Theme.category(span.modelData.block.name)
+                color: span.excluded ? (span.hovered ? Theme.secondary : Theme.raised) : span.away ? (span.hovered ? Theme.secondary : Theme.card) : span.modelData.block.color ?? Theme.category(span.modelData.block.name)
                 border.width: span.isSelected ? 2 : span.away ? 1 : 0
                 border.color: span.away ? Theme.strongBorder : Theme.text
+                Rectangle {
+                    visible: !!span.excluded
+                    y: 17
+                    width: parent.width
+                    height: 2
+                    color: Theme.muted
+                }
                 FocusRing {
                     control: span
                 }
@@ -131,11 +208,15 @@ Item {
         model: root.marked
         Rectangle {
             required property var modelData
-            x: root.at(root.hourOf(modelData.from))
-            width: Math.max(3, root.at(root.hourOf(modelData.to)) - x)
+            readonly property var span: root.spanOf(modelData.from, modelData.to)
+            visible: root.isInView(span)
+            x: Math.min(root.width - 3, root.edge(span.start))
+            width: Math.max(3, root.edge(span.end) - x)
             height: 36
             radius: Math.min(3, width / 2)
-            color: Theme.fade(Theme.text, 0.9)
+            color: modelData.excluded ? "transparent" : Theme.fade(Theme.text, 0.9)
+            border.width: modelData.excluded ? 1 : 0
+            border.color: Theme.text
         }
     }
     DragHandler {
@@ -147,18 +228,18 @@ Item {
         yAxis.enabled: false
         onActiveChanged: {
             if (active)
-                from = to = root.hourAt(centroid.pressPosition.x)
+                from = to = root.snapped(centroid.pressPosition.x)
             else if (from !== to)
                 root.dragged(Math.min(from, to), Math.max(from, to))
         }
         onCentroidChanged: if (active)
-            to = root.hourAt(centroid.position.x)
+            to = root.snapped(centroid.position.x)
     }
     Rectangle {
         id: range
         visible: drag.active
-        x: root.at(Math.min(drag.from, drag.to))
-        width: root.at(Math.max(drag.from, drag.to)) - x
+        x: root.edge(Math.min(drag.from, drag.to))
+        width: root.edge(Math.max(drag.from, drag.to)) - x
         height: 36
         radius: 3
         color: Theme.fade(Theme.text, 0.25)
@@ -170,12 +251,70 @@ Item {
         }
     }
     Rectangle {
-        visible: root.isToday
+        visible: root.isToday && root.now >= root.from && root.now <= root.to
         x: root.at(root.now)
         y: -3
         width: 2
         height: 42
         radius: 1
         color: Theme.accent
+    }
+    ScrollThumb {
+        orientation: Qt.Horizontal
+        y: 36
+        width: parent.width
+        height: 7
+        size: root.hours / (root.last - root.first)
+        position: (root.from - root.first) / (root.last - root.first)
+        onPositionChanged: if (pressed)
+            root.origin = root.first + position * (root.last - root.first)
+    }
+    Item {
+        id: readout
+        readonly property real hour: drag.active ? drag.to : root.hourAt(pointer.point.position.x)
+        visible: root.draggable && (pointer.hovered || drag.active)
+        x: root.edge(hour)
+        Rectangle {
+            width: 1
+            height: 36
+            color: Theme.fade(Theme.text, 0.6)
+        }
+        Rectangle {
+            x: Math.max(-parent.x, Math.min(root.width - parent.x - width, -width / 2))
+            y: 41
+            width: time.width + 12
+            height: 18
+            radius: 4
+            color: Theme.secondary
+            Label {
+                id: time
+                anchors.centerIn: parent
+                text: root.timeAt(drag.active ? readout.hour : Math.floor(readout.hour * 60 + 0.01) / 60)
+                font.pixelSize: Theme.small
+            }
+        }
+    }
+    HoverHandler {
+        id: pointer
+    }
+    TapHandler {
+        enabled: root.draggable
+        onDoubleTapped: root.reset()
+    }
+
+    component Wheel: WheelHandler {
+        enabled: root.draggable
+        acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+        onWheel: event => {
+            const distance = orientation === Qt.Vertical ? event.angleDelta.y : event.angleDelta.x
+            if (event.modifiers & Qt.ControlModifier)
+                root.zoomAt(point.position.x, Math.pow(2, distance / 240))
+            else
+                root.pan(-distance / 120 * root.hours * 0.15)
+        }
+    }
+    Wheel {}
+    Wheel {
+        orientation: Qt.Horizontal
     }
 }

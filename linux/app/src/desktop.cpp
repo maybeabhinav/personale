@@ -173,14 +173,16 @@ void Desktop::refresh() {
         });
 }
 
-void Desktop::systemctl(const QStringList &arguments) {
+void Desktop::systemctl(const QStringList &arguments, const std::function<void()> &next) {
     ++m_busy;
     emit servicesChanged();
-    run(arguments, [this](bool ok, const QByteArray &output) {
+    run(arguments, [this, next](bool ok, const QByteArray &output) {
         --m_busy;
         emit servicesChanged();
         if (!ok)
             emit failed(QString::fromUtf8(output).trimmed());
+        else if (next)
+            next();
         refresh();
     });
 }
@@ -192,10 +194,16 @@ void Desktop::setAutostart(bool enabled) {
 }
 
 void Desktop::stopTracker(int minutes) {
-    systemctl({"stop", trackerUnit});
-    if (minutes > 0)
-        QProcess::startDetached("systemd-run", {"--user", "--collect", QString("--on-active=%1min").arg(minutes),
-                                                "systemctl", "--user", "start", trackerUnit});
+    systemctl({"stop", resumeTimers, trackerUnit}, [minutes] {
+        if (minutes > 0)
+            QProcess::startDetached("systemd-run", {"--user", "--collect", QString("--unit=%1").arg(resumeUnit),
+                                                    QString("--on-active=%1min").arg(minutes),
+                                                    "systemctl", "--user", "start", trackerUnit});
+    });
+}
+
+void Desktop::startTracker() {
+    systemctl({"start", trackerUnit}, [this] { systemctl({"stop", resumeTimers}); });
 }
 
 void Desktop::notify(const QString &title, const QString &body) {

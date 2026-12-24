@@ -7,7 +7,8 @@ Dialog {
     property bool saving: false
     property bool isPartlyTaken: false
 
-    readonly property bool adding: !entry.breakId
+    readonly property bool editing: !!entry.entryId
+    readonly property bool isFree: editing || !entry.breakId
     readonly property string client: clientField.client
 
     function show(entry) {
@@ -15,6 +16,7 @@ Dialog {
         what.text = entry.detail ?? ""
         clientField.text = entry.client ? Session.label(entry.client) : ""
         projectField.text = entry.project ?? ""
+        dateField.text = editing ? dateOf(entry.from) : Session.date
         fromField.text = timeOf(entry.from)
         toField.text = timeOf(entry.to)
         problem.text = ""
@@ -28,7 +30,6 @@ Dialog {
             from: from,
             to: to
         })
-        dateField.text = Session.date
     }
 
     function add() {
@@ -39,7 +40,17 @@ Dialog {
             from: new Date(end - 1800000).toISOString(),
             to: end.toISOString()
         })
-        dateField.text = Session.date
+    }
+
+    function dateOf(instant) {
+        return Format.iso(new Date(Date.parse(instant) - Settings.dayStartHour * 3600000))
+    }
+
+    /** Keeps the exact seconds of a time that nobody changed. */
+    function momentIn(text, original, days) {
+        if (days === 0 && text.trim().padStart(5, "0") === timeOf(original))
+            return original
+        return momentOn(Format.addDays(dateOf(original), days), text)?.toISOString() ?? ""
     }
 
     function momentOn(date, time) {
@@ -72,38 +83,43 @@ Dialog {
         if (saving)
             return
         const title = what.text.trim() || (client ? Session.label(client) : "")
-        const project = projectField.text.trim() || null
-        const date = adding ? Format.readDate(dateField.text.trim()) : ""
-        const from = adding ? (date ? momentOn(date, fromField.text)?.toISOString() : "") : instantOf(fromField.text, entry.from)
-        const to = adding ? (date ? momentOn(date, toField.text)?.toISOString() : "") : instantOf(toField.text, entry.to)
+        const project = client && projectField.text.trim() || null
+        const date = isFree ? Format.readDate(dateField.text.trim()) : ""
+        const days = date ? Math.round((Format.parse(date) - Format.parse(editing ? dateOf(entry.from) : Session.date)) / 86400000) : 0
+        const from = isFree ? momentIn(fromField.text, entry.from, days) : instantOf(fromField.text, entry.from)
+        const to = isFree ? momentIn(toField.text, entry.to, days) : instantOf(toField.text, entry.to)
         if (!title)
             problem.text = "Say what you did, or choose a client"
-        else if (adding && !date)
+        else if (isFree && !date)
             problem.text = "Enter a date, for example 15.11 or 2026-11-15"
         else if (!from || !to || Date.parse(from) >= Date.parse(to))
-            problem.text = adding ? "Enter a start and a later end, for example 09:00 and 10:30" : "Use times from " + timeOf(entry.from) + " to " + timeOf(entry.to)
+            problem.text = isFree ? "Enter a start and a later end, for example 09:00 and 10:30" : "Use times from " + timeOf(entry.from) + " to " + timeOf(entry.to)
         else {
             saving = true
-            const range = {
-                breakId: entry.breakId,
+            const work = {
+                title: title,
                 from: from,
-                to: to
+                to: to,
+                client: client || null,
+                project: project,
+                fillGaps: fillGaps === true
             }
-            if (adding)
-                Session.addEntry(Object.assign({
-                    title: title,
-                    client: client || null,
-                    project: project,
-                    fillGaps: fillGaps === true
-                }, range), finish)
+            if (editing)
+                Session.changeEntry(entry.entryId, work, finish)
+            else if (isFree)
+                Session.addEntry(work, finish)
             else
-                Session.describeBreak(range, title, client, project, entry, finish)
+                Session.describeBreak({
+                    breakId: entry.breakId,
+                    from: from,
+                    to: to
+                }, title, client, project, finish)
         }
     }
 
     Label {
         Layout.fillWidth: true
-        text: root.adding ? "Add time" : root.entry.away === false ? "Edit offline work" : "What did you do?"
+        text: root.editing ? "Edit added time" : root.isFree ? "Add time" : "What did you do?"
         font.pixelSize: 15
         font.weight: Font.DemiBold
     }
@@ -140,13 +156,13 @@ Dialog {
     RowLayout {
         spacing: 8
         Label {
-            visible: root.adding
+            visible: root.isFree
             text: "On"
             color: Theme.soft
         }
         Field {
             id: dateField
-            visible: root.adding
+            visible: root.isFree
             implicitWidth: 110
             Accessible.name: "Date"
             onAccepted: root.save()
@@ -172,6 +188,13 @@ Dialog {
             onAccepted: root.save()
         }
     }
+    Label {
+        visible: (root.entry.clients ?? []).length > 1
+        Layout.fillWidth: true
+        wrapMode: Text.WordWrap
+        text: "This time is split between " + (root.entry.clients ?? []).map(name => Session.label(name) || "no client").join(" and ") + ". Save gives all of it to one client."
+        color: Theme.muted
+    }
     buttons: [
         Label {
             id: problem
@@ -190,7 +213,7 @@ Dialog {
             onClicked: root.close()
         },
         AppButton {
-            text: root.adding ? "Add" : "Record"
+            text: root.editing ? "Save" : root.isFree ? "Add" : "Record"
             primary: true
             enabled: Api.online && !root.saving
             onClicked: root.save()
