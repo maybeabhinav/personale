@@ -53,14 +53,20 @@ Item {
     Timer {
         interval: 300
         running: root.isWatched && Api.online
-        onTriggered: root.showMissed([Format.addDays(Session.today, -1), Session.today])
+        onTriggered: {
+            const [from, oldest] = [Format.addDays(Settings.focusCheckedOn || Session.today, -1), Format.addDays(Session.today, -60)]
+            root.showMissed(from < oldest ? oldest : from)
+        }
     }
 
     function ask(date, done) {
         Api.ask("GET", "/api/pomodoro" + Format.query({
             date: date,
             dayStartHour: Settings.dayStartHour
-        }), undefined, (ok, sessions) => done(ok ? sessions : []), true)
+        }), undefined, (ok, sessions) => {
+            if (ok)
+                done(sessions)
+        }, true)
     }
 
     function settle(session) {
@@ -78,13 +84,14 @@ Item {
         })
     }
 
-    /** Sessions that ended while nobody saw the app. */
-    function showMissed(dates) {
-        if (dates.length === 0)
-            return
-        ask(dates[0], sessions => {
+    /** Sessions that ended while nobody saw the app, from this date until today. */
+    function showMissed(date) {
+        ask(date, sessions => {
             sessions.filter(session => session.id > Settings.focusSeen).sort((a, b) => a.id - b.id).forEach(showResult)
-            showMissed(dates.slice(1))
+            if (date < Session.today)
+                showMissed(Format.addDays(date, 1))
+            else
+                Settings.focusCheckedOn = Session.today
         })
     }
 
@@ -92,7 +99,8 @@ Item {
         if (!isWatched || session.id === Settings.focusSeen || session.status !== "completed" || session.given.length === 0)
             return
         Settings.focusSeen = session.id
-        Rules.showGiven(session.given, session.client, "", " of the focus session")
+        const seconds = session.given.reduce((sum, range) => sum + (Date.parse(range.to) - Date.parse(range.from)) / 1000, 0)
+        Session.toast(Format.duration(seconds) + " of the focus session counts for " + Session.label(session.client), done => Rules.clearBlocks(session.given, done))
     }
 
     function start(goal, minutes, client, done) {

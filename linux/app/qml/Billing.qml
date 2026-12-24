@@ -92,8 +92,7 @@ Item {
         }
     }
 
-    function saveProfile(profile, done) {
-        const before = profileOf(profile.client)
+    function saveProfile(before, profile, done) {
         Api.send("PUT", "/api/clients/profiles", profile, (ok, data) => {
             Session.reply(done, ok, data)
             if (ok)
@@ -154,25 +153,29 @@ Item {
                     date: row.date,
                     note: text
                 })
-        Api.send("PUT", path, body(note), ok => {
-            saved?.(ok)
+        Api.send("PUT", path, body(note), (ok, data) => {
+            Session.reply(saved, ok, data)
             if (ok)
                 Session.toast("Description saved", done => Api.send("PUT", path, body(row.note), done))
         })
     }
 
-    /** Takes the known numbers, latest first. Numbers that start with a year begin again at 1 in another year. */
+    /** The next free number. Takes the known ones, latest first. Numbers that start with a year begin again at 1 in another year. */
     function nextNumber(numbers, date) {
         const year = date.slice(0, 4)
         if (numbers.length === 0)
             return year + "-1"
         const split = number => number.match(/^((?:19|20)\d\d(?!\d))?(.*)$/).slice(1)
         const digits = /(\d+)(?!.*\d)/;
+        const after = number => {
+            const [start, rest] = split(number)
+            const next = digits.test(rest) ? (start ?? "") + rest.replace(digits, found => String(Number(found) + 1).padStart(found.length, "0")) : number + "-2";
+            return numbers.includes(next) ? after(next) : next
+        }
         const [start, rest] = split(numbers[0])
-        if (!digits.test(rest))
-            return numbers[0] + "-2"
-        if (!start || start === year)
-            return (start ?? "") + rest.replace(digits, found => String(Number(found) + 1).padStart(found.length, "0"))
+        const last = start && start !== year ? numbers.find(number => split(number)[0] === year) : numbers[0]
+        if (last || !digits.test(rest))
+            return after(last ?? numbers[0])
         const widths = numbers.map(split).filter(([other]) => other === start).map(([, rest]) => rest.match(digits)?.[0].length ?? Infinity)
         return year + rest.replace(digits, "1".padStart(Math.min(...widths), "0"))
     }

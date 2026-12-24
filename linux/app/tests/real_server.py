@@ -75,7 +75,7 @@ class RealServerTest(unittest.TestCase):
         wait_for(healthy)
 
     def setUp(self):
-        tables = "app_sessions, title_events, client_rules, client_blocks, billed_periods, exclusions, pomodoro_sessions, client_work"
+        tables = "app_sessions, title_events, client_rules, client_blocks, billed_periods, exclusions, pomodoro_sessions, client_work, client_work_ended"
         subprocess.run(["docker", "exec", self.container, "psql", "-q", "-U", "personale", "-c", f"TRUNCATE {tables} CASCADE"], check=True)
         shutil.rmtree(pathlib.Path(self.folder.name, ".cache"), ignore_errors=True)
         self.record_a_day()
@@ -249,6 +249,14 @@ class RealServerTest(unittest.TestCase):
         self.press("today", "Ctrl+Shift+Return F5")
         self.assertIn("Globex", clients("sketch"))
         self.assertEqual(clients("acme logo"), {"Acme"})
+
+        self.request("POST", "/api/clients/work", {"client": "Globex", "project": None, "dayStartHour": 0})
+        running = self.get("/api/clients/work")
+        change = "Ctrl+K e n d s Return F5"
+        self.press("today", change + " Ctrl+Z F5 F5")
+        self.assertEqual(self.get("/api/clients/work"), running)
+        self.press("today", change)
+        self.assertEqual(self.get("/api/clients/work")["client"], "Acme")
 
     def test_a_month_is_invoiced_paid_and_opened_again(self):
         last = TODAY.replace(day=1) - datetime.timedelta(days=1)

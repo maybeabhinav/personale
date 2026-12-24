@@ -27,8 +27,7 @@ Dialog {
         keywords = [...new Set([...(item.keyword ? [item.keyword] : []), ...Rules.keywords(item), wholeApp])].filter(word => word.length >= 2)
         keyword = keywords[0] ?? ""
         customField.text = ""
-        clientField.text = Session.label(item.newClient)
-        projectField.text = item.newProject ?? ""
+        clientField.fill(item.newClient, item.newProject)
         appField.text = ""
         fromField.text = item.from ? Format.timeOf(item.from) : ""
         toField.text = item.to ? Format.timeOf(item.to) : ""
@@ -54,8 +53,7 @@ Dialog {
         }
         editing = saved
         keywords = []
-        clientField.text = Session.label(saved.client)
-        projectField.text = saved.project ?? ""
+        clientField.fill(saved.client, saved.project)
         customField.text = saved.keyword
         keyword = saved.keyword
         appField.text = saved.app ?? ""
@@ -211,12 +209,9 @@ Dialog {
         label: "Client"
         offersProjects: true
         offersInternal: true
+        project: projectField
         onEdited: {
             problem.text = ""
-            later.restart()
-        }
-        onPicked: project => {
-            projectField.text = project
             later.restart()
         }
         onAccepted: root.save()

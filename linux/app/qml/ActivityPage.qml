@@ -8,6 +8,7 @@ Item {
     property string pane: "log"
     property string selected
     readonly property bool wide: width > 900
+    readonly property bool isCompact: width <= 480
     readonly property var sessions: sessionsQuery.data ?? []
     readonly property var session: sessions.find(session => session.startTime === selected)
     readonly property var reviews: reviewsQuery.data ?? []
@@ -80,7 +81,7 @@ Item {
         const rows = []
         for (const entry of entries) {
             const last = rows[rows.length - 1]
-            const isSame = last && !last.away && !entry.away && !last.excluded && !entry.excluded && last.client === entry.client && last.app === entry.app && last.breakId === entry.breakId && last.bundleId === entry.bundleId && last.domain === entry.domain && last.assigned === entry.assigned && last.billed === entry.billed && Session.title(last) === Session.title(entry) && Date.parse(entry.from) - Date.parse(last.to) < 60000
+            const isSame = last && !last.away && !entry.away && !last.excluded && !entry.excluded && last.client === entry.client && last.project === entry.project && last.app === entry.app && last.breakId === entry.breakId && last.bundleId === entry.bundleId && last.domain === entry.domain && last.assigned === entry.assigned && last.billed === entry.billed && Session.title(last) === Session.title(entry) && Date.parse(entry.from) - Date.parse(last.to) < 60000
             if (isSame)
                 rows[rows.length - 1] = Object.assign({}, last, {
                     to: entry.to,
@@ -277,8 +278,29 @@ Item {
 
         PageHeader {
             title: "Activity"
-            detail: root.mode === "day" ? Format.longDate(Session.date) : Format.shortDate(Format.addDays(Session.date, -6)) + " – " + Format.shortDate(Session.date)
+            detail: root.mode === "day" ? (root.isCompact ? Qt.formatDate(Format.parse(Session.date), "ddd, d MMM") : Format.longDate(Session.date)) : Format.shortDate(Format.addDays(Session.date, -6)) + " – " + Format.shortDate(Session.date)
+            corner: DateNavigator {
+                visible: root.isCompact
+                isNow: Session.date === Session.today
+                onStepped: direction => root.step(direction)
+            }
             Segmented {
+                visible: root.isCompact
+                options: [["log", "Log"], ["sessions", "Sessions"], ["week", "7 days"]].map(([value, label]) => ({
+                            value,
+                            label
+                        }))
+                value: root.mode === "week" ? "week" : root.session ? "sessions" : root.pane
+                onPicked: value => {
+                    root.mode = value === "week" ? "week" : "day"
+                    if (value === "week")
+                        return
+                    root.selected = ""
+                    root.pane = value
+                }
+            }
+            Segmented {
+                visible: !root.isCompact
                 options: [
                     {
                         label: "Day",
@@ -293,7 +315,7 @@ Item {
                 onPicked: value => root.mode = value
             }
             Segmented {
-                visible: !root.wide && root.mode === "day" && !root.session
+                visible: !root.isCompact && !root.wide && root.mode === "day" && !root.session
                 options: [
                     {
                         label: "Log",
@@ -315,6 +337,7 @@ Item {
                 onClicked: Session.timeRequested()
             }
             DateNavigator {
+                visible: !root.isCompact
                 isNow: Session.date === Session.today
                 onStepped: direction => root.step(direction)
             }
@@ -557,7 +580,7 @@ Item {
                                 Label {
                                     Layout.fillWidth: true
                                     visible: root.width <= 480 && !entry.isQuiet
-                                    text: entry.isQuiet ? "" : entry.modelData.group ? entry.modelData.names : [Session.appName(entry.modelData), Session.label(entry.modelData.client)].filter(part => part).join("  ·  ")
+                                    text: entry.isQuiet ? "" : entry.modelData.group ? entry.modelData.names : [Session.appName(entry.modelData), Session.fullName(entry.modelData.client, entry.modelData.project)].filter(part => part).join("  ·  ")
                                     color: Theme.muted
                                     font.pixelSize: Theme.small
                                 }
@@ -602,7 +625,7 @@ Item {
                             Label {
                                 visible: root.width > 480 && !!entry.modelData.client
                                 Layout.preferredWidth: root.width > 640 ? 100 : 70
-                                text: Session.label(entry.modelData.client)
+                                text: Session.fullName(entry.modelData.client, entry.modelData.project)
                                 color: Theme.muted
                             }
                             Label {

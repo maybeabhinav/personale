@@ -6,8 +6,9 @@ GridLayout {
     required property string title
     property string detail
     default property alias content: controls.data
+    property alias corner: corner.data
     readonly property real needed: controls.visibleChildren.reduce((sum, child) => sum + child.implicitWidth + controls.spacing, -controls.spacing)
-    readonly property bool stacked: needed > 0 && needed + heading.implicitWidth + details.implicitWidth + 36 > width
+    readonly property bool stacked: needed > 0 && needed + heading.implicitWidth + details.implicitWidth + corner.implicitWidth + 36 > width
 
     Layout.fillWidth: true
     Layout.minimumHeight: Theme.controlHeight
@@ -30,6 +31,9 @@ GridLayout {
             Layout.topMargin: 5
             text: root.detail
             color: Theme.muted
+        }
+        Row {
+            id: corner
         }
     }
     Flow {

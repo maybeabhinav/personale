@@ -33,7 +33,9 @@ BarWidget {
   property bool failed: false
   readonly property bool busy: command.running || workRequest.running
   readonly property var work: Logic.readWork(current)
-  property var endedWork: null
+  property var lastWork: null
+  /** The client of a stop that gave no time. */
+  property string emptyStop: ""
   property var names: null
   property var profiles: null
   readonly property var clientChoices: Logic.clientChoices(report.clients, names, profiles)
@@ -75,6 +77,8 @@ BarWidget {
 
   function timeOf(instant) { return new Date(instant).toLocaleTimeString(Qt.locale(Commons.I18n.formatLocale), "HH:mm") }
 
+  function dayTimeOf(instant) { return new Date(instant).toLocaleString(Qt.locale(Commons.I18n.formatLocale), "d MMM HH:mm") }
+
   function firstDay(name) {
     const day = new Date(Date.now() - dayStartHour * 3600000)
     if (name === "week") day.setDate(day.getDate() - (day.getDay() + 6) % 7)
@@ -90,6 +94,7 @@ BarWidget {
   function refresh() {
     load(todayRequest, "today")
     if (popupOpen && range !== "today") load(rangeRequest, range)
+    if (popupOpen) ask(lastWorkRequest, "/api/clients/work/last")
     ask(currentRequest, "/api/clients/current")
     ask(focusRequest, "/api/pomodoro/active")
     run(trackerRequest, ["systemctl", "--user", "show", trackerUnit, resumeUnit + ".timer", "--timestamp=unix",
@@ -133,7 +138,7 @@ BarWidget {
     if (busy) return
     choosing = ""
     failed = false
-    endedWork = null
+    emptyStop = ""
     run(workRequest, write(method, "/api/clients/work", body, "-"))
   }
 
@@ -141,9 +146,7 @@ BarWidget {
     changeWork("POST", JSON.stringify({ client: client, project: null, dayStartHour: dayStartHour }))
   }
 
-  function undoWork() {
-    act(Logic.undoBodies(endedWork.given).map(body => write("PUT", "/api/clients/blocks", body, "/dev/null")))
-  }
+  function undoWork() { post("/api/clients/work/" + lastWork.id + "/undo", "") }
 
   function pause(minutes) {
     const stop = ["systemctl", "--user", "stop", resumeTimers, trackerUnit]
@@ -170,7 +173,7 @@ BarWidget {
   onPopupOpenChanged: {
     choosing = ""
     failed = false
-    endedWork = null
+    emptyStop = ""
     if (!popupOpen) return
     refresh()
     ask(namesRequest, "/api/clients/names")
@@ -229,6 +232,11 @@ BarWidget {
   }
 
   Process {
+    id: lastWorkRequest
+    stdout: StdioCollector { onStreamFinished: root.lastWork = Logic.readLastWork(text) }
+  }
+
+  Process {
     id: focusRequest
     stdout: StdioCollector {
       onStreamFinished: {
@@ -261,7 +269,8 @@ BarWidget {
       onStreamFinished: {
         const answer = Logic.readJson(text)
         root.failed = answer === null
-        root.endedWork = Logic.readEndedWork(answer)
+        const ended = Logic.readEndedWork(answer)
+        root.emptyStop = ended && ended.given.length === 0 ? ended.client : ""
         root.refresh()
       }
     }
@@ -272,7 +281,7 @@ BarWidget {
     onExited: code => {
       root.failed = code !== 0
       if (!root.failed && root.steps.length > 0) return root.nextStep()
-      if (!root.failed) root.endedWork = null
+      if (!root.failed) root.emptyStop = ""
       root.refresh()
     }
   }
@@ -448,11 +457,11 @@ BarWidget {
       }
 
       ActionRow {
-        readonly property bool gave: root.endedWork?.given.length > 0
-        visible: root.online && root.endedWork !== null
-        title: !root.endedWork ? "" : gave ? strings.t("counts").arg(root.duration(root.endedWork.seconds)).arg(root.oneLine(root.endedWork.client))
-          : strings.t("nothingCounts").arg(root.oneLine(root.endedWork.client))
-        action: gave ? strings.t("undo") : ""
+        visible: root.online && (root.emptyStop !== "" || root.lastWork !== null)
+        title: root.emptyStop ? strings.t("nothingCounts").arg(root.oneLine(root.emptyStop))
+          : root.lastWork ? strings.t("counts").arg(root.duration(root.lastWork.seconds)).arg(root.oneLine(root.lastWork.client)) : ""
+        detail: !root.emptyStop && root.lastWork ? strings.t("since").arg(root.dayTimeOf(root.lastWork.startedAt)) : ""
+        action: root.emptyStop ? "" : strings.t("undo")
         busy: root.busy
         onActed: root.undoWork()
       }

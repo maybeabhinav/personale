@@ -60,7 +60,7 @@ private slots:
         QVERIFY(!evaluate("FocusTimer.active").toBool());
         QVERIFY(m_server.reads.contains("/api/pomodoro?date=" + evaluate(QString("Session.dayOf('%1')").arg(start.toString(Qt::ISODate))).toString() + "&dayStartHour=4"));
         QVERIFY(m_server.writes.isEmpty());
-        evaluate("FocusTimer.showMissed([Session.today]); Api.refreshLive()");
+        evaluate("FocusTimer.showMissed(Session.today); Api.refreshLive()");
         QTest::qWait(100);
         QCOMPARE(evaluate("toast.history.length").toInt(), history + 1);
         press(Qt::Key_Z, Qt::ControlModifier);
@@ -79,15 +79,22 @@ private slots:
         m_server.focusStartedAt = {};
         m_server.focusSessions = {missed};
         const int history = evaluate("toast.history.length").toInt();
-        evaluate("FocusTimer.isWatched = false; FocusTimer.showMissed([Session.today])");
+        evaluate("FocusTimer.isWatched = false; FocusTimer.showMissed(Session.today)");
         QTest::qWait(60);
         QCOMPARE(evaluate("toast.history.length").toInt(), history);
-        evaluate("FocusTimer.isWatched = true; FocusTimer.showMissed([Session.today])");
+        evaluate("FocusTimer.isWatched = true; FocusTimer.showMissed(Session.today)");
         QTRY_COMPARE(evaluate("toast.history.length").toInt(), history + 1);
-        evaluate("FocusTimer.showMissed([Session.today])");
+        evaluate("FocusTimer.showMissed(Session.today)");
         QTest::qWait(60);
         QCOMPARE(evaluate("toast.history.length").toInt(), history + 1);
         QVERIFY(m_server.writes.isEmpty());
+
+        const auto day = [this](int days) { return evaluate(QString("Format.addDays(Session.today, %1)").arg(days)).toString(); };
+        m_server.reads.clear();
+        evaluate(QString("FocusTimer.isWatched = false; Settings.focusCheckedOn = '%1'; FocusTimer.isWatched = true").arg(day(-3)));
+        QTRY_COMPARE(evaluate("Settings.focusCheckedOn").toString(), day(0));
+        QCOMPARE(m_server.reads.filter("/api/pomodoro?").size(), 5);
+        QVERIFY(m_server.reads.filter("/api/pomodoro?")[0].contains(day(-4)));
         m_server.focusSessions = {};
         m_server.given = {};
     }
@@ -108,7 +115,43 @@ private slots:
         QTRY_VERIFY(!evaluate("!!Work.running").toBool());
         press(Qt::Key_Z, Qt::ControlModifier);
         QTRY_COMPARE(m_server.writes.size(), 3);
-        verifyCleared(18);
+        QCOMPARE(m_server.writes.last().path, "/api/clients/work/1/undo");
+        QTRY_VERIFY(!evaluate("toast.undoing").toBool());
+    }
+
+    void workThatEndedWithoutTheAppIsOfferedOnce() {
+        const int history = evaluate("toast.history.length").toInt();
+        m_server.work = {{"client", "Globex"}, {"project", QJsonValue()}, {"startedAt", "2026-01-05T08:00:00Z"}};
+        serverChanged();
+        QTRY_VERIFY(evaluate("Work.isRunning").toBool());
+        m_server.work = {};
+        m_server.lastWork = {{"id", 40}, {"client", "Globex"}, {"project", QJsonValue()}, {"startedAt", "2026-01-05T08:00:00Z"}, {"seconds", 7200}, {"given", FakeServer::ranges(2)}, {"bySelf", true}};
+        serverChanged();
+        QTRY_COMPARE(evaluate("toast.message").toString(), "2h 00m of the work on 5 Jan counts for Globex");
+        evaluate("Work.showLast()");
+        QTest::qWait(60);
+        QCOMPARE(evaluate("toast.history.length").toInt(), history + 1);
+        press(Qt::Key_Z, Qt::ControlModifier);
+        QTRY_COMPARE(m_server.writes.size(), 1);
+        QCOMPARE(m_server.writes[0].path, "/api/clients/work/40/undo");
+    }
+
+    void theWorkKeyIsLeftAloneWhileTyping() {
+        m_server.work = {{"client", "Globex"}, {"project", QJsonValue()}, {"startedAt", "2026-01-05T08:00:00Z"}};
+        serverChanged();
+        QTRY_VERIFY(evaluate("Work.isRunning").toBool());
+        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "activity"));
+        press(Qt::Key_Slash);
+        QTRY_VERIFY(m_window->property("typing").toBool());
+        press(Qt::Key_Return, Qt::ControlModifier | Qt::ShiftModifier);
+        QTest::qWait(60);
+        QVERIFY(m_server.writes.isEmpty());
+        press(Qt::Key_Escape);
+        m_server.work = {};
+        m_server.lastWork = {};
+        serverChanged();
+        QTRY_VERIFY(!evaluate("Work.isRunning").toBool());
+        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "today"));
     }
 
     void workForAnotherClientEndsTheFirst() {
@@ -122,22 +165,23 @@ private slots:
         QVERIFY(!menuLabels().contains("Work for Globex"));
         evaluate("chooser.get().close(); Work.start('Acme', '')");
         QTRY_COMPARE(evaluate("Work.name").toString(), "Acme");
-        QTRY_COMPARE(evaluate("toast.message").toString(), "3m counts for Globex");
-        QCOMPARE(evaluate("toast.history.length").toInt(), history + 2);
-        press(Qt::Key_Z, Qt::ControlModifier);
-        QTRY_COMPARE(m_server.writes.size(), 3);
-        verifyCleared(18);
-        QCOMPARE(evaluate("Work.name").toString(), "Acme");
-        QTRY_VERIFY(!evaluate("toast.undoing").toBool());
+        QTRY_COMPARE(evaluate("toast.message").toString(), "Working for Acme. 3m counts for Globex");
+        QCOMPARE(evaluate("toast.history.length").toInt(), history + 1);
         press(Qt::Key_Z, Qt::ControlModifier);
         QTRY_COMPARE(m_server.writes.size(), 5);
-        QCOMPARE(m_server.writes[3].method, "DELETE");
-        verifyCleared(18);
-        QTRY_VERIFY(!evaluate("!!Work.running || toast.undoing").toBool());
+        QCOMPARE(m_server.writes[2].method, "DELETE");
+        QCOMPARE(m_server.writes[3].path, "/api/clients/work/3/undo");
+        QCOMPARE(m_server.writes[4].path, "/api/clients/work/2/resume");
+        QTRY_COMPARE(evaluate("Work.name").toString(), "Globex");
+        QTRY_VERIFY(!evaluate("toast.undoing").toBool());
         press(Qt::Key_Z, Qt::ControlModifier);
         QTRY_COMPARE(evaluate("toast.message").toString(), "Not undone. This work has ended already");
         QCOMPARE(m_server.writes.size(), 5);
         m_server.given = {};
+        m_server.work = {};
+        m_server.lastWork = {};
+        serverChanged();
+        QTRY_VERIFY(!evaluate("Work.isRunning").toBool());
     }
 
     void theWeekShowsItsDaysAndOpensOne() {
@@ -450,6 +494,32 @@ private slots:
         QTest::qWait(120);
         QVERIFY(evaluate("(() => { const find = item => { if (item.visible && item.text === 'Start focus' && item.iconSpace !== undefined) return item; for (const child of item.children) { const found = find(child); if (found) return found } return null }; const button = find(view); return button.mapToItem(view, 0, button.height).y <= view.height })()").toBool());
         m_window->resize(1280, 860);
+    }
+
+    void aReviewOpenedWithOldDataStartsWithTheFirstItemOfTheServer() {
+        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "review"));
+        const auto reopen = [this](const char *then) {
+            m_server.newItem.clear();
+            evaluate("Session.date = '2026-01-05'; Api.changed()");
+            QTRY_VERIFY(evaluate("!!view.entry && view.isConfirmed && view.entry.detail !== 'cart.ts'").toBool());
+            const int count = evaluate("view.queue.length").toInt();
+            evaluate("Session.date = '2026-01-04'");
+            QTRY_VERIFY(evaluate("view.isConfirmed").toBool());
+            m_server.newItem = R"({"app":"zed","bundleId":"zed","domain":null,"detail":"cart.ts","category":"Code","seconds":9000},)";
+            evaluate("Api.changed()");
+            QTest::qWait(60);
+            evaluate(QString("Session.date = '2026-01-05'; view.keepShown(); %1").arg(then));
+            QVERIFY(!evaluate("view.isConfirmed").toBool());
+            QTRY_COMPARE(evaluate("view.queue.length + view.passed.length").toInt(), count + 1);
+            QTest::qWait(60);
+        };
+        reopen("");
+        QCOMPARE(evaluate("view.entry.detail").toString(), "cart.ts");
+        reopen("view.skip()");
+        QCOMPARE(evaluate("view.entry.detail").toString(), "notes");
+        m_server.newItem.clear();
+        evaluate("Session.date = Session.today; Api.changed()");
+        QTest::qWait(60);
     }
 
     void theReviewNeverSavesARuleWithOldFigures() {

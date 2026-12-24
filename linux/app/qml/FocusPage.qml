@@ -71,7 +71,7 @@ Page {
                 Layout.alignment: Qt.AlignHCenter
                 spacing: 6
                 AppButton {
-                    text: "–"
+                    glyph: "minus"
                     hint: "5 minutes less"
                     quiet: true
                     enabled: Settings.focusMinutes > 5
@@ -86,7 +86,7 @@ Page {
                     onPicked: value => Settings.focusMinutes = Number(value)
                 }
                 AppButton {
-                    text: "+"
+                    glyph: "plus"
                     hint: "5 minutes more"
                     quiet: true
                     enabled: Settings.focusMinutes < 180

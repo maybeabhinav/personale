@@ -94,8 +94,9 @@ Card {
         Settings.currency = currency || Settings.currency
         Settings.business = business || Settings.business
         added.forEach((client, at) => {
+            const before = Billing.profileOf(client)
             if (rates[at] !== null)
-                Billing.saveProfile(Object.assign({}, Billing.profileOf(client), {
+                Billing.saveProfile(before, Object.assign({}, before, {
                     rate: rates[at]
                 }))
         })

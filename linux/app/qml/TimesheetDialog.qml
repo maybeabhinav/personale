@@ -14,7 +14,9 @@ Dialog {
     property string madePage
     property string saved
     property string problem
+    /** The texts that are on their way, and those the server refused with its reason. */
     property var edited: ({})
+    property int visit: 0
     property var statement: null
     property int asked: 0
     property int priced: 0
@@ -24,7 +26,6 @@ Dialog {
     readonly property string currency: statement?.currency ?? Settings.currency
     readonly property bool isMixed: rows.some(row => row.currency !== currency)
     readonly property bool hasMoney: isMixed || (statement?.net ?? 0) > 0
-    readonly property var sums: made ?? statement
 
     readonly property var invoices: invoicesQuery.data ?? []
     readonly property var billed: statement?.billedId ? Session.billed.find(period => period.id === statement.billedId) : undefined
@@ -38,12 +39,16 @@ Dialog {
     readonly property var items: invoicing && !made ? form.items : []
 
     readonly property var rows: (statement?.lines ?? []).map(line => {
-        const typed = edited[keyOf(line)] ?? line.note ?? ""
+        const draft = edited[keyOf(line)]
+        const typed = (draft && !draft.problem ? draft.text : line.note) ?? ""
         const written = line.descriptions.join(", ")
+        const shown = typed || (line.raw ? "" : written)
         return {
             date: line.date,
             project: line.project ?? "",
-            typed: typed || (line.raw ? "" : written),
+            typed: shown,
+            wanted: draft?.problem ? draft.text : shown,
+            problem: draft?.problem ?? "",
             text: Billing.printed(line, typed),
             titles: written,
             note: line.note ?? "",
@@ -56,6 +61,8 @@ Dialog {
             currency: line.currency ?? statement.currency
         }
     })
+    readonly property var refused: rows.filter(row => row.problem)
+    readonly property var problems: [...(problem ? [problem] : []), ...(refused.length ? ["The text of " + refused.map(row => Format.shortDate(row.date)).join(", ") + " is not saved, so nothing is exported. Press Enter in the line to try again, or use the saved text."] : [])]
     readonly property int missing: rows.filter(row => row.isMissing && !row.isFixed).length
     readonly property int printedTitles: Settings.windowTitles && !made && (!invoicing || statement?.layout === "day") ? rows.filter(row => row.isMissing && row.titles).length : 0
     readonly property var warnings: [...(invoicing && !made ? form.problems : []), ...(invoicing && !made && statement && !hasMoney ? [statement.net < 0 ? "The discount is larger than the rest of the invoice." : "An invoice needs a rate or an extra line."] : []), ...(printedTitles ? ["Window titles are printed on " + Format.plural(printedTitles, "line", "lines") + ". They can show private names."] : [])]
@@ -67,15 +74,24 @@ Dialog {
     onInvoicingChanged: cancel()
     onItemsChanged: {
         cancel()
-        price()
+        if (!made)
+            price()
     }
-    onClosed: cancel()
+    onClosed: leave()
 
     function keyOf(line) {
         return line.date + (line.project ?? "")
     }
 
+    /** An answer that is still on its way belongs to the visit that asked for it. */
+    function leave() {
+        visit++
+        creating = false
+        cancel()
+    }
+
     function show(name, part, start, end, label, asInvoice) {
+        leave()
         client = name
         project = part
         from = start
@@ -88,7 +104,6 @@ Dialog {
         edited = {}
         emptyOnly = null
         statement = null
-        cancel()
         form.clear()
         open()
         contentItem.forceActiveFocus()
@@ -97,6 +112,8 @@ Dialog {
     }
 
     function startInvoice() {
+        if (refused.length)
+            return
         wantsInvoice = true
         saved = ""
         Qt.callLater(form.start)
@@ -104,11 +121,12 @@ Dialog {
 
     /** Asks for the statement on screen. Only a statement with items needs a body. */
     function ask(isWanted, done) {
+        const current = visit
         const body = items.length ? Object.assign({}, sheet.request, {
             items: items
         }) : undefined
         Api.ask(body ? "POST" : "GET", body ? "/api/clients/statement" : sheet.path, body, (ok, answer) => {
-            if (!isWanted())
+            if (current !== visit || !isWanted())
                 return
             problem = ok ? "" : answer?.message ?? "The server did not answer. Nothing was saved."
             if (!ok)
@@ -130,7 +148,7 @@ Dialog {
     function whenReady(action) {
         const request = ++asked
         Billing.whenSaved(() => {
-            if (request === asked)
+            if (request === asked && refused.length === 0)
                 ask(() => request === asked, action)
         })
     }
@@ -139,16 +157,23 @@ Dialog {
         asked++
     }
 
-    /** A text that is still on its way stays on screen. */
+    /** A text that is still on its way or was refused stays on screen. */
     function takeStatement(answer) {
         statement = answer
         if (Api.writes === 0)
-            edited = {}
+            keepDrafts(key => edited[key].problem)
+    }
+
+    function keepDrafts(isKept) {
+        const kept = {}
+        for (const key of Object.keys(edited).filter(isKept))
+            kept[key] = edited[key]
+        edited = kept
     }
 
     function table(isFile) {
         const amount = (value, unit) => isMixed ? [value, unit] : hasMoney ? [value] : []
-        return Format.table([["Date", "Project", "Description", "Hours", ...amount(isMixed ? "Amount" : "Amount " + currency, "Currency")], ...rows.map(row => [row.date, row.project, row.text, row.hours.toFixed(2), ...amount(row.amount.toFixed(2), row.currency)]), ["Total", "", "", statement.hours.toFixed(2), ...amount(isMixed ? "" : statement.net.toFixed(2), "Several currencies")]], isFile)
+        return Format.table([["Date", "Project", "Description", "Hours", ...amount(isMixed ? "Amount" : "Amount " + currency, "Currency")], ...rows.map(row => [row.date, row.project, row.text, row.hours.toFixed(2), ...amount(row.amount.toFixed(2), row.currency)]), ...statement.items.map(item => ["", "", item.text, "", ...amount(item.amount.toFixed(2), currency)]), ["Total", "", "", statement.hours.toFixed(2), ...amount(isMixed ? "" : statement.net.toFixed(2), "Several currencies")]], isFile)
     }
 
     /** The invoice prints the lines of the server for its layout. In the layout per day they match the lines of the timesheet. */
@@ -183,21 +208,28 @@ Dialog {
         })
     }
 
-    function write(row, wanted, failed) {
-        const key = keyOf(row)
+    function draft(row, text, problem) {
         cancel()
         edited = Object.assign({}, edited, {
-            [key]: wanted
+            [keyOf(row)]: {
+                text: text,
+                problem: problem
+            }
         })
-        Billing.describeDay(client, row, wanted, ok => {
-            if (ok)
-                return
-            cancel()
-            const left = Object.assign({}, edited)
-            delete left[key]
-            edited = left
-            failed()
+    }
+
+    function write(row, wanted) {
+        const current = visit
+        draft(row, wanted, "")
+        Billing.describeDay(client, row, wanted, (ok, message) => {
+            if (!ok && current === visit && edited[keyOf(row)]?.text === wanted)
+                draft(row, wanted, message)
         })
+    }
+
+    function useSaved(row) {
+        cancel()
+        keepDrafts(key => key !== keyOf(row))
     }
 
     function save(kind) {
@@ -208,10 +240,11 @@ Dialog {
     function createInvoice() {
         if (creating || !canInvoice || !hasMoney || form.isWrong)
             return
+        const [current, number] = [visit, form.number]
         creating = true
-        madePage = page(form.number)
+        madePage = page(number)
         Billing.createInvoice({
-            number: form.number,
+            number: number,
             bill: Billing.billOf(client, project, from, to, statement.rounding, currency, form.rate),
             issuedOn: form.issuedOn,
             dueOn: form.dueOn,
@@ -223,16 +256,28 @@ Dialog {
             items: items,
             page: madePage
         }, (ok, message, invoice) => {
-            creating = false
-            if (!ok) {
-                problem = message
-                return
-            }
-            made = invoice
-            Billing.saveInvoicePage(invoice, path => saved = path)
+            const isHere = current === visit
+            if (isHere) {
+                creating = false
+                problem = ok ? "" : message
+                made = ok ? invoice : null
+            } else if (!ok)
+                Api.failed("Invoice " + number + " is not saved. " + message)
+            if (ok)
+                Billing.saveInvoicePage(invoice, path => {
+                    if (current === visit)
+                        saved = path
+                })
         })
     }
 
+    Connections {
+        target: Session
+        function onClientRenamed(from, to) {
+            if (root.client === from)
+                root.client = to
+        }
+    }
     Connections {
         target: form
         function onNumberChanged() {
@@ -369,7 +414,8 @@ Dialog {
         showsProject: root.project === undefined && root.rows.some(row => row.project)
         showsMoney: root.hasMoney
         isOneMonth: root.from.slice(0, 7) === root.to.slice(0, 7)
-        onWritten: (line, text, failed) => root.write(line, text, failed)
+        onWritten: (line, text) => root.write(line, text)
+        onDropped: line => root.useSaved(line)
         onFinished: root.contentItem.forceActiveFocus()
     }
     EmptyState {
@@ -431,13 +477,13 @@ Dialog {
         Layout.fillWidth: true
         spacing: 10
         Repeater {
-            model: root.problem ? [root.problem, ...root.warnings] : root.warnings
+            model: [...root.problems, ...root.warnings]
             Label {
                 required property string modelData
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap
                 text: modelData
-                color: modelData === root.problem ? Theme.destructive : Theme.warning
+                color: root.problems.includes(modelData) ? Theme.destructive : Theme.warning
                 font.pixelSize: 12
             }
         }
@@ -479,7 +525,7 @@ Dialog {
             Label {
                 visible: root.hasMoney
                 Layout.fillWidth: root.narrow
-                text: !root.sums || !root.hasMoney ? "" : root.isMixed ? "Several currencies" : Format.money(root.sums.net, root.currency) + (root.sums.taxPercent ? "  +  " + Format.money(root.sums.tax, root.currency) + " tax  =  " + Format.money(root.sums.gross, root.currency) : "")
+                text: !root.hasMoney ? "" : root.isMixed ? "Several currencies" : Format.money(root.statement.net, root.currency) + (root.statement.taxPercent ? "  +  " + Format.money(root.statement.tax, root.currency) + " tax  =  " + Format.money(root.statement.gross, root.currency) : "")
                 font.weight: Font.DemiBold
                 font.features: Theme.figures
             }

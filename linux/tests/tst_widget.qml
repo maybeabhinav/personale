@@ -49,16 +49,16 @@ TestCase {
     compare(bar({ work: work }), "Acme")
     const focus = Logic.readFocus(runningSession)
     compare(bar({ work: work, focus: focus, now: focus.endsAt - 1000 }), "0:01")
-    const ended = { client: "Acme", seconds: 2520, given: [{ from: "a", to: "b" }] }
+    const ended = { id: 4, client: "Acme", seconds: 2520, given: [{ from: "a", to: "b" }] }
     compare(Logic.readEndedWork(ended), ended)
     compare(Logic.readEndedWork({ client: "Globex", ended: ended }), ended)
     compare(Logic.readEndedWork({ client: "Globex" }), null)
   }
 
-  function test_undo_clears_every_given_range() {
-    compare(Logic.undoBodies([{ from: "a", to: "b" }]), ['[{"from":"a","to":"b","client":null}]'])
-    const sizes = Logic.undoBodies(Array(1001).fill({ from: "a", to: "b" })).map(body => JSON.parse(body).length)
-    compare(sizes, [500, 500, 1])
+  function test_ended_work_is_offered_as_long_as_it_has_time() {
+    compare(Logic.readLastWork('{"id":4,"client":"Acme","seconds":60,"given":[{"from":"a","to":"b"}],"bySelf":true}').id, 4)
+    for (const text of ["", "null", '{"id":4,"client":"Acme","seconds":0,"given":[]}', '{"client":"Acme","given":[{"from":"a","to":"b"}]}'])
+      compare(Logic.readLastWork(text), null)
   }
 
   function test_choices_are_active_clients_and_recent_ones_come_first() {

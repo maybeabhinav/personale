@@ -209,14 +209,6 @@ QtObject {
                 })), (ok, answer) => done(ok, answer))
     }
 
-    /** Says what the end of a focus session or of work gave to its client. */
-    function showGiven(ranges, client, project, source) {
-        if (ranges.length === 0)
-            return
-        const seconds = ranges.reduce((sum, range) => sum + (Date.parse(range.to) - Date.parse(range.from)) / 1000, 0)
-        Session.toast(Format.duration(seconds) + (source ?? "") + " counts for " + Session.fullName(client, project), done => clearBlocks(ranges, done))
-    }
-
     function refuseBilled(item) {
         if (item?.billed)
             Session.toast("This time is billed. Reopen its period in Clients, Billing to change it", undefined)

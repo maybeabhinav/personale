@@ -7,6 +7,8 @@ Page {
     property var passed: []
     property var visited: []
     property string shown
+    property bool hasStarted: false
+    readonly property bool isConfirmed: day.confirmed
     property bool always: false
     property var rule: null
     property int asked: 0
@@ -48,6 +50,7 @@ Page {
     }
 
     onQueueChanged: Qt.callLater(keepShown)
+    onIsConfirmedChanged: Qt.callLater(keepShown)
 
     onEntryKeyChanged: {
         always = false
@@ -55,8 +58,11 @@ Page {
         loadRule()
     }
 
+    /** The first item of the last known data is only a proposal, until the server answers or the owner acts. */
     function keepShown() {
-        if (!queue.some(entry => day.keyOf(entry) === shown))
+        const isProposal = !hasStarted && passed.length === 0 && !always
+        hasStarted = hasStarted || isConfirmed
+        if (isProposal || !queue.some(entry => day.keyOf(entry) === shown))
             shown = queue.length ? day.keyOf(queue[0]) : ""
     }
 
@@ -201,6 +207,7 @@ Page {
         function onDateChanged() {
             root.passed = []
             root.shown = ""
+            root.hasStarted = false
             Qt.callLater(root.keepShown)
         }
     }

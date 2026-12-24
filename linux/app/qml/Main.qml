@@ -370,7 +370,7 @@ T.ApplicationWindow {
         const isText = activeFocusItem instanceof TextInput || activeFocusItem instanceof TextEdit
         if (isText && view?.holds?.(activeFocusItem))
             view.reveal(activeFocusItem)
-        else if (activeFocusItem === contentItem || activeFocusItem === stage)
+        else if (activeFocusItem === contentItem || activeFocusItem === stage || activeFocusItem?.visible === false)
             Qt.callLater(focusPage)
     }
     onFocusedChanged: if (focused && view?.holds?.(focused))
@@ -638,7 +638,7 @@ T.ApplicationWindow {
     }
     Shortcut {
         sequence: "Ctrl+Shift+Return"
-        enabled: Api.online && !hasPopup
+        enabled: Api.online && !win.typing
         onActivated: win.toggleWork()
     }
     Shortcut {
@@ -832,14 +832,6 @@ T.ApplicationWindow {
                 Layout.fillWidth: true
             }
         }
-        Toast {
-            id: toast
-            anchors.horizontalCenter: parent.horizontalCenter
-            anchors.horizontalCenterOffset: sidebar.width / 2
-            space: parent.width - sidebar.width - 40
-            anchors.bottom: parent.bottom
-            anchors.bottomMargin: 66
-        }
     }
 
     Lazy {
@@ -881,6 +873,11 @@ T.ApplicationWindow {
         id: menu
         host: win.contentItem
         ItemMenu {}
+    }
+    Toast {
+        id: toast
+        sidebar: win.width - area.width
+        isRaised: isError && win.hasPopup
     }
     Tip {
         id: tip

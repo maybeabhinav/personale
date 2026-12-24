@@ -2,6 +2,7 @@ import datetime
 import contextlib
 import io
 import json
+import os
 import socket
 import sqlite3
 import sys
@@ -129,6 +130,17 @@ class TrackerTest(unittest.TestCase):
                 reminder.check(moment)
             self.assertEqual(len(shown), expected)
         self.assertEqual([parts[0] for parts in shown], ["1h 30m need a client", "25m need a client"])
+        pt.apply_settings({})
+
+    def test_a_restart_does_not_remind_twice_a_day(self):
+        shown = []
+        evening = datetime.datetime(2026, 12, 1, 18, 5).timestamp()
+        pt.apply_settings({"remindAtHour": 18})
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "personale", "reminded")
+            for moment in (evening, evening + 600, evening + 86400):
+                pt.Reminder(lambda date: 5400, lambda *parts: shown.append(parts), path).check(moment)
+        self.assertEqual(len(shown), 2)
         pt.apply_settings({})
 
     def test_the_reminder_tries_again_after_a_failed_read(self):

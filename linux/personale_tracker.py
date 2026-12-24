@@ -24,6 +24,7 @@ import t3code
 
 BASE_URL = os.environ.get("PERSONALE_BASE_URL", f"http://localhost:{os.environ.get('PERSONALE_PORT', '8696')}")
 PENDING_PATH = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "personale/unsent.jsonl")
+REMINDED_PATH = os.path.join(os.path.dirname(PENDING_PATH), "reminded")
 SETTINGS_PATH = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "personale/settings.json")
 
 
@@ -133,15 +134,34 @@ def notify(title, text, action, page):
 class Reminder:
     """Once a day, after the chosen hour, tells how much time has no client."""
 
-    def __init__(self, load, show=notify):
+    def __init__(self, load, show=notify, path=None):
         self.load = load
         self.show = show
-        self.done_on = None
+        self.path = path
+        self.done_on = self.read()
         self.next_try = 0
+
+    def read(self):
+        try:
+            with open(self.path or os.devnull, encoding="utf-8", errors="replace") as file:
+                return file.read().strip()
+        except OSError:
+            return ""
+
+    def finish(self, day):
+        self.done_on = day
+        if self.path is None:
+            return
+        try:
+            os.makedirs(os.path.dirname(self.path), exist_ok=True)
+            with open(self.path, "w", encoding="utf-8") as file:
+                file.write(day)
+        except OSError as error:
+            print(f"cannot keep the day of the reminder: {error}", file=sys.stderr, flush=True)
 
     def check(self, now):
         moment = datetime.datetime.fromtimestamp(now)
-        if not REMIND_HOUR or moment.hour < REMIND_HOUR or self.done_on == moment.date() or now < self.next_try:
+        if not REMIND_HOUR or moment.hour < REMIND_HOUR or self.done_on == moment.date().isoformat() or now < self.next_try:
             return
         try:
             seconds = self.load((moment - datetime.timedelta(hours=DAY_START_HOUR)).date())
@@ -149,7 +169,7 @@ class Reminder:
             print(f"cannot read the day: {error}", file=sys.stderr, flush=True)
             self.next_try = now + RETRY_SECONDS
             return
-        self.done_on = moment.date()
+        self.finish(moment.date().isoformat())
         if seconds >= MIN_OPEN_SECONDS:
             self.show(f"{duration(seconds)} need a client", "Two minutes now save a guess at the end of the month.", "Review", "review")
 
@@ -532,7 +552,7 @@ def main():
     signal.signal(signal.SIGINT, stop)
     outbox = Outbox(BASE_URL, PENDING_PATH)
     tracker = Tracker(outbox.add, ask_about)
-    reminder = Reminder(outbox.open_seconds)
+    reminder = Reminder(outbox.open_seconds, path=REMINDED_PATH)
     desktop = Hyprland()
     settings_seen = settings_version()
     presence = Presence(tracker, WaylandIdle(IDLE_SECONDS), remote_source())

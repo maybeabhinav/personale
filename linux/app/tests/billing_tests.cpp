@@ -46,6 +46,9 @@ private slots:
         QCOMPARE(next("'INV-041'", "2027-01-02"), "INV-042");
         QCOMPARE(next("'INV-A'", "2027-01-02"), "INV-A-2");
         QCOMPARE(next("'20260042'", "2027-01-02"), "20260043");
+        QCOMPARE(next("'2027-1', '2026-13'", "2026-12-31"), "2026-14");
+        QCOMPARE(next("'2026-5', '2026-7', '2026-6'", "2026-12-31"), "2026-8");
+        QCOMPARE(next("'2026-A', '2026-A-2'", "2026-12-31"), "2026-A-3");
     }
 
     void aDueDateWithoutAYearIsAfterTheInvoice() {
@@ -60,10 +63,10 @@ private slots:
     }
 
     void aTypedNumberFollowsTheAmountsFormat() {
-        const QString read = "['1,250', '1.250', '85.50', '85,50', '1,250.50', '1.250,50', '0,125', '1,25,0', ''].map(text => String(Format.number(text))).join(' ')";
-        QCOMPARE(evaluate(read).toString(), "1250 1.25 85.5 85.5 1250.5 NaN NaN NaN null");
+        const QString read = "['1,250', '1.250', '85.50', '85,50', '1,250.50', '1.250,50', '0,125', '1,25,0', '', '-1,250'].map(text => String(Format.number(text))).join(' ')";
+        QCOMPARE(evaluate(read).toString(), "1250 1.25 85.5 85.5 1250.5 NaN NaN NaN null -1250");
         evaluate("Settings.decimalComma = true");
-        QCOMPARE(evaluate(read).toString(), "1.25 1250 85.5 85.5 NaN 1250.5 0.125 NaN null");
+        QCOMPARE(evaluate(read).toString(), "1.25 1250 85.5 85.5 NaN 1250.5 0.125 NaN null -1.25");
         QCOMPARE(evaluate("Format.number(Format.typed(85.125))").toDouble(), 85.125);
         evaluate("Settings.decimalComma = false");
     }
@@ -86,6 +89,7 @@ private slots:
         QCOMPARE(invoice["taxPercent"].toDouble(), 19.0);
         QCOMPARE(invoice["currency"].toString(), "CHF");
         QCOMPARE(invoice["bill"]["currency"].toString(), "CHF");
+        QCOMPARE(invoice["bill"]["from"].toString() + invoice["bill"]["to"].toString(), "2026-01-012026-01-31");
         QVERIFY(!invoice["bill"].toObject().contains("rate"));
         QVERIFY(invoice["page"].toString().contains(">2026-08<") && invoice["page"].toString().replace(QChar(0xa0), ' ').contains("CHF 132.19"));
         QTRY_VERIFY(evaluate("timesheet.get().saved").toString().endsWith("Invoice 2026-08 Globex.pdf"));
@@ -354,6 +358,97 @@ private slots:
         m_server.notes = {};
     }
 
+    void aRefusedTextStaysVisibleAndStopsTheExport() {
+        const auto shows = [this](const char *text) {
+            return evaluate(QString("(() => { const walk = item => item.visible && (item.text === '%1' || [...item.children].some(walk)); return walk(timesheet.get().contentItem) })()").arg(text)).toBool();
+        };
+        m_server.unwrittenDays = 60;
+        openTimesheet();
+        m_server.refusedPath = "/api/clients/timesheet/note";
+        press(Qt::Key_Down);
+        press(Qt::Key_Down);
+        type("Built it");
+        press(Qt::Key_Return);
+        QTRY_VERIFY(shows("Not saved. Globex is billed"));
+        QTRY_VERIFY(evaluate("toast.opened && toast.isRaised && toast.z > timesheet.get().z").toBool());
+        QTest::qWait(200);
+        const QPointF at = evaluate("toast.contentItem.mapToItem(null, toast.contentItem.width - 14, 22)").toPointF();
+        QTest::mouseClick(m_window, Qt::LeftButton, {}, at.toPoint());
+        QTRY_VERIFY(!evaluate("toast.visible").toBool());
+        QVERIFY(evaluate("timesheet.get().opened && activeFocusItem.Accessible.name.includes('3 January')").toBool());
+
+        evaluate("timesheet.get().contentItem.forceActiveFocus()");
+        const int writes = m_server.writes.size();
+        click("Save PDF");
+        QTest::qWait(150);
+        QVERIFY(evaluate("timesheet.get().saved === '' && timesheet.get().problems[0].startsWith('The text of 2 Jan is not saved')").toBool());
+        click("Invoice…");
+        QTest::qWait(60);
+        QVERIFY(!evaluate("timesheet.get().invoicing").toBool());
+        QCOMPARE(m_server.writes.size(), writes);
+
+        const QString list = "(() => { const find = item => { if (item.positionViewAtEnd) return item; for (const child of item.children) { const found = find(child); if (found) return found } return null }; return find(timesheet.get().contentItem) })()";
+        evaluate(list + ".positionViewAtEnd()");
+        QTest::qWait(100);
+        QVERIFY(!shows("Not saved. Globex is billed"));
+        evaluate(list + ".positionViewAtBeginning()");
+        QTRY_VERIFY(shows("Built it") && shows("Not saved. Globex is billed"));
+        click("Use the saved text");
+        QTRY_VERIFY(!shows("Built it") && evaluate("timesheet.get().problems.length === 0").toBool());
+        QCOMPARE(m_server.writes.size(), writes);
+        m_server.refusedPath.clear();
+        closeTimesheet();
+        m_server.unwrittenDays = 0;
+    }
+
+    void anInvoiceAnswerStaysWithTheTimesheetThatAskedForIt() {
+        qputenv("HOME", m_config.path().toUtf8());
+        openInvoice();
+        evaluate("(() => { const sheet = timesheet.get(); sheet.createInvoice(); sheet.close(); sheet.show('Acme', undefined, '2026-01-01', '2026-01-31', 'January 2026', false) })()");
+        QTRY_VERIFY(m_server.reads.contains("/api/invoices/4/page"));
+        QTRY_COMPARE(evaluate("Api.writes").toInt(), 0);
+        QTest::qWait(100);
+        QVERIFY(evaluate("!timesheet.get().made && !timesheet.get().creating && timesheet.get().saved === ''").toBool());
+        closeTimesheet();
+        openInvoice();
+        m_server.refusedPath = "/api/invoices";
+        evaluate("(() => { const sheet = timesheet.get(); sheet.createInvoice(); sheet.close() })()");
+        QTRY_COMPARE(evaluate("toast.message").toString(), "Invoice 2026-08 is not saved. Globex is billed");
+        m_server.refusedPath.clear();
+    }
+
+    void aRefusedInvoiceIsNotUsedAgainAndSaysWhy() {
+        m_server.refusedPath = "/api/invoices/3";
+        const int history = evaluate("toast.history.length").toInt();
+        evaluate("Billing.invoiceOptions({ id: 3, number: '2026-07', client: 'Globex', canceled: true, restorable: true })[1].value()");
+        QTRY_COMPARE(m_server.writes.size(), 1);
+        QTRY_COMPARE(evaluate("toast.message").toString(), "Globex is billed");
+        QCOMPARE(evaluate("toast.history.length").toInt(), history);
+        m_server.refusedPath.clear();
+    }
+
+    void aRenamedClientStaysInItsTimesheetAndUndoIsExact() {
+        openTimesheet();
+        evaluate("profile.get().show('Globex')");
+        QTest::qWait(60);
+        fill("profile", "Name", "Initech");
+        fill("profile", "Hourly rate", "95");
+        press(Qt::Key_Return);
+        QTRY_COMPARE(m_server.writes.size(), 2);
+        QTRY_VERIFY(!evaluate("profile.visible").toBool());
+        QCOMPARE(evaluate("timesheet.get().client").toString(), "Initech");
+        closeTimesheet();
+        evaluate("toast.undoLast()");
+        QTRY_COMPARE(m_server.writes.size(), 3);
+        QCOMPARE(bodyOf(m_server.writes[2])["client"].toString(), "Initech");
+        QCOMPARE(bodyOf(m_server.writes[2])["rate"].toDouble(), 80.0);
+        QCOMPARE(bodyOf(m_server.writes[2])["monthlyHours"].toDouble(), 60.0);
+        QTRY_VERIFY(!evaluate("toast.undoing").toBool());
+        evaluate("toast.undoLast()");
+        QTRY_COMPARE(bodyOf(m_server.writes.last())["to"].toString(), "Globex");
+        QTRY_VERIFY(!evaluate("toast.undoing").toBool());
+    }
+
     void windowTitlesArePrintedOnlyWhenTheyAreSwitchedOn() {
         m_server.unwrittenDays = 2;
         openTimesheet();
@@ -403,6 +498,7 @@ private slots:
         const QJsonArray items = m_server.pricings.last()["items"].toArray();
         QCOMPARE(items.size(), 2);
         QCOMPARE(items[1]["price"].toDouble() * items[1]["quantity"].toDouble(), -20.0);
+        m_server.storedItems = items;
         click("Create invoice");
         QTRY_COMPARE(m_server.writes.size(), 1);
         const QJsonObject invoice = bodyOf(m_server.writes[0]);
@@ -410,9 +506,13 @@ private slots:
         QCOMPARE(invoice["net"].toDouble(), 500.01);
         QCOMPARE(invoice["tax"].toDouble(), 95.02);
         QTRY_VERIFY(evaluate("!!timesheet.get().made").toBool());
-        QCOMPARE(evaluate("timesheet.get().sums.gross").toDouble(), 595.04);
+        QCOMPARE(evaluate("timesheet.get().statement.gross").toDouble(), 595.04);
         QCOMPARE(evaluate("timesheet.get().madePage").toString(), invoice["page"].toString());
         closeTimesheet();
+        openTimesheet();
+        QVERIFY(evaluate("timesheet.get().table(true)").toString().endsWith("\"\",\"\",\"Hosting\",\"\",\"56.78\"\n\"\",\"\",\"Discount\",\"\",\"-12.34\"\n\"Total\",\"\",\"\",\"1.57\",\"500.01\"\n"));
+        closeTimesheet();
+        m_server.storedItems = {};
         evaluate("Settings.taxPercent = 0");
     }
 

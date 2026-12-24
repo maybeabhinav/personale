@@ -111,7 +111,9 @@ Dialog {
         }
         const ratesOf = known => JSON.stringify(Object.entries(known.projectRates ?? {}).sort())
         const isChanged = ratesOf(profile) !== ratesOf(before) || Object.keys(profile).some(key => !["client", "projectRates"].includes(key) && profile[key] !== (before[key] ?? null))
-        const saveRest = () => isChanged || !client ? Billing.saveProfile(profile, done) : done(true, "")
+        const saveRest = () => isChanged || !client ? Billing.saveProfile(Object.assign({}, before, {
+                client: name
+            }), profile, done) : done(true, "")
         if (!client && Session.clients.some(known => known.toLowerCase() === name.toLowerCase()))
             done(false, name + " already exists")
         else if (!client || name === client)

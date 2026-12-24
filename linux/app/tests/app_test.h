@@ -43,6 +43,8 @@ public:
     int focusId = 7;
     QJsonArray focusSessions;
     QJsonObject work;
+    QJsonObject lastWork;
+    int workId = 0;
     QJsonArray given;
     QJsonArray openDays;
     QByteArray reviewKey = "k";
@@ -55,6 +57,7 @@ public:
     QString takenWord = "notes";
     QJsonObject notes;
     QString lineCurrency;
+    QJsonArray storedItems;
     QJsonArray addedTime;
     QJsonArray billingRows;
     QJsonArray billingClients;
@@ -160,6 +163,16 @@ private:
                 + (work.isEmpty() ? QByteArray("null") : QJsonDocument(work).toJson()) + "}";
         if (path == "/api/clients/work")
             return changeWork(request);
+        if (path == "/api/clients/work/last")
+            return lastWork.isEmpty() ? QByteArray("null") : QJsonDocument(lastWork).toJson();
+        if (path.startsWith("/api/clients/work/") && path.endsWith("/undo")) {
+            lastWork["given"] = QJsonArray();
+            return "[]";
+        }
+        if (path.startsWith("/api/clients/work/") && path.endsWith("/resume")) {
+            work = QJsonObject{{"client", "Globex"}, {"project", QJsonValue()}, {"startedAt", "2026-01-05T08:00:00Z"}};
+            return QJsonDocument(work).toJson();
+        }
         if (path == "/api/clients/profiles")
             return R"([{"client":"Globex","rate":80,"monthlyHours":60,"archived":false}])";
         if (path == "/api/clients/statement")
@@ -272,7 +285,10 @@ private:
         QJsonObject answer = request.method == "DELETE" ? ended : work;
         if (!ended.isEmpty()) {
             QJsonObject result = ended;
+            result["id"] = ++workId;
             result["given"] = given;
+            result["seconds"] = 180;
+            lastWork = result;
             if (request.method == "DELETE")
                 answer = result;
             else
@@ -314,7 +330,7 @@ private:
         else
             printed = {QJsonObject{{"text", "2026-01-01 to 2026-01-31"}, {"hours", 1.58}, {"rate", 80}, {"amount", 111.13}}};
         QJsonArray items;
-        for (const QJsonValue &item : wanted["items"].toArray()) {
+        for (const QJsonValue &item : storedItems.isEmpty() ? wanted["items"].toArray() : storedItems) {
             QJsonObject priced = item.toObject();
             priced["amount"] = item["price"].toDouble() < 0 ? -12.34 : 56.78;
             items << priced;

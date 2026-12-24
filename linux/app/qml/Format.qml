@@ -123,7 +123,7 @@ QtObject {
     function number(text) {
         const typed = text.trim()
         const plain = Settings.decimalComma ? typed.replace(/[.,]/g, mark => mark === "." ? "," : ".") : typed
-        if (/^[1-9]\d{0,2}(,\d{3})+(\.\d+)?$/.test(plain))
+        if (/^-?[1-9]\d{0,2}(,\d{3})+(\.\d+)?$/.test(plain))
             return Number(plain.replace(/,/g, ""))
         return plain === "" ? null : Number(plain.replace(/^(-?\d+),(\d{1,2})$/, "$1.$2"))
     }

@@ -331,15 +331,19 @@ void Query::sync() {
         m_data = {};
         emit dataChanged();
     }
-    if (moved)
+    if (moved) {
         setError({});
+        setConfirmed(isFresh);
+    }
     if (moved || !isFresh)
         m_api->fetch(m_path);
 }
 
 void Query::update(const QString &error) {
-    if (const Api::Entry *entry = m_api->cached(m_path); entry && error.isEmpty())
+    if (const Api::Entry *entry = m_api->cached(m_path); entry && error.isEmpty()) {
         show(*entry);
+        setConfirmed(true);
+    }
     setError(error);
 }
 
@@ -349,6 +353,13 @@ void Query::show(const Api::Entry &entry) {
     m_raw = entry.raw;
     m_data = entry.data;
     emit dataChanged();
+}
+
+void Query::setConfirmed(bool confirmed) {
+    if (confirmed == m_confirmed)
+        return;
+    m_confirmed = confirmed;
+    emit confirmedChanged();
 }
 
 void Query::setError(const QString &error) {

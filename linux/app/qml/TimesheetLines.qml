@@ -10,7 +10,8 @@ ListView {
     property bool showsProject: false
     property bool showsMoney: false
     property bool isOneMonth: true
-    signal written(var line, string text, var failed)
+    signal written(var line, string text)
+    signal dropped(var line)
     signal finished
     signal wanted(int index)
 
@@ -50,16 +51,11 @@ ListView {
         spacing: 0
 
         function save() {
-            const text = field.text.trim()
-            if (text === modelData.typed)
-                return
-            if (!text && !modelData.note)
-                field.text = modelData.typed
-            else
-                root.written(modelData, text, () => {
-                    if (line)
-                        field.text = text
-                })
+            field.text = field.text.trim() || (modelData.note ? "" : modelData.typed)
+            if (field.text !== modelData.typed)
+                root.written(modelData, field.text)
+            else if (modelData.problem)
+                root.dropped(modelData)
         }
 
         Connections {
@@ -86,7 +82,7 @@ ListView {
             }
             Field {
                 id: field
-                readonly property string known: line.modelData.typed
+                readonly property string known: line.modelData.wanted
                 Layout.fillWidth: true
                 implicitHeight: 28
                 text: known
@@ -107,7 +103,7 @@ ListView {
                     const isShift = event.modifiers & Qt.ShiftModifier
                     if (event.key === Qt.Key_D && event.modifiers & Qt.ControlModifier) {
                         if (!readOnly && line.index > 0)
-                            text = root.lines[line.index - 1].typed || text
+                            text = root.lines[line.index - 1].wanted || text
                     } else if (isEnter && !isShift) {
                         line.save()
                         root.writeEmpty(line.index + 1)
@@ -135,6 +131,28 @@ ListView {
                 font.features: Theme.figures
                 text: Format.money(line.modelData.amount, line.modelData.currency)
                 color: Theme.soft
+            }
+        }
+        RowLayout {
+            visible: line.modelData.problem !== ""
+            Layout.fillWidth: true
+            Layout.leftMargin: 60
+            Layout.bottomMargin: 6
+            spacing: 12
+            Label {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                text: "Not saved. " + line.modelData.problem
+                color: Theme.destructive
+                font.pixelSize: Theme.small
+            }
+            AppButton {
+                text: "Use the saved text"
+                quiet: true
+                focusPolicy: Qt.NoFocus
+                implicitHeight: 24
+                font.pixelSize: Theme.small
+                onClicked: root.dropped(line.modelData)
             }
         }
         Label {

@@ -7,6 +7,7 @@ Item {
     readonly property int shortestBreak: 600
     readonly property var report: reportQuery.data
     readonly property bool ready: reportQuery.ready && logQuery.ready
+    readonly property bool confirmed: reportQuery.confirmed && logQuery.confirmed
     readonly property string error: reportQuery.error || logQuery.error
     readonly property var log: (logQuery.data ?? []).filter(entry => !entry.excluded)
     readonly property var openLog: log.filter(entry => !entry.away && !entry.client)

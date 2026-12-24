@@ -304,6 +304,27 @@ private slots:
         QVERIFY(evaluate("Session.activeClients.includes('Globex') && Billing.profileOf('Nobody').archived === false").toBool());
     }
 
+    void aProjectGoesWithTheClientItCameWith() {
+        const auto project = [this](const char *dialog) {
+            return evaluate(QString("(() => { const find = item => { if (item.selectionStart !== undefined && item.Accessible.name === 'Project') return item; for (const child of item.children) { const found = find(child); if (found) return found } return null }; return find(%1.get().contentItem).text })()").arg(dialog)).toString();
+        };
+        evaluate("assignDialog.get().show({ app: 'foot', bundleId: 'foot', detail: 'x y z', newClient: 'Globex', newProject: 'Shop' })");
+        QTest::qWait(60);
+        QCOMPARE(project("assignDialog"), "Shop");
+        fill("assignDialog", "Client", "Acme");
+        QCOMPARE(project("assignDialog"), "");
+        fill("assignDialog", "Project", "Site");
+        fill("assignDialog", "Client", "Acme Inc");
+        QCOMPARE(project("assignDialog"), "Site");
+        evaluate("assignDialog.get().close(); breakDialog.get().show({ breakId: 5, from: '2026-01-05T09:10:00Z', to: '2026-01-05T09:20:00Z', client: 'Globex', project: 'Shop' })");
+        QTest::qWait(60);
+        QCOMPARE(project("breakDialog"), "Shop");
+        fill("breakDialog", "Client", "Acme");
+        QCOMPARE(project("breakDialog"), "");
+        evaluate("breakDialog.get().close()");
+        QTRY_VERIFY(!evaluate("breakDialog.visible || assignDialog.visible").toBool());
+    }
+
     void aChangedRuleWaitsForItsOwnFigures() {
         evaluate("assignDialog.get().edit({ id: 1, client: 'Globex', keyword: 'globex', app: 'slack' })");
         QTRY_VERIFY(evaluate("assignDialog.get().opened && !!assignDialog.get().preview.globex").toBool());

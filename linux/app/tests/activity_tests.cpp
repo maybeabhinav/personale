@@ -175,6 +175,20 @@ private slots:
         QTRY_VERIFY(!evaluate("breakDialog.visible").toBool());
     }
 
+    void twoProjectsOfOneClientAreTwoRows() {
+        const auto part = [](const char *from, const char *to, const char *project) {
+            return QJsonObject{{"time", QString(from) + ":00"}, {"from", QString("2026-01-05T%1:00Z").arg(from)}, {"to", QString("2026-01-05T%1:00Z").arg(to)}, {"away", false}, {"app", "zed"}, {"bundleId", "zed"},
+                {"domain", QJsonValue()}, {"detail", "cart.ts"}, {"category", "Code"}, {"client", "Globex"}, {"project", QLatin1String(project)}, {"assigned", true}, {"seconds", 600}};
+        };
+        m_server.addedTime = {part("10:00", "10:10", "Shop"), part("10:10", "10:20", "Shop"), part("10:20", "10:30", "Call")};
+        openLog();
+        evaluate("Api.changed()");
+        QTRY_COMPARE(evaluate("view.log.filter(row => row.app === 'zed').map(row => row.project + row.seconds).join()").toString(), "Call600,Shop1200");
+        m_server.addedTime = {};
+        evaluate("Api.changed()");
+        QTRY_VERIFY(!evaluate("view.log.some(row => row.app === 'zed')").toBool());
+    }
+
     void onlyTimeFromABreakCanBeAwayAgain() {
         QJsonObject added{{"time", "09:40:00"}, {"from", "2026-01-05T09:40:00Z"}, {"to", "2026-01-05T09:50:00Z"}, {"away", false}, {"app", "Offline work"}, {"bundleId", "offline"}, {"domain", QJsonValue()},
             {"detail", "call"}, {"category", "Meetings"}, {"client", "Globex"}, {"assigned", true}, {"breakId", 21}, {"entryId", 21}, {"entryFrom", "2026-01-05T09:30:00Z"}, {"entryTo", "2026-01-05T10:00:00Z"}, {"seconds", 600}};

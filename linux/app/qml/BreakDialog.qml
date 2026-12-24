@@ -24,8 +24,7 @@ Dialog {
     function show(entry) {
         root.entry = entry
         what.text = entry.detail ?? ""
-        clientField.text = entry.client ? Session.label(entry.client) : ""
-        projectField.text = entry.project ?? ""
+        clientField.fill(entry.client, entry.project)
         showTimes()
         problem.text = ""
         isPartlyTaken = false
@@ -178,8 +177,8 @@ Dialog {
         id: clientField
         Layout.fillWidth: true
         offersProjects: true
+        project: projectField
         onEdited: problem.text = ""
-        onPicked: project => projectField.text = project
         onAccepted: root.save()
     }
     ColumnLayout {

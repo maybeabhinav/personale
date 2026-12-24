@@ -103,6 +103,7 @@ class Query : public QObject, public QQmlParserStatus {
     Q_PROPERTY(QVariant data READ data NOTIFY dataChanged)
     Q_PROPERTY(bool ready READ ready NOTIFY dataChanged)
     Q_PROPERTY(QString error READ error NOTIFY errorChanged)
+    Q_PROPERTY(bool confirmed READ confirmed NOTIFY confirmedChanged)
     Q_PROPERTY(bool live MEMBER live)
     Q_PROPERTY(bool snapshot MEMBER snapshot)
 
@@ -118,6 +119,8 @@ public:
     QVariant data() const { return m_data; }
     bool ready() const { return m_data.isValid(); }
     QString error() const { return m_error; }
+    /** False while the data is the last known one and the server has not answered for this path. */
+    bool confirmed() const { return m_confirmed; }
 
     bool isShown() const;
     void sync();
@@ -127,6 +130,7 @@ signals:
     void pathChanged();
     void dataChanged();
     void errorChanged();
+    void confirmedChanged();
 
 protected:
     void classBegin() override {}
@@ -135,10 +139,12 @@ protected:
 private:
     void show(const Api::Entry &entry);
     void setError(const QString &error);
+    void setConfirmed(bool confirmed);
 
     QPointer<Api> m_api;
     QPointer<QQuickItem> m_host;
     bool m_complete = false;
+    bool m_confirmed = false;
     QString m_path;
     QString m_syncedPath;
     QByteArray m_raw;

@@ -1,7 +1,6 @@
 .pragma library
 
 const MAX_CLIENTS = 12
-const MAX_RANGES = 500
 
 function readJson(text) {
   try { return JSON.parse(text) } catch (error) { return null }
@@ -33,14 +32,13 @@ function readWork(current) {
 /** A stop answers what it gave. A start does so when it ended other work. */
 function readEndedWork(answer) {
   const ended = answer?.ended ?? answer
-  return Array.isArray(ended?.given) ? ended : null
+  return Array.isArray(ended?.given) && Number.isInteger(ended.id) ? ended : null
 }
 
-function undoBodies(given) {
-  const bodies = []
-  for (let at = 0; at < given.length; at += MAX_RANGES)
-    bodies.push(JSON.stringify(given.slice(at, at + MAX_RANGES).map(range => ({ from: range.from, to: range.to, client: null }))))
-  return bodies
+/** The work that ended last, as long as it has time to take back. */
+function readLastWork(text) {
+  const last = readEndedWork(readJson(text))
+  return last?.given.length > 0 ? last : null
 }
 
 /** The active clients, those with time in the report first. */

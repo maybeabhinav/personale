@@ -54,7 +54,7 @@ private slots:
         QTRY_COMPARE(m_window->property("page").toString(), "focus");
         QTest::qWait(50);
         press(Qt::Key_Tab);
-        QCOMPARE(evaluate("focused?.text").toString(), QString::fromUtf8("–"));
+        QCOMPARE(evaluate("focused?.glyph").toString(), "minus");
     }
 
     void enterOpensAPickerAndKeepsItOpen() {

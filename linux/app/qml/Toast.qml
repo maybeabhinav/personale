@@ -1,23 +1,44 @@
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Templates as T
 
-Rectangle {
+/** An error is above an open dialog. Everything else stays below it. */
+T.Popup {
     id: toast
     property string message
     property bool isError: false
     property var undo
     property var history: []
     property bool undoing: false
-    visible: opacity > 0
-    opacity: 0
-    property real space: 600
-    width: Math.min(row.implicitWidth + 28, space)
+    property real sidebar: 0
+    property bool isRaised: false
+    readonly property real start: isRaised ? 0 : sidebar
+    parent: T.Overlay.overlay
+    z: isRaised ? 2 : -1
+    x: Math.round((parent.width + start - width) / 2)
+    y: isRaised ? 12 : parent.height - height - 66
+    width: Math.min(row.implicitWidth + 28, parent.width - start - 40)
     height: 44
-    radius: Theme.radius
-    color: Theme.secondary
-    border.color: isError ? Theme.destructive : Theme.strongBorder
-    Behavior on opacity {
+    leftPadding: 14
+    rightPadding: 14
+    closePolicy: T.Popup.NoAutoClose
+    background: Rectangle {
+        radius: Theme.radius
+        color: Theme.secondary
+        border.color: toast.isError ? Theme.destructive : Theme.strongBorder
+    }
+    enter: Transition {
         NumberAnimation {
+            property: "opacity"
+            from: 0
+            to: 1
+            duration: 150
+        }
+    }
+    exit: Transition {
+        NumberAnimation {
+            property: "opacity"
+            to: 0
             duration: 150
         }
     }
@@ -33,7 +54,7 @@ Rectangle {
                 }
             ].slice(-30)
         isError = error ?? false
-        opacity = 1
+        open()
         timer.restart()
     }
 
@@ -63,7 +84,7 @@ Rectangle {
     }
 
     function hide() {
-        opacity = 0
+        close()
         undo = undefined
     }
 
@@ -72,15 +93,12 @@ Rectangle {
         interval: toast.isError ? 10000 : 6000
         onTriggered: toast.hide()
     }
-    HoverHandler {
-        onHoveredChanged: hovered ? timer.stop() : timer.restart()
-    }
-    RowLayout {
+    contentItem: RowLayout {
         id: row
-        anchors.fill: parent
-        anchors.leftMargin: 14
-        anchors.rightMargin: 14
         spacing: 10
+        HoverHandler {
+            onHoveredChanged: hovered ? timer.stop() : timer.restart()
+        }
         Icon {
             visible: toast.isError
             name: "triangle-alert"
@@ -103,6 +121,7 @@ Rectangle {
             glyph: "x"
             quiet: true
             hint: "Close"
+            focusPolicy: Qt.NoFocus
             implicitHeight: 28
             implicitWidth: 28
             onClicked: toast.hide()

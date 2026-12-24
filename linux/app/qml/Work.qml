@@ -7,13 +7,23 @@ Item {
     readonly property var current: query.data
     readonly property string error: query.error
     readonly property var running: current?.work ?? null
+    readonly property bool isRunning: running !== null
     readonly property string name: running ? Session.fullName(running.client, running.project) : ""
     property bool busy: false
+
+    onIsRunningChanged: if (!isRunning)
+        showLast()
 
     Query {
         id: query
         snapshot: false
         path: "/api/clients/current"
+    }
+
+    Timer {
+        interval: 300
+        running: FocusTimer.isWatched && Api.online
+        onTriggered: root.showLast()
     }
 
     function start(client, project) {
@@ -28,9 +38,18 @@ Item {
             busy = false
             if (!ok)
                 return
-            Session.toast("Working for " + Session.fullName(started.client, started.project) + ". Open time goes to it when you stop", done => takeBack(started, done))
             if (started.ended)
-                Rules.showGiven(started.ended.given, started.ended.client, started.ended.project)
+                Settings.workSeen = started.ended.id
+            const given = started.ended?.given.length ? givenText(started.ended, "") : "Open time goes to it when you stop"
+            Session.toast("Working for " + Session.fullName(started.client, started.project) + ". " + given, done => takeBack(started, done))
+        })
+    }
+
+    function end(done) {
+        Api.send("DELETE", path, undefined, (ok, ended) => {
+            if (ok)
+                Settings.workSeen = ended.id
+            done(ok, ended)
         })
     }
 
@@ -38,18 +57,43 @@ Item {
         if (busy)
             return
         busy = true
-        Api.send("DELETE", path, undefined, (ok, ended) => {
+        end((ok, ended) => {
             busy = false
             if (!ok)
                 return
             if (ended.given.length)
-                Rules.showGiven(ended.given, ended.client, ended.project)
+                showGiven(ended, "")
             else
                 Session.toast("No open time since " + Format.timeOf(ended.startedAt) + ", so nothing went to " + Session.fullName(ended.client, ended.project), undefined)
         })
     }
 
-    /** Ends only the work it belongs to, and nobody keeps the time. */
+    /** The server or the bar can end the work too. The result is shown once. */
+    function showLast() {
+        if (!FocusTimer.isWatched)
+            return
+        Api.ask("GET", path + "/last", undefined, (ok, last) => {
+            if (!ok || !last?.given.length || last.id === Settings.workSeen)
+                return
+            Settings.workSeen = last.id
+            showGiven(last, " of the work on " + Format.shortDate(Session.dayOf(last.startedAt)))
+        }, true)
+    }
+
+    function givenText(ended, source) {
+        return Format.duration(ended.seconds) + source + " counts for " + Session.fullName(ended.client, ended.project)
+    }
+
+    function showGiven(ended, source) {
+        Session.toast(givenText(ended, source), done => undo(ended, done))
+    }
+
+    /** Time that was given to somebody else later stays there. */
+    function undo(ended, done) {
+        Api.send("POST", path + "/" + ended.id + "/undo", undefined, done)
+    }
+
+    /** Ends only the work it belongs to. Nobody keeps the time, and the work that ran before runs again. */
     function takeBack(started, done) {
         Api.ask("GET", path, undefined, (ok, now) => {
             if (!ok)
@@ -60,7 +104,7 @@ Item {
                     message: "This work has ended already"
                 })
             else
-                Api.send("DELETE", path, undefined, (ok, ended) => ok && ended.given.length ? Rules.clearBlocks(ended.given, done) : done(ok, ended))
+                end((ok, ended) => ok ? undo(ended, (ok, answer) => ok && started.ended ? Api.send("POST", path + "/" + started.ended.id + "/resume", undefined, done) : done(ok, answer)) : done(ok, ended))
         })
     }
 }

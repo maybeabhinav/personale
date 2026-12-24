@@ -11,7 +11,7 @@ Row {
 
     spacing: 4
     AppButton {
-        text: "–"
+        glyph: "minus"
         hint: "Less"
         enabled: root.value > root.from
         onClicked: root.moved(Math.max(root.from, root.value - root.step))
@@ -24,7 +24,7 @@ Row {
         text: root.format(root.value)
     }
     AppButton {
-        text: "+"
+        glyph: "plus"
         hint: "More"
         enabled: root.value < root.to
         onClicked: root.moved(Math.min(root.to, root.value + root.step))
