@@ -55,6 +55,8 @@ Card {
     readonly property Item currentRow: index >= 0 && index < repeater.count ? repeater.itemAt(index) : null
     /** A row was clicked, so its actions can appear below the pointer. */
     signal clicked
+    /** Stands above the time of a client. */
+    property alias summary: summaryColumn.data
 
     title: client ? Session.label(client) + (project === undefined ? "" : " · " + (project || "No project")) : isOneDay ? "Needs review" : "Unassigned"
     hint: [total ? Format.duration(total) + (isOneDay && !client ? " unassigned" : "") : "", total && showsSmall && rest >= 60 ? Format.duration(rest) + " not shown" : "", !client && others.length ? othersText : ""].filter(part => part).join("  ·  ")
@@ -184,6 +186,13 @@ Card {
         }
     ]
 
+    ColumnLayout {
+        id: summaryColumn
+        visible: root.client !== ""
+        Layout.fillWidth: true
+        Layout.bottomMargin: Theme.snug
+        spacing: Theme.gap
+    }
     Repeater {
         id: repeater
         model: Rows {

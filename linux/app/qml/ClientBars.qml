@@ -13,6 +13,12 @@ Card {
     }
     property var project
     signal picked(string client, var project)
+    readonly property bool isEmpty: !report?.totalSeconds
+    readonly property real clientTotal: (report?.clients ?? []).filter(entry => entry.client !== Session.internalClient).reduce((sum, entry) => sum + entry.seconds, 0)
+    readonly property bool hasNoClients: Session.clientsReady && Session.clients.length === 0
+    function wantedOf(client) {
+        return monthly ? (Billing.profileOf(client).monthlyHours ?? 0) * 3600 : 0
+    }
     readonly property var rows: {
         const isWork = entry => entry.client !== Session.internalClient
         const known = report?.clients ?? []
@@ -58,9 +64,41 @@ Card {
         return left + "  ·  " + (seconds > wanted ? "limit reached" : ahead > 0.1 ? "over pace" : ahead < -0.1 ? "under pace" : "on pace")
     }
 
-    title: "Clients"
     spacing: 0
 
+    RowLayout {
+        visible: !root.isEmpty || !root.hasNoClients
+        Layout.fillWidth: true
+        spacing: Theme.snug
+        Label {
+            Layout.fillWidth: true
+            text: root.isEmpty ? "" : Format.duration(root.clientTotal)
+            font.pixelSize: Theme.display
+            font.weight: Theme.strong
+        }
+        AppButton {
+            text: "Rules"
+            variant: "quiet"
+            compact: true
+            hint: "Which words, projects and folders count for which client  /"
+            onClicked: Session.show("rules")
+        }
+        AppButton {
+            text: "Add client"
+            glyph: "plus"
+            variant: "quiet"
+            compact: true
+            onClicked: Session.profileRequested("")
+        }
+    }
+    Label {
+        visible: !root.isEmpty
+        Layout.fillWidth: true
+        Layout.bottomMargin: Theme.gap
+        wrapMode: Text.WordWrap
+        text: "client time, of " + Format.duration(root.report?.totalSeconds ?? 0) + " recorded"
+        color: Theme.muted
+    }
     Repeater {
         model: Rows {
             keys: ["client", "project", "isPart"]
@@ -69,7 +107,7 @@ Card {
         RowButton {
             id: entry
             required property var modelData
-            readonly property real wanted: root.monthly && !modelData.isPart ? (Billing.profileOf(modelData.client).monthlyHours ?? 0) * 3600 : 0
+            readonly property real wanted: modelData.isPart ? 0 : root.wantedOf(modelData.client)
             implicitHeight: modelData.isPart ? Theme.rowHeight : Theme.tallRowHeight
             verticalPadding: Theme.snug
             enabled: modelData.client !== "" || root.selected !== ""
@@ -111,30 +149,16 @@ Card {
                     value: entry.modelData.seconds / Math.max(1, root.report.totalSeconds)
                     fill: entry.modelData.color
                 }
-                Bar {
-                    visible: entry.wanted > 0
-                    Layout.fillWidth: true
-                    implicitHeight: Theme.tight
-                    value: entry.modelData.seconds / entry.wanted
-                    fill: entry.modelData.seconds > entry.wanted ? Theme.destructive : Theme.muted
-                    Rectangle {
-                        visible: root.isThisMonth
-                        x: Math.round(parent.width * root.expected) - 1
-                        y: -Theme.tight
-                        width: Theme.ring
-                        height: parent.height + 2 * Theme.tight
-                        radius: Theme.line
-                        color: Theme.soft
-                    }
-                }
             }
         }
     }
     EmptyState {
-        visible: root.report !== undefined && root.rows.length === 0
-        title: "Nothing recorded"
-    }
-    Item {
-        Layout.fillHeight: true
+        visible: root.isEmpty
+        minimumHeight: 200
+        glyph: "briefcase"
+        title: root.hasNoClients ? "No clients yet" : "Nothing recorded in this period"
+        detail: root.hasNoClients ? "Add a client. Time with its name in a title or address can then count for it." : ""
+        action: root.hasNoClients ? "Add client" : ""
+        onTriggered: Session.profileRequested("")
     }
 }

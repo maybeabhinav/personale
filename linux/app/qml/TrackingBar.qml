@@ -154,7 +154,7 @@ Rectangle {
             color: Theme.muted
         }
         AppButton {
-            visible: Api.online && (FocusTimer.active || Session.page !== "focus" && !Tracking.problem)
+            visible: Api.online && Session.page !== "focus" && (FocusTimer.active || !Tracking.problem)
             glyph: FocusTimer.active ? "square" : "timer"
             variant: "quiet"
             text: !root.wide ? "" : FocusTimer.active ? "End focus" : "Focus " + Settings.focusMinutes + " min"

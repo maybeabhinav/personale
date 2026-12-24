@@ -26,8 +26,8 @@ private slots:
     }
 
     void tabScrollsToTheFocusedControl() {
-        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "settings"));
-        QTRY_COMPARE(m_window->property("page").toString(), "settings");
+        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "insights"));
+        QTRY_COMPARE(m_window->property("page").toString(), "insights");
         m_window->resize(900, 500);
         QTRY_VERIFY(evaluate("view.contentHeight > view.height").toBool());
         for (int i = 0; i < 40 && evaluate("view.contentY").toReal() == 0; ++i)
@@ -158,16 +158,85 @@ private slots:
         m_window->resize(1280, 860);
     }
 
+    void aWordFindsASettingInEachSection() {
+        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "settings"));
+        QTRY_COMPARE(m_window->property("page").toString(), "settings");
+        const auto found = [this] {
+            return evaluate("(() => { const found = []; const walk = item => { if (!item.visible) return; if (item.also !== undefined) found.push(item.label); for (const child of item.children) walk(child) }; walk(view); return found.join('|') })()").toString();
+        };
+        const auto search = [&](const char *words) {
+            evaluate("view.focusFilter()");
+            type(words);
+            const QString rows = found();
+            press(Qt::Key_Escape);
+            return rows;
+        };
+        evaluate("view.section = 'Day'");
+        QCOMPARE(found(), "Day starts at|Daily target");
+        QCOMPARE(search("THEME"), "Colors");
+        QCOMPARE(search("break notification"), "Ask about breaks");
+        QCOMPARE(search("privacy"), "Do not record|Hide titles");
+        QCOMPARE(search("currency"), "");
+        evaluate("Settings.billing = true");
+        QTest::qWait(60);
+        QCOMPARE(search("currency"), "Currency");
+        evaluate("Settings.billing = false");
+        QCOMPARE(found(), "Day starts at|Daily target");
+        QVERIFY(!m_window->property("typing").toBool());
+    }
+
+    void theGapOfT3CodeShowsOnlyWhileItCounts() {
+        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "settings"));
+        QTRY_COMPARE(m_window->property("page").toString(), "settings");
+        evaluate("view.section = 'Tracking'");
+        const auto isShown = [this] { return shownTexts().contains("Join T3 Code activity within"); };
+        QVERIFY(isShown());
+        evaluate("Settings.remoteWork = false");
+        QTRY_VERIFY(!isShown());
+        evaluate("Settings.remoteWork = true");
+        QTRY_VERIFY(isShown());
+    }
+
+    void aRefusedCategoryGoesBackToTheSavedOne() {
+        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "categories"));
+        const auto shown = [this](const char *change) {
+            return evaluate(QString("(() => { const find = item => { if (item.known !== undefined) return item; for (const child of item.children) { const found = find(child); if (found) return found } return null }; const picker = find(view); %1; return picker?.currentIndex === picker?.known })()").arg(change));
+        };
+        QTRY_VERIFY(shown("if (!picker) return false").toBool());
+        m_server.refusedPath = "/api/categories/assignments";
+        QVERIFY(!shown("picker.currentIndex = 1 - picker.known; picker.activated(picker.currentIndex)").toBool());
+        QTRY_VERIFY(shown("").toBool());
+        QCOMPARE(m_server.writes.size(), 1);
+        m_server.refusedPath.clear();
+    }
+
+    void aWrongServerAddressIsNotSaved() {
+        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "settings"));
+        QTRY_COMPARE(m_window->property("page").toString(), "settings");
+        evaluate("view.section = 'System'");
+        const QString before = evaluate("Settings.serverUrl").toString();
+        for (const char *wrong : {"my server", "http://", "localhost:port"}) {
+            evaluate("view.editServer()");
+            press(Qt::Key_A, Qt::ControlModifier);
+            type(wrong);
+            press(Qt::Key_Return);
+            QCOMPARE(evaluate("Settings.serverUrl").toString(), before);
+            QTRY_VERIFY(!shownTexts().filter("This is not an address").isEmpty());
+        }
+        press(Qt::Key_Escape);
+        QTRY_VERIFY(shownTexts().filter("This is not an address").isEmpty());
+    }
+
     void tabAfterEscapeStaysOnThePage() {
         QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "clients"));
-        QTRY_VERIFY(evaluate("!!view?.focusFilter").toBool());
         QTest::qWait(50);
         press(Qt::Key_Slash);
+        QCOMPARE(m_window->property("page").toString(), "rules");
         QTRY_VERIFY(m_window->property("typing").toBool());
         press(Qt::Key_Escape);
         QTest::qWait(50);
         press(Qt::Key_Tab);
-        QCOMPARE(evaluate("focused?.text").toString(), "Month");
+        QCOMPARE(evaluate("focused?.hint").toString(), "Back to Clients  Esc");
     }
 
     void buttonsShowTheirWholeText() {
@@ -254,8 +323,6 @@ private slots:
         evaluate("Api.refresh()");
         QTest::qWait(60);
         QCOMPARE(m_server.reads.filter(QRegularExpression("/api/(clients/days|stats/range)")), QStringList());
-        evaluate("view.by = 'clients'");
-        QTRY_COMPARE(m_server.reads.filter("/api/clients/days").size(), 1);
         evaluate("view.by = 'categories'");
         QTRY_COMPARE(m_server.reads.filter("/api/stats/range").size(), 1);
         evaluate("view.by = 'focus'");

@@ -12,7 +12,7 @@ AppButton {
     readonly property string rounding: Settings.rounding ? "Each line up to " + Settings.rounding + " min" : "Exact hours"
 
     text: Settings.billing ? "Export" : "Export hours"
-    variant: Settings.billing ? "quiet" : ""
+    variant: Settings.billing ? "quiet" : enabled ? "primary" : ""
     hint: Settings.billing ? scope + ". " + rounding : "Hours and descriptions, " + scope
     onClicked: Settings.billing ? chooseTable() : client ? openHours(client, project) : chooseHours()
 

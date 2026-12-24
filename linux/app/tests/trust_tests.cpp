@@ -173,7 +173,7 @@ private slots:
 
     void aPageThatWaitsNeverLooksEmptyOrComplete_data() {
         QTest::addColumn<QString>("page");
-        for (const char *page : {"today", "activity", "clients", "focus", "insights", "settings", "categories", "review"})
+        for (const char *page : {"today", "activity", "clients", "rules", "focus", "insights", "settings", "categories", "review"})
             QTest::newRow(page) << page;
     }
 
@@ -184,6 +184,8 @@ private slots:
         const QString url = "http://localhost:" + QString::number(m_server.serverPort());
         m_server.isSlow = true;
         QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, page));
+        if (page == "settings")
+            evaluate("view.section = 'System'");
         evaluate(QString("Settings.serverUrl = '%1'").arg(url));
         for (const int wait : {30, 800}) {
             QTest::qWait(wait);

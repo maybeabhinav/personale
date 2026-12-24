@@ -1,8 +1,7 @@
 import QtQuick
 import QtQuick.Layouts
 
-ColumnLayout {
-    spacing: Theme.pad
+SettingRows {
     SettingRow {
         label: "Currency"
         help: "For clients without a currency of their own. Old invoices keep theirs."
@@ -60,25 +59,17 @@ ColumnLayout {
             }
         }
     }
-    ColumnLayout {
+    SettingRow {
+        id: business
+        label: "Your business"
+        help: "Name, address, tax number and bank details. It is printed at the top of a PDF and stays on this computer."
+    }
+    NotesField {
+        visible: business.isFound
         Layout.fillWidth: true
-        spacing: Theme.snug
-        Label {
-            text: "Your business"
-        }
-        Label {
-            Layout.fillWidth: true
-            wrapMode: Text.WordWrap
-            text: "Name, address, tax number and bank details. It is printed at the top of a PDF and stays on this computer."
-            color: Theme.muted
-            font.pixelSize: Theme.small
-        }
-        NotesField {
-            Layout.fillWidth: true
-            text: Settings.business
-            Accessible.name: "Your business"
-            onActiveFocusChanged: if (!activeFocus)
-                Settings.business = text
-        }
+        text: Settings.business
+        Accessible.name: "Your business"
+        onActiveFocusChanged: if (!activeFocus)
+            Settings.business = text
     }
 }

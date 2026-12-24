@@ -7,7 +7,7 @@ T.ApplicationWindow {
     property string page: "today"
     property bool leaving: false
     property real refreshedAt: Date.now()
-    readonly property var pages: ["today", "activity", "clients", "billing", "focus", "insights", "settings", "categories", "review"]
+    readonly property var pages: ["today", "activity", "clients", "rules", "billing", "focus", "insights", "settings", "categories", "review"]
     readonly property bool typing: activeFocusItem instanceof TextInput || activeFocusItem instanceof TextEdit || hasPopup
     readonly property bool hasPopup: [chooser, assignDialog, breakDialog, excludeDialog, timesheet, profile, shortcuts, menu].some(popup => popup.visible)
     property bool quitting: false
@@ -286,7 +286,7 @@ T.ApplicationWindow {
         chooser.get().choose({
             placeholder: "Search clients, pages, dates and actions",
             dateLabel: "Go to %1",
-            options: [...onRow, go("Today", "today", "Ctrl 1", "house"), go("Activity", "activity", "Ctrl 2", "activity"), go("Clients", "clients", "Ctrl 3", "briefcase"), go("Focus", "focus", "Ctrl 4", "timer"), go("Insights", "insights", "Ctrl 5", "sparkles"), go("Settings", "settings", "Ctrl ,", "settings"), go("Categories", "categories", "", "tag"), go("Keyboard shortcuts", "shortcuts", "?", "keyboard"),
+            options: [...onRow, go("Today", "today", "Ctrl 1", "house"), go("Activity", "activity", "Ctrl 2", "activity"), go("Clients", "clients", "Ctrl 3", "briefcase"), go("Focus", "focus", "Ctrl 4", "timer"), go("Insights", "insights", "Ctrl 5", "sparkles"), go("Settings", "settings", "Ctrl ,", "settings"), go("Categories", "categories", "", "tag"), go("Client rules", "rules", "", "briefcase"), go("Keyboard shortcuts", "shortcuts", "?", "keyboard"),
                 {
                     label: FocusTimer.active ? "End the focus session" : "Start a focus session, " + Settings.focusMinutes + " min",
                     keys: "Ctrl Enter",
@@ -502,11 +502,15 @@ T.ApplicationWindow {
                 handler: action => action()
             })
         }
-        function onPrivacyRequested(options, named) {
+        function onFocusCategoriesRequested() {
+            Session.show("categories")
+            win.view.part = "focus"
+        }
+        function onPrivacyRequested(question, label, options, named) {
             chooser.get().choose({
-                placeholder: "Which app or website is private?",
+                placeholder: question,
                 options: options,
-                createLabel: "Make “%1” private",
+                createLabel: label,
                 handler: action => typeof action === "string" ? named(action) : action()
             })
         }
@@ -801,8 +805,12 @@ T.ApplicationWindow {
     }
     Shortcut {
         sequences: ["/", "Ctrl+F"]
-        enabled: !win.typing && !!win.view?.focusFilter
-        onActivated: win.view.focusFilter()
+        enabled: !win.typing && (!!win.view?.focusFilter || win.page === "clients")
+        onActivated: {
+            if (win.page === "clients")
+                Session.show("rules")
+            win.view.focusFilter()
+        }
     }
     Shortcut {
         sequence: "PgDown"

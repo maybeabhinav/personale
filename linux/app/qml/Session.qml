@@ -20,6 +20,7 @@ Item {
     readonly property var untitled: (trackingQuery.data ?? []).filter(rule => !rule.trackTitles)
     readonly property bool hasNoRules: rulesQuery.ready && clientRules.length === 0
     readonly property bool hasRulesAnswer: rulesQuery.ready
+    readonly property string rulesProblem: rulesQuery.error
     readonly property var clientRules: rulesQuery.data ?? []
     readonly property var categoryNames: (categoriesQuery.data ?? []).map(category => category.name)
     readonly property var focusCategories: (categoriesQuery.data ?? []).filter(category => category.focus).map(category => category.name)
@@ -58,7 +59,8 @@ Item {
     signal pointRequested(var point)
     signal ruleOpened(var rule)
     signal entryOpened(var item)
-    signal privacyRequested(var options, var named)
+    signal privacyRequested(string question, string label, var options, var named)
+    signal focusCategoriesRequested
     signal pauseRequested
     signal choiceRequested(string heading, var options)
     signal dateRequested(string question, string label, var options, var handler)

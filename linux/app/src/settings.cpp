@@ -26,6 +26,8 @@ bool Settings::load() {
             problem = error.error ? error.errorString() : tr("it is not a JSON object");
     } else if (file.exists()) {
         problem = file.errorString();
+    } else {
+        values.insert("appearance", "desktop");
     }
     if (problem != m_problem) {
         m_problem = problem;

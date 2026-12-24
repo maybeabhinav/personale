@@ -4,7 +4,10 @@ import QtQuick.Layouts
 Page {
     id: root
     maximumWidth: Theme.narrowPage
+    /** "apps" or "focus". */
+    property string part: "apps"
     property bool showsAll: false
+    readonly property bool isTight: width <= 480
     readonly property var apps: query.data ?? []
     isBlank: !query.ready
     readonly property string problem: query.error
@@ -32,6 +35,7 @@ Page {
             Session.show("settings")
     }
     function focusFilter() {
+        part = "apps"
         filter.forceActiveFocus()
     }
 
@@ -52,13 +56,21 @@ Page {
 
     header: PageHeader {
         title: "Categories"
-        detail: "Apps and websites, last 30 days"
+        detail: root.part === "apps" ? "Last 30 days" : ""
         origin: "Settings"
         onReturned: Session.show("settings")
+        Segmented {
+            options: [["apps", "Apps and websites"], ["focus", "Focus categories"]].map(([value, label]) => ({
+                        value,
+                        label
+                    }))
+            value: root.part
+            onPicked: value => root.part = value
+        }
     }
 
     Card {
-        visible: root.suggested.length > 0
+        visible: root.part === "apps" && root.suggested.length > 0
         Layout.fillWidth: true
         RowLayout {
             Layout.fillWidth: true
@@ -78,15 +90,15 @@ Page {
     }
 
     Card {
+        visible: root.part === "apps"
         Layout.fillWidth: true
-        title: "Apps and websites"
         spacing: 0
-        actions: Field {
+        Field {
             id: filter
+            Layout.fillWidth: true
+            Layout.bottomMargin: Theme.gap
             glyph: "search"
-            placeholderText: "Filter"
-            implicitWidth: Math.min(200, root.width * 0.35)
-            compact: true
+            placeholderText: "Filter apps and websites"
             Accessible.name: "Filter"
         }
         Repeater {
@@ -136,23 +148,43 @@ Page {
                             label: Session.appName(row.modelData)
                             tint: Theme.category(row.modelData.category)
                         }
-                        Label {
+                        ColumnLayout {
                             Layout.fillWidth: true
-                            text: Session.appName(row.modelData)
+                            spacing: 0
+                            Label {
+                                id: name
+                                Layout.fillWidth: true
+                                text: Session.appName(row.modelData)
+                                HoverHandler {
+                                    id: hover
+                                }
+                                Hint {
+                                    visible: name.truncated && (hover.hovered || picker.visualFocus)
+                                    text: name.text
+                                }
+                            }
+                            Label {
+                                visible: root.isTight
+                                text: Format.duration(row.modelData.seconds)
+                                color: Theme.muted
+                                font.pixelSize: Theme.small
+                            }
                         }
                         Label {
-                            visible: root.width > 480
+                            visible: !root.isTight
                             text: Format.duration(row.modelData.seconds)
                             color: Theme.muted
                         }
                         Picker {
+                            id: picker
                             swatches: true
                             implicitWidth: root.width > 560 ? 180 : 168
                             model: root.options
-                            currentIndex: Session.categoryNames.indexOf(row.modelData.category)
+                            readonly property int known: Session.categoryNames.indexOf(row.modelData.category)
+                            currentIndex: known
                             Accessible.name: "Category of " + Session.appName(row.modelData)
                             onActivated: if (currentValue !== row.modelData.category)
-                                Apps.assignCategory(row.modelData, currentValue)
+                                Apps.assignCategory(row.modelData, currentValue, () => currentIndex = Qt.binding(() => known))
                         }
                     }
                 }
@@ -168,17 +200,24 @@ Page {
         EmptyState {
             visible: query.ready && root.found.length === 0
             title: filter.text ? "No match" : "No apps yet"
+            action: filter.text ? "Clear filter" : ""
+            onTriggered: filter.text = ""
         }
     }
 
     Card {
-        visible: Session.categoryNames.length > 0
+        visible: root.part === "focus" && Session.categoryNames.length > 0
         Layout.fillWidth: true
-        title: "Focus categories"
-        hint: root.width > 480 ? "Insights adds up the time in these" : ""
+        spacing: Theme.pad
+        Label {
+            Layout.fillWidth: true
+            wrapMode: Text.WordWrap
+            text: "Insights adds up the time in the categories you switch on. This is separate from focus sessions, which you start yourself."
+            color: Theme.muted
+        }
         GridLayout {
             Layout.fillWidth: true
-            columns: root.width > 740 ? 3 : root.width > 480 ? 2 : 1
+            columns: root.width > 740 ? 3 : root.isTight ? 1 : 2
             columnSpacing: Theme.loose
             rowSpacing: Theme.gap
             uniformCellWidths: true
@@ -197,9 +236,10 @@ Page {
                         text: kind.modelData
                     }
                     Toggle {
-                        checked: Session.focusCategories.includes(kind.modelData)
+                        readonly property bool isFocus: Session.focusCategories.includes(kind.modelData)
+                        checked: isFocus
                         Accessible.name: kind.modelData + " is a focus category"
-                        onToggled: Apps.setFocus(kind.modelData, checked)
+                        onToggled: Apps.setFocus(kind.modelData, checked, () => checked = Qt.binding(() => isFocus))
                     }
                 }
             }

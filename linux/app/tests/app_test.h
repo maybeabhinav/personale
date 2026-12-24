@@ -646,6 +646,9 @@ protected:
 protected slots:
     void initTestCase() {
         qputenv("XDG_CONFIG_HOME", m_config.path().toUtf8());
+        qputenv("HOME", m_config.path().toUtf8());
+        QDir(m_config.path()).mkpath(".t3/userdata");
+        QVERIFY(QFile(m_config.filePath(".t3/userdata/statev2.sqlite")).open(QIODevice::WriteOnly));
         qputenv("XDG_CACHE_HOME", m_config.filePath("cache").toUtf8());
         qputenv("PERSONALE_BASE_URL", "http://127.0.0.1:" + QByteArray::number(m_server.serverPort()));
         for (const char *name : {"systemctl", "systemd-run", "xdg-open", "notify-send", "wl-copy"}) {

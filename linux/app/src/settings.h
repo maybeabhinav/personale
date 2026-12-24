@@ -13,7 +13,7 @@ class Settings : public QObject {
     Q_PROPERTY(int targetHours READ targetHours WRITE setTargetHours NOTIFY changed)
     Q_PROPERTY(int focusMinutes READ focusMinutes WRITE setFocusMinutes NOTIFY changed)
     Q_PROPERTY(int idleMinutes READ idleMinutes WRITE setIdleMinutes NOTIFY trackerSettingsChanged)
-    Q_PROPERTY(int remoteGapMinutes READ remoteGapMinutes NOTIFY trackerSettingsChanged)
+    Q_PROPERTY(int remoteGapMinutes READ remoteGapMinutes WRITE setRemoteGapMinutes NOTIFY trackerSettingsChanged)
     Q_PROPERTY(bool remoteWork READ remoteWork WRITE setRemoteWork NOTIFY trackerSettingsChanged)
     Q_PROPERTY(QStringList ignoredApps READ ignoredApps WRITE setIgnoredApps NOTIFY trackerSettingsChanged)
     Q_PROPERTY(QStringList clientOrder READ clientOrder WRITE setClientOrder NOTIFY changed)
@@ -68,7 +68,7 @@ public:
     bool setupDone() const { return m_values.value("setupDone").toBool(); }
     bool byClient() const { return m_values.value("byClient", true).toBool(); }
     int askAfterMinutes() const { return number("askAfterMinutes", 0, 0, 60); }
-    /** "dark", "light" or "desktop". An older file has only the switch for desktop colors. */
+    /** "dark", "light" or "desktop". A new installation follows the desktop. An older file has only the switch for desktop colors. */
     QString appearance() const { return m_values.value("appearance", m_values.value("desktopColors").toBool() ? "desktop" : "dark").toString(); }
     QString serverUrl() const;
     QString problem() const { return m_problem; }
@@ -81,6 +81,7 @@ public:
     void setTargetHours(int value) { set("targetHours", value); }
     void setFocusMinutes(int value) { set("focusMinutes", value); }
     void setIdleMinutes(int value) { set("idleMinutes", value); }
+    void setRemoteGapMinutes(int value) { set("remoteGapMinutes", value); }
     void setRemoteWork(bool value) { set("remoteWork", value); }
     void setIgnoredApps(const QStringList &value) { set("ignoredApps", value); }
     void setClientOrder(const QStringList &value) { set("clientOrder", value); }

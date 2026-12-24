@@ -72,7 +72,7 @@ Rectangle {
                 label: modelData.label
                 glyph: modelData.glyph
                 keys: "Ctrl " + (index + 1)
-                checked: Session.page === modelData.name || modelData.name === "today" && Session.page === "review" || modelData.name === "clients" && Session.page === "billing"
+                checked: Session.page === modelData.name || modelData.name === "today" && Session.page === "review" || modelData.name === "clients" && ["rules", "billing"].includes(Session.page)
                 onClicked: Session.show(modelData.name)
             }
         }

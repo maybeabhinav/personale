@@ -9,24 +9,27 @@ QtObject {
         }
     }
 
-    function assignCategories(assignments, message, previous) {
+    /** A control that has changed at once goes back with "refused". */
+    function assignCategories(assignments, message, previous, refused) {
         Api.send("PUT", "/api/categories/assignments", assignments, ok => {
             if (ok)
                 Session.toast(message, done => Api.send("PUT", "/api/categories/assignments", previous, done))
+            else
+                refused?.()
         })
     }
 
-    function assignCategory(item, category) {
+    function assignCategory(item, category, refused) {
         if (category === item.category)
             return
         assignCategories([Object.assign({
                 category: category
             }, target(item))], "All time in " + Session.appName(item) + " is now " + category, [Object.assign({
                 category: item.category || "Other"
-            }, target(item))])
+            }, target(item))], refused)
     }
 
-    function setFocus(category, focus) {
+    function setFocus(category, focus, refused) {
         const path = "/api/categories/" + encodeURIComponent(category)
         Api.send("PUT", path, {
             focus: focus
@@ -35,6 +38,8 @@ QtObject {
                 Session.toast(category + (focus ? " is a focus category" : " is no longer a focus category"), done => Api.send("PUT", path, {
                         focus: !focus
                     }, done))
+            else
+                refused?.()
         })
     }
 

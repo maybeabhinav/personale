@@ -24,10 +24,13 @@ class SwitchTests : public AppTest {
 private slots:
     void noPageShowsOrLoadsMoney() {
         m_server.invoiceSums = {QJsonObject{{"currency", "€"}, {"open", 1200}, {"overdue", 300}, {"openCount", 2}, {"overdueCount", 1}}};
-        for (const char *page : {"today", "activity", "clients", "billing", "focus", "insights", "categories", "review", "settings"}) {
+        for (const char *page : {"today", "activity", "clients", "rules", "billing", "focus", "insights", "categories", "review", "settings"}) {
             open(page);
-            const QStringList shown = moneyWords(textsIn("contentItem"));
-            QCOMPARE(shown.join(" | "), QLatin1String(page) == "settings" ? "Billing | Rates, invoices and billed periods. Off by default." : "");
+            const bool isSettings = QLatin1String(page) == "settings";
+            QCOMPARE(moneyWords(textsIn("contentItem")).join(" | "), isSettings ? "Billing | Billing" : "");
+            if (isSettings)
+                evaluate("view.section = 'Billing'");
+            QCOMPARE(moneyWords(textsIn("contentItem")).join(" | "), isSettings ? "Billing | Billing | Billing | Use Billing | Rates, invoices and billed periods. Off by default." : "");
         }
         open("clients");
         evaluate("view.openClient('Globex')");
@@ -155,7 +158,8 @@ private slots:
 
     void theSwitchBringsBillingBackWithoutARestart() {
         open("settings");
-        evaluate("(() => { const find = item => { if (item.checked !== undefined && item.Accessible?.name === 'Billing') return item; for (const child of item.children) { const found = find(child); if (found) return found } return null }; const toggle = find(view); toggle.toggle(); toggle.toggled() })()");
+        evaluate("view.section = 'Billing'");
+        evaluate("(() => { const find = item => { if (item.checked !== undefined && item.Accessible?.name === 'Use Billing') return item; for (const child of item.children) { const found = find(child); if (found) return found } return null }; const toggle = find(view); toggle.toggle(); toggle.toggled() })()");
         QVERIFY(evaluate("Settings.billing").toBool());
         QTRY_VERIFY(shownTexts().contains("Days to pay"));
         openBilling({billingRow("Globex", QJsonValue(), 9.99, 12.34, "CHF")}, {});

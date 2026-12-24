@@ -6,8 +6,9 @@ Page {
     maximumWidth: Theme.narrowPage
     isBlank: !sessionsQuery.ready
     readonly property string problem: sessionsQuery.error
-    /** A short window has no room for the ring, so it has only the clock of a running session. */
+    /** A short window has no room for the ring. */
     readonly property bool isShort: height < 560
+    readonly property bool hasRing: FocusTimer.active && !isShort
     readonly property int ringSize: isShort ? 150 : Math.min(232, height - 420)
     readonly property var past: (sessionsQuery.data ?? []).filter(session => session.status !== "running")
     readonly property var done: past.filter(session => session.status === "completed")
@@ -37,11 +38,11 @@ Page {
         Item {
             readonly property bool isGone: root.isShort && !FocusTimer.active
             Layout.fillWidth: true
-            Layout.preferredHeight: isGone ? 0 : root.isShort ? 64 : root.ringSize + Theme.snug
-            Layout.topMargin: root.isShort ? 0 : Theme.gap
+            Layout.preferredHeight: isGone ? 0 : root.hasRing ? root.ringSize + Theme.snug : clock.implicitHeight
+            Layout.topMargin: root.hasRing ? Theme.gap : 0
             Layout.bottomMargin: isGone ? -Theme.loose : 0
             Ring {
-                visible: !root.isShort
+                visible: root.hasRing
                 anchors.centerIn: parent
                 width: root.ringSize
                 height: root.ringSize
@@ -49,6 +50,7 @@ Page {
                 value: FocusTimer.progress
             }
             Column {
+                id: clock
                 visible: !parent.isGone
                 anchors.centerIn: parent
                 spacing: Theme.tight
@@ -59,9 +61,10 @@ Page {
                     font.weight: Theme.strong
                 }
                 Label {
-                    width: root.ringSize * 0.73
-                    horizontalAlignment: Text.AlignHCenter
-                    text: FocusTimer.active ? [FocusTimer.running.goal, FocusTimer.running.client].filter(part => part).join(", ") : FocusTimer.isKnown ? "Ready" : FocusTimer.problem ? "Could not check for a running session" : "Checking…"
+                    visible: text !== ""
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: Math.min(implicitWidth, root.hasRing ? root.ringSize * 0.73 : 360)
+                    text: FocusTimer.active ? [FocusTimer.running.goal, FocusTimer.running.client].filter(part => part).join(", ") : FocusTimer.isKnown ? "" : FocusTimer.problem ? "Could not check for a running session" : "Checking…"
                     color: Theme.muted
                 }
             }
@@ -125,7 +128,7 @@ Page {
                 visible: clientField.client !== ""
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap
-                text: "Unassigned time in this session goes to " + Session.label(clientField.client) + " when it ends."
+                text: "When it ends, only the unassigned time of this session goes to " + Session.label(clientField.client) + "."
                 color: Theme.muted
                 font.pixelSize: Theme.small
             }
@@ -154,6 +157,7 @@ Page {
     }
 
     Card {
+        visible: root.past.length > 0
         Layout.fillWidth: true
         title: "Today"
         spacing: 0
@@ -186,11 +190,6 @@ Page {
                     color: Theme.soft
                 }
             }
-        }
-        EmptyState {
-            visible: root.past.length === 0
-            title: "No focus sessions yet"
-            minimumHeight: 80
         }
     }
 }

@@ -13,7 +13,7 @@ private slots:
 
     void everyPageLoadsWithoutWarnings_data() {
         QTest::addColumn<QString>("page");
-        for (const char *page : {"today", "activity", "clients", "focus", "insights", "settings", "categories", "review"})
+        for (const char *page : {"today", "activity", "clients", "rules", "focus", "insights", "settings", "categories", "review"})
             QTest::newRow(page) << page;
     }
 
@@ -49,7 +49,7 @@ private slots:
 
     void aNarrowPageHasAtMostTwoRowsAboveItsContent() {
         m_window->resize(470, 700);
-        for (const char *page : {"today", "activity", "clients", "focus", "insights", "settings", "categories", "review"}) {
+        for (const char *page : {"today", "activity", "clients", "rules", "focus", "insights", "settings", "categories", "review"}) {
             QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, page));
             QTest::qWait(80);
             const QString wide = evaluate("(() => { const find = item => { if (item.isStacked !== undefined && item.isTimed !== undefined) return item; for (const child of item.children) { const found = find(child); if (found) return found } return null }; const header = find(view); const right = Math.max(...[...header.children].filter(child => child.visible).map(child => child.x + child.width)); return header.height + ' ' + (right <= header.width + 9) })()").toString();
@@ -106,7 +106,7 @@ private slots:
 
     void cardsNeverOverlapOrLeaveThePage_data() {
         QTest::addColumn<QString>("page");
-        for (const char *page : {"today", "activity", "clients", "focus", "insights", "settings", "review"})
+        for (const char *page : {"today", "activity", "clients", "rules", "focus", "insights", "settings", "review"})
             QTest::newRow(page) << page;
     }
 

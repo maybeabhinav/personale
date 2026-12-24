@@ -27,6 +27,9 @@ Rectangle {
             Layout.minimumHeight: Theme.smallHeight
             spacing: Theme.snug
             SectionTitle {
+                Layout.fillWidth: true
+                Layout.minimumWidth: Math.min(Layout.maximumWidth, column.width * 0.6)
+                Layout.maximumWidth: Math.ceil(implicitWidth)
                 text: card.title
             }
             Label {

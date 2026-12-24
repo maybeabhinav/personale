@@ -83,7 +83,7 @@ Page {
                 model: root.overview ? [
                     {
                         value: Format.duration(root.perDay(root.overview.totalTrackedSeconds)),
-                        label: "recorded per day"
+                        label: "recorded per day (" + Format.plural(root.overview.daysWithData, "day", "days") + ")"
                     },
                     {
                         value: Format.duration(root.perDay(root.overview.totalProductiveSeconds)),
@@ -125,20 +125,22 @@ Page {
             spacing: Theme.gap
             Segmented {
                 compact: true
-                options: [["focus", "Focus"], ["clients", "Clients"], ["categories", "Categories"]].filter(([value]) => value !== "clients" || !Session.hasNoRules).map(([value, label]) => ({
+                options: [["focus", "Focus categories"], ["categories", "All categories"]].map(([value, label]) => ({
                             value,
                             label
                         }))
                 value: root.by
                 onPicked: value => root.by = value
             }
-            Label {
+            Item {
                 Layout.fillWidth: true
-                visible: root.wide
-                horizontalAlignment: Text.AlignRight
-                text: "Averages use the " + Format.plural(root.overview?.daysWithData ?? 0, "day", "days") + " with recorded time"
-                color: Theme.muted
-                font.pixelSize: Theme.small
+            }
+            AppButton {
+                text: "Edit categories"
+                hint: "Choose which categories count as focus"
+                variant: "quiet"
+                compact: true
+                onClicked: Session.focusCategoriesRequested()
             }
         }
         DayChart {
@@ -281,7 +283,7 @@ Page {
             Layout.fillWidth: true
             Layout.fillHeight: true
             title: "Categories"
-            hint: comparable ? "Change against the " + root.days + " days before, in points" : ""
+            hint: comparable ? "Share, and change against the " + root.days + " days before" : ""
             spacing: Theme.gap
             Repeater {
                 model: mix.rows
@@ -301,16 +303,15 @@ Page {
                         fill: Theme.category(part.modelData.category)
                     }
                     Label {
-                        visible: mix.comparable
                         Layout.preferredWidth: 32
                         horizontalAlignment: Text.AlignRight
-                        HoverHandler {
-                            id: changeHover
-                        }
-                        Hint {
-                            visible: changeHover.hovered
-                            text: part.modelData.percent + "% now, " + (mix.before[part.modelData.category] ?? 0) + "% before"
-                        }
+                        text: part.modelData.percent + "%"
+                        color: Theme.soft
+                    }
+                    Label {
+                        visible: mix.comparable
+                        Layout.preferredWidth: 24
+                        horizontalAlignment: Text.AlignRight
                         text: part.change > 0 ? "+" + part.change : part.change === 0 ? "–" : "−" + -part.change
                         color: Theme.muted
                     }
@@ -406,7 +407,7 @@ Page {
             }
             EmptyState {
                 visible: (root.overview?.topDistractions ?? []).length === 0
-                title: "Nothing here"
+                title: "All time is in focus categories"
             }
             Item {
                 Layout.fillHeight: true

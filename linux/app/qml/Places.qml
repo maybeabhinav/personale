@@ -2,8 +2,10 @@ import QtQuick
 import QtQuick.Layouts
 
 /** The projects and folders of the last 30 days, and which of them can name a client. */
-ColumnLayout {
+Card {
     id: root
+    title: "Projects and folders"
+    hint: "Last 30 days"
     readonly property var names: query.data ?? []
     property bool showsAll: false
     readonly property int limit: 5
@@ -38,18 +40,6 @@ ColumnLayout {
         path: Session.range("/api/clients/places", Session.lastMonth().from, Session.today)
     }
 
-    RowLayout {
-        Layout.fillWidth: true
-        SectionTitle {
-            Layout.fillWidth: true
-            text: "Projects and folders"
-        }
-        Label {
-            text: "Last 30 days"
-            color: Theme.muted
-            font.pixelSize: Theme.small
-        }
-    }
     Repeater {
         model: root.showsAll ? root.names : root.names.slice(0, root.limit)
         RowLayout {

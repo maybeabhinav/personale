@@ -128,7 +128,7 @@ private slots:
 
     void aPlaceIsMarkedAsSharedWithUndo() {
         m_server.places = {QJsonObject{{"name", "website"}, {"state", "open"}, {"why", QJsonValue()}, {"client", QJsonValue()}, {"project", QJsonValue()}, {"ruleId", QJsonValue()}, {"seconds", 5400}, {"openSeconds", 5400}, {"clients", QJsonArray()}}};
-        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "clients"));
+        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "rules"));
         evaluate("Api.changed()");
         QTRY_VERIFY(shownTexts().contains("1h 30m unassigned"));
         evaluate("Rules.markPlace('website', true)");
@@ -269,6 +269,7 @@ private slots:
 
     void theMissingExtensionHasOneStep() {
         QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "settings"));
+        evaluate("view.section = 'System'");
         QTRY_VERIFY(shownTexts().contains("Browser extension not connected"));
         const QString help = evaluate("Apps.extensionStep().help").toString();
         QVERIFY(shownTexts().contains(help) && help.contains("/extension"));

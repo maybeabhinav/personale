@@ -146,6 +146,10 @@ QtObject {
         return text.charAt(0).toUpperCase() + text.slice(1)
     }
 
+    function hasWords(text, wanted) {
+        return wanted.toLowerCase().split(/\s+/).every(word => text.toLowerCase().includes(word))
+    }
+
     function list(names) {
         return names.length < 2 ? names.join("") : names.slice(0, -1).join(", ") + " and " + names[names.length - 1]
     }

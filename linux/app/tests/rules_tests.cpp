@@ -216,7 +216,7 @@ private slots:
         QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "clients"));
         QTRY_VERIFY(evaluate("!!view?.report").toBool());
         QTest::qWait(60);
-        QCOMPARE(evaluate("(() => { const found = []; const walk = item => { if (!item.visible) return; if (item.value !== undefined && item.fill !== undefined) found.push(item.value.toFixed(3)); for (const child of item.children) walk(child) }; walk(view); return found })()").toStringList().mid(0, 3), QStringList({"0.500", "0.017", "0.500"}));
+        QCOMPARE(evaluate("(() => { const found = []; const walk = item => { if (!item.visible) return; if (item.value !== undefined && item.fill !== undefined) found.push(item.value.toFixed(3)); for (const child of item.children) walk(child) }; walk(view); return found })()").toStringList().mid(0, 2), QStringList({"0.500", "0.500"}));
     }
 
     void aClientButtonFillsTheField() {
