@@ -66,12 +66,15 @@ Card {
 
     spacing: 0
 
-    RowLayout {
+    GridLayout {
         visible: !root.isEmpty || !root.hasNoClients
         Layout.fillWidth: true
-        spacing: Theme.snug
+        columns: root.width < Theme.sized(350) ? 2 : 3
+        columnSpacing: Theme.snug
+        rowSpacing: Theme.snug
         Label {
             Layout.fillWidth: true
+            Layout.columnSpan: parent.columns === 2 ? 2 : 1
             text: root.isEmpty ? "" : Format.duration(root.clientTotal)
             font.pixelSize: Theme.display
             font.weight: Theme.strong
@@ -80,7 +83,8 @@ Card {
             text: "Rules"
             variant: "quiet"
             compact: true
-            hint: "Which words, projects and folders count for which client  /"
+            hint: "Which words, projects and folders count for which client"
+            hintKeys: "/"
             onClicked: Session.show("rules")
         }
         AppButton {

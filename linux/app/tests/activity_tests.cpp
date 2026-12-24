@@ -270,6 +270,19 @@ private slots:
         evaluate("list.leave()");
     }
 
+    void aZoomGoesToTimeAndNotToAnEmptyHour() {
+        openLog();
+        evaluate("list.leave(); view.toggleWhole()");
+        QTest::mouseMove(m_window, QPoint(5, 5));
+        QTest::qWait(60);
+        for (int at = 0; at < 6; ++at)
+            press(Qt::Key_Plus);
+        const QString bar = "(function find(item) { for (const child of item.children) { if (child.laneOf && child.pieces) return child; const found = find(child); if (found) return found } return null })(view)";
+        QTRY_COMPARE(evaluate(bar + ".hours").toReal(), 1);
+        QVERIFY(evaluate(bar + ".pieces.some(" + bar + ".isInView)").toBool());
+        evaluate(bar + ".clear()");
+    }
+
     void anAwayBlockOpensItsBreak() {
         QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "today"));
         QTRY_VERIFY(evaluate("list?.rows?.length > 0").toBool());

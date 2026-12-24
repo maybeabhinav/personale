@@ -3,6 +3,7 @@ import QtQuick
 Item {
     id: hint
     property string text
+    property string keys
     property int delay: Theme.hintDelay
     property bool beside: false
     onVisibleChanged: {

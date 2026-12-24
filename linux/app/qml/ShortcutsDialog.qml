@@ -8,19 +8,19 @@ Dialog {
     readonly property var groups: [
         {
             title: "Go",
-            keys: [["Ctrl K", "Search everything"], ["Ctrl 1 – 5", "Go to a page"], ["Ctrl ,", "Settings"], ["← →", "Earlier, later"], ["T", "Today"], ["/", "Filter"], ["PgUp PgDn", "Scroll"], ["Esc", "Deselect, close or go back"], ["Ctrl Q", "Quit"]]
+            keys: [["Ctrl K", "Search everything"], ["Ctrl 1 – 5", "Go to a page"], ["Ctrl ,", "Settings"], ["← →", "Earlier, later, also [ and ]"], ["T", "Today"], ["/", "Filter, also Ctrl F"], ["Tab", "Next control, Enter presses it"], ["PgUp PgDn", "Scroll"], ["Esc", "Deselect, close or go back"], ["?", "This list, also F1"], ["Ctrl W", "Close the window"], ["Ctrl Q", "Quit"]]
         },
         {
             title: "Assign",
-            keys: [["J K", "Move in the list"], ["Enter", "Take the suggestion, or assign"], ["1 – 9", "To client 1 to 9"], ["0", "Not client work"], ["A", "Always, with a rule"], ["C", "Choose a client"], ["G", "Change the category"], ["M", Settings.billing ? "Menu of the row, also in Billing" : "Menu of the row"], ["X", "Select several rows"], ["Shift J K", "Select the next rows"]]
+            keys: [["J K", "Move in the list, also ↓ and ↑"], ["Enter", "Take the suggestion, or assign"], ["1 – 9", "To client 1 to 9"], ["0", "Not client work"], ["A", "Always, with a rule"], ["C", "Choose a client"], ["G", "Change the category"], ["M", Settings.billing ? "Menu of the row, also in Billing" : "Menu of the row"], ["X", "Select several rows, also Ctrl click"], ["Shift J K", "Select the next rows"]]
         },
         {
             title: "Time",
-            keys: [["N", "Add time"], ["R", "Review the day"], ["S", "Skip in the review"], ["Shift Enter", "Accept all suggestions"], ["Ctrl Enter", "Start or end a focus session"], ["Ctrl Shift Enter", "Work for a client, or stop"]]
+            keys: [["N", "Add time"], ["R", "Review the day"], ["S", "Skip in the review, also J"], ["K", "Back to the skipped item"], ["Shift Enter", "Accept all suggestions"], ["Ctrl Enter", "Start or end a focus session"], ["Ctrl Shift Enter", "Work for a client, or stop"]]
         },
         {
             title: "Timeline",
-            keys: [["+ –", "Zoom, also Ctrl and wheel"], ["W", "Whole day, or active hours"], ["Wheel", "Move when zoomed"], ["Drag", "Choose a time in Activity"]]
+            keys: [["+ –", "Zoom in Activity, also Ctrl wheel"], ["W", "Whole day, also a double click"], ["Wheel", "Move when zoomed"], ["Drag", "Choose a time in Activity"], ["← →", "Next block, after Tab"]]
         },
         {
             title: Settings.billing ? "Timesheet" : "Hours of a client",

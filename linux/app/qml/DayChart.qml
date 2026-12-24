@@ -60,6 +60,7 @@ ColumnLayout {
                     name: Session.label(name),
                     key: name,
                     color: colorOf(name),
+                    isSplit: by === "clients" && Session.sharesColor(name),
                     seconds: seconds
                 }))
     }
@@ -88,6 +89,7 @@ ColumnLayout {
                     summary: summaryOf(bar),
                     parts: [...sums].reverse().filter(sum => bar.parts[sum.key] > 0).map(sum => ({
                                 color: sum.color,
+                                isSplit: sum.isSplit,
                                 seconds: bar.parts[sum.key]
                             }))
                 }))
@@ -98,7 +100,7 @@ ColumnLayout {
         return byMonth ? date.slice(0, 7) : date
     }
     function colorOf(name) {
-        return by === "clients" ? Session.clientColor(name) : by === "categories" ? Theme.category(name) : Theme.focus
+        return by === "clients" ? Session.clientColor(name) : by === "categories" ? Theme.category(name) : Theme.accent
     }
     function summaryOf(bar) {
         const head = (byMonth ? Qt.formatDate(Format.parse(bar.date), "MMMM yyyy") : Format.longDate(bar.date)) + "   " + (bar.total ? Format.duration(bar.total) : "nothing recorded")

@@ -3,8 +3,11 @@ import QtQuick.Templates as T
 
 T.ScrollBar {
     id: bar
-    implicitWidth: Theme.snug
+    /** Wider than it looks, so the pointer finds it. */
+    implicitWidth: Theme.gap
     padding: 2
+    leftPadding: orientation === Qt.Vertical ? 6 : 2
+    bottomPadding: orientation === Qt.Horizontal ? 6 : 2
     minimumSize: 0.08
     visible: size < 1
     contentItem: Rectangle {

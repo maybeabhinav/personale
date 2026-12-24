@@ -260,7 +260,7 @@ Dialog {
         visible: (root.entry.clients ?? []).length > 1
         Layout.fillWidth: true
         wrapMode: Text.WordWrap
-        text: "This time is split between " + (root.entry.clients ?? []).map(name => Session.label(name) || "unassigned").join(" and ") + ". Save gives all of it to one client."
+        text: "This time is split between " + (root.entry.clients ?? []).map(name => Session.label(name) || "unassigned").join(" and ") + ". Save assigns all of it to one client."
         color: Theme.muted
     }
     buttons: [
@@ -278,7 +278,7 @@ Dialog {
             onClicked: root.close()
         },
         AppButton {
-            text: root.editing ? "Save" : root.isFree ? "Add" : "Record"
+            text: root.editing ? "Save" : "Add"
             variant: "primary"
             enabled: Api.online && !root.saving
             busy: root.saving

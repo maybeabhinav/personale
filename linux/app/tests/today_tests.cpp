@@ -52,7 +52,7 @@ private slots:
         m_server.given = FakeServer::ranges(250);
         serverChanged();
         QTRY_VERIFY(evaluate("FocusTimer.active").toBool());
-        QTRY_VERIFY(shownTexts().contains("Finish now"));
+        QTRY_VERIFY(shownTexts().contains("End focus"));
         const int history = evaluate("toast.history.length").toInt();
         m_server.focusSessions = {m_server.focusSession("completed")};
         m_server.focusStartedAt = {};

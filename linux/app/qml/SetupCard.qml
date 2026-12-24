@@ -17,6 +17,17 @@ Card {
     readonly property bool canAdd: Api.online && names.length > 0 && names.every(name => figures[name])
     onNamesChanged: later.restart()
 
+    /** Not before the figures of each name are shown. */
+    function addNames() {
+        const wanted = names
+        if (canAdd)
+            Rules.addClients(wanted, () => added = wanted)
+        else if (wanted.length === 0) {
+            namesField.isWrong = true
+            namesField.forceActiveFocus()
+        }
+    }
+
     function loadFigures() {
         for (let at = 0; at < names.length; at += 10)
             Rules.preview(names.slice(at, at + 10).map(name => ({
@@ -146,18 +157,14 @@ Card {
                 Layout.fillWidth: true
                 Accessible.name: "Clients"
                 placeholderText: "Acme, Globex"
-                onAccepted: if (root.canAdd)
-                    addClients.clicked()
+                onAccepted: root.addNames()
             }
             AppButton {
-                id: addClients
                 text: root.names.length > 1 ? "Add " + root.names.length + " clients" : "Add client"
                 variant: "primary"
-                enabled: root.canAdd
-                onClicked: {
-                    const names = root.names
-                    Rules.addClients(names, () => root.added = names)
-                }
+                enabled: Api.online
+                busy: root.names.length > 0 && !root.canAdd
+                onClicked: root.addNames()
             }
         }
         Label {

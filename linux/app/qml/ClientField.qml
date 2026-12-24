@@ -4,6 +4,7 @@ import QtQuick.Layouts
 FormField {
     id: root
     readonly property alias text: field.text
+    readonly property alias input: field
     label: "Client (optional)"
     property bool offersProjects: false
     property bool offersInternal: false

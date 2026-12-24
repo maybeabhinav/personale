@@ -8,6 +8,7 @@ T.AbstractButton {
     property string label
     property string glyph
     property string keys
+    property bool showsKeys: hovered
     Layout.fillWidth: true
     implicitHeight: Theme.rowHeight
     focusPolicy: Qt.TabFocus
@@ -37,7 +38,7 @@ T.AbstractButton {
         KeyCap {
             anchors.right: parent.right
             anchors.rightMargin: Theme.gap
-            visible: !item.compact && item.hovered
+            visible: !item.compact && item.showsKeys
             anchors.verticalCenter: parent.verticalCenter
             text: item.keys
         }
@@ -45,6 +46,7 @@ T.AbstractButton {
     Hint {
         visible: item.compact && (item.hovered || item.visualFocus)
         beside: true
-        text: item.label + "   " + item.keys
+        text: item.label
+        keys: item.keys
     }
 }

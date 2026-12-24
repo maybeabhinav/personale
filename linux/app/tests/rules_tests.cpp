@@ -126,6 +126,7 @@ private slots:
         QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "today"));
         QTRY_VERIFY(evaluate("list?.rows?.length > 0").toBool());
         evaluate("list.select(0)");
+        QTest::qWait(60);
         press(Qt::Key_Return);
         QTRY_VERIFY(evaluate("assignDialog.get().opened").toBool());
         for (const QChar letter : typed)

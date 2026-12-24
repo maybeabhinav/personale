@@ -11,6 +11,8 @@ T.Button {
     /** Its work is on the way. It keeps its label and takes no second click. */
     property bool busy: false
     property string hint
+    /** The key, where the button has no room for it. */
+    property string hintKeys
     readonly property bool isPrimary: variant === "primary"
     readonly property bool isQuiet: variant === "quiet" || variant === "danger"
     readonly property int iconSize: compact ? Theme.smallIcon : Theme.icon
@@ -69,6 +71,7 @@ T.Button {
     }
     Hint {
         text: button.hint
-        visible: (button.hovered || button.visualFocus && button.text === "") && button.hint !== ""
+        keys: button.hintKeys
+        visible: (button.hovered || button.visualFocus && button.text === "") && (button.hint !== "" || button.hintKeys !== "")
     }
 }

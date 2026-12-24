@@ -8,6 +8,9 @@ Item {
     property string selected
     readonly property bool wide: width > 900
     readonly property bool isTight: width <= 620
+    /** The log comes first in a low window. */
+    readonly property bool isLow: height < 440
+    readonly property bool hasZoomButtons: width >= Theme.sized(400)
     readonly property var sessions: sessionsQuery.data ?? []
     readonly property var session: sessions.find(session => session.startTime === selected)
     readonly property var reviews: reviewsQuery.data ?? []
@@ -344,14 +347,15 @@ Item {
             AppButton {
                 glyph: "plus"
                 text: "Add time"
-                hint: "Time that no device recorded  N"
+                hint: "Time that no device recorded"
+                hintKeys: "N"
                 enabled: Api.online
                 onClicked: Session.timeRequested()
             }
         }
 
         Card {
-            visible: !(root.isTight && assignBar.always)
+            visible: !root.isLow && !(root.isTight && assignBar.always)
             Layout.fillWidth: true
             opacity: root.isBlank ? 0 : 1
             enabled: !root.isBlank
@@ -368,16 +372,20 @@ Item {
                     isTight: root.isTight
                 }
                 AppButton {
+                    visible: root.hasZoomButtons
                     glyph: "minus"
-                    hint: "Show more of the day  –"
+                    hint: "Show more of the day"
+                    hintKeys: "–"
                     variant: "quiet"
                     compact: true
                     enabled: !timeline.isWhole || timeline.isZoomed
                     onClicked: root.zoom(0.5)
                 }
                 AppButton {
+                    visible: root.hasZoomButtons
                     glyph: "plus"
-                    hint: "Zoom in  +"
+                    hint: "Zoom in"
+                    hintKeys: "+"
                     variant: "quiet"
                     compact: true
                     enabled: timeline.hours > 1
@@ -390,7 +398,7 @@ Item {
             DayTimeline {
                 id: timeline
                 Layout.fillWidth: true
-                mostHeight: Math.max(7 * pitch, root.height * 0.4)
+                mostHeight: Math.max(5 * pitch, root.height * 0.3)
                 log: root.recorded
                 marked: logList.marks.items.length ? logList.marks.items : root.occurrencesOf(root.row)
                 readonly property var chosen: root.row ? spanOf(root.row.from, root.row.to) : root.session ? spanOf(root.session.startedAt, root.session.endedAt) : null
@@ -503,6 +511,7 @@ Item {
                     Layout.minimumHeight: 120
                     clip: true
                     reuseItems: true
+                    activeFocusOnTab: true
                     boundsBehavior: Flickable.StopAtBounds
                     highlightMoveDuration: 0
                     T.ScrollBar.vertical: ScrollThumb {}
@@ -521,7 +530,7 @@ Item {
                         readonly property string owner: suggestion ? suggestion + "?" : conflict || Session.fullName(modelData.client, modelData.project) || "Unassigned"
                         readonly property var item: isQuiet || isGroup || isPoint ? null : modelData
                         readonly property string why: isQuiet || isGroup ? "" : Rules.evidence(modelData) || [Session.fullName(modelData.client, modelData.project), Rules.reasonText(modelData.reason)].filter(part => part).join(", ")
-                        readonly property string place: isPoint ? "activity, time not measured" : isQuiet ? "" : isGroup ? modelData.names : [Session.appName(modelData), owner, root.width > 640 ? Rules.reasonText(modelData.reason) : ""].filter(part => part).join("  ·  ")
+                        readonly property string place: isPoint ? "activity, time not measured" : isQuiet ? "" : isGroup ? modelData.names : [Session.appName(modelData), timeline.byClient ? "" : modelData.category || "Other", owner, root.width > 640 ? Rules.reasonText(modelData.reason) : ""].filter(part => part).join("  ·  ")
                         width: ListView.view.width
                         height: Theme.tallRowHeight
                         marked: logList.marks.has(modelData)
@@ -564,6 +573,7 @@ Item {
                             Swatch {
                                 hollow: entry.isQuiet || entry.isGroup || timeline.byClient && !entry.modelData.client
                                 tint: hollow ? Theme.strongBorder : timeline.colorOf(timeline.ownerOf(entry.modelData))
+                                isSplit: !hollow && timeline.isSplit(timeline.ownerOf(entry.modelData))
                             }
                             ColumnLayout {
                                 Layout.fillWidth: true
@@ -618,22 +628,36 @@ Item {
                                     Swatch {
                                         required property string modelData
                                         tint: modelData ? Session.clientColor(modelData) : Theme.strongBorder
+                                        isSplit: Session.sharesColor(modelData)
                                     }
                                 }
                             }
                             Label {
-                                Layout.preferredWidth: 56
+                                Layout.preferredWidth: Theme.sized(56)
                                 horizontalAlignment: Text.AlignRight
                                 text: entry.isPoint ? "–" : Format.duration(entry.modelData.seconds)
                                 color: Theme.soft
                             }
                         }
                     }
+                    Rectangle {
+                        anchors.fill: parent
+                        visible: logList.activeFocus && logList.count > 0 && logList.currentIndex < 0
+                        radius: Theme.controlRadius
+                        color: Theme.clear
+                        border.width: Theme.ring
+                        border.color: Theme.primaryText
+                    }
                     EmptyState {
                         anchors.centerIn: parent
                         visible: logQuery.ready && logList.count === 0
                         glyph: root.onlyOpen ? "circle-check" : filter.text ? "search" : "calendar"
+                        width: parent.width
+                        readonly property bool isPast: Session.date !== Session.today
                         title: root.onlyOpen ? "All time is assigned" : filter.text ? "No match" : "Nothing recorded"
+                        detail: filter.text || root.onlyOpen || isPast ? "" : "Your time appears here within a minute."
+                        action: filter.text ? "Clear filter" : root.onlyOpen ? "Show all time" : isPast ? "Go to today" : ""
+                        onTriggered: filter.text || root.onlyOpen ? root.showAll() : root.step(0)
                     }
                 }
                 Line {
@@ -690,7 +714,9 @@ Item {
                     EmptyState {
                         anchors.centerIn: parent
                         visible: sessionsQuery.ready && root.sessions.length === 0
+                        width: parent.width
                         title: "No sessions"
+                        detail: "Longer stretches of one category appear here."
                     }
                 }
             }

@@ -64,7 +64,7 @@ Card {
             }
             AppButton {
                 visible: place.modelData.state === "open"
-                text: "Give to…"
+                text: "Assign to…"
                 hint: "All of it counts for one client. Shows what it covers first"
                 compact: true
                 variant: "quiet"

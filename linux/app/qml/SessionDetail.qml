@@ -85,8 +85,8 @@ Card {
             font.weight: Theme.strong
         }
         AppButton {
-            text: "Set client"
-            hint: "Gives this whole session to one client"
+            text: "Assign"
+            hint: "Assigns this whole session to one client"
             onClicked: Session.assignRequested({
                 heading: root.session.name + ", " + root.session.startTime + " – " + root.session.endTime,
                 app: "",
@@ -99,7 +99,8 @@ Card {
         AppButton {
             glyph: "x"
             variant: "quiet"
-            hint: "Close  Esc"
+            hint: "Close"
+            hintKeys: "Esc"
             onClicked: root.closed()
         }
     }

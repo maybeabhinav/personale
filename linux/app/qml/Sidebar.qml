@@ -60,6 +60,7 @@ Rectangle {
             label: "Search"
             glyph: "search"
             keys: "Ctrl K"
+            showsKeys: true
             Layout.bottomMargin: Theme.gap
             onClicked: root.search()
         }

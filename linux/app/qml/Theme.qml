@@ -48,7 +48,8 @@ QtObject {
     readonly property color background: follows ? desktop.background : base.background
     readonly property color text: follows ? desktop.foreground : base.text
     readonly property color primary: follows ? desktop.accent : base.primary
-    readonly property color card: follows ? mix(0.04) : base.card
+    /** A card is never darker than a light page. */
+    readonly property color card: !follows ? base.card : isLight ? Qt.tint(background, fade(inks[1], 0.6)) : mix(0.04)
     readonly property color raised: follows ? mix(0.08) : base.raised
     readonly property color secondary: follows ? mix(0.12) : base.secondary
     readonly property color hover: follows ? mix(0.18) : base.hover
@@ -62,7 +63,6 @@ QtObject {
     readonly property color primaryPressed: Qt.tint(primary, fade(primaryInk === inks[0] ? inks[1] : inks[0], 0.24))
     readonly property color primaryText: follows ? adapted(primary, 4.5) : base.primaryText
     readonly property color accent: follows ? primaryText : base.accent
-    readonly property color focus: follows ? primaryText : categories["Code"]
     readonly property color success: adapted(base.success, 4.5)
     readonly property color warning: adapted(base.warning, 4.5)
     readonly property color destructive: adapted(base.destructive, 4.5)
@@ -77,11 +77,11 @@ QtObject {
     readonly property var surfaces: [card, secondary, marked]
     readonly property var inks: [Qt.color("#000000"), Qt.color("#ffffff")]
 
-    readonly property int small: 11
-    readonly property int body: 13
-    readonly property int heading: 15
-    readonly property int title: 20
-    readonly property int display: 34
+    readonly property int small: sized(11)
+    readonly property int body: sized(13)
+    readonly property int heading: sized(15)
+    readonly property int title: sized(20)
+    readonly property int display: sized(34)
     readonly property int regular: Font.Normal
     readonly property int strong: Font.DemiBold
     readonly property real lineHeight: 1.2
@@ -105,19 +105,19 @@ QtObject {
     readonly property int controlRadius: Math.min(6, corner)
     readonly property int innerRadius: Math.min(4, corner)
 
-    readonly property int controlHeight: 32
-    readonly property int smallHeight: 26
-    readonly property int rowHeight: 34
-    readonly property int tallRowHeight: 46
-    readonly property int icon: 16
-    readonly property int smallIcon: 14
-    readonly property int largeIcon: 20
+    readonly property int controlHeight: sized(32)
+    readonly property int smallHeight: sized(26)
+    readonly property int rowHeight: sized(34)
+    readonly property int tallRowHeight: sized(46)
+    readonly property int icon: sized(16)
+    readonly property int smallIcon: sized(14)
+    readonly property int largeIcon: sized(20)
     readonly property int dot: 8
     readonly property int bar: 6
     readonly property int line: 1
     readonly property int ring: 2
     /** A column of durations. */
-    readonly property int figureWidth: 70
+    readonly property int figureWidth: sized(70)
     readonly property int narrowPage: 760
     readonly property int widePage: 1320
 
@@ -159,6 +159,25 @@ QtObject {
         return found
     }
     readonly property var clients: base.clients.map(color => adapted(color, 3))
+
+    /** Grows with the text size of the desktop. */
+    function sized(pixels) {
+        return Math.round(pixels * Desktop.textSize / 12)
+    }
+
+    /** Emptied when a color of the theme changes. */
+    readonly property var dims: [raised, text] && ({})
+    /** Steps back behind a chosen block and can still be seen. */
+    function dimmed(color) {
+        const key = String(color)
+        if (!dims[key]) {
+            let at = 0.5
+            while (at < 1 && contrast(Qt.tint(raised, fade(Qt.color(key), at)), raised) < 3)
+                at += 0.05
+            dims[key] = Qt.tint(raised, fade(Qt.color(key), Math.min(1, at)))
+        }
+        return dims[key]
+    }
 
     function category(name) {
         return categories[name] ?? strongBorder

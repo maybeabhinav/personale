@@ -179,7 +179,7 @@ int main(int argc, char *argv[]) {
 
     const QString page = app.arguments().value(1);
     if (page == "-h" || page == "--help") {
-        QTextStream(stdout) << "Usage: personale-app [today|activity|clients|billing|focus|insights|settings|categories|review|review:YYYY-MM-DD]\n";
+        QTextStream(stdout) << "Usage: personale-app [today|activity|clients|rules|billing|focus|insights|settings|categories|review|review:YYYY-MM-DD|break:START]\n";
         return 0;
     }
 

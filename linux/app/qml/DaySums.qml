@@ -31,6 +31,7 @@ ColumnLayout {
                 seconds: line.modelData.seconds
                 trailing: root.dayWork.ready ? Format.duration(seconds) : "–"
                 swatch: line.client ? Session.clientColor(line.client) : Theme.clear
+                isSplit: Session.sharesColor(line.client)
                 strong: !!line.modelData.isStrong
             }
         }

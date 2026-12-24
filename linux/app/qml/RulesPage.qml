@@ -77,6 +77,7 @@ Page {
                     spacing: Theme.tight
                     Swatch {
                         tint: Session.clientColor(group.modelData.client)
+                        isSplit: Session.sharesColor(group.modelData.client)
                     }
                     AppButton {
                         Layout.maximumWidth: parent.width - Theme.dot - Theme.tight

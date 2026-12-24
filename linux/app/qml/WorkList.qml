@@ -180,7 +180,8 @@ Card {
             visible: root.client !== ""
             glyph: "x"
             variant: "quiet"
-            hint: "Close  Esc"
+            hint: "Close"
+            hintKeys: "Esc"
             compact: true
             onClicked: root.client = ""
         }
@@ -205,11 +206,11 @@ Card {
             item: modelData
             readonly property bool isOther: !!modelData.away || !!modelData.point
             heading: modelData.away ? "Away " + Entries.timesOf(modelData) : Session.nameOf(modelData)
-            subheading: modelData.away ? "Not in recorded time" : modelData.point ? "Activity at " + Format.timeOf(modelData.from) + ", time not measured" : Session.appName(modelData) + (modelData.ruleId ? "  ·  " + root.ruleText(modelData) + (modelData.project ? " → " + modelData.project : "") : Session.isBilled(modelData) ? "  ·  billed" : root.client ? "  ·  set by hand" : suggestion ? "  ·  " + suggestion : "")
+            subheading: modelData.away ? "Not in recorded time" : modelData.point ? "Activity at " + Format.timeOf(modelData.from) + ", time not measured" : Session.appName(modelData) + (modelData.ruleId ? "  ·  " + root.ruleText(modelData) + (modelData.project ? " → " + modelData.project : "") : Session.isBilled(modelData) ? "  ·  billed" : root.client ? "  ·  assigned by hand" : suggestion ? "  ·  " + suggestion : "")
             trailing: modelData.point ? "–" : Format.duration(modelData.seconds)
             glyph: modelData.away ? "timer" : ""
             readonly property string suggestion: isOther ? "" : Rules.evidence(modelData)
-            verb: modelData.away ? "Check" : modelData.point ? "Add time" : root.isByHand(modelData) ? "Show" : root.client ? "Change" : Rules.suggested(modelData) && modelData.times?.length ? "Give to " + Rules.offerOf(modelData).client : "Assign"
+            verb: modelData.away ? "Check" : modelData.point ? "Add time" : root.isByHand(modelData) ? "Show" : root.client ? "Change" : Rules.suggested(modelData) && modelData.times?.length ? "Assign to " + Rules.offerOf(modelData).client : "Assign"
             tint: Theme.muted
             assignable: true
             current: root.index === index

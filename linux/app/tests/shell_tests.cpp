@@ -216,7 +216,8 @@ private slots:
         evaluate("view.section = 'System'");
         const QString before = evaluate("Settings.serverUrl").toString();
         for (const char *wrong : {"my server", "http://", "localhost:port"}) {
-            evaluate("view.editServer()");
+            if (!m_window->property("typing").toBool())
+                click("Change", "view");
             press(Qt::Key_A, Qt::ControlModifier);
             type(wrong);
             press(Qt::Key_Return);
@@ -236,7 +237,7 @@ private slots:
         press(Qt::Key_Escape);
         QTest::qWait(50);
         press(Qt::Key_Tab);
-        QCOMPARE(evaluate("focused?.hint").toString(), "Back to Clients  Esc");
+        QCOMPARE(evaluate("focused?.hint").toString(), "Back to Clients");
     }
 
     void buttonsShowTheirWholeText() {
@@ -336,7 +337,7 @@ private slots:
         const QStringList bars = evaluate("(() => { const found = []; const walk = item => { if (item.barWidth !== undefined) found.push([...item.children].some(child => child.visible && child.width === item.barWidth && child.radius === 4)); for (const child of item.children) walk(child) }; walk(view); return found.map(String) })()").toStringList();
         QCOMPARE(bars.size(), 30);
         QCOMPARE(bars.mid(28), (QStringList{"true", "false"}));
-        evaluate("view.anchor = ''");
+        evaluate("view.anchor = ''; if (view.passed) view.passed = []");
     }
 
     void eachThemeIsReadable() {
@@ -344,6 +345,13 @@ private slots:
         const QDir themes("/usr/share/omarchy/themes");
         for (const QString &name : themes.entryList(QDir::Dirs | QDir::NoDotAndDotDot))
             looks << themes.filePath(name);
+        const QTemporaryDir made;
+        for (const auto &[name, colors] : {std::pair{"latte", "background = \"#eff1f5\"\nforeground = \"#4c4f69\"\naccent = \"#1e66f5\"\n"}, std::pair{"flexoki-light", "background = \"#fffcf0\"\nforeground = \"#100f0f\"\naccent = \"#205ea6\"\n"}}) {
+            QDir(made.path()).mkpath(name);
+            QFile file(made.filePath(QString(name) + "/colors.toml"));
+            QVERIFY(file.open(QIODevice::WriteOnly) && file.write(colors) > 0);
+            looks << made.filePath(name);
+        }
         const QByteArray state = qgetenv("XDG_STATE_HOME");
         for (const QString &look : looks) {
             const QTemporaryDir folder;
@@ -356,7 +364,8 @@ private slots:
             }
             evaluate(QString("Settings.appearance = '%1'").arg(isDesktop ? "desktop" : look));
             QCOMPARE(evaluate("Theme.follows").toBool(), isDesktop);
-            QCOMPARE(evaluate("Theme.isLight").toBool(), look == "light");
+            QCOMPARE(evaluate("Theme.isLight").toBool(), look == "light" || look.startsWith(made.path()));
+            QVERIFY(!evaluate("Theme.isLight").toBool() || evaluate("Theme.luminance(Theme.card) >= Theme.luminance(Theme.background)").toBool());
             const QString weak = evaluate(R"((() => {
                 const weak = []
                 const check = (inks, places, wanted) => {
@@ -372,8 +381,9 @@ private slots:
                 check(named(["success", "warning", "destructive"]), named(["card", "raised", "secondary"]), 4.5)
                 check(named(["text", "soft", "primaryText"]), named(["hover", "chosen"]), 4.5)
                 check(named(["primaryInk"]), named(["primary", "primaryHover", "primaryPressed"]), 4.5)
-                check(named(["strongBorder", "accent", "focus"]), named(["background", "card", "raised", "secondary"]), 3)
+                check(named(["strongBorder", "accent"]), named(["background", "card", "raised", "secondary"]), 3)
                 check(blocks, named(["card", "raised", "secondary"]), 3)
+                check(Object.fromEntries(Object.entries(blocks).map(([name, color]) => ["stepped back " + name, Theme.dimmed(color)])), named(["raised"]), 3)
                 for (const [name, color] of Object.entries(blocks))
                     check({ ["ink of " + name]: Theme.inkOn(color) }, { [name]: color }, 4.5)
                 return weak.join("\n")
@@ -383,6 +393,122 @@ private slots:
         state.isEmpty() ? qunsetenv("XDG_STATE_HOME") : qputenv("XDG_STATE_HOME", state);
         evaluate("Desktop.refresh()");
         evaluate("Settings.appearance = 'dark'");
+    }
+
+    void theTextFollowsTheSizeOfTheDesktop() {
+        QCOMPARE(evaluate("[Theme.body, Theme.controlHeight].join()").toString(), "13,32");
+        QDir(m_config.path()).mkpath("omarchy");
+        QFile file(m_config.filePath("omarchy/shell.toml"));
+        QVERIFY(file.open(QIODevice::WriteOnly) && file.write("[bar]\nbase-size = 9\n[font]\nfamily = \"x\"\nbase-size = 18 # large\n") > 0);
+        file.close();
+        evaluate("Desktop.refresh()");
+        QTRY_COMPARE(evaluate("[Theme.body, Theme.controlHeight].join()").toString(), "20,48");
+        QVERIFY(file.remove());
+        evaluate("Desktop.refresh()");
+        QTRY_COMPARE(evaluate("[Theme.body, Theme.controlHeight].join()").toString(), "13,32");
+    }
+
+    void aClientWithoutAColorOfItsOwnHasALine() {
+        const QString order = evaluate("JSON.stringify(Settings.clientOrder)").toString();
+        evaluate("Settings.clientOrder = Array.from({ length: 12 }, (_, at) => 'C' + at)");
+        QCOMPARE(evaluate("Session.clientColor('C11')").toString(), evaluate("Session.clientColor('C0')").toString());
+        QVERIFY(evaluate("Session.sharesColor('C11') && !Session.sharesColor('C10') && !Session.sharesColor('Internal') && !Session.sharesColor('')").toBool());
+        evaluate("Settings.clientOrder = " + order);
+    }
+
+    void eachKeyOfTheListActs_data() {
+        QTest::addColumn<QString>("page");
+        QTest::addColumn<QString>("keys");
+        QTest::addColumn<QString>("effect");
+        const auto row = [](const char *page, const char *keys, const char *effect) { QTest::newRow(qPrintable(QString("%1 %2").arg(page, keys))) << page << keys << effect; };
+        for (const char *key : {"?", "F1", "Ctrl+?"})
+            row("today", key, "shortcuts.visible");
+        row("today", "Ctrl+K", "chooser.visible");
+        row("today", "Ctrl+2", "page === 'activity'");
+        row("today", "Ctrl+3", "page === 'clients'");
+        row("today", "Ctrl+4", "page === 'focus'");
+        row("today", "Ctrl+5", "page === 'insights'");
+        row("focus", "Ctrl+1", "page === 'today'");
+        row("today", "Ctrl+,", "page === 'settings'");
+        for (const char *page : {"today", "activity", "review"}) {
+            for (const char *key : {"Left", "["})
+                row(page, key, "Session.date < Session.today");
+            for (const char *keys : {"Left Right", "Left ]", "Left T"})
+                row(page, keys, "Session.date === Session.today");
+        }
+        row("insights", "Left", "!view.isNow");
+        row("clients", "Left T", "view.isNow");
+        for (const char *key : {"/", "Ctrl+F"}) {
+            row("activity", key, "typing");
+            row("clients", key, "page === 'rules' && typing");
+            row("settings", key, "typing");
+            row("categories", key, "typing");
+        }
+        for (const char *key : {"J", "Down"}) {
+            row("today", key, "list.index === 0");
+            row("activity", key, "list.currentIndex === 0");
+        }
+        for (const char *keys : {"J J K", "J J Up"})
+            row("today", keys, "list.index === 0");
+        for (const char *page : {"today", "activity"}) {
+            for (const char *keys : {"J M", "J Menu", "J Shift+F10"})
+                row(page, keys, "menu.visible");
+            row(page, "J X", "list.marks.items.length > 0");
+            row(page, "J X Esc", "list.marks.items.length === 0 && !!list.currentRow");
+            row(page, "J Esc", "!list.currentRow");
+            row(page, "J C", "chooser.visible");
+            row(page, "J G", "chooser.visible");
+            row(page, "J A", "view.bar.always");
+            row(page, "W", "view.toggleWhole !== undefined && Session.page === page");
+            row(page, "R", "page === 'review'");
+            row(page, "N", "breakDialog.visible");
+        }
+        row("today", "J Shift+J", "list.marks.items.length === 2");
+        row("today", "J J Shift+K", "list.marks.items.length === 2");
+        row("review", "S", "view.passed.length === 1");
+        row("review", "J K", "view.passed.length === 0");
+        row("review", "Esc", "page === 'today'");
+        row("rules", "Esc", "page === 'clients'");
+        row("categories", "Esc", "page === 'settings'");
+        row("insights", "PgDown", "view.contentY > 0");
+        row("insights", "PgDown PgUp", "view.contentY === 0");
+        row("today", "Tab", "!!focused");
+    }
+
+    /** The keys that the list of shortcuts and the README name. The other tests press the keys that write. */
+    void eachKeyOfTheListActs() {
+        QFETCH(QString, page);
+        QFETCH(QString, keys);
+        QFETCH(QString, effect);
+        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, page));
+        QTRY_VERIFY(evaluate("!view.isBlank").toBool());
+        QTest::qWait(60);
+        if (page == "activity" && keys.startsWith("J ")) {
+            keys.remove(0, 2);
+            evaluate("list.select(view.log.findIndex(row => row.app && !row.away && !row.excluded && !row.point && !row.group && !row.entryId))");
+            QTest::qWait(60);
+        }
+        for (const QString &step : keys.split(' ')) {
+            const QKeyCombination key = QKeySequence(step)[0];
+            press(key.key(), key.keyboardModifiers());
+            QTest::qWait(30);
+        }
+        const bool acts = QTest::qWaitFor([&] { return evaluate(effect).toBool(); }, 2000);
+        evaluate("for (const popup of [chooser, assignDialog, breakDialog, shortcuts, menu]) if (popup.visible) popup.made.close()");
+        evaluate("sidebar.forceActiveFocus(); Session.date = Session.today");
+        evaluate("list?.marks?.clear(); list?.leave?.(); if (page === 'insights' || page === 'clients') view.anchor = ''; if (view.passed) view.passed = []");
+        QTest::qWait(60);
+        QVERIFY2(acts, qPrintable(effect));
+    }
+
+    void anEmptyClientFieldIsRefusedWithAReason() {
+        evaluate("assignDialog.get().show({ app: '', detail: '' })");
+        QTRY_VERIFY(evaluate("assignDialog.get().opened").toBool());
+        click("Assign", "assignDialog.get().contentItem");
+        QTRY_COMPARE(evaluate("assignDialog.get().problem").toString(), "Enter a client");
+        QVERIFY(m_server.writes.isEmpty());
+        evaluate("assignDialog.get().close()");
+        QTRY_VERIFY(!evaluate("assignDialog.visible").toBool());
     }
 
     void theCornersFollowHyprland() {

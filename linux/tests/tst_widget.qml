@@ -6,7 +6,7 @@ TestCase {
   name: "Widget"
 
   readonly property var words: ({ hours: "%1h %2m", minutes: "%1m", paused: "Paused", pausedUntil: "Paused until %1", stopped: "Tracker stopped", silent: "Tracker silent", away: "Away", trackingFor: "Tracking · %1", error: "Server error",
-    byAnyRule: "by a rule", byRule: "rule “%1”", byProject: "project “%1”", byThread: "same thread", byHand: "given by hand", byWork: "working for %1", byFocus: "focus session", focusEnded: "Focus ended", focusLeft: "%1 left" })
+    byAnyRule: "by a rule", byRule: "rule “%1”", byProject: "project “%1”", byThread: "same thread", byHand: "assigned by hand", byWork: "working for %1", byFocus: "focus session", focusEnded: "Focus ended", focusLeft: "%1 left" })
   readonly property string runningSession: '{"id":7,"status":"running","startedAt":"2026-12-24T03:50:00.123Z","targetSeconds":1500}'
 
   function t(key) { return words[key] }
@@ -98,7 +98,7 @@ TestCase {
       { tag: "rule", current: { client: "Globex", reason: { kind: "rule", keyword: "globex", ruleId: 1 } }, client: "Globex", why: "rule “globex”" },
       { tag: "project", current: { client: "Acme", reason: { kind: "project", keyword: "website", ruleId: 2 } }, client: "Acme", why: "project “website”" },
       { tag: "thread", current: { client: "Acme", reason: { kind: "thread" } }, client: "Acme", why: "same thread" },
-      { tag: "block", current: { client: "Globex", reason: { kind: "block" } }, client: "Globex", why: "given by hand" },
+      { tag: "block", current: { client: "Globex", reason: { kind: "block" } }, client: "Globex", why: "assigned by hand" },
       { tag: "work", current: { client: null, reason: { kind: "work" }, work: { client: "Acme" } }, client: "Acme", why: "working for Acme" },
       { tag: "focus", current: { client: null, reason: { kind: "focus" } }, client: "Umbrella", why: "focus session" },
       { tag: "nobody", current: { client: null, reason: null }, client: "", why: "" }

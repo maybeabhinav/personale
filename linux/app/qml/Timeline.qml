@@ -46,7 +46,7 @@ Item {
     readonly property var spans: lanes.map(lane => lane.blocks.map(block => Object.assign({
                 block: block
             }, spanOf(block.from, block.to))))
-    readonly property int nameWidth: isLanes ? 148 : 0
+    readonly property int nameWidth: isLanes ? Theme.sized(148) : 0
     readonly property int plotLeft: isLanes ? nameWidth + Theme.gap : 0
     readonly property real plotWidth: Math.max(1, width - plotLeft - (isLanes ? Theme.figureWidth + Theme.snug : 0))
     readonly property int laneHeight: isLanes ? Theme.smallHeight : barHeight
@@ -76,13 +76,14 @@ Item {
     readonly property real hours: isZoomed ? shownHours : last - first
     readonly property real from: isZoomed ? within(origin) : first
     readonly property real to: from + hours
-    readonly property real step: [1 / 12, 1 / 4, 1 / 2, 1, 2, 4].find(step => step / hours * plotWidth >= 56) ?? 4
+    readonly property real step: [1 / 12, 1 / 4, 1 / 2, 1, 2, 4].find(step => step / hours * plotWidth >= Theme.sized(56)) ?? 4
     readonly property var ticks: {
         const first = Math.ceil(from / step - 0.001)
         return Array.from({
             length: Math.floor(to / step + 0.001) - first + 1
         }, (_, at) => (first + at) * step)
     }
+    readonly property var markedSpans: marked.map(item => spanOf(item.from, item.to))
     readonly property int tabStop: {
         const at = Math.min(current, pieces.length - 1)
         return at >= 0 && isInView(pieces[at]) ? at : pieces.findIndex(isInView)
@@ -146,6 +147,7 @@ Item {
                     lane: lane,
                     isCrowded: true,
                     isMixed: stretch.isMixed,
+                    count: stretch.parts.length,
                     color: stretch.isMixed ? Theme.muted : stretch.parts[0].block.color ?? Theme.muted,
                     summary: crowdedText(stretch)
                 }))
@@ -177,7 +179,7 @@ Item {
             const share = (Math.min(part.end, stretch.end) - Math.max(part.start, stretch.start)) / Math.max(1 / 3600, part.end - part.start)
             sums[part.block.name] = (sums[part.block.name] ?? 0) + part.block.durationSeconds * share
         }
-        return [timeAt(stretch.start) + " – " + timeAt(stretch.end) + "   " + (stretch.isMixed ? "Mixed" : stretch.parts.length + " visits"), ...Object.entries(sums).sort((a, b) => b[1] - a[1]).map(([name, seconds]) => name + "  " + Format.duration(seconds)), "Click to see its parts"].join("\n")
+        return [timeAt(stretch.start) + " – " + timeAt(stretch.end) + "   " + (stretch.isMixed ? "Mixed, " : "") + Format.plural(stretch.parts.length, "visit", "visits"), ...Object.entries(sums).sort((a, b) => b[1] - a[1]).map(([name, seconds]) => name + "  " + Format.duration(seconds)), "Click to see its parts"].join("\n")
     }
 
     function at(hour) {
@@ -274,6 +276,12 @@ Item {
         shownHours = wanted < last - first ? wanted : 0
         origin = within(hour - shareAt(x) * hours)
     }
+    /** The hour itself if something is there, or else the closest one with something. */
+    function nearestTime(hour) {
+        const distance = piece => Math.max(piece.start - hour, hour - piece.end, 0)
+        const near = [...pieces].sort((a, b) => distance(a) - distance(b))[0]
+        return near ? Math.max(near.start, Math.min(near.end, hour)) : hour
+    }
     /** Zooms around the focused block, the selected row, the pointer or the middle. */
     function zoomStep(factor) {
         if (factor < 1 && isFitted) {
@@ -289,7 +297,7 @@ Item {
             zoom(factor, (span.start + span.end) / 2, 0.5)
         else {
             const x = pointer.hovered ? pointer.point.position.x : plotLeft + plotWidth / 2
-            zoom(factor, hourAt(x), shareAt(x))
+            zoom(factor, pointer.hovered ? hourAt(x) : nearestTime(hourAt(x)), shareAt(x))
         }
     }
 
@@ -401,6 +409,7 @@ Item {
                         Swatch {
                             hollow: !lane.entry?.color
                             tint: lane.entry?.color ?? Theme.strongBorder
+                            isSplit: !!lane.entry?.isSplit
                         }
                         Label {
                             id: nameLabel
@@ -458,6 +467,7 @@ Item {
                 readonly property var excluded: block.excluded
                 readonly property bool isPlain: !excluded && !away && !isCrowded
                 readonly property bool isDimmed: root.marked.length > 0
+                readonly property bool hasCount: !!modelData.isMixed && count.implicitWidth + 2 * Theme.tight <= width
                 readonly property string summary: isCrowded ? modelData.summary : away ? "Away " + block.startTime + " – " + block.endTime + "  ·  Click to say what you did" : excluded ? Entries.excludedText(excluded) : block.startTime + " – " + block.endTime + "   " + block.name + "   " + Format.duration(block.durationSeconds)
                 readonly property color tint: isPlain ? block.color ?? Theme.clear : Theme.clear
                 readonly property color ink: isPlain ? Theme.inkOn(tint) : Theme.muted
@@ -478,7 +488,7 @@ Item {
                 }
                 background: Rectangle {
                     radius: Math.min(Theme.innerRadius, width / 2)
-                    color: !span.isPlain ? (span.hovered ? Theme.secondary : Theme.raised) : span.hovered ? Qt.tint(span.tint, Theme.fade(span.ink, 0.12)) : span.isDimmed ? Qt.tint(Theme.card, Theme.fade(span.tint, 0.5)) : span.tint
+                    color: !span.isPlain ? (span.hovered ? Theme.secondary : Theme.raised) : span.hovered ? Qt.tint(span.tint, Theme.fade(span.ink, 0.12)) : span.isDimmed ? Theme.dimmed(span.tint) : span.tint
                     border.width: span.away ? Theme.line : 0
                     border.color: Theme.strongBorder
                     Repeater {
@@ -488,9 +498,22 @@ Item {
                             y: Math.round((index + 0.5) * parent.height / 4 - height / 2)
                             width: parent.width
                             height: Theme.ring
-                            color: span.modelData.color
-                            opacity: span.isDimmed ? 0.5 : 1
+                            visible: !span.hasCount || index % 3 === 0
+                            color: span.isDimmed ? Theme.dimmed(span.modelData.color) : span.modelData.color
                         }
+                    }
+                    Label {
+                        id: count
+                        readonly property real middle: (span.modelData.start + span.modelData.end) / 2
+                        readonly property real half: (implicitWidth / 2 + Theme.tight) * root.pixel
+                        visible: span.hasCount && !root.markedSpans.some(mark => mark.end > middle - half && mark.start < middle + half)
+                        anchors.centerIn: parent
+                        text: span.modelData.count + (span.width > Theme.sized(70) ? " visits" : "")
+                        color: Theme.soft
+                        font.pixelSize: Theme.small
+                    }
+                    Split {
+                        visible: span.isPlain && !!span.block.isSplit
                     }
                     Rectangle {
                         visible: !!span.excluded
@@ -541,7 +564,8 @@ Item {
                     cursorShape: Qt.PointingHandCursor
                 }
                 Rectangle {
-                    anchors.centerIn: parent
+                    x: (parent.width - width) / 2
+                    y: root.isLanes ? (parent.height - height) / 2 : parent.height - height - Theme.ring
                     width: Theme.dot + 2 * Theme.line
                     height: width
                     radius: width / 2
@@ -560,11 +584,19 @@ Item {
             model: root.marked
             Mark {
                 required property var modelData
-                span: root.spanOf(modelData.from, modelData.to)
+                required property int index
+                span: root.markedSpans[index] ?? root.spanOf(modelData.from, modelData.to)
                 lane: root.laneOf(modelData)
                 color: room < (root.isChosen ? root.thinnest : 7) ? Theme.text : modelData.away || modelData.excluded ? Theme.clear : root.tintOf(modelData)
                 Outline {
                     visible: !root.isChosen
+                }
+                Rectangle {
+                    visible: root.isChosen && parent.color.a > 0
+                    y: parent.height - height
+                    width: parent.width
+                    height: Theme.ring
+                    color: Theme.inkOn(parent.color)
                 }
             }
         }
@@ -635,7 +667,7 @@ Item {
         x: root.plotLeft
         y: root.isLanes ? root.height : root.barHeight
         width: root.plotWidth
-        height: Theme.snug
+        height: Theme.gap
         size: root.hours / (root.last - root.first)
         position: (root.from - root.first) / (root.last - root.first)
         onPositionChanged: if (pressed)

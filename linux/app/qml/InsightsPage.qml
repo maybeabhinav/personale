@@ -66,7 +66,7 @@ Page {
             minimumHeight: 240
             glyph: "sparkles"
             title: "Nothing recorded in this period"
-            detail: "Insights need at least one day of tracked time."
+            detail: "Insights need at least one day of recorded time."
         }
     }
 
@@ -171,6 +171,7 @@ Page {
             id: heat
             readonly property var cells: root.overview?.heatmap ?? []
             property int current: 9
+            readonly property int nameWidth: Theme.sized(32)
             property int wanted: -1
             function move(days, hours) {
                 const next = current + days * 24 + hours
@@ -194,7 +195,7 @@ Page {
                         Layout.fillWidth: true
                         spacing: Theme.tight
                         Label {
-                            Layout.preferredWidth: 32
+                            Layout.preferredWidth: heat.nameWidth
                             text: root.weekdays[line.index]
                             color: Theme.muted
                             font.pixelSize: Theme.small
@@ -234,7 +235,7 @@ Page {
                                 Rectangle {
                                     anchors.fill: parent
                                     radius: Theme.innerRadius
-                                    color: Theme.focus
+                                    color: Theme.accent
                                     opacity: cell.modelData.productiveSeconds / heat.strongest
                                 }
                                 HoverHandler {
@@ -257,7 +258,7 @@ Page {
                         model: [0, 6, 12, 18]
                         Label {
                             required property int modelData
-                            x: 36 + (parent.width - 36) * modelData / 24
+                            x: heat.nameWidth + Theme.tight + (parent.width - heat.nameWidth - Theme.tight) * modelData / 24
                             text: String(modelData).padStart(2, "0") + ":00"
                             color: Theme.muted
                             font.pixelSize: Theme.small
@@ -294,7 +295,7 @@ Page {
                     Layout.fillWidth: true
                     spacing: Theme.gap
                     Label {
-                        Layout.preferredWidth: 120
+                        Layout.preferredWidth: Theme.sized(120)
                         text: part.modelData.category
                     }
                     Bar {
@@ -303,14 +304,14 @@ Page {
                         fill: Theme.category(part.modelData.category)
                     }
                     Label {
-                        Layout.preferredWidth: 32
+                        Layout.preferredWidth: Theme.sized(32)
                         horizontalAlignment: Text.AlignRight
                         text: part.modelData.percent + "%"
                         color: Theme.soft
                     }
                     Label {
                         visible: mix.comparable
-                        Layout.preferredWidth: 24
+                        Layout.preferredWidth: Theme.sized(24)
                         horizontalAlignment: Text.AlignRight
                         text: part.change > 0 ? "+" + part.change : part.change === 0 ? "–" : "−" + -part.change
                         color: Theme.muted

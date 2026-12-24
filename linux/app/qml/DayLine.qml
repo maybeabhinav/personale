@@ -7,6 +7,7 @@ RowLayout {
     property string detail
     required property real seconds
     property color swatch: Theme.clear
+    property bool isSplit: false
     property string trailing: Format.duration(seconds)
     property bool strong: false
     Layout.fillWidth: true
@@ -16,9 +17,11 @@ RowLayout {
     Swatch {
         visible: root.swatch.a > 0
         tint: root.swatch
+        isSplit: root.isSplit
     }
     Label {
         Layout.fillWidth: true
+        Layout.minimumWidth: Math.min(implicitWidth, root.width * 0.5)
         Layout.maximumWidth: Math.ceil(implicitWidth)
         text: root.name
         color: root.strong ? Theme.text : Theme.soft

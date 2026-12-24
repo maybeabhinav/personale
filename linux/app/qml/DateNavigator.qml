@@ -11,19 +11,21 @@ Row {
         visible: !root.isHome
         text: root.nowLabel
         variant: "quiet"
-        hint: "T"
+        hintKeys: "T"
         onClicked: root.stepped(0)
     }
     AppButton {
         glyph: "chevron-left"
         variant: "quiet"
-        hint: "Earlier  ←"
+        hint: "Earlier"
+        hintKeys: "←"
         onClicked: root.stepped(-1)
     }
     AppButton {
         glyph: "chevron-right"
         variant: "quiet"
-        hint: "Later  →"
+        hint: "Later"
+        hintKeys: "→"
         enabled: !root.isNow
         onClicked: root.stepped(1)
     }

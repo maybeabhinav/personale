@@ -134,7 +134,7 @@ Dialog {
         visible: root.client !== "" && root.part === "client"
         label: "Archived"
         help: "Keeps the rules and past time, and frees the number key."
-        Toggle {
+        CheckBox {
             id: archived
             Accessible.name: "Archived"
         }

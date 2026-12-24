@@ -82,7 +82,7 @@ Dialog {
         AppButton {
             id: confirm
             text: root.seconds ? "Exclude " + Format.duration(root.seconds) : "Exclude"
-            variant: "primary"
+            variant: "danger"
             enabled: Api.online && !root.saving && root.seconds > 0
             busy: root.saving
             onClicked: root.save()

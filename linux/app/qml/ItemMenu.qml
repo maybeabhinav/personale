@@ -5,6 +5,8 @@ T.Popup {
     id: root
     property var item: ({})
     property bool byKey: false
+    /** The rows that can be selected together. */
+    property Marks marks: null
     readonly property string where: Session.appName(item)
     readonly property bool canExclude: Apps.canExclude(item)
     readonly property bool isExcluded: !!item.excluded
@@ -59,6 +61,7 @@ T.Popup {
             MenuRow {
                 required property string modelData
                 swatch: Session.clientColor(modelData)
+                isSplit: Session.sharesColor(modelData)
                 text: modelData
                 onClicked: root.run(() => Rules.assignClient(root.item, modelData))
             }
@@ -90,8 +93,9 @@ T.Popup {
         MenuRow {
             visible: !!rule
             glyph: "trash-2"
+            isDanger: true
             readonly property var rule: Session.clientRules.find(rule => rule.id === root.item.ruleId)
-            text: "Remove rule " + (rule ? (rule.scope ? "for " : "") + Rules.textOf(rule) : "")
+            text: "Delete rule " + (rule ? (rule.scope ? "for " : "") + Rules.textOf(rule) : "")
             onClicked: root.run(() => Rules.deleteRule(rule))
         }
         MenuRow {
@@ -121,6 +125,7 @@ T.Popup {
         MenuRow {
             visible: !!root.item.entryId && !root.isBilled
             glyph: "trash-2"
+            isDanger: true
             text: "Delete"
             onClicked: root.run(() => Entries.deleteEntry(root.item))
         }
@@ -136,6 +141,12 @@ T.Popup {
             text: "Change category…"
             onClicked: root.run(() => Session.categoryRequested(root.item))
         }
+        MenuRow {
+            visible: (root.marks?.enabled ?? false) && !root.isExcluded
+            glyph: "check"
+            text: root.marks?.has(root.item) ? "Take out of the selection" : "Select with other rows"
+            onClicked: root.run(() => root.marks.toggle(root.item))
+        }
         Line {
             visible: !root.item.breakId && !root.isExcluded
             width: parent.width
@@ -144,7 +155,7 @@ T.Popup {
         MenuRow {
             visible: !root.item.breakId && !root.isExcluded
             glyph: "eye-off"
-            text: Apps.isUntitled(root.item) ? "Record titles of " + root.where + " again" : "Stop recording titles of " + root.where
+            text: Apps.isUntitled(root.item) ? "Record titles of " + root.where + " again" : "Hide titles of " + root.where
             onClicked: root.run(() => Apps.recordTitles(root.item, Apps.isUntitled(root.item)))
         }
         MenuRow {

@@ -127,7 +127,7 @@ T.Popup {
             visible: toast.undo !== undefined
             text: "Undo"
             variant: "quiet"
-            hint: "Ctrl+Z"
+            hintKeys: "Ctrl Z"
             compact: true
             onClicked: toast.undoLast()
         }

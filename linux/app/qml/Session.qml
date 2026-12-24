@@ -295,6 +295,11 @@ Item {
         return name === internalClient ? Theme.muted : at < 0 ? Theme.soft : Theme.clients[at % Theme.clients.length]
     }
 
+    /** There are more clients than colors. Such a client has a line through its color. */
+    function sharesColor(name) {
+        return isClient(name) && Settings.clientOrder.indexOf(name) >= Theme.clients.length
+    }
+
     function appName(item) {
         return item.domain || Desktop.app(item.bundleId ?? "", item.app).name || item.app
     }
@@ -349,7 +354,7 @@ Item {
         problemFound((count > 1 ? count + " changes are not saved: " : "Not saved: " + what + ". ") + reason + ". " + (answer.unsure ? "Look at the day first. Enter on the item tries again." : count > 1 ? "The items are back in the list. Enter on each tries again." : "It is back in the list. Enter on it tries again."))
     }
 
-    readonly property var subjects: [["/api/clients/rules/preview", "The time of a rule could not be calculated"], ["/api/clients/rules", "The rule was not changed"], ["/api/clients/blocks", "The time was not given"], ["/api/clients/places", "The place was not changed"], ["/api/clients/work", "The work for a client was not changed"], ["/api/clients/entries", "The added time was not changed"], ["/api/clients/exclusions", "The excluded time was not changed"], ["/api/clients/breaks", "The break was not changed"], ["/api/clients/name", "The name was not changed"], ["/api/clients/profiles", "The client was not saved"], ["/api/clients/timesheet", "The description was not saved"], ["/api/categories", "The category was not changed"], ["/api/tracking-rules", "The privacy setting was not changed"], ["/api/pomodoro", "The focus session was not changed"], ["/api/reviews", "The session was not saved"], ["/api/insights/narrative", "The summary was not written"], ["/api/clients/search", "The search did not work"], ["/api/backup", "The backup was not made"], ["/api/invoices", "The invoice was not changed"]]
+    readonly property var subjects: [["/api/clients/rules/preview", "The time of a rule could not be calculated"], ["/api/clients/rules", "The rule was not changed"], ["/api/clients/blocks", "The time was not assigned"], ["/api/clients/places", "The place was not changed"], ["/api/clients/work", "The work for a client was not changed"], ["/api/clients/entries", "The added time was not changed"], ["/api/clients/exclusions", "The excluded time was not changed"], ["/api/clients/breaks", "The break was not changed"], ["/api/clients/name", "The name was not changed"], ["/api/clients/profiles", "The client was not saved"], ["/api/clients/timesheet", "The description was not saved"], ["/api/categories", "The category was not changed"], ["/api/tracking-rules", "The privacy setting was not changed"], ["/api/pomodoro", "The focus session was not changed"], ["/api/reviews", "The session was not saved"], ["/api/insights/narrative", "The summary was not written"], ["/api/clients/search", "The search did not work"], ["/api/backup", "The backup was not made"], ["/api/invoices", "The invoice was not changed"]]
 
     function failureText(path, isWrite, answer) {
         const what = subjects.find(([start]) => path.startsWith(start))?.[1] ?? (isWrite ? "Nothing was saved" : "This could not be loaded")

@@ -6,13 +6,13 @@ Item {
     id: root
     property var bars: []
     property bool byMonth: false
-    readonly property int gutter: 32
-    readonly property int plot: height - 22
+    readonly property int gutter: Theme.sized(32)
+    readonly property int plot: height - Theme.sized(22)
     readonly property real most: Math.max(3600, ...bars.map(bar => bar.total)) / 3600
     readonly property int hourStep: [1, 2, 4, 8, 20, 40, 80, 160].find(step => most / step <= 4) ?? 320
     readonly property real ceiling: Math.ceil(most / hourStep) * hourStep
     readonly property real space: (width - gutter) / Math.max(1, bars.length)
-    readonly property int labelStep: Math.max(1, Math.ceil(56 / space))
+    readonly property int labelStep: Math.max(1, Math.ceil(Theme.sized(56) / space))
     property int current: bars.length - 1
     signal picked(string date)
 
@@ -106,6 +106,10 @@ Item {
                             height: Math.max(0, parent.height - 1)
                             radius: Math.min(Theme.innerRadius, width / 2)
                             color: part.modelData.color
+                            Split {
+                                visible: !!part.modelData.isSplit
+                                isUpright: true
+                            }
                         }
                     }
                 }

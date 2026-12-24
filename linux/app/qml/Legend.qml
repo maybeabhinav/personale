@@ -31,10 +31,12 @@ Item {
                 spacing: Theme.snug
                 Swatch {
                     tint: entry.modelData.color
+                    isSplit: !!entry.modelData.isSplit
                     anchors.verticalCenter: parent.verticalCenter
                 }
                 Label {
                     text: entry.modelData.name
+                    width: Math.min(Math.ceil(implicitWidth), Theme.sized(150))
                     color: Theme.soft
                 }
                 Label {

@@ -179,7 +179,7 @@ private slots:
 
     void aPageThatWaitsNeverLooksEmptyOrComplete() {
         QFETCH(QString, page);
-        static const QRegularExpression untrue("(^|\\s)0m\\b|^Away|Nothing|Finished|Reviewed|All time is|No tracked|No clients yet|No focus sessions|No apps|No sessions|^Connected|Not connected|^Ready$|^Tracking \u00b7|only time set by hand",
+        static const QRegularExpression untrue("(^|\\s)0m\\b|^Away|Nothing|Finished|Reviewed|All time is|No recorded|No clients yet|No focus sessions|No apps|No sessions|^Connected|Not connected|^Ready$|^Tracking \u00b7|only time set by hand",
                                                QRegularExpression::CaseInsensitiveOption);
         const QString url = "http://localhost:" + QString::number(m_server.serverPort());
         m_server.isSlow = true;
@@ -318,7 +318,7 @@ private slots:
         QCOMPARE(evaluate(rest + ".seconds").toInt(), 600 + 600 + 1200);
         QCOMPARE(evaluate(rest + ".blocks.map(block => block.name + String(block.color === Session.clientColor(block.name))).join()").toString(), "Globextrue,Globextrue,Acmetrue");
         QTest::mouseClick(m_window, Qt::LeftButton, {}, evaluate(QString("(bar => { const at = bar.mapToItem(contentItem, 20, bar.barsTop + 4 * bar.pitch + 8); return Qt.point(at.x, at.y) })(%1)").arg(m_bar)).toPointF().toPoint());
-        QTRY_VERIFY(lanes().contains("Globex") && lanes().contains("Acme") && lanes().contains("Show fewer"));
+        QTRY_VERIFY(lanes().contains("Globex") && lanes().contains("Acme") && lanes().contains("Show less"));
         QVERIFY(evaluate("view.lane === null").toBool());
         evaluate(m_bar + ".isOpen = false");
         m_server.addedTime = {};

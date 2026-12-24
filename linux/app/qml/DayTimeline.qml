@@ -25,6 +25,7 @@ Timeline {
                     owner: owner,
                     name: nameOf(owner),
                     color: colorOf(owner),
+                    isSplit: isSplit(owner),
                     seconds: sums[owner]
                 }))
     }
@@ -46,7 +47,7 @@ Timeline {
         if (many.length <= mostClients)
             return [...known, ...away]
         const small = [...many].sort((a, b) => secondsOf([b]) - secondsOf([a])).slice(mostClients - 1)
-        const rest = laneFor(isOpen ? [] : small, isOpen ? "Show fewer" : small.length + (byClient ? " more clients" : " more categories"), undefined)
+        const rest = laneFor(isOpen ? [] : small, isOpen ? "Show less" : small.length + (byClient ? " more clients" : " more categories"), undefined)
         rest.isMore = true
         rest.hint = isOpen ? "" : "Click to show " + Format.list(small.map(nameOf))
         const last = known.filter(lane => !many.includes(lane.names[0]))
@@ -58,6 +59,7 @@ Timeline {
             names: names,
             name: name,
             color: color,
+            isSplit: names.length === 1 && isSplit(names[0]),
             seconds: secondsOf(names),
             blocks: blocks.filter(block => names.includes(block.owner))
         }
@@ -92,6 +94,10 @@ Timeline {
         return !byClient ? Theme.category(owner) : owner ? Session.clientColor(owner) : Theme.strongBorder
     }
 
+    function isSplit(owner) {
+        return byClient && Session.sharesColor(owner)
+    }
+
     /** Only visits of one owner without a gap between them are one block. */
     function ownedBlocks() {
         const blocks = []
@@ -117,7 +123,8 @@ Timeline {
                 startTime: Format.timeOf(block.from),
                 endTime: Format.timeOf(block.to),
                 name: nameOf(block.owner),
-                color: colorOf(block.owner)
+                color: colorOf(block.owner),
+                isSplit: isSplit(block.owner)
             }, block))
     }
 }

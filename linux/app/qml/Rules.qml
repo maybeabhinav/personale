@@ -71,7 +71,7 @@ QtObject {
                 rule: "rule “" + reason?.keyword + "”",
                 project: "project “" + reason?.keyword + "”",
                 thread: "same thread",
-                block: "given by hand"
+                block: "assigned by hand"
             })[reason?.kind] ?? ""
     }
 
@@ -143,7 +143,7 @@ QtObject {
         Api.send("DELETE", "/api/clients/rules/" + rule.id, undefined, (ok, data) => {
             Session.reply(done, ok, data)
             if (ok)
-                Session.toast("Removed " + textOf(rule) + " from " + Session.label(rule.client), done => Api.send("POST", "/api/clients/rules", [bodyOf(rule)], done))
+                Session.toast("Deleted " + textOf(rule) + " from " + Session.label(rule.client), done => Api.send("POST", "/api/clients/rules", [bodyOf(rule)], done))
         })
     }
 

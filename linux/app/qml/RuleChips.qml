@@ -11,7 +11,7 @@ Flow {
         visible: root.rules.length === 0
         height: Theme.smallHeight
         verticalAlignment: Text.AlignVCenter
-        text: Session.hasRulesAnswer ? "Only time set by hand" : "–"
+        text: Session.hasRulesAnswer ? "Only time assigned by hand" : "–"
         color: Theme.muted
     }
     Repeater {

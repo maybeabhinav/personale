@@ -4,7 +4,8 @@ import QtQuick.Layouts
 Page {
     id: root
     readonly property bool wide: width > 860
-    readonly property bool isRoomy: width > 760
+    readonly property bool isRoomy: width > Theme.sized(760)
+    readonly property bool isTight: width < Theme.sized(400)
     readonly property bool isToday: Session.date === Session.today
     readonly property bool byClient: Settings.byClient && !Session.hasNoRules
     readonly property var report: day.report
@@ -57,7 +58,8 @@ Page {
         AppButton {
             glyph: "plus"
             text: "Add time"
-            hint: "Time that no device recorded  N"
+            hint: "Time that no device recorded"
+            hintKeys: "N"
             enabled: Api.online
             onClicked: Session.timeRequested()
         }
@@ -86,12 +88,12 @@ Page {
                 }
             }
             RowLayout {
-                Layout.columnSpan: root.width < 400 ? 2 : 1
-                Layout.alignment: Qt.AlignBottom | (root.width < 400 ? Qt.AlignLeft : Qt.AlignRight)
+                Layout.columnSpan: root.isTight ? 2 : 1
+                Layout.alignment: Qt.AlignBottom | (root.isTight ? Qt.AlignLeft : Qt.AlignRight)
                 spacing: Theme.snug
                 WholeDayButton {
                     view: timeline
-                    isTight: root.width < 480
+                    isTight: root.width < Theme.sized(480)
                 }
                 ByClientSwitch {
                     visible: !Session.hasNoRules
@@ -108,7 +110,8 @@ Page {
                 text: !isOpen ? (day.isSettled ? "Nothing to review" : Api.writes ? "Saving…" : "Checking…") : "Review " + (day.openSeconds ? Format.duration(day.openSeconds) + "  ·  " + Format.plural(day.open.length, "item", "items") : day.openText)
                 glyph: isOpen || !day.isSettled ? "" : "circle-check"
                 variant: isOpen ? "primary" : "quiet"
-                hint: isOpen ? day.openText : "See the day and write what you delivered  R"
+                hint: isOpen ? day.openText : "See the day and write what you delivered"
+                hintKeys: isOpen ? "" : "R"
                 onClicked: Session.show("review")
             }
         }
@@ -157,7 +160,7 @@ Page {
         EmptyState {
             minimumHeight: 240
             glyph: root.isToday ? "timer" : "calendar"
-            title: root.isToday ? "No tracked time yet" : "Nothing recorded on " + Format.shortDate(Session.date)
+            title: root.isToday ? "No recorded time yet" : "Nothing recorded on " + Format.shortDate(Session.date)
             detail: root.isToday ? "Keep working. Your time appears here within a minute." : ""
             action: root.isToday ? "" : "Go to today"
             onTriggered: Session.date = Session.today

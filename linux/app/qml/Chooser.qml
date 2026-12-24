@@ -169,20 +169,38 @@ T.Popup {
             keyNavigationWraps: true
             highlightMoveDuration: 0
             T.ScrollBar.vertical: ScrollThumb {}
-            delegate: MenuRow {
+            delegate: Column {
                 id: option
                 required property var modelData
                 required property int index
-                focusPolicy: Qt.NoFocus
-                highlighted: ListView.isCurrentItem
-                glyph: modelData.glyph ?? ""
-                swatch: modelData.color
-                text: modelData.label
-                detail: modelData.detail ?? ""
-                keys: modelData.keys ?? ""
-                onHoveredChanged: if (hovered)
-                    list.currentIndex = index
-                onClicked: root.accept(modelData)
+                readonly property string group: field.text.trim() === "" && root.matches[index - 1]?.group !== modelData.group ? modelData.group ?? "" : ""
+                width: ListView.view.width
+                Label {
+                    visible: option.group !== ""
+                    width: parent.width
+                    height: Theme.rowHeight
+                    leftPadding: Theme.snug
+                    bottomPadding: Theme.tight
+                    verticalAlignment: Text.AlignBottom
+                    text: option.group
+                    color: Theme.muted
+                    font.pixelSize: Theme.small
+                    font.weight: Theme.strong
+                }
+                MenuRow {
+                    focusPolicy: Qt.NoFocus
+                    highlighted: option.ListView.isCurrentItem
+                    glyph: option.modelData.glyph ?? ""
+                    swatch: option.modelData.color
+                    isSplit: !!option.modelData.isSplit
+                    isDanger: !!option.modelData.isDanger
+                    text: option.modelData.label
+                    detail: option.modelData.detail ?? ""
+                    keys: option.modelData.keys ?? ""
+                    onHoveredChanged: if (hovered)
+                        list.currentIndex = option.index
+                    onClicked: root.accept(option.modelData)
+                }
             }
             Label {
                 anchors.centerIn: parent

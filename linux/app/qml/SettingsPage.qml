@@ -19,25 +19,6 @@ Page {
         filter.forceActiveFocus()
     }
 
-    function editServer() {
-        address.text = Api.baseUrl
-        server.editing = true
-        address.forceActiveFocus()
-        Qt.callLater(root.reveal, address)
-    }
-
-    /** Nothing typed goes back to the server of this computer. */
-    function useServer() {
-        const wanted = address.text.trim()
-        address.isWrong = wanted !== "" && !/^(https?:\/\/)?([\w.-]+|\[[\da-f:.]+\])(:\d{1,5})?(\/\S*)?$/i.test(wanted)
-        if (address.isWrong) {
-            address.forceActiveFocus()
-            return
-        }
-        Settings.serverUrl = wanted
-        server.editing = false
-    }
-
     function knownApp(name) {
         return root.apps.find(app => [app.app, app.bundleId, app.domain, Session.appName(app)].some(part => (part ?? "").toLowerCase() === name.toLowerCase()))
     }
@@ -83,7 +64,11 @@ Page {
     }
 
     component Section: SettingsSection {
-        Layout.fillWidth: true
+        filter: root.words
+        current: root.section
+    }
+    component Group: SettingRows {
+        filter: root.words
     }
 
     component ChoiceRow: SettingRow {
@@ -199,305 +184,326 @@ Page {
 
             Section {
                 title: "Tracking"
-                filter: root.words
-                current: root.section
-                ChoiceRow {
-                    label: "Stop counting after"
-                    help: "Time without keyboard or mouse input."
-                    also: "idle away"
-                    choices: [1, 2, 3, 5, 10, 15]
-                    value: Settings.idleMinutes
-                    onPicked: value => Settings.idleMinutes = value
-                }
-                ChoiceRow {
-                    label: "Ask about breaks"
-                    help: "A notification when you return, so a call or a meeting is not lost."
-                    choices: [0, 15, 30, 60]
-                    nameOf: minutes => minutes ? minutes + " min or more" : "Never"
-                    value: Settings.askAfterMinutes
-                    onPicked: value => Settings.askAfterMinutes = value
-                }
-                ChoiceRow {
-                    label: "Remind me to review the day"
-                    help: "One notification a day, only if 15 minutes or more are unassigned."
-                    choices: [0, 15, 16, 17, 18, 19, 20, 21]
-                    nameOf: hour => hour ? "At " + hour + ":00" : "Never"
-                    value: Settings.remindAtHour
-                    onPicked: value => Settings.remindAtHour = value
-                }
-                SwitchRow {
-                    isOffered: Desktop.hasT3Code
-                    label: "Count T3 Code from other devices"
-                    help: "Counts the prompts you send while you are away from this computer."
-                    also: "remote"
-                    isOn: Settings.remoteWork
-                    onSwitched: isOn => Settings.remoteWork = isOn
-                }
-                ChoiceRow {
-                    isOffered: Desktop.hasT3Code && Settings.remoteWork
-                    label: "Join T3 Code activity within"
-                    help: "Prompts that are closer together count as one stretch of time."
-                    also: "remote gap"
-                    choices: [5, 10, 15, 30]
-                    value: Settings.remoteGapMinutes
-                    onPicked: value => Settings.remoteGapMinutes = value
+                Group {
+                    title: "Tracking"
+                    ChoiceRow {
+                        label: "Stop counting after"
+                        help: "Time without keyboard or mouse input."
+                        also: "idle away"
+                        choices: [1, 2, 3, 5, 10, 15]
+                        value: Settings.idleMinutes
+                        onPicked: value => Settings.idleMinutes = value
+                    }
+                    ChoiceRow {
+                        label: "Ask about breaks"
+                        help: "A notification when you return, so a call or a meeting is not lost."
+                        choices: [0, 15, 30, 60]
+                        nameOf: minutes => minutes ? minutes + " min or more" : "Never"
+                        value: Settings.askAfterMinutes
+                        onPicked: value => Settings.askAfterMinutes = value
+                    }
+                    ChoiceRow {
+                        label: "Remind me to review the day"
+                        help: "One notification a day, only if 15 minutes or more are unassigned."
+                        choices: [0, 15, 16, 17, 18, 19, 20, 21]
+                        nameOf: hour => hour ? "At " + hour + ":00" : "Never"
+                        value: Settings.remindAtHour
+                        onPicked: value => Settings.remindAtHour = value
+                    }
+                    SwitchRow {
+                        isOffered: Desktop.hasT3Code
+                        label: "Count T3 Code from other devices"
+                        help: "Counts the prompts you send while you are away from this computer."
+                        also: "remote"
+                        isOn: Settings.remoteWork
+                        onSwitched: isOn => Settings.remoteWork = isOn
+                    }
+                    ChoiceRow {
+                        isOffered: Desktop.hasT3Code && Settings.remoteWork
+                        label: "Join T3 Code activity within"
+                        help: "Prompts that are closer together count as one stretch of time."
+                        also: "remote gap"
+                        choices: [5, 10, 15, 30]
+                        value: Settings.remoteGapMinutes
+                        onPicked: value => Settings.remoteGapMinutes = value
+                    }
                 }
             }
 
             Section {
                 title: "Privacy"
-                filter: root.words
-                current: root.section
-                SettingRow {
-                    id: ignoring
-                    label: "Do not record"
-                    help: "Apps that leave no trace from now on. Time that is already recorded stays."
-                    also: "exclude ignore " + Settings.ignoredApps.join(" ")
-                    AppButton {
-                        text: "Add"
-                        hint: "Choose an app"
-                        glyph: "plus"
-                        enabled: recent.ready
-                        onClicked: Session.privacyRequested("Which app is not recorded from now on?", "Do not record the app “%1”", root.apps.filter(app => Apps.canExclude(app) && !Apps.isIgnored(app)).map(app => ({
-                                    label: Session.appName(app),
-                                    glyph: "monitor-off",
-                                    value: () => Apps.ignoreApp(app, true)
-                                })), root.ignoreNamed)
+                Group {
+                    title: "Privacy"
+                    SettingRow {
+                        id: ignoring
+                        label: "Do not record"
+                        help: "Apps that leave no trace from now on. Time that is already recorded stays."
+                        also: "exclude ignore " + Settings.ignoredApps.join(" ")
+                        AppButton {
+                            text: "Add"
+                            hint: "Choose an app"
+                            glyph: "plus"
+                            enabled: recent.ready
+                            onClicked: Session.privacyRequested("Which app is not recorded from now on?", "Do not record the app “%1”", root.apps.filter(app => Apps.canExclude(app) && !Apps.isIgnored(app)).map(app => ({
+                                        label: Session.appName(app),
+                                        glyph: "monitor-off",
+                                        value: () => Apps.ignoreApp(app, true)
+                                    })), root.ignoreNamed)
+                        }
                     }
-                }
-                PrivateList {
-                    visible: ignoring.isFound && items.length > 0
-                    glyph: "monitor-off"
-                    items: Settings.ignoredApps.map(id => ({
-                                app: id,
-                                bundleId: id
-                            }))
-                    onReleased: item => Apps.ignoreApp(item, false)
-                }
-                SettingRow {
-                    id: hiding
-                    label: "Hide titles"
-                    help: "The time counts from now on, but not the name of the window or page. You can also right-click any app or website."
-                    also: "private " + Session.untitled.map(rule => rule.appName).join(" ")
-                    AppButton {
-                        text: "Add"
-                        hint: "Choose an app or website"
-                        glyph: "plus"
-                        enabled: recent.ready
-                        onClicked: Session.privacyRequested("Whose titles are hidden from now on?", "Hide titles of “%1”", root.apps.filter(app => !Apps.isUntitled(app)).map(app => ({
-                                    label: Session.appName(app),
-                                    glyph: "eye-off",
-                                    value: () => Apps.recordTitles(app, false)
-                                })), root.hideTitlesOf)
+                    PrivateList {
+                        visible: ignoring.isFound && items.length > 0
+                        glyph: "monitor-off"
+                        items: Settings.ignoredApps.map(id => ({
+                                    app: id,
+                                    bundleId: id
+                                }))
+                        onReleased: item => Apps.ignoreApp(item, false)
                     }
-                }
-                PrivateList {
-                    visible: hiding.isFound && items.length > 0
-                    glyph: "eye-off"
-                    items: Session.untitled.map(rule => rule.source === "browser" ? {
-                            app: rule.appName,
-                            domain: rule.appName
-                        } : {
-                            app: rule.appName,
-                            bundleId: rule.appName
-                        })
-                    onReleased: item => Apps.recordTitles(item, true)
+                    SettingRow {
+                        id: hiding
+                        label: "Hide titles"
+                        help: "The time counts from now on, but not the name of the window or page. You can also right-click any app or website."
+                        also: "private " + Session.untitled.map(rule => rule.appName).join(" ")
+                        AppButton {
+                            text: "Add"
+                            hint: "Choose an app or website"
+                            glyph: "plus"
+                            enabled: recent.ready
+                            onClicked: Session.privacyRequested("Whose titles are hidden from now on?", "Hide titles of “%1”", root.apps.filter(app => !Apps.isUntitled(app)).map(app => ({
+                                        label: Session.appName(app),
+                                        glyph: "eye-off",
+                                        value: () => Apps.recordTitles(app, false)
+                                    })), root.hideTitlesOf)
+                        }
+                    }
+                    PrivateList {
+                        visible: hiding.isFound && items.length > 0
+                        glyph: "eye-off"
+                        items: Session.untitled.map(rule => rule.source === "browser" ? {
+                                app: rule.appName,
+                                domain: rule.appName
+                            } : {
+                                app: rule.appName,
+                                bundleId: rule.appName
+                            })
+                        onReleased: item => Apps.recordTitles(item, true)
+                    }
                 }
             }
 
             Section {
                 title: "Rules"
-                filter: root.words
-                current: root.section
-                SettingRow {
-                    label: "Client rules"
-                    help: "Which words, projects and folders count for which client."
-                    AppButton {
-                        text: "Open"
-                        hint: "Open the client rules"
-                        onClicked: Session.show("rules")
+                Group {
+                    title: "Rules"
+                    SettingRow {
+                        label: "Client rules"
+                        help: "Which words, projects and folders count for which client."
+                        AppButton {
+                            text: "Open rules"
+                            onClicked: Session.show("rules")
+                        }
                     }
-                }
-                SettingRow {
-                    label: "Categories"
-                    help: "What kind of work each app or website is, and which kinds count as focus."
-                    AppButton {
-                        text: "Open"
-                        hint: "Open the categories"
-                        onClicked: Session.show("categories")
+                    SettingRow {
+                        label: "Categories"
+                        help: "What kind of work each app or website is, and which kinds count as focus."
+                        AppButton {
+                            text: "Open categories"
+                            onClicked: Session.show("categories")
+                        }
                     }
                 }
             }
 
             Section {
                 title: "Day"
-                filter: root.words
-                current: root.section
-                ChoiceRow {
-                    label: "Day starts at"
-                    help: "Work after midnight counts for the day before, until this time."
-                    choices: Array.from({
-                        length: 24
-                    }, (_, hour) => hour)
-                    nameOf: hour => String(hour).padStart(2, "0") + ":00"
-                    value: Settings.dayStartHour
-                    onPicked: value => Settings.dayStartHour = value
-                }
-                ChoiceRow {
-                    label: "Daily target"
-                    help: "Tracked time you aim for. Breaks do not count."
-                    also: "goal hours"
-                    choices: Array.from({
-                        length: 17
-                    }, (_, hours) => hours)
-                    nameOf: hours => hours ? hours + "h" : "Off"
-                    value: Settings.targetHours
-                    onPicked: value => Settings.targetHours = value
+                Group {
+                    title: "Day"
+                    ChoiceRow {
+                        label: "Day starts at"
+                        help: "Work after midnight counts for the day before, until this time."
+                        choices: Array.from({
+                            length: 24
+                        }, (_, hour) => hour)
+                        nameOf: hour => String(hour).padStart(2, "0") + ":00"
+                        value: Settings.dayStartHour
+                        onPicked: value => Settings.dayStartHour = value
+                    }
+                    ChoiceRow {
+                        label: "Daily target"
+                        help: "Recorded time you aim for. Breaks do not count."
+                        also: "goal hours"
+                        choices: Array.from({
+                            length: 17
+                        }, (_, hours) => hours)
+                        nameOf: hours => hours ? hours + "h" : "Off"
+                        value: Settings.targetHours
+                        onPicked: value => Settings.targetHours = value
+                    }
                 }
             }
 
             Section {
                 title: "System"
-                filter: root.words
-                current: root.section
-                SettingRow {
-                    label: "Backup"
-                    help: !backup.data ? (backup.error ? "This could not be checked. " + backup.error : "Checking…") : (backup.data.lastAt ? "Last " + Qt.formatDateTime(new Date(backup.data.lastAt), "d MMM, HH:mm") : "No backup yet") + (backup.data.count ? ", " + Format.plural(backup.data.count, "copy", "copies") : "") + (backup.data.daily ? ", daily" : "")
-                    also: "data copy"
-                    AppButton {
-                        visible: (backup.data?.files ?? backup.data?.count ?? 0) > 0
-                        text: "Open folder"
-                        hint: backup.data?.folder ?? ""
-                        variant: "quiet"
-                        onClicked: Desktop.openUrl("file://" + backup.data.folder)
+                Group {
+                    id: system
+                    title: "System"
+                    /** Nothing typed goes back to the server of this computer. */
+                    function useServer() {
+                        const wanted = address.text.trim()
+                        address.isWrong = wanted !== "" && !/^(https?:\/\/)?([\w.-]+|\[[\da-f:.]+\])(:\d{1,5})?(\/\S*)?$/i.test(wanted)
+                        if (address.isWrong) {
+                            address.forceActiveFocus()
+                            return
+                        }
+                        Settings.serverUrl = wanted
+                        server.editing = false
                     }
-                    AppButton {
-                        text: root.backingUp ? "Backing up…" : "Back up now"
-                        enabled: Api.online && !root.backingUp
-                        onClicked: {
-                            root.backingUp = true
-                            Api.ask("POST", "/api/backup", undefined, (ok, status) => {
-                                root.backingUp = false
-                                if (!ok)
-                                    return
-                                Api.changed()
-                                Session.toast("Backed up to " + status.folder, undefined)
-                            })
+                    SettingRow {
+                        label: "Backup"
+                        help: !backup.data ? (backup.error ? "This could not be checked. " + backup.error : "Checking…") : (backup.data.lastAt ? "Last " + Qt.formatDateTime(new Date(backup.data.lastAt), "d MMM, HH:mm") : "No backup yet") + (backup.data.count ? ", " + Format.plural(backup.data.count, "copy", "copies") : "") + (backup.data.daily ? ", daily" : "")
+                        also: "data copy"
+                        AppButton {
+                            visible: (backup.data?.files ?? backup.data?.count ?? 0) > 0
+                            text: "Open folder"
+                            hint: backup.data?.folder ?? ""
+                            variant: "quiet"
+                            onClicked: Desktop.openUrl("file://" + backup.data.folder)
+                        }
+                        AppButton {
+                            text: root.backingUp ? "Backing up…" : "Back up now"
+                            enabled: Api.online && !root.backingUp
+                            onClicked: {
+                                root.backingUp = true
+                                Api.ask("POST", "/api/backup", undefined, (ok, status) => {
+                                    root.backingUp = false
+                                    if (!ok)
+                                        return
+                                    Api.changed()
+                                    Session.toast("Backed up to " + status.folder, undefined)
+                                })
+                            }
                         }
                     }
-                }
-                SettingRow {
-                    id: extension
-                    readonly property bool isMissing: browsers.ready && browsers.data.length === 0
-                    readonly property var step: isMissing && Session.clock ? Apps.extensionStep() : null
-                    label: isMissing ? "Browser extension not connected" : "Browser extension"
-                    help: step ? step.help : browsers.ready ? browsers.data.map(browser => browser.browser + ", last page " + Qt.formatDateTime(new Date(browser.lastAt), "d MMM, HH:mm")).join("  ·  ") : browsers.error ? "This could not be checked. " + browsers.error : "Checking…"
-                    also: "chrome brave firefox websites"
-                    AppButton {
-                        visible: !!extension.step
-                        text: extension.step?.action ?? ""
-                        onClicked: extension.step.run()
+                    SettingRow {
+                        id: extension
+                        readonly property bool isMissing: browsers.ready && browsers.data.length === 0
+                        readonly property var step: isMissing && Session.clock ? Apps.extensionStep() : null
+                        label: isMissing ? "Browser extension not connected" : "Browser extension"
+                        help: step ? step.help : browsers.ready ? browsers.data.map(browser => browser.browser + ", last page " + Qt.formatDateTime(new Date(browser.lastAt), "d MMM, HH:mm")).join("  ·  ") : browsers.error ? "This could not be checked. " + browsers.error : "Checking…"
+                        also: "chrome brave firefox websites"
+                        AppButton {
+                            visible: !!extension.step
+                            text: extension.step?.action ?? ""
+                            onClicked: extension.step.run()
+                        }
                     }
-                }
-                SwitchRow {
-                    isOffered: Desktop.installed
-                    enabled: !Desktop.busy
-                    label: "Start at login"
-                    help: "Starts the tracker and the server."
-                    also: "autostart"
-                    isOn: Desktop.autostart
-                    onSwitched: isOn => Desktop.autostart = isOn
-                }
-                SettingRow {
-                    label: "Colors"
-                    help: Settings.appearance === "desktop" && !Theme.follows ? "This desktop has no theme to follow, so the app is dark." : ""
-                    also: "theme appearance dark light desktop"
-                    Segmented {
-                        options: [["dark", "Dark"], ["light", "Light"], ["desktop", "Follow desktop"]].filter(([value]) => value !== "desktop" || Object.keys(Desktop.colors).length > 0 || Settings.appearance === "desktop").map(([value, label]) => ({
-                                    value,
-                                    label
-                                }))
-                        value: Settings.appearance
-                        onPicked: value => Settings.appearance = value
+                    SwitchRow {
+                        isOffered: Desktop.installed
+                        enabled: !Desktop.busy
+                        label: "Start at login"
+                        help: "Starts the tracker and the server."
+                        also: "autostart"
+                        isOn: Desktop.autostart
+                        onSwitched: isOn => Desktop.autostart = isOn
                     }
-                }
-                SettingRow {
-                    id: server
-                    property bool editing: false
-                    label: "Server"
-                    help: editing ? "Your activity is read from this address. The server has no login, so use only a machine you trust. The tracker keeps its own address." : Api.baseUrl
-                    also: "address connection"
-                    Label {
-                        visible: !server.editing
-                        readonly property bool isWell: Api.online && Tracking.kind !== "error"
-                        text: !Api.answered ? "Checking…" : isWell ? "Connected" : Api.online ? "Server error" : "Not reachable"
-                        color: !Api.answered ? Theme.muted : isWell ? Theme.success : Theme.destructive
+                    SettingRow {
+                        label: "Colors"
+                        help: Settings.appearance === "desktop" && !Theme.follows ? "This desktop has no theme to follow, so the app is dark." : ""
+                        also: "theme appearance dark light desktop"
+                        Segmented {
+                            options: [["dark", "Dark"], ["light", "Light"], ["desktop", "Follow desktop"]].filter(([value]) => value !== "desktop" || Object.keys(Desktop.colors).length > 0 || Settings.appearance === "desktop").map(([value, label]) => ({
+                                        value,
+                                        label
+                                    }))
+                            value: Settings.appearance
+                            onPicked: value => Settings.appearance = value
+                        }
                     }
-                    AppButton {
-                        visible: !server.editing
-                        text: "Change"
-                        onClicked: root.editServer()
+                    SettingRow {
+                        id: server
+                        property bool editing: false
+                        label: "Server"
+                        help: editing ? "Your activity is read from this address. The server has no login, so use only a machine you trust. The tracker keeps its own address." : Api.baseUrl
+                        also: "address connection"
+                        Label {
+                            visible: !server.editing
+                            readonly property bool isWell: Api.online && Tracking.kind !== "error"
+                            text: !Api.answered ? "Checking…" : isWell ? "Connected" : Api.online ? "Server error" : "Not reachable"
+                            color: !Api.answered ? Theme.muted : isWell ? Theme.success : Theme.destructive
+                        }
+                        AppButton {
+                            visible: !server.editing
+                            text: "Change"
+                            onClicked: {
+                                address.text = Api.baseUrl
+                                server.editing = true
+                                address.forceActiveFocus()
+                                Qt.callLater(root.reveal, address)
+                            }
+                        }
                     }
-                }
-                RowLayout {
-                    visible: server.isFound && server.editing
-                    Layout.fillWidth: true
-                    spacing: Theme.snug
-                    Field {
-                        id: address
+                    RowLayout {
+                        visible: server.isFound && server.editing
                         Layout.fillWidth: true
-                        placeholderText: Settings.localUrl
-                        Accessible.name: "Server address"
-                        onAccepted: root.useServer()
-                        Keys.onEscapePressed: event => {
-                            event.accepted = true
-                            server.editing = false
+                        spacing: Theme.snug
+                        Field {
+                            id: address
+                            Layout.fillWidth: true
+                            placeholderText: Settings.localUrl
+                            Accessible.name: "Server address"
+                            onAccepted: system.useServer()
+                            Keys.onEscapePressed: event => {
+                                event.accepted = true
+                                server.editing = false
+                            }
+                        }
+                        AppButton {
+                            text: "Cancel"
+                            variant: "quiet"
+                            onClicked: server.editing = false
+                        }
+                        AppButton {
+                            text: "Use"
+                            variant: "primary"
+                            onClicked: system.useServer()
                         }
                     }
-                    AppButton {
-                        text: "Cancel"
-                        variant: "quiet"
-                        onClicked: server.editing = false
+                    Problem {
+                        visible: server.isFound && server.editing && address.isWrong
+                        text: "This is not an address. Use one like http://localhost:8696."
                     }
-                    AppButton {
-                        text: "Use"
-                        variant: "primary"
-                        onClicked: root.useServer()
-                    }
-                }
-                Problem {
-                    visible: server.isFound && server.editing && address.isWrong
-                    text: "This is not an address. Use one like http://localhost:8696."
-                }
-                SettingRow {
-                    label: "Keyboard shortcuts"
-                    help: "All keys of the app."
-                    AppButton {
-                        text: "Show"
-                        keys: "?"
-                        onClicked: Session.show("shortcuts")
+                    SettingRow {
+                        label: "Keyboard shortcuts"
+                        help: "All keys of the app."
+                        AppButton {
+                            text: "Show"
+                            keys: "?"
+                            onClicked: Session.show("shortcuts")
+                        }
                     }
                 }
             }
 
             Section {
                 title: "Billing"
-                filter: root.words
-                current: root.section
-                SwitchRow {
-                    label: "Use Billing"
-                    help: "Rates, invoices and billed periods. Off by default."
-                    isOn: Settings.billing
-                    onSwitched: isOn => Settings.billing = isOn
-                }
-                Loader {
-                    readonly property bool isFound: (item as SettingRows)?.isFound ?? false
-                    active: Settings.billing
-                    visible: isFound
-                    Layout.fillWidth: true
-                    sourceComponent: BillingSettings {
-                        title: "Billing"
-                        filter: root.words
+                Group {
+                    title: "Billing"
+                    SwitchRow {
+                        label: "Use Billing"
+                        help: "Rates, invoices and billed periods. Off by default."
+                        isOn: Settings.billing
+                        onSwitched: isOn => Settings.billing = isOn
+                    }
+                    Loader {
+                        readonly property bool isFound: (item as SettingRows)?.isFound ?? false
+                        active: Settings.billing
+                        visible: isFound
+                        Layout.fillWidth: true
+                        sourceComponent: BillingSettings {
+                            title: "Billing"
+                            filter: root.words
+                        }
                     }
                 }
             }

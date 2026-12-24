@@ -1,14 +1,23 @@
 import QtQuick
+import QtQuick.Layouts
 
+/** One card of settings. Its rows are made when they are first shown. */
 Card {
     id: section
-    property alias filter: rows.filter
+    property string filter
     property string current
-    readonly property alias isFound: rows.isFound
-    default property alias settings: rows.data
-    visible: filter ? rows.isFound : title === current
-    SettingRows {
-        id: rows
-        title: section.title
+    default property Component rows
+    readonly property bool isFound: (loader.item as SettingRows)?.isFound ?? false
+    readonly property bool isWanted: filter !== "" || title === current
+    visible: filter ? isFound : title === current
+    Layout.fillWidth: true
+    onIsWantedChanged: if (isWanted)
+        loader.active = true
+    content: Loader {
+        id: loader
+        active: false
+        Layout.fillWidth: true
+        sourceComponent: section.rows
     }
+    Component.onCompleted: loader.active = isWanted
 }

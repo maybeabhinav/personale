@@ -600,9 +600,9 @@ protected:
         QTRY_VERIFY(!evaluate("chooser.visible").toBool());
     }
 
-    void click(const char *name) {
+    void click(const char *name, const char *area = "timesheet.get().contentItem") {
         QTest::qWait(80);
-        const QPointF at = evaluate(QString("(() => { const find = item => { if (item.visible && item.text === '%1' && (item.cursorPosition !== undefined || item.checked !== undefined)) return item; for (const child of item.children) { const found = find(child); if (found) return found } return null }; const item = find(timesheet.get().contentItem); const at = item.mapToItem(null, item.width / 2, item.height / 2); return Qt.point(at.x, at.y) })()").arg(name)).toPointF();
+        const QPointF at = evaluate(QString("(() => { const find = item => { if (item.visible && item.text === '%1' && (item.cursorPosition !== undefined || item.checked !== undefined)) return item; for (const child of item.children) { const found = find(child); if (found) return found } return null }; const item = find(%2); const at = item.mapToItem(null, item.width / 2, item.height / 2); return Qt.point(at.x, at.y) })()").arg(name, area)).toPointF();
         QTest::mouseClick(m_window, Qt::LeftButton, {}, at.toPoint());
     }
 

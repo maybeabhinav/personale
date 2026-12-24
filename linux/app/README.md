@@ -18,30 +18,33 @@ qmlformat -i qml/*.qml    # format, settings are in .qmlformat.ini
 | Ctrl+K | Search clients, pages, dates, actions and the recorded time of 12 months |
 | Ctrl+1 to Ctrl+5 | Today, Activity, Clients, Focus, Insights |
 | Ctrl+, | Settings |
-| ← → | Earlier, later: a day, or the period on screen |
-| T | Today |
-| J K | Move in the list |
+| ← →, [ ] | Earlier, later: a day, or the period on screen |
+| T | Today, or the period that holds it |
+| J K, ↓ ↑ | Move in the list |
 | Enter | Take the suggested client of the selected row for the shown time. Without a suggestion, open the choices for the row, say what you did while away, say how long a single action took, or restore excluded time |
 | 1 to 9 | Assign it to client 1 to 9. On a day this gives only the time of that day. On Clients it opens the dialog of a rule. In Activity it gives only the time of that row, also if the row has another client. If two rules match, 1 and 2 are their clients |
 | 0 | It is not client work |
 | A | Always: a rule for the row, with the time and the days it covers. A again goes from the project to the thread, then back to this time only |
-| X, Shift+J, Shift+K, Ctrl+click | Select several rows, then use 1 to 9, 0 or C for all of them |
+| X, Shift+J, Shift+K, Ctrl+click | Select several rows, then use 1 to 9, 0 or C for all of them. Shift+↓ and Shift+↑ do the same as Shift+J and Shift+K |
 | C, G | Choose a client, choose a category |
 | N | Add time that no device recorded |
-| R, S | Review the day, skip an item. At the end, Enter opens the next day to review and ↓ writes what you delivered |
+| R | Review the day, from Today and Activity |
+| S, J, K | In the review: skip an item, or go back to the one you skipped last. At the end, Enter opens the next day to review and ↓ writes what you delivered |
 | Shift+Enter | In the review: accept all suggestions of the day |
-| M | Menu of the selected row, also to exclude time and to edit or delete added time |
+| M, Menu, Shift+F10 | Menu of the selected row, to select it with others, also to exclude time and to edit or delete added time |
 | Esc | Go back from a rule to this time only, then deselect the row, then close an open session or client |
 | Tab, Enter | Move to a control, press it. In the timeline and the charts, ← → move between items, ↑ ↓ between the names of the timeline |
 | + − | In Activity: zoom the timeline around the selected row, the focused block or the pointer. Ctrl+wheel zooms at the pointer |
 | W | In Today and Activity: the whole day of 24 hours, or back to the hours with time. A double click does the same |
 | Wheel | Move the zoomed timeline. You can also drag the bar below it |
-| / | Filter. On Clients it goes to the rules. Esc in the filter of Settings clears it |
+| /, Ctrl+F | Filter. On Clients it goes to the rules. Esc in the filter of Settings clears it |
 | ↓, Enter, Ctrl+D | In the hours of a client: write the first line with no text, save and go to the next one, repeat the line above. Shift+Enter, ↓ and ↑ move one line |
+| Page Up, Page Down | Scroll the page |
 | Ctrl+Z | Undo the last change |
 | Ctrl+Enter | Start or end a focus session |
 | Ctrl+Shift+Enter | Work for a client from now on, or stop |
-| ? | All shortcuts |
+| ?, F1 | All shortcuts |
+| Ctrl+W, Ctrl+Q | Close the window (a focus session goes on until its end), quit |
 
 ## Design
 
@@ -53,15 +56,18 @@ The colors, spacing and icons follow `design-system/`. These points differ from 
 - **Each page has one job and one main action.** Today: review what is unassigned. Activity: correct one day. Clients: export hours. Rules: add a rule. Focus: start. Insights: look back, so it has no main action. All pages have the same header: title, period, then the controls, then the way through time. A window of 470 px has the controls in a second row.
 - **One chart of days.** `DayChart` shows time per day by focus, client or category. Clients shows clients, and Insights shows focus and categories, so no page repeats the chart of another. Activity has no view of 7 days.
 - **"Unassigned" is the one term.** Time that belongs to nobody has this name on each page, in the tracking bar, in the bar widget and here. It replaces "No client", because it says what is left to do.
-- **The key is on the button.** A button that has a key shows it, also in the assign bar. The palette and the list of shortcuts use the same key caps. The client buttons in a dialog have none, because a number is text there.
-- **`Theme.qml` holds every size, color and duration.** Text is 11, 13, 15, 20 or 34 px, regular or semibold. Space is 4, 8, 12, 16, 24 or 32 px. Controls are 32 px high, or 26 px inside a card. Corners are 4, 6 or 8 px. The clock on Focus is the one text with its own size, because it follows the ring. The heights of charts, the widths of columns and the waits of the network stay where they are used.
+- **The key is on the button.** A button that has a key shows it, also in the assign bar. The palette and the list of shortcuts use the same key caps. A button without room for it has the key cap in its tooltip. The client buttons in a dialog have none, because a number is text there.
+- **`Theme.qml` holds every size, color and duration.** Text is 11, 13, 15, 20 or 34 px, regular or semibold. Space is 4, 8, 12, 16, 24 or 32 px. Controls are 32 px high, or 26 px inside a card. All of these except the spaces grow with the text size of the desktop. Corners are 4, 6 or 8 px. The clock on Focus is the one text with its own size, because it follows the ring. The heights of charts, the widths of columns and the waits of the network stay where they are used.
 - **Headings are normal sentence case, semibold.** This replaces the small capitals of `design-system/` for the Linux app: as small gray capitals the title was the weakest text of its card.
 - **Rows are 34 px high with one line and 46 px with two.** Their content starts at the edge of the card, and the highlight goes 8 px beyond it.
-- **Each state looks the same everywhere.** `RowFill` draws a row: hover, press, chosen, selected with others, keyboard focus. `AppButton` has four variants: the main action, normal, quiet and danger. `busy` keeps the label and takes no second click. A refused field has a red edge and the focus, and the dialog says why above its buttons.
-- **Contrast is measured, not chosen by eye.** Text has at least 4.5:1 and edges, marks and charts at least 3:1, on each surface they can be on. `eachThemeIsReadable` checks this for dark, light and all installed Omarchy themes. A range on the timeline has a line of the card on both sides, so its outline shows on any client color. Blocks that are dimmed because another row is chosen are the exception.
-- **Client colors differ in lightness too.** So two clients stay apart for people who do not see red or green well. The order and the hues are the old ones. A color never stands alone: a name, a letter or a place says the same.
+- **Each state looks the same everywhere.** A `Toggle` counts at once. In a form that is saved, a choice is a `CheckBox`. `RowFill` draws a row: hover, press, chosen, selected with others, keyboard focus. `AppButton` has four variants: the main action, normal, quiet and danger. `busy` keeps the label and takes no second click. A refused field has a red edge and the focus, and the dialog says why above its buttons.
+- **Contrast is measured, not chosen by eye.** Text has at least 4.5:1 and edges, marks and charts at least 3:1, on each surface they can be on. `eachThemeIsReadable` checks this for dark, light and all installed Omarchy themes. A range on the timeline has a line of the card on both sides, so its outline shows on any client color. Blocks that step back because another row is chosen keep 3:1 too (`Theme.dimmed`). Gray has no room to step back, so the other times of the chosen work also have a line at their lower edge. The test adds two light palettes that are not installed.
+- **Client colors differ in lightness too.** So two clients stay apart for people who do not see red or green well. The order and the hues are the old ones. A color never stands alone: a name, a letter or a place says the same. There are 11 colors. The next clients use them again with a line through the dot, the block and the bar (`Split.qml`).
 - **Text uses native rendering.** On the GPU the default of Qt gives small text colored edges at scale 1 and 1.5. Native text is gray and sharper. The scaled preview of an invoice uses curves. Offscreen screenshots always have native text, so compare such a change in a real compositor.
 - **Three looks.** "Colors" in Settings is Dark, Light or Follow desktop. `design-system/` has no light theme, so the light values in `Theme.qml` are our own, with the same roles. Follow desktop takes background, text and accent from the Omarchy theme, dark or light, and the corners from `decoration:rounding` of Hyprland, never rounder than the design. Hyprland says when this changes. Client, category and status colors move toward the text color until they stand out.
+- **Text follows the size of the desktop.** `omarchy display text size` writes `base-size` in `~/.config/omarchy/shell.toml`. The app reads it in each look and follows it at once. 12 is the default and changes nothing.
+- **Focus has one color.** The time in focus categories has the color of the focus timer, not that of the category Code.
+- **Words.** Time is recorded, the tracker tracks. Time is assigned to a client, and a rule makes it count for the client. A log has entries, a review has items, and a list has rows. Something you made is deleted, recorded time is excluded and can be restored.
 - **Motion is rare.** `Theme.motion` is the only duration, and 0 when the desktop asks for less motion. A zoom by key or button, a switch and a message use it. A zoom by wheel or drag follows the hand. Dialogs and menus open at once, because most of them open by key and the next key must work.
 - **Today leads with the day total and the review.** The total is the largest number. The button beside it names the unassigned time and the number of items. Below are the timeline, the list "Needs review" and "Recorded time". Nothing in the list is chosen until you choose it.
 - **One tracking bar at the top of every page.** `TrackingBar.qml` shows the state, the client, the window and the reason, with "Change" and "Pause". It also holds "Work for…" and the focus session. It replaces the status bar at the bottom and the banner, so a problem and its one action are in the place where you look for the state. In a narrow window the end of the second line goes first: the reason, then the window. "Work for…" and an idle focus button are hidden while there is a problem.
@@ -138,7 +144,7 @@ The colors, spacing and icons follow `design-system/`. These points differ from 
 - **Several rows are safe too.** In Activity and Today they get exact time. On Clients they get one rule each, but only rules that take no time from another client. A list shows the time and days of each rule before you save. The others stay for a closer look.
 - **Nothing is selected until you move.** In Activity new entries arrive at the top, and in Today a key could otherwise give time that you did not look at. After a key the next row is chosen, so the next key acts on it.
 - **The timeline shows clients or categories.** Clients come first when you have one. Gray is unassigned: yellow would be the color of a client. An outlined block is time away of 5 minutes or more. Click it to say what you did. Both views are drawn from the log. The sessions of the server are not used, because a session has one category and can hold visits of others.
-- **The timeline never shows a visit in the color of another owner.** In the lanes each visit is in the row of its owner. Only visits of one owner with less than a minute between them are one block. Several visits that are narrower than 2 pixels and touch each other are lines in the color of the client: "5 visits". In a strip and in the shared row of small clients such a stretch can have several owners. It then has gray lines: "Mixed". The tooltip names the parts. The sums add up the log and not the blocks.
+- **The timeline never shows a visit in the color of another owner.** In the lanes each visit is in the row of its owner. Only visits of one owner with less than a minute between them are one block. Several visits that are narrower than 2 pixels and touch each other are lines in the color of the client: "5 visits". In a strip and in the shared row of small clients such a stretch can have several owners. It then has gray lines, and the number of visits if there is room. The tooltip says "Mixed" and names the parts. The sums add up the log and not the blocks.
 - **A stretch of lines is never edited as one.** A click or Enter zooms in. At the closest zoom it shows the visits in the log and selects none. In Today and in the review it opens Activity at that stretch. A drag that touches a mixed stretch zooms in too, because it would give visits that nobody can see. A drag over lanes chooses a time, not a lane.
 - **The timeline fits the hours with time.** It starts at the half hour before the first entry and ends at the half hour after the last one or now, at least one hour. "Whole day" shows the 24 hours from the start of the day, for example to add time in the evening.
 - **A key acts only on a row you can see.** If the row is outside the window, the first press shows it.
@@ -158,7 +164,7 @@ The colors, spacing and icons follow `design-system/`. These points differ from 
 - **A wait never looks like a result.** Before the first answer there is no 0m, no "Away", no empty text and nothing complete. `Placeholder.qml` stands in for the rows after 300 ms, or says why they could not be loaded.
 - **An error says what failed, if it was saved and what to do.** `Api` turns a failure into a sentence and keeps the words of the server if they are for people. If the connection breaks after a write was sent, the message says to look first, because nobody knows if it was saved.
 - **A tracker that runs can still be silent.** It reports at least every 10 minutes, also while you are away. After 12 minutes without a report the app says so. Work in T3 Code on another device gets `remoteGapMinutes` more. After a pause or a sleep the last report is old, so the app waits 15 seconds and the next refresh before it warns. A gap of 90 seconds between two looks was a sleep, and the wait starts again.
-- **The tracking bar says why.** After the window and its folder comes the reason: the rule, "given by hand", "working for Acme" or "focus session". "Change", also in Ctrl+K, opens the choices for that window, and "Edit rule" opens the rule.
+- **The tracking bar says why.** After the window and its folder comes the reason: the rule, "assigned by hand", "working for Acme" or "focus session". "Change", also in Ctrl+K, opens the choices for that window, and "Edit rule" opens the rule.
 - **Personale is not the subject.** While you look at it, the tracking bar shows the window before it ("Before: Zed · acme-shop"), and "Change" acts on that window.
 - **The bar shows no words of a rule.** A rule word often comes from a window title, so the bar and its tooltip say "by a rule". The word is in the popup.
 - **A suggestion is never taken by itself.** The server finds it in your own earlier assignments. A row shows the client, the days and the evidence. Enter gives only the shown time, `A` opens the rule with its figures. In the review one button accepts all suggestions that are not skipped, with their number and time on it, and one undo takes all back. If the button is outside the window, the first press shows it.

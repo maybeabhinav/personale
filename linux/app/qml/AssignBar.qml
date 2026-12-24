@@ -40,7 +40,7 @@ Item {
         if (isMany)
             return marks.items.length + " selected  ·  " + Format.duration(marks.seconds)
         if (item)
-            return !isOpen ? Session.billedText : [Rules.conflictText(item), isTimed ? "Assign " + (always ? "always" : scope) + " to" : isByHand ? "Set by hand. Correct it in Activity" : "Make a rule that gives “" + Session.nameOf(item) + "” to"].filter(part => part).join(". ")
+            return !isOpen ? Session.billedText : [Rules.conflictText(item), isTimed ? "Assign " + (always ? "always" : scope) + " to" : isByHand ? "Assigned by hand. Correct it in Activity" : "Make a rule that assigns “" + Session.nameOf(item) + "” to"].filter(part => part).join(". ")
         if (!entry)
             return ""
         if (entry.excluded)

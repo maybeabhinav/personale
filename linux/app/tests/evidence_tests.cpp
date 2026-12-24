@@ -243,7 +243,7 @@ private slots:
         press(Qt::Key_Return);
         QTRY_VERIFY(evaluate("!!assignDialog.get().split").toBool());
         QTest::qWait(60);
-        QVERIFY(dialogTexts().contains(QString::fromUtf8("Acme  ·  acme cart")) && dialogTexts().contains("20m") && dialogTexts().contains("Keep them apart") && dialogTexts().contains("Give all of it"));
+        QVERIFY(dialogTexts().contains(QString::fromUtf8("Acme  ·  acme cart")) && dialogTexts().contains("20m") && dialogTexts().contains("Keep them apart") && dialogTexts().contains("Assign all of it"));
         QCOMPARE(m_server.writes.size(), 1);
         press(Qt::Key_Return);
         QTRY_COMPARE(m_server.writes.size(), 2);

@@ -321,7 +321,8 @@ Dialog {
     tools: AppButton {
         glyph: "x"
         variant: "quiet"
-        hint: "Close  Esc"
+        hint: "Close"
+        hintKeys: "Esc"
         compact: true
         onClicked: root.close()
     }
@@ -568,7 +569,8 @@ Dialog {
                 id: next
                 visible: root.canInvoice
                 text: "Invoice…"
-                hint: "Number, rate, tax and a preview  Enter"
+                hint: "Number, rate, tax and a preview"
+                hintKeys: "Enter"
                 variant: "primary"
                 onClicked: root.startInvoice()
             }

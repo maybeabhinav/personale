@@ -34,7 +34,8 @@ GridLayout {
             Layout.rightMargin: -Theme.snug
             glyph: "chevron-left"
             variant: "quiet"
-            hint: "Back to " + root.origin + "  Esc"
+            hint: "Back to " + root.origin
+            hintKeys: "Esc"
             onClicked: root.returned()
         }
         Label {
@@ -59,7 +60,7 @@ GridLayout {
         Layout.columnSpan: root.isStacked ? 2 : 1
         Layout.fillWidth: root.isStacked
         Layout.preferredWidth: Math.max(0, root.needed)
-        spacing: root.isNarrow ? Theme.snug : Theme.snug
+        spacing: Theme.snug
     }
     DateNavigator {
         id: navigator

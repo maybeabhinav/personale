@@ -177,8 +177,7 @@ Dialog {
         if (saving)
             return
         if (!clientField.text.trim()) {
-            problem = "Enter a client"
-            clientField.start()
+            refuse("Enter a client", clientField.input)
             return
         }
         if (once && isDay) {
@@ -199,8 +198,7 @@ Dialog {
             return
         }
         if (keyword.trim().length < 2) {
-            problem = "Enter a word of at least 2 characters"
-            customField.forceActiveFocus()
+            refuse("Enter a word of at least 2 characters", customField)
             return
         }
         const wanted = rule(Object.assign({}, choice, {
@@ -277,7 +275,7 @@ Dialog {
         Label {
             Layout.fillWidth: true
             wrapMode: Text.WordWrap
-            text: !root.ruleNow ? "" : root.followsThread ? "This thread follows the rule " + Rules.textOf(root.ruleNow) + " for " + Session.fullName(root.ruleNow.client, root.ruleNow.project) : "The rule " + (root.ruleNow.scope ? "for " : "") + Rules.textOf(root.ruleNow) + " gives it to " + Session.fullName(root.ruleNow.client, root.ruleNow.project)
+            text: !root.ruleNow ? "" : root.followsThread ? "This thread follows the rule " + Rules.textOf(root.ruleNow) + " for " + Session.fullName(root.ruleNow.client, root.ruleNow.project) : "The rule " + (root.ruleNow.scope ? "for " : "") + Rules.textOf(root.ruleNow) + " assigns it to " + Session.fullName(root.ruleNow.client, root.ruleNow.project)
             color: Theme.soft
         }
         AppButton {
@@ -390,6 +388,7 @@ Dialog {
                 }
                 Swatch {
                     tint: Session.clientColor(conflict.modelData.client)
+                    isSplit: Session.sharesColor(conflict.modelData.client)
                 }
                 Label {
                     Layout.fillWidth: true
@@ -440,26 +439,21 @@ Dialog {
                 }
             }
         }
-        RowLayout {
+        FormField {
             visible: root.hasWords
-            Layout.fillWidth: true
-            Layout.topMargin: Theme.tight
-            spacing: Theme.gap
+            Layout.topMargin: root.choices.length ? Theme.snug : 0
+            label: root.choices.length ? "Other words" : "Words"
+            note: customField.text ? root.effect(root.wordsOf(customField.text.trim())) : ""
             Field {
                 id: customField
                 Layout.fillWidth: true
-                placeholderText: root.choices.length ? "Other words" : "For example a project name"
+                placeholderText: "For example a project name"
                 Accessible.name: "Other words"
                 onTextEdited: {
                     root.choice = root.wordsOf(text)
                     later.restart()
                 }
                 onAccepted: root.save()
-            }
-            Label {
-                visible: text !== ""
-                text: customField.text ? root.effect(root.wordsOf(customField.text.trim())) : ""
-                color: Theme.muted
             }
         }
     }
@@ -491,28 +485,21 @@ Dialog {
         }
     }
 
-    RowLayout {
+    CheckBox {
         visible: !root.isGeneral && !root.once && !root.choice.scope && root.keyword !== root.wholeApp
         Layout.fillWidth: true
-        Label {
-            Layout.fillWidth: true
-            text: "Only in " + Session.appName(root.item)
-            color: Theme.soft
-        }
-        Toggle {
-            checked: root.onlyApp
-            Accessible.name: "Only in this app"
-            onToggled: {
-                root.onlyApp = checked
-                root.loadPreview()
-            }
+        text: "Only in " + Session.appName(root.item)
+        checked: root.onlyApp
+        onToggled: {
+            root.onlyApp = checked
+            root.loadPreview()
         }
     }
 
     buttons: [
         AppButton {
             visible: !!root.editing
-            text: "Remove"
+            text: "Delete"
             variant: "danger"
             enabled: Api.online && !root.saving
             busy: root.saving
@@ -539,7 +526,7 @@ Dialog {
         },
         AppButton {
             visible: !!root.split
-            text: "Give all of it"
+            text: "Assign all of it"
             variant: "quiet"
             enabled: Api.online && !root.saving
             busy: root.saving
@@ -557,7 +544,7 @@ Dialog {
             visible: !root.split
             text: root.editing ? "Save" : root.isNewClient ? "Create and assign" : "Assign"
             variant: "primary"
-            enabled: Api.online && !root.saving && clientField.text.trim() !== ""
+            enabled: Api.online && !root.saving
             busy: root.saving
             onClicked: root.save()
         }

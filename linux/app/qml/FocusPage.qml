@@ -19,6 +19,24 @@ Page {
         FocusTimer.start(goal.text, Settings.focusMinutes, clientField.client, () => goal.text = "")
     }
 
+    /** The server cannot bring a discarded session back. */
+    function askDiscard() {
+        Session.choiceRequested("Discard this focus session?", [
+            {
+                label: "Keep it",
+                glyph: "undo",
+                value: () => {}
+            },
+            {
+                label: "Discard " + Format.duration(FocusTimer.target - FocusTimer.remaining),
+                detail: "It cannot be undone",
+                glyph: "trash-2",
+                isDanger: true,
+                value: () => FocusTimer.end(true)
+            }
+        ])
+    }
+
     Query {
         id: sessionsQuery
         path: "/api/pomodoro" + Format.query({
@@ -139,8 +157,8 @@ Page {
             Layout.bottomMargin: Theme.snug
             spacing: Theme.snug
             AppButton {
-                text: "Finish now"
-                glyph: "check"
+                text: "End focus"
+                keys: "Ctrl Enter"
                 onClicked: FocusTimer.end(false)
             }
             AppButton {
@@ -151,7 +169,7 @@ Page {
             AppButton {
                 text: "Discard"
                 variant: "quiet"
-                onClicked: FocusTimer.end(true)
+                onClicked: root.askDiscard()
             }
         }
     }

@@ -141,6 +141,7 @@ T.ApplicationWindow {
                     label: Session.fullName(choice.client, choice.project),
                     value: choice,
                     color: Session.clientColor(choice.client),
+                    isSplit: Session.sharesColor(choice.client),
                     detail: now?.client === choice.client && (now.project ?? "") === choice.project ? "Now" : ""
                 }))
     }
@@ -224,6 +225,9 @@ T.ApplicationWindow {
     }
 
     function openPalette() {
+        const inGroup = (group, options) => options.map(option => Object.assign({
+                    group: group
+                }, option))
         const go = (label, page, keys, glyph) => ({
                     label: label,
                     keys: keys,
@@ -281,78 +285,78 @@ T.ApplicationWindow {
                         label: "Work for " + name,
                         detail: Work.running ? "Ends the work for " + Work.name : "Until you stop",
                         color: Session.clientColor(name),
+                        isSplit: Session.sharesColor(name),
                         value: () => Work.start(name, "")
                     }))]
         chooser.get().choose({
             placeholder: "Search clients, pages, dates and actions",
             dateLabel: "Go to %1",
-            options: [...onRow, go("Today", "today", "Ctrl 1", "house"), go("Activity", "activity", "Ctrl 2", "activity"), go("Clients", "clients", "Ctrl 3", "briefcase"), go("Focus", "focus", "Ctrl 4", "timer"), go("Insights", "insights", "Ctrl 5", "sparkles"), go("Settings", "settings", "Ctrl ,", "settings"), go("Categories", "categories", "", "tag"), go("Client rules", "rules", "", "briefcase"), go("Keyboard shortcuts", "shortcuts", "?", "keyboard"),
-                {
-                    label: FocusTimer.active ? "End the focus session" : "Start a focus session, " + Settings.focusMinutes + " min",
-                    keys: "Ctrl Enter",
-                    glyph: FocusTimer.active ? "square" : "play",
-                    value: () => FocusTimer.toggle()
-                },
-                ...recorded, ...tracking,
-                {
-                    label: "Add time",
-                    keys: "N",
-                    glyph: "plus",
-                    value: () => breakDialog.get().add()
-                },
-                go("Review day", "review", "R", "check"),
-                {
-                    label: "Review earlier days",
-                    glyph: "check",
-                    value: () => win.reviewOpenDays()
-                },
-                ...(Session.hasNoRules ? [] : [
-                        {
-                            label: "Timeline: show " + (Settings.byClient ? "categories" : "clients"),
-                            glyph: "activity",
-                            value: () => Settings.byClient = !Settings.byClient
-                        }
-                    ]),
-                {
-                    label: "Undo the last change",
-                    keys: "Ctrl Z",
-                    glyph: "undo",
-                    value: () => toast.undoLast()
-                },
-                ...Session.sortedClients.map(name => ({
+            options: [...inGroup("Selected row", onRow), ...inGroup("Pages", [go("Today", "today", "Ctrl 1", "house"), go("Activity", "activity", "Ctrl 2", "activity"), go("Clients", "clients", "Ctrl 3", "briefcase"), go("Focus", "focus", "Ctrl 4", "timer"), go("Insights", "insights", "Ctrl 5", "sparkles"), go("Settings", "settings", "Ctrl ,", "settings"), go("Rules", "rules", "", "briefcase"), go("Categories", "categories", "", "tag")]), ...inGroup("Actions", [go("Review day", "review", "R", "check"),
+                    {
+                        label: FocusTimer.active ? "End the focus session" : "Start a focus session, " + Settings.focusMinutes + " min",
+                        keys: "Ctrl Enter",
+                        glyph: FocusTimer.active ? "square" : "play",
+                        value: () => FocusTimer.toggle()
+                    },
+                    ...recorded, ...tracking,
+                    {
+                        label: "Add time",
+                        keys: "N",
+                        glyph: "plus",
+                        value: () => breakDialog.get().add()
+                    },
+                    {
+                        label: "Review earlier days",
+                        glyph: "check",
+                        value: () => win.reviewOpenDays()
+                    },
+                    ...(Session.hasNoRules ? [] : [
+                            {
+                                label: "Timeline: show " + (Settings.byClient ? "categories" : "clients"),
+                                glyph: "activity",
+                                value: () => Settings.byClient = !Settings.byClient
+                            }
+                        ]),
+                    {
+                        label: "Undo the last change",
+                        keys: "Ctrl Z",
+                        glyph: "undo",
+                        value: () => toast.undoLast()
+                    },
+                    {
+                        label: "Add client",
+                        glyph: "plus",
+                        value: () => Session.profileRequested("")
+                    },
+                    {
+                        label: "Add client rule",
+                        glyph: "plus",
+                        value: () => assignDialog.get().show({
+                                app: "",
+                                detail: ""
+                            })
+                    },
+                    go("Keyboard shortcuts", "shortcuts", "?", "keyboard")]), ...inGroup("Clients", Session.sortedClients.map(name => ({
                             label: name,
                             detail: "Client",
                             color: Session.clientColor(name),
+                            isSplit: Session.sharesColor(name),
                             value: () => win.openClient(name)
-                        })), ...work, ...timesheets, ...(Settings.billing ? [
-                        {
-                            label: "Close " + Qt.formatDate(Format.parse(months[0].from), "MMMM"),
-                            detail: "Billing",
-                            glyph: "circle-check",
-                            value: () => Session.billingRequested(months[0].from)
-                        }
-                    ] : []),
-                {
-                    label: "Add client",
-                    glyph: "plus",
-                    value: () => Session.profileRequested("")
-                },
-                {
-                    label: "Add client rule",
-                    glyph: "plus",
-                    value: () => assignDialog.get().show({
-                            app: "",
-                            detail: ""
-                        })
-                },
-                ...Array.from({
+                        }))), ...inGroup("Work for a client", work), ...inGroup(Settings.billing ? "Timesheets" : "Hours of a client", [...timesheets, ...(Settings.billing ? [
+                            {
+                                label: "Close " + Qt.formatDate(Format.parse(months[0].from), "MMMM"),
+                                detail: "Billing",
+                                glyph: "circle-check",
+                                value: () => Session.billingRequested(months[0].from)
+                            }
+                        ] : [])]), ...inGroup("Days", Array.from({
                     length: 14
                 }, (_, back) => Format.addDays(Session.today, -1 - back)).map((date, back) => ({
                             label: Format.longDate(date),
                             detail: back === 0 ? "Yesterday" : date,
                             glyph: "calendar",
                             value: () => win.openDate(date)
-                        }))],
+                        })))],
             search: (text, done) => Session.search(text, items => done(items.map(item => ({
                                 label: Session.title(item) || Session.appName(item),
                                 detail: (item.client ? Session.label(item.client) + "  ·  " : "") + Format.duration(item.seconds) + "  ·  " + Format.shortDate(item.lastDate),
@@ -441,6 +445,7 @@ T.ApplicationWindow {
             if (Session.page !== "shortcuts") {
                 sidebar.forceActiveFocus()
                 win.page = Session.page
+                win.view?.forceActiveFocus()
                 Qt.callLater(() => win.focusPage())
                 return
             }
@@ -880,9 +885,10 @@ T.ApplicationWindow {
                 }
                 Placeholder {
                     isWaiting: !!win.view?.isBlank && !unreachable.visible
+                    readonly property int margin: win.view?.margin ?? Theme.loose
                     x: Math.round((parent.width - width) / 2)
-                    y: 100
-                    width: Math.min(parent.width - 2 * Theme.loose, Theme.narrowPage)
+                    y: parent.width < 560 ? 128 : 100
+                    width: Math.min(parent.width - 2 * margin, win.view?.maximumWidth ?? Theme.widePage)
                     rows: 6
                 }
                 EmptyState {
@@ -938,7 +944,9 @@ T.ApplicationWindow {
     Lazy {
         id: menu
         host: win.contentItem
-        ItemMenu {}
+        ItemMenu {
+            marks: win.list?.marks ?? null
+        }
     }
     Toast {
         id: toast

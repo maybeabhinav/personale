@@ -31,6 +31,7 @@ Card {
             date: date,
             parts: work.map(part => ({
                         color: Session.clientColor(part.client),
+                        isSplit: Session.sharesColor(part.client),
                         seconds: part.seconds
                     })),
             clientSeconds: sum(work),
@@ -66,7 +67,7 @@ Card {
             contentItem: RowLayout {
                 spacing: Theme.gap
                 Label {
-                    Layout.preferredWidth: 48
+                    Layout.preferredWidth: Theme.sized(48)
                     text: Qt.formatDate(Format.parse(day.modelData.date), "ddd d")
                     color: day.checked ? Theme.text : Theme.muted
                 }
@@ -90,18 +91,21 @@ Card {
                                 height: track.height
                                 radius: height / 2
                                 color: modelData.color
+                                Split {
+                                    visible: !!parent.modelData.isSplit
+                                }
                             }
                         }
                     }
                 }
                 Label {
-                    Layout.preferredWidth: 60
+                    Layout.preferredWidth: Theme.sized(60)
                     horizontalAlignment: Text.AlignRight
                     text: !day.enabled ? "" : day.modelData.clientSeconds ? Format.duration(day.modelData.clientSeconds) : "–"
                     color: Theme.soft
                 }
                 Label {
-                    Layout.preferredWidth: 122
+                    Layout.preferredWidth: Theme.sized(122)
                     horizontalAlignment: Text.AlignRight
                     text: day.isOpen ? Format.duration(day.modelData.openSeconds) + " unassigned" : ""
                     color: Theme.muted

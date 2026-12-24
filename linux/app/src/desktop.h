@@ -22,6 +22,7 @@ class Desktop : public QObject {
     Q_PROPERTY(bool hasT3Code READ hasT3Code CONSTANT)
     Q_PROPERTY(QVariantMap colors READ colors NOTIFY colorsChanged)
     Q_PROPERTY(int rounding READ rounding NOTIFY roundingChanged)
+    Q_PROPERTY(int textSize READ textSize NOTIFY textSizeChanged)
     Q_PROPERTY(bool busy READ busy NOTIFY servicesChanged)
 
 public:
@@ -41,6 +42,8 @@ public:
     QVariantMap colors() const { return m_colors; }
     /** The corners of the windows of Hyprland, or -1 without it. */
     int rounding() const { return m_rounding; }
+    /** The size that “omarchy display text size” sets for the whole desktop. 12 is its default. */
+    int textSize() const { return m_textSize; }
     void setAutostart(bool enabled);
 
     Q_INVOKABLE void startTracker();
@@ -67,6 +70,7 @@ signals:
     void servicesChanged();
     void colorsChanged();
     void roundingChanged();
+    void textSizeChanged();
     void failed(const QString &message);
     void notified(const QString &title, const QString &body);
 
@@ -85,7 +89,9 @@ private:
     void change(const QString &program, const QStringList &arguments, const QString &problem, const std::function<void()> &next = {});
     void systemctl(const QStringList &arguments, const std::function<void()> &next = {}) { change("systemctl", arguments, {}, next); }
     void indexApplications();
+    void watch(const QStringList &paths);
     void readColors();
+    void readTextSize();
     void followRounding();
     void readRounding();
     QString documentPath(const QString &name) const;
@@ -98,6 +104,7 @@ private:
     bool m_indexed = false;
     QVariantMap m_colors;
     int m_rounding = -1;
+    int m_textSize = 12;
     QString m_hyprland;
     QLocalSocket m_events;
     QFileSystemWatcher m_themes;

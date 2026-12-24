@@ -7,6 +7,8 @@ T.ItemDelegate {
     id: row
     property string glyph
     property var swatch
+    property bool isSplit: false
+    property bool isDanger: false
     property string detail
     property string keys
     property bool isChosen: false
@@ -35,17 +37,19 @@ T.ItemDelegate {
             Icon {
                 visible: row.glyph !== ""
                 name: row.glyph
-                color: row.highlighted || row.hovered ? Theme.text : Theme.muted
+                color: row.isDanger ? Theme.destructive : row.highlighted || row.hovered ? Theme.text : Theme.muted
             }
             Swatch {
                 anchors.centerIn: parent
                 visible: row.glyph === "" && row.swatch !== undefined
                 tint: row.swatch ?? Theme.clear
+                isSplit: row.isSplit
             }
         }
         Label {
             Layout.fillWidth: true
             text: row.text
+            color: row.isDanger ? Theme.destructive : Theme.text
             font.weight: row.isChosen ? Theme.strong : Theme.regular
         }
         Label {

@@ -167,9 +167,12 @@ Desktop::Desktop(QObject *parent) : QObject(parent) {
     for (const char *unit : {"personale_2dtracker_2eservice", "personale_2dresume_2etimer"})
         bus.connect(systemd, QString("/org/freedesktop/systemd1/unit/") + unit, "org.freedesktop.DBus.Properties",
                     "PropertiesChanged", this, SLOT(refreshSoon()));
-    connect(&m_themes, &QFileSystemWatcher::directoryChanged, this, &Desktop::readColors);
-    connect(&m_themes, &QFileSystemWatcher::fileChanged, this, &Desktop::readColors);
+    for (const auto changed : {&QFileSystemWatcher::directoryChanged, &QFileSystemWatcher::fileChanged}) {
+        connect(&m_themes, changed, this, &Desktop::readColors);
+        connect(&m_themes, changed, this, &Desktop::readTextSize);
+    }
     readColors();
+    readTextSize();
     followRounding();
     refresh();
 }
@@ -204,11 +207,28 @@ void Desktop::readRounding() {
     socket->connectToServer(m_hyprland + "/.socket.sock");
 }
 
-void Desktop::readColors() {
-    const QString folder = QStandardPaths::writableLocation(QStandardPaths::GenericStateLocation) + "/omarchy/current";
-    for (const QString &path : {folder, folder + "/theme", folder + "/theme/colors.toml"})
+void Desktop::watch(const QStringList &paths) {
+    for (const QString &path : paths)
         if (QFileInfo::exists(path) && !m_themes.directories().contains(path) && !m_themes.files().contains(path))
             m_themes.addPath(path);
+}
+
+void Desktop::readTextSize() {
+    const QString folder = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + "/omarchy";
+    watch({folder, folder + "/shell.toml"});
+    static const QRegularExpression size("^\\s*\\[font\\][^\\[]*?^\\s*base-size\\s*=\\s*(\\d+)", QRegularExpression::MultilineOption | QRegularExpression::DotMatchesEverythingOption);
+    QFile file(folder + "/shell.toml");
+    const auto match = size.match(file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll()) : QString());
+    const int wanted = match.hasMatch() ? std::clamp(match.captured(1).toInt(), 9, 20) : 12;
+    if (wanted == m_textSize)
+        return;
+    m_textSize = wanted;
+    emit textSizeChanged();
+}
+
+void Desktop::readColors() {
+    const QString folder = QStandardPaths::writableLocation(QStandardPaths::GenericStateLocation) + "/omarchy/current";
+    watch({folder, folder + "/theme", folder + "/theme/colors.toml"});
     static const QRegularExpression color("^\\s*(\\w+)\\s*=\\s*\"?(#[0-9a-fA-F]{6})", QRegularExpression::MultilineOption);
     QVariantMap colors;
     QFile file(folder + "/theme/colors.toml");
@@ -239,6 +259,7 @@ void Desktop::run(const QString &program, const QStringList &arguments, const Do
 
 void Desktop::refresh() {
     readColors();
+    readTextSize();
     run("systemctl", {"show", trackerUnit, resumeTimer, "-p", "LoadState,ActiveState,UnitFileState,TimersCalendar"},
         [this](bool ok, const QByteArray &output) {
             const QStringList units = ok ? QString::fromUtf8(output).split("\n\n") : QStringList{};

@@ -127,7 +127,8 @@ Rectangle {
             checked: !!Work.running && !root.wide
             text: !root.wide ? "" : Work.running ? "Stop" : "Work for…"
             variant: "quiet"
-            hint: (Work.running ? "Stop working for " + Work.name + ", since " + Format.timeOf(Work.running.startedAt) : "Unassigned time goes to one client until you stop") + "  Ctrl+Shift+Enter"
+            hint: Work.running ? "Stop working for " + Work.name + ", since " + Format.timeOf(Work.running.startedAt) : "Unassigned time goes to one client until you stop"
+            hintKeys: "Ctrl Shift Enter"
             enabled: !Work.busy
             onClicked: Session.workRequested()
         }
@@ -141,7 +142,7 @@ Rectangle {
         }
         Label {
             visible: FocusTimer.active
-            Layout.preferredWidth: 40
+            Layout.preferredWidth: Theme.sized(40)
             horizontalAlignment: Text.AlignRight
             text: Format.clock(FocusTimer.remaining)
             color: Theme.accent
@@ -158,7 +159,8 @@ Rectangle {
             glyph: FocusTimer.active ? "square" : "timer"
             variant: "quiet"
             text: !root.wide ? "" : FocusTimer.active ? "End focus" : "Focus " + Settings.focusMinutes + " min"
-            hint: (FocusTimer.active ? "End the focus session" : "Start a focus session of " + Settings.focusMinutes + " minutes") + "  Ctrl+Enter"
+            hint: FocusTimer.active ? "End the focus session" : "Start a focus session of " + Settings.focusMinutes + " minutes"
+            hintKeys: "Ctrl Enter"
             enabled: FocusTimer.isKnown
             onClicked: FocusTimer.toggle()
         }

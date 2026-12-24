@@ -56,7 +56,7 @@ private slots:
         const QJsonObject acme{{"client", "Acme"}, {"project", QJsonValue()}, {"startedAt", "2026-01-05T08:00:00Z"}};
         QTest::newRow("rule") << QJsonObject() << QJsonObject() << "Globex" << QString::fromUtf8("rule “globex”");
         QTest::newRow("rule while work runs for another") << QJsonObject() << acme << "Globex" << QString::fromUtf8("rule “globex”");
-        QTest::newRow("by hand") << QJsonObject{{"reason", kind("block")}} << QJsonObject() << "Globex" << "given by hand";
+        QTest::newRow("by hand") << QJsonObject{{"reason", kind("block")}} << QJsonObject() << "Globex" << "assigned by hand";
         QTest::newRow("thread") << QJsonObject{{"reason", QJsonObject{{"kind", "thread"}, {"keyword", "globex"}, {"ruleId", 1}}}} << QJsonObject() << "Globex" << "same thread";
         QTest::newRow("project") << QJsonObject{{"reason", QJsonObject{{"kind", "project"}, {"keyword", "website"}, {"ruleId", 5}}}} << QJsonObject() << "Globex" << QString::fromUtf8("project “website”");
         QJsonObject conflict = with(QJsonValue());
