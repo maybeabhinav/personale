@@ -2,8 +2,11 @@ package com.abhinavgpt.server.service;
 
 import com.abhinavgpt.server.entity.AppSession;
 import com.abhinavgpt.server.entity.BrowserEvent;
+import com.abhinavgpt.server.entity.Exclusion;
 import com.abhinavgpt.server.repository.AppSessionRepository;
 import com.abhinavgpt.server.repository.BrowserEventRepository;
+import com.abhinavgpt.server.repository.ExclusionRepository;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import org.springframework.stereotype.Service;
 
 import java.time.Duration;
@@ -11,7 +14,10 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Objects;
+import java.util.stream.Stream;
 
 @Service
 public class ExportService {
@@ -23,22 +29,29 @@ public class ExportService {
 
     private final AppSessionRepository appSessionRepository;
     private final BrowserEventRepository browserEventRepository;
+    private final ExclusionRepository exclusions;
 
     public ExportService(AppSessionRepository appSessionRepository,
-                         BrowserEventRepository browserEventRepository) {
+                         BrowserEventRepository browserEventRepository,
+                         ExclusionRepository exclusions) {
+        this.exclusions = exclusions;
         this.appSessionRepository = appSessionRepository;
         this.browserEventRepository = browserEventRepository;
     }
 
     public List<AppSessionExportRow> exportAppSessions(LocalDate from, LocalDate to, ZoneId zone) {
         DateWindow window = dateWindow(from, to, zone);
-        return appSessionRepository.findByStartedAtBetween(window.start(), window.end()).stream()
-            .map(this::toAppRow)
-            .toList();
+        List<AppSession> sessions = appSessionRepository.findByStartedAtBetween(window.start(), window.end());
+        Instant end = sessions.stream().map(AppSession::getEndedAt).filter(Objects::nonNull).max(Comparator.naturalOrder()).orElse(window.end());
+        List<Exclusion> excluded = exclusions.findOverlapping(window.start(), end);
+        return sessions.stream().map(session -> toAppRow(session, excluded)).toList();
     }
 
     public String exportAppSessionsCsv(LocalDate from, LocalDate to, ZoneId zone) {
-        return toCsv(APP_CSV_HEADER, exportAppSessions(from, to, zone).stream()
+        List<AppSessionExportRow> rows = exportAppSessions(from, to, zone);
+        boolean hasExcluded = rows.stream().anyMatch(row -> row.excludedSeconds() != null);
+        List<String> header = hasExcluded ? Stream.concat(APP_CSV_HEADER.stream(), Stream.of("excluded_seconds")).toList() : APP_CSV_HEADER;
+        return toCsv(header, rows.stream()
             .map(row -> Arrays.asList(
                 stringValue(row.id()),
                 stringValue(row.appName()),
@@ -46,7 +59,8 @@ public class ExportService {
                 stringValue(row.windowTitle()),
                 stringValue(row.startedAt()),
                 stringValue(row.endedAt()),
-                stringValue(row.durationSeconds())))
+                stringValue(row.durationSeconds()),
+                stringValue(row.excludedSeconds())).subList(0, header.size()))
             .toList());
     }
 
@@ -78,7 +92,7 @@ public class ExportService {
             to.plusDays(1).atStartOfDay(zone).toInstant());
     }
 
-    private AppSessionExportRow toAppRow(AppSession session) {
+    private AppSessionExportRow toAppRow(AppSession session, List<Exclusion> excluded) {
         return new AppSessionExportRow(
             session.getId(),
             session.getAppName(),
@@ -86,7 +100,8 @@ public class ExportService {
             session.getWindowTitle(),
             session.getStartedAt(),
             session.getEndedAt(),
-            durationSeconds(session));
+            durationSeconds(session),
+            excludedSeconds(session, excluded));
     }
 
     private BrowserEventExportRow toBrowserRow(BrowserEvent event) {
@@ -104,6 +119,14 @@ public class ExportService {
             return null;
         }
         return Duration.between(session.getStartedAt(), session.getEndedAt()).getSeconds();
+    }
+
+    private static Long excludedSeconds(AppSession session, List<Exclusion> excluded) {
+        if (session.getEndedAt() == null) return null;
+        Duration counted = ActivityTimeService.countedParts(session.getStartedAt(), session.getEndedAt(), excluded).stream()
+            .map(part -> Duration.between(part.from(), part.to())).reduce(Duration.ZERO, Duration::plus);
+        long seconds = Duration.between(session.getStartedAt(), session.getEndedAt()).minus(counted).getSeconds();
+        return seconds == 0 ? null : seconds;
     }
 
     private String toCsv(List<String> header, List<List<String>> rows) {
@@ -152,7 +175,8 @@ public class ExportService {
         String windowTitle,
         Instant startedAt,
         Instant endedAt,
-        Long durationSeconds) {}
+        Long durationSeconds,
+        @JsonInclude(JsonInclude.Include.NON_NULL) Long excludedSeconds) {}
 
     public record BrowserEventExportRow(
         Long id,

@@ -11,6 +11,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 
@@ -18,6 +19,8 @@ import java.util.List;
 public class ExclusionService {
 
     private static final int MAX_REASON = 200;
+    private static final int MAX_DAYS = 31;
+    private static final Instant FIRST = Instant.parse("0001-01-01T00:00:00Z");
 
     private final ExclusionRepository exclusions;
     private final BilledPeriodRepository billed;
@@ -86,6 +89,8 @@ public class ExclusionService {
     private static void check(Instant from, Instant to, Instant now) {
         if (from == null || to == null || !from.isBefore(to)) throw badRequest("The start must be before the end");
         if (to.isAfter(now)) throw badRequest("The end is in the future");
+        if (from.isBefore(FIRST)) throw badRequest("The start is too early");
+        if (Duration.between(from, to).toDays() > MAX_DAYS) throw badRequest("One exclusion can have at most " + MAX_DAYS + " days");
     }
 
     private static ResponseStatusException badRequest(String message) {

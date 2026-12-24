@@ -23,6 +23,7 @@ public class InvoiceService {
 
     private static final int MAX_NUMBER = 60;
     private static final int MAX_PAGE = 2_000_000;
+    private static final long MAX_AMOUNT = 9_999_999_999L;
 
     private final InvoiceRepository invoices;
     private final BillingService billing;
@@ -47,7 +48,8 @@ public class InvoiceService {
         BillRequest bill = request.bill();
         boolean isIncomplete = request.number() == null || request.number().isBlank() || request.number().length() > MAX_NUMBER || bill == null
             || request.issuedOn() == null || request.dueOn() == null || request.net() == null || request.tax() == null
-            || request.currency() == null || request.page() == null || request.page().length() > MAX_PAGE;
+            || request.currency() == null || request.page() == null || request.page().length() > MAX_PAGE
+            || !StatementMath.isNumber(request.net(), MAX_AMOUNT) || !StatementMath.isNumber(request.tax(), MAX_AMOUNT);
         if (isIncomplete) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "the invoice is not complete");
         if (invoices.hasNumber(request.number().strip())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Invoice " + request.number().strip() + " already exists");
@@ -80,7 +82,7 @@ public class InvoiceService {
         BigDecimal taxPercent = Objects.requireNonNullElse(request.taxPercent(), BigDecimal.ZERO);
         Statement statement = statements.statement(bill.client(), bill.project(), bill.from(), bill.to(), zone, now, Math.clamp(bill.dayStartHour(), 0, 23),
             new StatementService.Terms(bill.rate(), Objects.requireNonNullElse(bill.rounding(), 0), taxPercent, request.currency()));
-        boolean isSame = StatementMath.money(request.net()).compareTo(statement.net()) == 0
+        boolean isSame = request.currency().equals(statement.currency()) && StatementMath.money(request.net()).compareTo(statement.net()) == 0
             && (request.taxPercent() == null || StatementMath.money(request.tax()).compareTo(statement.tax()) == 0);
         if (!isSame) throw new ResponseStatusException(HttpStatus.CONFLICT, "The amounts changed. Open the timesheet again.");
     }

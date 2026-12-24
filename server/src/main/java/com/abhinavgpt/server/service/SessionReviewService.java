@@ -22,6 +22,7 @@ import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -36,8 +37,10 @@ public class SessionReviewService {
 
     private final StatsService statsService;
     private final SessionReviewRepository repo;
+    private final ClientBlockService blocks;
 
-    public SessionReviewService(StatsService statsService, SessionReviewRepository repo) {
+    public SessionReviewService(StatsService statsService, SessionReviewRepository repo, ClientBlockService blocks) {
+        this.blocks = blocks;
         this.statsService = statsService;
         this.repo = repo;
     }
@@ -85,7 +88,10 @@ public class SessionReviewService {
                                          int dayStartHour) {
         FocusSessionEntry block = findBlock(key, date, zone, now, dayStartHour);
         SessionReview r = rowFor(date, block, statsService.getFocusSessions(date, zone, now, dayStartHour), dayStartHour);
-        if (req.title() != null) r.setTitle(req.title());
+        if (req.title() != null && !req.title().equals(Objects.requireNonNullElse(r.getTitle(), ""))) {
+            blocks.rejectIfBilled(block.startedAt(), block.endedAt(), null, null);
+            r.setTitle(req.title());
+        }
         if (req.description() != null) r.setDescription(req.description());
         if (req.task() != null) r.setTask(req.task());
         if (req.project() != null) r.setProject(req.project());
@@ -123,11 +129,16 @@ public class SessionReviewService {
         r.setAiGeneratedAt(Instant.now());
         r.setUpdatedAt(Instant.now());
         // If user hasn't edited a title/desc yet, promote AI values as the draft.
-        if (r.getTitle() == null || r.getTitle().isBlank()) r.setTitle(aiTitle);
+        if (!hasTitle(r) && !isBilled(block)) r.setTitle(aiTitle);
         if (r.getDescription() == null || r.getDescription().isBlank()) r.setDescription(aiDescription);
         SessionReview saved = repo.save(r);
         saved.markPersisted();
         return saved;
+    }
+
+    /** The title of billed time is a line of its statement, so it cannot change. */
+    public boolean isBilled(FocusSessionEntry block) {
+        return blocks.isBilled(block.startedAt(), block.endedAt());
     }
 
     public FocusSessionEntry findBlock(String key, LocalDate date, ZoneId zone, Instant now,

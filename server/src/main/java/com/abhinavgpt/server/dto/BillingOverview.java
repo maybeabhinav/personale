@@ -1,5 +1,7 @@
 package com.abhinavgpt.server.dto;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
@@ -8,10 +10,12 @@ public record BillingOverview(LocalDate from, LocalDate to, long unassignedSecon
                               List<Total> totals) {
 
     public record Row(String client, String project, long seconds, BigDecimal hours, BigDecimal rate, String currency, BigDecimal amount,
-                      int lines, long missing, Period billed, List<Period> billedParts, InvoiceSummary invoice) {}
+                      int lines, long missing, Period billed, List<Period> billedParts, InvoiceSummary invoice,
+                      @JsonInclude(JsonInclude.Include.NON_NULL) Boolean mixedCurrency) {}
 
     public record Client(String client, long seconds, BigDecimal hours, BigDecimal amount, String currency, int lines, long missing,
-                         Period billed, InvoiceSummary invoice, boolean perProject) {}
+                         Period billed, InvoiceSummary invoice, boolean perProject,
+                         @JsonInclude(JsonInclude.Include.NON_NULL) Boolean mixedCurrency) {}
 
     public record Period(long id, LocalDate fromDate, LocalDate toDate, String project, long seconds) {}
 

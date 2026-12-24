@@ -192,16 +192,17 @@ public class ClientReportService {
             Span span = row.span();
             Activity a = span.activity();
             long seconds = row.millis() / 1000;
-            if (a == null) return new ActivitySpan(time.format(span.from()), span.from(), span.to(), true, null, null, null, null, null, null, null, false, span.sessionId(), seconds, null, null, null);
+            if (a == null) return new ActivitySpan(time.format(span.from()), span.from(), span.to(), true, null, null, null, null, null, null, null, false, span.sessionId(), seconds, null, null, null, null);
             Optional<ClientRule> owner = ownerOf.apply(a);
             return new ActivitySpan(time.format(span.from()), span.from(), span.to(), false, a.appName(), a.bundleId(), a.domain(), a.detail(),
                 activities.categoryOf(a), owner.map(ClientRule::client).orElse(null), owner.map(ClientRule::project).orElse(null), a.client() != null,
-                isOffline(a) ? span.sessionId() : null, seconds, isOffline(a) ? span.sessionId() : null, null, null);
+                isOffline(a) ? span.sessionId() : null, seconds, isOffline(a) ? span.sessionId() : null, null, null,
+                a.isBilled() ? true : null);
         }).toList();
         Stream<ActivitySpan> excluded = exclusions.during(ActivityTimeService.startOf(date, zone, dayStartHour),
                 ActivityTimeService.startOf(date.plusDays(1), zone, dayStartHour), now).stream()
             .map(stretch -> new ActivitySpan(time.format(stretch.from()), stretch.from(), stretch.to(), false, null, null, null, stretch.reason(),
-                null, null, null, false, null, stretch.seconds(), null, true, stretch.id()));
+                null, null, null, false, null, stretch.seconds(), null, true, stretch.id(), null));
         return Stream.concat(log.stream(), excluded).sorted(Comparator.comparing(ActivitySpan::from)).toList();
     }
 
@@ -213,7 +214,7 @@ public class ClientReportService {
         if (a == null || b == null) return false;
         return Objects.equals(a.bundleId(), b.bundleId()) && Objects.equals(a.appName(), b.appName())
             && Objects.equals(a.detail(), b.detail()) && Objects.equals(a.client(), b.client()) && Objects.equals(a.project(), b.project())
-            && !isOffline(a);
+            && a.isBilled() == b.isBilled() && !isOffline(a);
     }
 
     public List<AppUsageEntry> apps(LocalDate from, LocalDate to, ZoneId zone, Instant now, int dayStartHour) {

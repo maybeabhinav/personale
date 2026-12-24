@@ -58,10 +58,9 @@ public class EntryService {
     @Transactional
     public EntryUndo change(long id, EntryRequest request, Instant now) {
         check(request, now);
-        AppSession old = find(id);
-        TimeRange before = new TimeRange(old.getStartedAt(), old.getEndedAt());
+        AppSession old = findOpen(id);
+        TimeRange before = timeOf(old);
         TimeRange after = new TimeRange(request.from(), request.to());
-        rejectIfFixed(before);
         blocks.rejectIfBilled(after.from(), after.to(), request.client(), request.project());
         List<TimeRange> breaks = List.of();
         if (!after.equals(before)) {
@@ -80,10 +79,8 @@ public class EntryService {
 
     @Transactional
     public EntryUndo delete(long id) {
-        AppSession old = find(id);
-        TimeRange time = new TimeRange(old.getStartedAt(), old.getEndedAt());
-        rejectIfFixed(time);
-        List<ClientBlockRequest> undo = new ArrayList<>(List.of(cleared(time)));
+        AppSession old = findOpen(id);
+        List<ClientBlockRequest> undo = new ArrayList<>(List.of(cleared(timeOf(old))));
         undo.addAll(blocks.assign(List.copyOf(undo)));
         sessions.delete(old);
         return new EntryUndo(List.of(), List.of(), undo, List.of(entryOf(old)));
@@ -91,8 +88,9 @@ public class EntryService {
 
     @Transactional
     public void undo(EntryUndo undo) {
+        check(undo);
         for (long id : undo.ids()) {
-            sessions.findById(id).filter(session -> BreakService.OFFLINE_ID.equals(session.getBundleId())).ifPresent(sessions::delete);
+            if (sessions.existsById(id)) sessions.delete(findOpen(id));
         }
         if (undo.entries() != null) undo.entries().forEach(this::putBack);
         for (TimeRange range : undo.breaks()) {
@@ -109,20 +107,27 @@ public class EntryService {
         boolean isTaken = overlapping(entry.from(), entry.to(), entry.id()).stream().anyMatch(session -> !"idle".equals(session.getKind())
             && (session.getEndedAt() == null || session.getEndedAt().isAfter(entry.from())));
         if (isTaken) throw conflict("This time already has recorded work");
-        exclusions.rejectIfExcluded(entry.from(), entry.to());
+        rejectIfFixed(new TimeRange(entry.from(), entry.to()));
         replace(entry.id(), offlineWork(entry.title(), entry.from(), entry.to()));
     }
 
     /** Deletes and inserts, so the days of the old and of the new time are computed again. */
     private void replace(long id, AppSession work) {
-        sessions.findById(id).ifPresent(sessions::delete);
+        if (sessions.existsById(id)) sessions.delete(findOpen(id));
         work.setId(id);
         database.insert(work);
     }
 
-    private AppSession find(long id) {
-        return sessions.findById(id).filter(session -> BreakService.OFFLINE_ID.equals(session.getBundleId()))
+    /** Added time that is neither billed nor excluded where it is now. */
+    private AppSession findOpen(long id) {
+        AppSession entry = sessions.findById(id).filter(session -> BreakService.OFFLINE_ID.equals(session.getBundleId()))
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "no added time with id " + id));
+        rejectIfFixed(timeOf(entry));
+        return entry;
+    }
+
+    private static TimeRange timeOf(AppSession entry) {
+        return new TimeRange(entry.getStartedAt(), entry.getEndedAt());
     }
 
     private void rejectIfFixed(TimeRange time) {
@@ -200,10 +205,22 @@ public class EntryService {
         return new ResponseStatusException(HttpStatus.CONFLICT, message);
     }
 
+    private static void check(EntryUndo undo) {
+        boolean isWrong = undo.ids() == null || undo.breaks() == null || undo.blocks() == null || undo.ids().contains(null)
+            || undo.breaks().stream().anyMatch(range -> range == null || !isOrdered(range.from(), range.to()))
+            || undo.entries() != null && undo.entries().stream().anyMatch(entry -> entry == null || !isOrdered(entry.from(), entry.to())
+                || entry.title() == null || entry.title().isBlank() || entry.title().length() > MAX_TITLE);
+        if (isWrong) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "send the answer of the change that you take back");
+    }
+
+    private static boolean isOrdered(Instant from, Instant to) {
+        return from != null && to != null && from.isBefore(to);
+    }
+
     private static void check(EntryRequest request, Instant now) {
         String problem = request.title() == null || request.title().isBlank() ? "Say what you did"
             : request.title().length() > MAX_TITLE ? "The text must have at most " + MAX_TITLE + " characters"
-            : request.from() == null || request.to() == null || !request.from().isBefore(request.to()) ? "The start must be before the end"
+            : !isOrdered(request.from(), request.to()) ? "The start must be before the end"
             : request.to().isAfter(now) ? "The end is in the future"
             : Duration.between(request.from(), request.to()).compareTo(LONGEST) > 0 ? "One entry can have at most 24 hours" : null;
         if (problem != null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, problem);

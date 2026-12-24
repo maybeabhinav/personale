@@ -1,6 +1,8 @@
 package com.abhinavgpt.server;
 
+import com.abhinavgpt.server.entity.AppSession;
 import com.abhinavgpt.server.repository.AppSessionRepository;
+import com.abhinavgpt.server.service.ClosedDayCache;
 import com.jayway.jsonpath.JsonPath;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -8,6 +10,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
+import org.springframework.data.relational.core.conversion.MutableAggregateChange;
+import org.springframework.data.relational.core.mapping.event.AfterSaveEvent;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -15,13 +19,18 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Supplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request;
@@ -44,13 +53,15 @@ class ClosedDayCacheIntegrationTest {
     private static final String CATEGORIES = "/api/stats/categories?date=2026-03-07";
     private static final String INTERRUPTORS = "/api/stats/interruptors/range?" + RANGE;
     private static final String INSIGHTS = "/api/insights/overview?" + RANGE;
+    private static final String STATS_RANGE = "/api/stats/range?" + RANGE;
     private static final List<String> PATHS = List.of(TIMESHEET, STATEMENT, BILLING, DELIVERED, DAYS, LOG, SESSIONS, REVIEWS, CATEGORIES,
-        INTERRUPTORS, INSIGHTS);
+        INTERRUPTORS, INSIGHTS, STATS_RANGE);
 
     @Autowired private MockMvc mockMvc;
     @Autowired private AppSessionRepository sessions;
     @Autowired private JdbcClient database;
     @Autowired private TransactionTemplate transaction;
+    @Autowired private ClosedDayCache cache;
 
     @BeforeEach
     void recordADay() throws Exception {
@@ -80,9 +91,9 @@ class ClosedDayCacheIntegrationTest {
         after("a rate", Set.of(STATEMENT, BILLING), () -> send("PUT", "/api/clients/profiles", "{\"client\":\"Acme\",\"rate\":90,\"archived\":false}"));
         after("a title", Set.of(TIMESHEET, STATEMENT, DAYS, LOG), () -> send("POST", "/api/events/title",
             "{\"bundleId\":\"editor\",\"windowTitle\":\"globex cart\",\"timestamp\":\"%s\"}".formatted(at(10, 20))));
-        after("a page", Set.of(LOG, SESSIONS, REVIEWS, CATEGORIES, INSIGHTS), () -> send("POST", "/api/events/browser",
+        after("a page", Set.of(LOG, SESSIONS, REVIEWS, CATEGORIES, INSIGHTS, STATS_RANGE), () -> send("POST", "/api/events/browser",
             "{\"domain\":\"github.com\",\"title\":\"Pull\",\"url\":\"https://github.com/\",\"browser\":\"chrome\",\"timestamp\":\"%s\"}".formatted(at(10, 41))));
-        after("a category", Set.of(LOG, SESSIONS, REVIEWS, CATEGORIES, INTERRUPTORS, INSIGHTS), () -> {
+        after("a category", Set.of(LOG, SESSIONS, REVIEWS, CATEGORIES, INTERRUPTORS, INSIGHTS, STATS_RANGE), () -> {
             open("editor", "acme fix", at(12, 0));
             send("POST", "/api/events/close", "{\"timestamp\":\"" + at(12, 1) + "\"}");
             PATHS.forEach(this::read);
@@ -111,6 +122,29 @@ class ClosedDayCacheIntegrationTest {
             status.setRollbackOnly();
         });
         assertThat(read(LOG)).isEqualTo(before);
+    }
+
+    /** A range day is made from a cached day. A write between the two reads must not leave the old range day behind. */
+    @Test
+    void aResultOfARemovedDayIsNeverStored() throws Exception {
+        LocalDate day = LocalDate.of(2026, 3, 7);
+        AppSession session = new AppSession("editor", "editor", "x", Instant.parse(at(10, 0)));
+        AtomicInteger source = new AtomicInteger();
+        Supplier<Integer> activities = () -> cache.get("activities", day, ZoneOffset.UTC, 0, Instant.now(), source::get);
+        Supplier<Integer> range = () -> cache.get("range", day, ZoneOffset.UTC, 0, Instant.now(), activities);
+        try (var writer = Executors.newSingleThreadExecutor()) {
+            for (int round = 0; round < 300; round++) {
+                for (int kind = 0; kind < 200; kind++) cache.get("filler" + kind, day, ZoneOffset.UTC, 0, Instant.now(), Object::new);
+                activities.get();
+                var write = writer.submit(() -> {
+                    source.incrementAndGet();
+                    cache.forgetAfterSave(new AfterSaveEvent<>(session, MutableAggregateChange.forSave(session)));
+                });
+                while (!write.isDone()) range.get();
+                write.get();
+                assertThat(range.get()).as("round " + round).isEqualTo(source.get());
+            }
+        }
     }
 
     private interface Write {

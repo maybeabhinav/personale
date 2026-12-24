@@ -60,14 +60,14 @@ public class StatsService {
         Instant startOfDay = date.atStartOfDay(zone).plusHours(shift).toInstant();
         Instant endOfDay = date.plusDays(1).atStartOfDay(zone).plusHours(shift).toInstant();
         List<Exclusion> exclusions = activities.exclusions(startOfDay, endOfDay);
-        return new DayContext(date, startOfDay, endOfDay, exclusions,
-            ActivityTimeService.counted(sessionRepo.findSessionsOverlapping(startOfDay, endOfDay), exclusions),
-            browserEventRepo.findByTimestampBetween(startOfDay, endOfDay));
+        List<AppSession> recorded = sessionRepo.findSessionsOverlapping(startOfDay, endOfDay);
+        return new DayContext(date, startOfDay, endOfDay, exclusions, ActivityTimeService.counted(recorded, exclusions),
+            activities.countedPages(browserEventRepo.findByTimestampBetween(startOfDay, endOfDay), recorded, exclusions));
     }
 
-    private static DayContext dayOf(LocalDate date, ActivityTimeService.Recorded recorded, Instant start, Instant end) {
+    private DayContext dayOf(LocalDate date, ActivityTimeService.Recorded recorded, Instant start, Instant end) {
         return new DayContext(date, start, end, recorded.exclusions(), recorded.countedSessions(),
-            DomainTimeService.eventsInWindow(start, end, recorded.pages()));
+            activities.countedPages(recorded, start, end));
     }
 
     private List<MergedBlock> mergedBlocks(DayContext ctx, Instant now) {
@@ -312,7 +312,7 @@ public class StatsService {
     }
 
     private DaySignals signals(LocalDate date, ZoneId zone, Instant now, int dayStartHour) {
-        return closedDays.get("signals", date, zone, dayStartHour, now, () -> signals(loadDay(date, zone, dayStartHour), zone, now, dayStartHour));
+        return signals(date, date, zone, now, dayStartHour).get(date);
     }
 
     /** Computes the categories, switches and interruptors of several days from a few large reads. */
@@ -456,6 +456,7 @@ public class StatsService {
     /** Range rollup: interruptor count + seconds aggregated across days. */
     public List<InterruptorEntry> getInterruptorsRange(LocalDate from, LocalDate to,
                                                        ZoneId zone, Instant now, int dayStartHour) {
+        ActivityTimeService.checkRange(from, to);
         Map<String, long[]> byApp = new LinkedHashMap<>();
         Map<String, String> nameByKey = new LinkedHashMap<>();
         Map<String, String> bundleByKey = new LinkedHashMap<>();

@@ -951,7 +951,7 @@ class StatsServiceTest {
             Instant.parse("2026-04-09T10:00:00Z"));
         BrowserEvent yt = new BrowserEvent("youtube.com", "Talk", "https://youtube.com", "brave",
             Instant.parse("2026-04-09T10:20:00Z"));
-        when(browserEventRepo.findByTimestampBetween(any(), any())).thenReturn(List.of(gh, yt));
+        when(browserEventRepo.findByStartedAtBetween(any(), any())).thenReturn(List.of(gh, yt));
 
         when(domainCategoryRepo.findAll()).thenReturn(List.of(
             new DomainCategoryMapping("github.com", "Code"),
@@ -971,6 +971,21 @@ class StatsServiceTest {
     }
 
     @Test
+    void getCategoryBreakdown_browserSessionKeepsItsPageAfterExcludedTime() {
+        AppSession brave = new AppSession("Brave Browser", "com.brave.Browser", null, Instant.parse("2026-03-07T10:00:00Z"));
+        brave.setEndedAt(Instant.parse("2026-03-07T11:00:00Z"));
+        when(repository.findSessionsOverlapping(any(), any())).thenReturn(List.of(brave));
+        when(browserEventRepo.findByStartedAtBetween(any(), any())).thenReturn(List.of(
+            new BrowserEvent("github.com", "Pull", "https://github.com", "brave", Instant.parse("2026-03-07T10:00:00Z"))));
+        when(exclusionRepo.findOverlapping(any(), any())).thenReturn(List.of(new com.abhinavgpt.server.entity.Exclusion(1L,
+            Instant.parse("2026-03-07T10:10:00Z"), Instant.parse("2026-03-07T10:30:00Z"), null, Instant.EPOCH)));
+        when(domainCategoryRepo.findAll()).thenReturn(List.of(new DomainCategoryMapping("github.com", "Code")));
+
+        assertThat(statsService.getCategoryBreakdown(LocalDate.of(2026, 3, 7), UTC, Instant.parse("2026-03-07T12:00:00Z"), 0))
+            .containsExactly(new CategoryBreakdownEntry("Code", 2400, 100));
+    }
+
+    @Test
     void getCategoryBreakdown_browserSessionWithNoBrowserEvents_staysAsBrowsing() {
         AppSession browser = new AppSession("Chrome", "com.google.Chrome", null,
             Instant.parse("2026-04-09T10:00:00Z"));
@@ -980,7 +995,7 @@ class StatsServiceTest {
         when(categoryRepo.findAll()).thenReturn(List.of(
             new CategoryMapping("com.google.Chrome", "Browsing")
         ));
-        when(browserEventRepo.findByTimestampBetween(any(), any())).thenReturn(List.of());
+        when(browserEventRepo.findByStartedAtBetween(any(), any())).thenReturn(List.of());
 
         LocalDate date = LocalDate.of(2026, 4, 9);
         Instant now = Instant.parse("2026-04-09T12:00:00Z");
@@ -1025,7 +1040,7 @@ class StatsServiceTest {
 
         BrowserEvent event = new BrowserEvent("www.github.com", "Repo", "https://www.github.com", "chrome",
             Instant.parse("2026-04-09T10:00:00Z"));
-        when(browserEventRepo.findByTimestampBetween(any(), any())).thenReturn(List.of(event));
+        when(browserEventRepo.findByStartedAtBetween(any(), any())).thenReturn(List.of(event));
         when(domainCategoryRepo.findAll()).thenReturn(List.of(
             new DomainCategoryMapping("github.com", "Code")
         ));
@@ -1050,7 +1065,7 @@ class StatsServiceTest {
         // random-site.xyz is not in domain_category_mappings
         BrowserEvent event = new BrowserEvent("random-site.xyz", "Some page", "https://random-site.xyz", "chrome",
             Instant.parse("2026-04-09T10:00:00Z"));
-        when(browserEventRepo.findByTimestampBetween(any(), any())).thenReturn(List.of(event));
+        when(browserEventRepo.findByStartedAtBetween(any(), any())).thenReturn(List.of(event));
         when(domainCategoryRepo.findAll()).thenReturn(List.of(
             new DomainCategoryMapping("github.com", "Code")
         ));

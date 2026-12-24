@@ -55,9 +55,14 @@ public class BillingService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "client, from and to are required");
         }
         ActivityTimeService.checkRange(request.from(), request.to());
+        StatementService.check(request.rate(), Objects.requireNonNullElse(request.rounding(), 0));
+        String currency = ClientProfileService.clean(request.currency());
+        if (currency != null && currency.length() > ClientProfileService.MAX_CURRENCY) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "a currency has at most " + ClientProfileService.MAX_CURRENCY + " characters");
+        }
         int shift = Math.clamp(request.dayStartHour(), 0, 23);
-        Instant start = request.from().atStartOfDay(zone).plusHours(shift).toInstant();
-        Instant end = request.to().plusDays(1).atStartOfDay(zone).plusHours(shift).toInstant();
+        Instant start = ActivityTimeService.startOf(request.from(), zone, shift);
+        Instant end = ActivityTimeService.startOf(request.to().plusDays(1), zone, shift);
         if (end.isAfter(now)) throw new ResponseStatusException(HttpStatus.CONFLICT, "this period has not ended yet");
         if (billed.findOverlapping(start, end).stream().anyMatch(period -> isSame(period, request))) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "a part of this period is already billed");
@@ -84,7 +89,8 @@ public class BillingService {
         }
         ClientSettings profile = profiles.find(request.client());
         BilledPeriod period = billed.save(new BilledPeriod(null, request.client(), request.project(), request.from(), request.to(), start, end,
-            millis / 1000, request.rate() == null ? profile.rate() : request.rate(), request.rounding(), now, null));
+            millis / 1000, request.rate() == null ? profile.rate() : request.rate(), request.rounding(), now, null,
+            profile.currency() == null ? currency : profile.currency()));
         blocks.saveAll(matched.stream().map(block -> new ClientBlock(null, block.startedAt(), block.endedAt(), block.client(),
             block.project(), period.id())).toList());
         if (request.rate() == null) projectRates.freeze(period.id(), profile.projectRates());
@@ -117,9 +123,8 @@ public class BillingService {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "time in this period changed since it was reopened. Mark it as billed again.");
         }
         BilledPeriod restored = billed.save(period.reopened(null));
-        long seconds = activities.spans(activities.load(period.startedAt(), period.endedAt()), period.startedAt(), period.endedAt(), period.endedAt()).stream()
-            .filter(span -> period.holds(span.activity().client(), span.activity().project()))
-            .mapToLong(span -> Duration.between(span.from(), span.to()).toMillis()).sum() / 1000;
+        long seconds = ActivityTimeService.sum(activities.spans(activities.load(period.startedAt(), period.endedAt()), period.startedAt(), period.endedAt(), period.endedAt()).stream()
+            .filter(span -> period.holds(span.activity().client(), span.activity().project())).toList()) / 1000;
         if (seconds != period.seconds()) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "time in this period changed since it was reopened. Mark it as billed again.");
         }

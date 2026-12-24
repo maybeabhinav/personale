@@ -37,11 +37,11 @@ public class TimesheetService {
     private static final int MAX_NOTE = 1000;
     private static final Duration SHORTEST_PART = Duration.ofMinutes(1);
 
-    record ClientRow(String client, TimesheetRow row) {}
+    record ClientRow(String client, TimesheetRow row, boolean billed) {}
 
-    private record Owner(String client, String project) {}
+    private record Owner(String client, String project, boolean billed) {}
 
-    private record NoteKey(LocalDate date, Owner owner) {}
+    private record NoteKey(LocalDate date, String client, String project) {}
 
     private final ActivityTimeService activities;
     private final ClientOwners owners;
@@ -59,33 +59,44 @@ public class TimesheetService {
     }
 
     public List<TimesheetRow> rows(String client, String wanted, LocalDate from, LocalDate to, ZoneId zone, Instant now, int dayStartHour) {
-        return rows(from, to, zone, now, dayStartHour, rule -> rule.client().equals(client)
+        return rows(from, to, zone, now, dayStartHour, false, rule -> rule.client().equals(client)
             && (wanted == null || wanted.equals(projectOf(rule)))).stream().map(ClientRow::row).toList();
     }
 
     /** The rows of all clients, without the time that is not client work. */
     List<ClientRow> rows(LocalDate from, LocalDate to, ZoneId zone, Instant now, int dayStartHour) {
-        return rows(from, to, zone, now, dayStartHour, rule -> !ClientNames.NOT_CLIENT_WORK.equals(rule.client()));
+        return rows(from, to, zone, now, dayStartHour, false, TimesheetService::isClientWork);
     }
 
-    private List<ClientRow> rows(LocalDate from, LocalDate to, ZoneId zone, Instant now, int dayStartHour, Predicate<ClientRule> wanted) {
+    /** The rows of one client or of all clients. A day that is billed in part has one row for the billed time and one for the open time. */
+    List<ClientRow> billedAndOpenRows(String client, LocalDate from, LocalDate to, ZoneId zone, Instant now, int dayStartHour) {
+        return rows(from, to, zone, now, dayStartHour, true, client == null ? TimesheetService::isClientWork : rule -> rule.client().equals(client));
+    }
+
+    private static boolean isClientWork(ClientRule rule) {
+        return !ClientNames.NOT_CLIENT_WORK.equals(rule.client());
+    }
+
+    private List<ClientRow> rows(LocalDate from, LocalDate to, ZoneId zone, Instant now, int dayStartHour, boolean billedApart,
+                                 Predicate<ClientRule> wanted) {
         Map<LocalDate, Map<Activity, Long>> days = activities.millisPerDay(from, to, zone, now, dayStartHour);
         Map<NoteKey, String> written = new HashMap<>();
-        notes.find(from, to).forEach(note -> written.put(new NoteKey(note.date(), new Owner(note.client(), note.project())), note.note()));
+        notes.find(from, to).forEach(note -> written.put(new NoteKey(note.date(), note.client(), note.project()), note.note()));
         Map<LocalDate, Map<FocusSessionEntry, String>> titles = reviews.titles(from, to, zone, now, dayStartHour);
         Map<LocalDate, List<Span>> spans = activities.spansPerDay(List.copyOf(titles.keySet()), zone, now, dayStartHour);
         Function<Activity, Optional<ClientRule>> ownerOf = owners.now();
         return days.entrySet().stream().flatMap(day -> {
             LocalDate date = day.getKey();
-            Map<Owner, Map<Activity, Long>> parts = new TreeMap<>(Comparator.comparing(Owner::client).thenComparing(Owner::project));
+            Map<Owner, Map<Activity, Long>> parts = new TreeMap<>(Comparator.comparing(Owner::client).thenComparing(Owner::project).thenComparing(Owner::billed));
             day.getValue().forEach((activity, millis) -> ownerOf.apply(activity).filter(wanted).ifPresent(rule ->
-                parts.computeIfAbsent(new Owner(rule.client(), projectOf(rule)), key -> new LinkedHashMap<>()).put(activity, millis)));
+                parts.computeIfAbsent(new Owner(rule.client(), projectOf(rule), billedApart && activity.isBilled()), key -> new LinkedHashMap<>()).put(activity, millis)));
             return parts.entrySet().stream().map(part -> {
                 Owner owner = part.getKey();
                 Set<String> texts = written(part.getValue().keySet(), spans.getOrDefault(date, List.of()), titles.getOrDefault(date, Map.of()));
                 return new ClientRow(owner.client(), new TimesheetRow(date.toString(), owner.project().isEmpty() ? null : owner.project(),
                     part.getValue().values().stream().mapToLong(Long::longValue).sum() / 1000,
-                    describe(part.getValue(), texts), written.get(new NoteKey(date, owner)), texts.isEmpty()));
+                    describe(part.getValue(), texts), written.get(new NoteKey(date, owner.client(), owner.project())), texts.isEmpty()),
+                    owner.billed());
             });
         }).toList();
     }
@@ -99,7 +110,7 @@ public class TimesheetService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "a description needs a client, a date and at most " + MAX_NOTE + " characters");
         }
         boolean isBilled = billed.findAllSorted().stream().anyMatch(period -> period.holds(request.client(), request.project())
-            && !request.date().isBefore(period.fromDate()) && !request.date().isAfter(period.toDate()));
+            && period.touches(request.date(), request.date()));
         if (isBilled) throw new ResponseStatusException(HttpStatus.CONFLICT, "This day is billed. Reopen the period to change its text.");
         String text = request.note() == null ? "" : request.note().strip();
         TimesheetNote note = new TimesheetNote(request.client(), Objects.requireNonNullElse(request.project(), ""), request.date(), text);

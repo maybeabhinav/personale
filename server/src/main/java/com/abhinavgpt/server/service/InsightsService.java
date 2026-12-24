@@ -117,7 +117,7 @@ public class InsightsService {
 
     private Day summarize(LocalDate date, ZoneId zone, Instant now, ActivityTimeService.Recorded recorded, Instant start, Instant end) {
         List<AppSession> sessions = recorded.countedSessions();
-        List<BrowserEvent> pages = recorded.pages().stream().filter(page -> !page.getTimestamp().isBefore(start)).toList();
+        List<BrowserEvent> pages = activities.countedPages(recorded, start, end);
 
         int switches = 0;
         int sessionCount = 0;

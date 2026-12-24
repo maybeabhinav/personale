@@ -17,8 +17,9 @@ import java.util.stream.StreamSupport;
 @Service
 public class ClientProfileService {
 
-    private static final int MAX_CURRENCY = 10;
+    static final int MAX_CURRENCY = 10;
     private static final int MAX_NAME = 200;
+    private static final int MAX_HOURS = 10_000;
 
     private final ClientProfileRepository profiles;
     private final ProjectRateRepository projectRates;
@@ -45,13 +46,13 @@ public class ClientProfileService {
     @Transactional
     public void save(ClientSettings profile) {
         String currency = clean(profile.currency());
-        boolean isWrong = profile.client() == null || profile.client().isBlank() || isNegative(profile.rate()) || isNegative(profile.monthlyHours())
+        boolean isWrong = profile.client() == null || profile.client().isBlank() || isWrong(profile.rate(), StatementService.MAX_RATE) || isWrong(profile.monthlyHours(), MAX_HOURS)
             || currency != null && currency.length() > MAX_CURRENCY
             || profile.projectRates() != null && profile.projectRates().entrySet().stream().anyMatch(rate -> rate.getKey().isBlank()
-                || rate.getKey().length() > MAX_NAME || rate.getValue() == null || isNegative(rate.getValue()));
+                || rate.getKey().length() > MAX_NAME || rate.getValue() == null || isWrong(rate.getValue(), StatementService.MAX_RATE));
         if (isWrong) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                "a profile needs a client, no negative numbers, a currency of at most " + MAX_CURRENCY + " characters and a rate for each named project");
+                "a profile needs a client, no negative or too large numbers, a currency of at most " + MAX_CURRENCY + " characters and a rate for each named project");
         }
         profiles.upsert(profile.client(), profile.rate(), profile.monthlyHours(), profile.archived(), clean(profile.address()), currency);
         if (profile.projectRates() != null) projectRates.replace(profile.client(), profile.projectRates());
@@ -62,11 +63,11 @@ public class ClientProfileService {
             profile.currency(), rates.getOrDefault(profile.client(), Map.of()));
     }
 
-    private static boolean isNegative(BigDecimal number) {
-        return number != null && number.signum() < 0;
+    private static boolean isWrong(BigDecimal number, long max) {
+        return number != null && !StatementMath.isNumber(number, max);
     }
 
-    private static String clean(String text) {
+    static String clean(String text) {
         return text == null || text.isBlank() ? null : text.strip();
     }
 }

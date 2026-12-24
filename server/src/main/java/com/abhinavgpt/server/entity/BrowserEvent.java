@@ -26,6 +26,10 @@ public class BrowserEvent {
         this.timestamp = timestamp;
     }
 
+    public BrowserEvent at(Instant time) {
+        return new BrowserEvent(domain, title, url, browser, time);
+    }
+
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
 

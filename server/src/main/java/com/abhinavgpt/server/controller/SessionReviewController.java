@@ -81,6 +81,7 @@ public class SessionReviewController {
             if (!forceAll && r.aiTitle() != null && !r.aiTitle().isBlank()) continue;
             try {
                 FocusSessionEntry block = service.findBlock(r.blockKey(), d, zone, now, dsh);
+                if (service.isBilled(block)) continue;
                 Instant dayStart = d.atStartOfDay(zone)
                     .plusHours(Math.max(0, Math.min(23, dsh))).toInstant();
                 Instant blockStart = parseHHmm(block.startTime(), dayStart, zone);

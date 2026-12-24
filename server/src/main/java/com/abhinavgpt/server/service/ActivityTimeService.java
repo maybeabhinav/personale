@@ -41,6 +41,7 @@ import java.util.stream.Stream;
 public class ActivityTimeService {
 
     private static final int MAX_DAYS = 366;
+    private static final int LAST_YEAR = 9999;
     private static final Duration LONGEST_SESSION = Duration.ofHours(4);
     private static final Pattern LEADING_NOISE = Pattern.compile("^(?:[^\\p{L}\\p{N}(]+|\\(\\d+\\+?\\)\\s*)+");
 
@@ -78,6 +79,10 @@ public class ActivityTimeService {
 
         boolean isOpenFor(ClientRule rule) {
             return !isBilled(rule.client(), rule.project());
+        }
+
+        boolean isBilled() {
+            return client != null && isBilled(client, project);
         }
 
         boolean isBilled(String owner, String part) {
@@ -175,6 +180,7 @@ public class ActivityTimeService {
 
     /** One result per day, kept for closed days under the name of its kind. */
     <T> Map<LocalDate, T> perDay(String kind, List<LocalDate> dates, ZoneId zone, Instant now, int dayStartHour, DayWork<T> work) {
+        if (!dates.isEmpty()) checkYears(dates.getFirst(), dates.getLast());
         int shift = Math.clamp(dayStartHour, 0, 23);
         return closedDays.days(kind, dates, zone, shift, now,
             (first, last) -> load(startOf(first, zone, shift), startOf(last.plusDays(1), zone, shift)),
@@ -193,6 +199,13 @@ public class ActivityTimeService {
         long days = ChronoUnit.DAYS.between(from, to) + 1;
         if (days < 1 || days > MAX_DAYS) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "range must be 1 to " + MAX_DAYS + " days");
+        }
+        checkYears(from, to);
+    }
+
+    private static void checkYears(LocalDate from, LocalDate to) {
+        if (from.getYear() < 1 || to.getYear() > LAST_YEAR) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "dates must be in the years 1 to " + LAST_YEAR);
         }
     }
 
@@ -290,17 +303,52 @@ public class ActivityTimeService {
         return parts;
     }
 
+    List<BrowserEvent> countedPages(Recorded recorded, Instant start, Instant end) {
+        return countedPages(between(recorded.pages(), BrowserEvent::getTimestamp, start, end), recorded.sessions(), recorded.exclusions());
+    }
+
+    /** A browser session that goes on after excluded time shows the same page again. */
+    List<BrowserEvent> countedPages(List<BrowserEvent> pages, List<AppSession> recorded, List<Exclusion> exclusions) {
+        if (exclusions.isEmpty()) return pages;
+        List<BrowserEvent> counted = new ArrayList<>();
+        for (AppSession session : recorded) {
+            if (!categories.isBrowserBundle(session.getBundleId())) continue;
+            for (Exclusion exclusion : exclusions) {
+                Instant again = exclusion.endedAt();
+                if (session.getEndedAt() != null && !again.isBefore(session.getEndedAt())) continue;
+                List<BrowserEvent> before = between(pages, BrowserEvent::getTimestamp, session.getStartedAt(), again);
+                if (!before.isEmpty()) counted.add(before.getLast().at(again));
+            }
+        }
+        counted.addAll(pages);
+        counted.sort(Comparator.comparing(BrowserEvent::getTimestamp));
+        return counted;
+    }
+
     List<Exclusion> exclusions(Instant start, Instant end) {
         return exclusions.findOverlapping(start, end);
     }
 
     private List<Span> markBilled(List<Span> spans, List<BilledPeriod> periods) {
         if (periods.isEmpty()) return spans;
-        return spans.stream().map(span -> {
+        return spans.stream().flatMap(span -> cutAtPeriods(span, periods)).map(span -> {
             Set<BilledKey> clients = periods.stream().filter(period -> period.covers(span.from(), span.to()))
                 .map(period -> new BilledKey(period.client(), period.project())).collect(Collectors.toUnmodifiableSet());
             return new Span(span.activity().billedFor(clients), span.sessionId(), span.from(), span.to());
         }).toList();
+    }
+
+    private static Stream<Span> cutAtPeriods(Span span, List<BilledPeriod> periods) {
+        List<Instant> edges = periods.stream().flatMap(period -> Stream.of(period.startedAt(), period.endedAt()))
+            .filter(edge -> edge.isAfter(span.from()) && edge.isBefore(span.to())).distinct().sorted().toList();
+        List<Span> parts = new ArrayList<>();
+        Instant at = span.from();
+        for (Instant edge : edges) {
+            parts.add(new Span(span.activity(), span.sessionId(), at, edge));
+            at = edge;
+        }
+        parts.add(new Span(span.activity(), span.sessionId(), at, span.to()));
+        return parts.stream();
     }
 
     public Optional<Activity> current(Instant now) {

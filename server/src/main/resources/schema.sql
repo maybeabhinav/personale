@@ -19,7 +19,6 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_single_active ON app_sessions ((true)) WHE
 CREATE INDEX IF NOT EXISTS idx_sessions_active ON app_sessions (started_at) WHERE (ended_at IS NULL);
 CREATE INDEX IF NOT EXISTS idx_sessions_range ON app_sessions (started_at, ended_at);
 CREATE INDEX IF NOT EXISTS idx_sessions_ended ON app_sessions (ended_at, started_at) WHERE (ended_at IS NOT NULL);
--- Finds the sessions of any day without a scan of all older or newer ones. An open session has no upper end.
 CREATE INDEX IF NOT EXISTS idx_sessions_time ON app_sessions USING gist (tstzrange(started_at, ended_at, '[]'));
 
 -- Category mapping: bundle_id → category for time breakdown
@@ -299,6 +298,7 @@ ALTER TABLE billed_periods ADD COLUMN IF NOT EXISTS project TEXT;
 ALTER TABLE billed_periods ADD COLUMN IF NOT EXISTS rate NUMERIC(10, 2);
 ALTER TABLE billed_periods ADD COLUMN IF NOT EXISTS rounding INT;
 ALTER TABLE billed_periods ADD COLUMN IF NOT EXISTS reopened_at TIMESTAMPTZ;
+ALTER TABLE billed_periods ADD COLUMN IF NOT EXISTS currency TEXT;
 
 CREATE TABLE IF NOT EXISTS invoices (
     id          BIGSERIAL PRIMARY KEY,

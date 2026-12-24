@@ -2,8 +2,10 @@ package com.abhinavgpt.server.service;
 
 import com.abhinavgpt.server.entity.AppSession;
 import com.abhinavgpt.server.entity.BrowserEvent;
+import com.abhinavgpt.server.entity.Exclusion;
 import com.abhinavgpt.server.repository.AppSessionRepository;
 import com.abhinavgpt.server.repository.BrowserEventRepository;
+import com.abhinavgpt.server.repository.ExclusionRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -33,11 +35,14 @@ class ExportServiceTest {
     @Mock
     private BrowserEventRepository browserEventRepository;
 
+    @Mock
+    private ExclusionRepository exclusions;
+
     private ExportService service;
 
     @BeforeEach
     void setUp() {
-        service = new ExportService(appSessionRepository, browserEventRepository);
+        service = new ExportService(appSessionRepository, browserEventRepository, exclusions);
     }
 
     @Test
@@ -77,7 +82,7 @@ class ExportServiceTest {
         ExportService.AppSessionExportRow row = rows.get(0);
 
         assertThat(fieldNames).containsExactly(
-            "id", "appName", "bundleId", "windowTitle", "startedAt", "endedAt", "durationSeconds");
+            "id", "appName", "bundleId", "windowTitle", "startedAt", "endedAt", "durationSeconds", "excludedSeconds");
         assertThat(row.id()).isEqualTo(11L);
         assertThat(row.appName()).isEqualTo("Safari");
         assertThat(row.bundleId()).isEqualTo("com.apple.Safari");
@@ -85,6 +90,13 @@ class ExportServiceTest {
         assertThat(row.startedAt()).isEqualTo(Instant.parse("2026-03-07T10:00:00Z"));
         assertThat(row.endedAt()).isEqualTo(Instant.parse("2026-03-07T10:30:00Z"));
         assertThat(row.durationSeconds()).isEqualTo(1800L);
+        assertThat(row.excludedSeconds()).isNull();
+
+        when(exclusions.findOverlapping(any(), any())).thenReturn(List.of(new Exclusion(1L, Instant.parse("2026-03-07T10:20:00Z"),
+            Instant.parse("2026-03-07T11:00:00Z"), null, Instant.EPOCH)));
+        assertThat(service.exportAppSessions(LocalDate.of(2026, 3, 7), LocalDate.of(2026, 3, 7), ZoneOffset.UTC).getFirst().excludedSeconds()).isEqualTo(600L);
+        assertThat(service.exportAppSessionsCsv(LocalDate.of(2026, 3, 7), LocalDate.of(2026, 3, 7), ZoneOffset.UTC))
+            .contains("duration_seconds,excluded_seconds\r\n").endsWith(",1800,600\r\n");
     }
 
     @Test

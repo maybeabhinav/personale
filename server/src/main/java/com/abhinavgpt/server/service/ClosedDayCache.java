@@ -27,6 +27,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.BiConsumer;
 import java.util.function.BiFunction;
 import java.util.function.Supplier;
 
@@ -52,6 +53,7 @@ public class ClosedDayCache {
     private final Map<String, Map<Day, Object>> results = new ConcurrentHashMap<>();
     private final AtomicLong version = new AtomicLong();
     private final Object filling = new Object();
+    private final Object storing = new Object();
 
     public <T> T get(String kind, LocalDate date, ZoneId zone, int dayStartHour, Instant now, Supplier<T> compute) {
         Day day = new Day(date, zone, dayStartHour);
@@ -111,10 +113,12 @@ public class ClosedDayCache {
 
     private void keep(String kind, Day day, Object result, Instant now, long before) {
         if (isInTransaction() || now.isBefore(day.end())) return;
-        Map<Day, Object> known = results.computeIfAbsent(kind, key -> new ConcurrentHashMap<>());
-        if (known.size() >= MAX_DAYS_PER_KIND) known.clear();
-        known.put(day, result);
-        if (version.get() != before) known.remove(day, result);
+        synchronized (storing) {
+            if (version.get() != before) return;
+            Map<Day, Object> known = results.computeIfAbsent(kind, key -> new ConcurrentHashMap<>());
+            if (known.size() >= MAX_DAYS_PER_KIND) known.clear();
+            known.put(day, result);
+        }
     }
 
     @Order(2)
@@ -123,8 +127,7 @@ public class ClosedDayCache {
         if (TIMED.contains(event.getType())) {
             forgetDaysAfter(startOf(event.getEntity()));
         } else if (event.getType() == CategoryThreshold.class) {
-            version.incrementAndGet();
-            results.forEach((kind, days) -> {
+            forget((kind, days) -> {
                 if (!WITHOUT_THRESHOLDS.contains(kind)) days.clear();
             });
         } else if (CATEGORY_SETTINGS.contains(event.getType())) {
@@ -143,13 +146,19 @@ public class ClosedDayCache {
     }
 
     private void forgetDaysAfter(Instant start) {
-        version.incrementAndGet();
-        results.values().forEach(days -> days.keySet().removeIf(day -> day.end().isAfter(start)));
+        forget((kind, days) -> days.keySet().removeIf(day -> day.end().isAfter(start)));
     }
 
     private void forgetAll() {
-        version.incrementAndGet();
-        results.values().forEach(Map::clear);
+        forget((kind, days) -> days.clear());
+    }
+
+    /** The new version is visible only after the removal, so nobody can store a result of a removed day under it. */
+    private void forget(BiConsumer<String, Map<Day, Object>> removal) {
+        synchronized (storing) {
+            results.forEach(removal);
+            version.incrementAndGet();
+        }
     }
 
     private static Instant startOf(Object entity) {

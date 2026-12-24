@@ -9,6 +9,8 @@ import com.abhinavgpt.server.repository.ClientProfileRepository;
 import com.abhinavgpt.server.repository.ClientRuleRepository;
 import com.abhinavgpt.server.repository.ExclusionRepository;
 import com.abhinavgpt.server.repository.TitleEventRepository;
+import com.abhinavgpt.server.service.SessionReviewService;
+import com.abhinavgpt.server.service.StatsService;
 import com.jayway.jsonpath.JsonPath;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -55,6 +57,8 @@ class ClientStatementIntegrationTest {
     @Autowired private ClientProfileRepository profiles;
     @Autowired private ExclusionRepository exclusions;
     @Autowired private JdbcClient database;
+    @Autowired private StatsService stats;
+    @Autowired private SessionReviewService sessionReviews;
 
     @BeforeEach
     void recordADay() throws Exception {
@@ -154,7 +158,7 @@ class ClientStatementIntegrationTest {
         String shop = bill.replace("\"client\":\"Acme\"", "\"client\":\"Acme\",\"project\":\"Shop\"");
         int period = JsonPath.read(text(send("POST", "/api/clients/billed", shop).andExpect(status().isOk())), "$.id");
         read(billing).andExpect(jsonPath("$.clients[0].perProject").value(true)).andExpect(jsonPath("$.clients[0].billed").isEmpty())
-            .andExpect(jsonPath("$.clients[0].amount").value(70.5)).andExpect(jsonPath("$.totals[0].hours").value(1.16))
+            .andExpect(jsonPath("$.clients[0].amount").value(69.3)).andExpect(jsonPath("$.totals[0].hours").value(1.16))
             .andExpect(jsonPath("$.totals[0].amount").value(69.3)).andExpect(jsonPath("$.totals[0].billedAmount").value(39.6))
             .andExpect(jsonPath("$.totals[0].openAmount").value(29.7));
         send("DELETE", "/api/clients/billed/" + period, "").andExpect(status().isNoContent());
@@ -170,7 +174,7 @@ class ClientStatementIntegrationTest {
     void aPeriodBilledWithoutProjectRatesKeepsItsOneRate() throws Exception {
         LocalDate day = LocalDate.of(2026, 3, 7);
         billed.save(new BilledPeriod(null, "Acme", null, day, day, Instant.parse(at(0, 0)), Instant.parse(at(0, 0)).plusSeconds(86400), 3600,
-            new BigDecimal("80.00"), 0, Instant.now(), null));
+            new BigDecimal("80.00"), 0, Instant.now(), null, null));
         send("PUT", "/api/clients/blocks", "[{\"from\":\"%s\",\"to\":\"%s\",\"client\":null}]".formatted(at(10, 0), at(10, 1)));
         long id = billed.findAllSorted().getFirst().id();
         for (String[] block : List.of(new String[]{"Shop", at(10, 0), at(10, 40)}, new String[]{null, at(10, 40), at(11, 0)})) {
@@ -252,6 +256,144 @@ class ClientStatementIntegrationTest {
         send("POST", "/api/clients/billed", BILL).andExpect(status().isOk());
         send("PUT", path, entry.formatted("Call", "Acme", at(13, 0), at(14, 0))).andExpect(status().isConflict());
         send("DELETE", path, "").andExpect(status().isConflict());
+    }
+
+    private static String on(String date, int hour) {
+        return LocalDate.parse(date).atTime(LocalTime.of(hour, 0)).atZone(ZoneId.systemDefault()).toInstant().toString();
+    }
+
+    private String add(String title, String date, int from, int to) throws Exception {
+        return text(send("POST", "/api/clients/entries", "{\"title\":\"%s\",\"client\":\"Acme\",\"from\":\"%s\",\"to\":\"%s\"}"
+            .formatted(title, on(date, from), on(date, to))).andExpect(status().isOk()));
+    }
+
+    private int bill(String from, String to) throws Exception {
+        return JsonPath.read(text(send("POST", "/api/clients/billed", "{\"client\":\"Acme\",\"from\":\"%s\",\"to\":\"%s\",\"dayStartHour\":0,\"rounding\":0,\"currency\":\"€\"}"
+            .formatted(from, to)).andExpect(status().isOk())), "$.id");
+    }
+
+    @Test
+    void aBilledAmountIsTheSameInEveryRange() throws Exception {
+        String january = "/api/clients/billing?from=2026-01-01&to=2026-01-31&currency=€";
+        String statement = "/api/clients/statement?client=Acme&from=2026-01-01&to=2026-01-31&currency=€";
+        add("Cart", "2026-01-05", 8, 18);
+        bill("2026-01-01", "2026-01-15");
+        profile("100", "120");
+        add("Checkout", "2026-01-20", 8, 13);
+        read(january).andExpect(jsonPath("$.totals[0].amount").value(1400.0)).andExpect(jsonPath("$.totals[0].billedAmount").value(900.0))
+            .andExpect(jsonPath("$.totals[0].openAmount").value(500.0)).andExpect(jsonPath("$.clients[0].amount").value(1400.0))
+            .andExpect(jsonPath("$.clients[0].billed").isEmpty()).andExpect(jsonPath("$.rows[0].billedParts.length()").value(1));
+        read(statement).andExpect(jsonPath("$.net").value(1400.0)).andExpect(jsonPath("$.lines[0].rate").value(90.0))
+            .andExpect(jsonPath("$.uniformRate").value(false)).andExpect(jsonPath("$.billedId").isEmpty());
+        read(statement + "&rounding=240&rate=200").andExpect(jsonPath("$.lines[0].amount").value(900.0)).andExpect(jsonPath("$.lines[1].amount").value(1600.0));
+        read(statement.replace("01-31", "01-15")).andExpect(jsonPath("$.net").value(900.0));
+
+        bill("2026-01-16", "2026-01-31");
+        profile("300", "120");
+        read(january).andExpect(jsonPath("$.totals[0].amount").value(1400.0)).andExpect(jsonPath("$.totals[0].openAmount").value(0.0));
+    }
+
+    @Test
+    void aBilledPeriodKeepsItsCurrency() throws Exception {
+        String profile = "{\"client\":\"Acme\",\"rate\":90,\"archived\":false,\"currency\":\"%s\"}";
+        String statement = "/api/clients/statement?client=Acme&from=2026-01-01&to=2026-01-31&currency=£";
+        String billing = "/api/clients/billing?from=2026-01-01&to=2026-02-28&currency=£";
+        send("PUT", "/api/clients/profiles", profile.formatted("€")).andExpect(status().isNoContent());
+        add("Cart", "2026-01-05", 8, 18);
+        add("Checkout", "2026-02-05", 8, 10);
+        bill("2026-01-01", "2026-01-31");
+        send("PUT", "/api/clients/profiles", profile.formatted("$")).andExpect(status().isNoContent());
+        String invoice = """
+            {"number":"C-1","bill":{"client":"Acme","from":"2026-01-01","to":"2026-01-31","dayStartHour":0,"rounding":0},"issuedOn":"2026-02-01",
+             "dueOn":"2026-02-15","net":900,"tax":171,"taxPercent":19,"currency":"%s","page":"x"}""";
+        send("POST", "/api/invoices", invoice.formatted("$")).andExpect(status().isConflict());
+        send("POST", "/api/invoices", invoice.formatted("€")).andExpect(status().isOk());
+        for (String write : List.of("UPDATE billed_periods SET currency = currency", "UPDATE billed_periods SET currency = NULL")) {
+            database.sql(write).update();
+            read(statement).andExpect(jsonPath("$.currency").value("€"));
+            read(billing).andExpect(jsonPath("$.totals[0].currency").value("€")).andExpect(jsonPath("$.totals[0].billedAmount").value(900.0))
+                .andExpect(jsonPath("$.totals[1].currency").value("$")).andExpect(jsonPath("$.totals[1].openAmount").value(180.0))
+                .andExpect(jsonPath("$.clients[0].amount").value(180.0)).andExpect(jsonPath("$.clients[0].mixedCurrency").value(true));
+        }
+    }
+
+    @Test
+    void aBilledPeriodKeepsItsDayStart() throws Exception {
+        String statement = "/api/clients/statement?client=Acme&from=2026-01-01&to=%s&dayStartHour=4&currency=€";
+        add("New year", "2026-01-01", 1, 3);
+        add("Cart", "2026-01-05", 8, 18);
+        add("Night", "2026-02-01", 1, 3);
+        bill("2026-01-01", "2026-01-31");
+        read(statement.formatted("2026-01-31")).andExpect(jsonPath("$.net").value(1080.0)).andExpect(jsonPath("$.lines[0].date").value("2026-01-01"))
+            .andExpect(jsonPath("$.lines.length()").value(2));
+        read(statement.formatted("2026-02-28")).andExpect(jsonPath("$.net").value(1260.0));
+        read("/api/clients/billing?from=2026-01-01&to=2026-02-28&dayStartHour=4&currency=€").andExpect(jsonPath("$.totals[0].billedAmount").value(1080.0))
+            .andExpect(jsonPath("$.totals[0].openAmount").value(180.0));
+    }
+
+    @Test
+    void anUndoCannotTouchBilledExcludedOrTrackedTime() throws Exception {
+        String undoPath = "/api/clients/entries/undo";
+        String added = add("Visit", "2026-01-10", 9, 10);
+        int id = JsonPath.read(added, "$.ids[0]");
+        send("PUT", "/api/clients/entries/" + id, "{\"title\":\"Visit\",\"client\":\"Acme\",\"from\":\"%s\",\"to\":\"%s\"}"
+            .formatted(on("2026-02-10", 9), on("2026-02-10", 10))).andExpect(status().isOk());
+        String february = "/api/clients/statement?client=Acme&from=2026-02-01&to=2026-02-28";
+        int period = bill("2026-02-01", "2026-02-28");
+        String entry = "{\"ids\":[],\"breaks\":[],\"blocks\":[],\"entries\":[{\"id\":%d,\"title\":\"x\",\"from\":\"%s\",\"to\":\"%s\"}]}";
+        send("POST", undoPath, added).andExpect(status().isConflict());
+        send("POST", undoPath, "{\"ids\":[%d],\"breaks\":[],\"blocks\":[]}".formatted(id)).andExpect(status().isConflict());
+        send("POST", undoPath, entry.formatted(id, on("2026-01-10", 9), on("2026-01-10", 10))).andExpect(status().isConflict());
+        read(february).andExpect(jsonPath("$.seconds").value(3600));
+
+        send("DELETE", "/api/clients/billed/" + period, "").andExpect(status().isNoContent());
+        int exclusion = JsonPath.read(text(send("POST", "/api/clients/exclusions", exclusion(on("2026-02-10", 9), on("2026-02-10", 10)))), "$.id");
+        send("POST", undoPath, added).andExpect(status().isConflict());
+        send("DELETE", "/api/clients/exclusions/" + exclusion, "").andExpect(status().isNoContent());
+        read(february).andExpect(jsonPath("$.seconds").value(3600));
+
+        long tracked = sessions.findSessionsOverlapping(Instant.parse(at(10, 0)), Instant.parse(at(10, 1))).getFirst().getId();
+        String before = text(read(LOG));
+        send("POST", undoPath, entry.formatted(tracked, on("2026-01-11", 9), on("2026-01-11", 10))).andExpect(status().isNotFound());
+        send("POST", undoPath, "{\"ids\":[%d],\"breaks\":[],\"blocks\":[]}".formatted(tracked)).andExpect(status().isNotFound());
+        assertThat(text(read(LOG))).isEqualTo(before);
+    }
+
+    @Test
+    void aTitleCannotChangeBilledTime() throws Exception {
+        String reviews = text(read("/api/reviews?date=2026-03-07"));
+        String review = "/api/reviews/" + JsonPath.<List<String>>read(reviews, "$..blockKey").getFirst() + "?date=2026-03-07";
+        int period = JsonPath.read(text(send("POST", "/api/clients/billed", BILL)), "$.id");
+        String before = text(read(STATEMENT));
+        read(LOG).andExpect(jsonPath("$[0].billed").value(true)).andExpect(jsonPath("$[2].billed").doesNotExist());
+        send("PUT", review, "{\"title\":\"Checkout\"}").andExpect(status().isConflict());
+        send("PUT", review, "{\"title\":\"\",\"description\":\"Notes\"}").andExpect(status().isOk());
+        LocalDate day = LocalDate.of(2026, 3, 7);
+        var session = stats.getFocusSessions(day, ZoneId.systemDefault(), Instant.now(), 0).getFirst();
+        sessionReviews.upsertAiInsight("", day, session, "AI title", "AI text", "model");
+        assertThat(text(read(STATEMENT))).isEqualTo(before);
+
+        send("DELETE", "/api/clients/billed/" + period, "").andExpect(status().isNoContent());
+        send("PUT", review, "{\"title\":\"Checkout\"}").andExpect(status().isOk());
+        read(STATEMENT).andExpect(jsonPath("$.lines[0].descriptions[0]").value("Checkout"));
+    }
+
+    @Test
+    void wrongInputIsABadRequest() throws Exception {
+        for (String path : List.of("/api/clients/exclusions/preview?from=-300000-01-01T00:00:00Z&to=-300000-01-02T00:00:00Z",
+            "/api/clients/exclusions/preview?from=2026-01-01T00:00:00Z&to=2026-03-01T00:00:00Z",
+            "/api/clients/timesheet/day?date=%2B999999-12-31", "/api/clients/statement?client=Acme&from=%2B999999999-12-31&to=%2B999999999-12-31",
+            STATEMENT + "&rate=1e1000000000", STATEMENT + "&rate=1e-1000000000", STATEMENT.replace("taxPercent=19", "taxPercent=1e1000000000"),
+            "/api/stats/interruptors/range?from=2020-01-01&to=2026-01-01")) {
+            assertThat(mockMvc.perform(request(HttpMethod.GET, java.net.URI.create(path.replace("€", "x")))).andReturn().getResponse().getStatus()).as(path).isEqualTo(400);
+        }
+        send("POST", "/api/clients/entries/undo", "{}").andExpect(status().isBadRequest());
+        send("POST", "/api/clients/entries/undo", "{\"ids\":[],\"breaks\":[],\"blocks\":[],\"entries\":[{\"id\":1,\"title\":\"x\",\"from\":\"%s\",\"to\":\"%s\"}]}"
+            .formatted(at(14, 0), at(13, 0))).andExpect(status().isBadRequest());
+        send("PUT", "/api/clients/profiles", "{\"client\":\"Acme\",\"rate\":100000000,\"archived\":false}").andExpect(status().isBadRequest());
+        send("PUT", "/api/clients/profiles", "{\"client\":\"Acme\",\"archived\":false,\"projectRates\":{\"Shop\":1e30}}").andExpect(status().isBadRequest());
+        send("POST", "/api/clients/billed", BILL.replace("\"rounding\":15", "\"rate\":-1")).andExpect(status().isBadRequest());
+        send("POST", "/api/clients/billed", BILL.replace("\"rounding\":15", "\"rounding\":-15")).andExpect(status().isBadRequest());
     }
 
     @Test
