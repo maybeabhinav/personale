@@ -51,7 +51,7 @@ private slots:
         QCOMPARE(evaluate("Format.readDate('2026-02-31')").toString(), "");
         QCOMPARE(evaluate("Format.readDate('15.11.2025')").toString(), "2025-11-15");
         evaluate("openClient('Globex')");
-        QTRY_COMPARE(evaluate("item?.keyword").toString(), "globex");
+        QTRY_COMPARE(evaluate("list.rows[0]?.keyword").toString(), "globex");
     }
 
     void theFirstTabGoesToThePageNotTheSidebar() {
@@ -398,7 +398,8 @@ private slots:
 
     void aRefusedUndoSaysWhyAndLeavesTheHistory() {
         QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "today"));
-        QTRY_VERIFY(evaluate("!!item?.times?.length").toBool());
+        QTRY_VERIFY(evaluate("!!list?.rows?.[0]?.times?.length").toBool());
+        evaluate("list.select(0)");
         QTest::qWait(60);
         const int before = evaluate("toast.history.length").toInt();
         press(Qt::Key_1);

@@ -6,17 +6,22 @@ Flickable {
     id: page
     default property alias content: body.data
     property alias header: head.data
+    /** Stays at the lower edge of the window. */
+    property AssignBar dock: null
+    onDockChanged: dock.parent = dockBody
+    readonly property real dockHeight: dockCard.visible ? dockCard.height : 0
+    readonly property real space: height - dockHeight
     property int maximumWidth: Theme.widePage
     property bool isBlank: false
     readonly property int margin: width < 560 ? Theme.pad : Theme.loose
     contentWidth: width
-    contentHeight: column.implicitHeight + 2 * margin
+    contentHeight: column.implicitHeight + 2 * margin + dockHeight
     boundsBehavior: Flickable.StopAtBounds
     clip: true
     T.ScrollBar.vertical: ScrollThumb {}
 
     function scroll(pages) {
-        contentY = Math.max(0, Math.min(contentHeight - height, contentY + pages * height * 0.8))
+        contentY = Math.max(0, Math.min(contentHeight - height, contentY + pages * space * 0.8))
     }
 
     function holds(item) {
@@ -28,16 +33,34 @@ Flickable {
 
     function shows(item) {
         const top = item.mapToItem(page, 0, 0).y
-        return top > -1 && top + item.height < height + 1
+        return top > -1 && top + item.height < space + 1
     }
 
     function reveal(item) {
         if (!item)
             return
         const top = item.mapToItem(contentItem, 0, 0).y
-        contentY = Math.max(0, Math.min(contentHeight - height, Math.max(top + item.height + 20 - height, Math.min(top - 20, contentY))))
+        contentY = Math.max(0, Math.min(contentHeight - height, Math.max(top + item.height + 20 - space, Math.min(top - 20, contentY))))
     }
 
+    Rectangle {
+        id: dockCard
+        parent: page
+        z: 1
+        visible: page.dock?.isShown ?? false
+        y: page.height - height
+        width: page.width
+        height: dockBody.implicitHeight + 2 * Theme.gap
+        color: Theme.card
+        Line {
+            width: parent.width
+        }
+        ColumnLayout {
+            id: dockBody
+            anchors.centerIn: parent
+            width: column.width
+        }
+    }
     ColumnLayout {
         id: column
         x: Math.round((page.width - width) / 2)

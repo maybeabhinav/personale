@@ -189,12 +189,12 @@ Page {
             Label {
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap
-                text: Format.duration(root.billing?.unassignedSeconds ?? 0) + " of this month has no client yet"
+                text: Format.duration(root.billing?.unassignedSeconds ?? 0) + " of this month is unassigned"
                 color: Theme.soft
             }
             AppButton {
                 text: "Show it"
-                hint: "Opens “No client” of " + root.period
+                hint: "Opens “Unassigned” of " + root.period
                 compact: true
                 onClicked: Session.monthRequested(root.from)
             }

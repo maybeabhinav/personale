@@ -138,7 +138,7 @@ ColumnLayout {
         visible: root.hasLegend && entries.length > 0
         entries: [...root.sums, ...(total > named ? [
                     {
-                        name: root.by === "clients" ? "No client" : "Other time",
+                        name: root.by === "clients" ? "Unassigned" : "Other time",
                         color: Theme.strongBorder,
                         seconds: total - named
                     }

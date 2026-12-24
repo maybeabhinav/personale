@@ -43,8 +43,9 @@ class TrustTests : public AppTest {
 
     const QString m_bar = "(() => { const find = item => { if (item.draggable) return item; for (const child of item.children) { const found = find(child); if (found) return found } return null }; return find(view) })()";
 
-    QPoint pointAt(const char *instant) {
-        return evaluate(QString("(() => { const bar = %1; const at = bar.mapToItem(contentItem, bar.at(bar.hourOf('%2')), bar.barHeight / 2); return Qt.point(at.x, at.y) })()").arg(m_bar, instant)).toPointF().toPoint();
+    /** In a strip, or in the row of the timeline with this name. */
+    QPoint pointAt(const char *instant, const char *lane = "") {
+        return evaluate(QString("(() => { const bar = %1; const lane = Math.max(0, bar.lanes.findIndex(lane => lane.name === '%3')); const at = bar.mapToItem(contentItem, bar.at(bar.hourOf('%2')), bar.barsTop + lane * bar.pitch + bar.laneHeight / 2); return Qt.point(at.x, at.y) })()").arg(m_bar, instant, lane)).toPointF().toPoint();
     }
 
 private slots:
@@ -71,7 +72,7 @@ private slots:
         QTRY_COMPARE(evaluate("view.queue.map(item => item.detail).join()").toString(), "item 4");
         QTest::qWait(60);
         QVERIFY(!evaluate("view.isDone").toBool() && seenTexts().filter("Finished").isEmpty());
-        QCOMPARE(evaluate("view.suggested.client").toString(), "Globex");
+        QCOMPARE(evaluate("view.bar.suggested.client").toString(), "Globex");
         QVERIFY(seenTexts().contains("Not saved for Globex. The server had an error."));
         QCOMPARE(evaluate("toast.message").toString(), QString::fromUtf8("Not saved: 10m of “item 4” today for Globex. The server had an error. It is back in the list. Enter on it tries again."));
         QCOMPARE(evaluate("toast.history.length").toInt(), 9);
@@ -147,6 +148,7 @@ private slots:
         QTRY_VERIFY(evaluate("list?.rows?.length === 6").toBool());
         QTest::qWait(60);
         m_server.isSlow = true;
+        press(Qt::Key_J);
         for (int key = 0; key < 3; ++key)
             press(Qt::Key_1);
         QCOMPARE(evaluate("list.rows.map(row => row.detail).join()").toString(), "item 4,item 5,item 6");
@@ -177,7 +179,7 @@ private slots:
 
     void aPageThatWaitsNeverLooksEmptyOrComplete() {
         QFETCH(QString, page);
-        static const QRegularExpression untrue("(^|\\s)0m\\b|^Away|Nothing|Finished|Reviewed|All time has|No tracked|No clients yet|No focus sessions|No apps|No sessions|^Connected|Not connected|^Ready$|^Recording$|only time set by hand",
+        static const QRegularExpression untrue("(^|\\s)0m\\b|^Away|Nothing|Finished|Reviewed|All time is|No tracked|No clients yet|No focus sessions|No apps|No sessions|^Connected|Not connected|^Ready$|^Tracking \u00b7|only time set by hand",
                                                QRegularExpression::CaseInsensitiveOption);
         const QString url = "http://localhost:" + QString::number(m_server.serverPort());
         m_server.isSlow = true;
@@ -217,22 +219,53 @@ private slots:
         evaluate("Api.changed()");
         QTRY_VERIFY(evaluate("view.log.length > 20 || view.recorded.length > 180").toBool());
         QTest::qWait(100);
-        const auto pieceAt = [this](const char *instant) {
-            return evaluate(QString("(bar => { const hour = bar.hourOf('%1'); const piece = bar.pieces.find(piece => piece.start <= hour && piece.end > hour); return piece?.isMixed ? 'mixed' : piece?.block.name })(%2)").arg(instant, m_bar)).toString();
+        const auto pieceAt = [this](const char *instant, const char *lane = "") {
+            return evaluate(QString("(bar => { const hour = bar.hourOf('%1'); const piece = bar.pieces.find(piece => bar.lanes[piece.lane].name === '%3' && piece.start <= hour && piece.end > hour); return !piece ? 'nothing' : piece.isMixed ? 'mixed' : piece.isCrowded ? 'visits' : piece.block.name })(%2)").arg(instant, m_bar, lane)).toString();
         };
-        QCOMPARE(pieceAt("2026-01-05T10:30:00Z"), "Globex");
-        QCOMPARE(pieceAt("2026-01-05T11:00:15Z"), "mixed");
-        QCOMPARE(pieceAt("2026-01-05T11:30:00Z"), "Globex");
-        QCOMPARE(evaluate(m_bar + ".pieces.filter(piece => piece.isMixed).length").toInt(), 2);
-        for (const char *instant : {"2026-01-05T13:00:30Z", "2026-01-05T13:30:10Z", "2026-01-05T13:59:30Z"})
-            QCOMPARE(pieceAt(instant), "mixed");
-        const QImage image = m_window->grabWindow();
+        QCOMPARE(evaluate(m_bar + ".lanes.map(lane => lane.name).join()").toString(), "Globex,Acme,Unassigned,Away,Excluded");
+        QVERIFY(evaluate(m_bar + ".lanes.every(lane => lane.blocks.length > 0 && lane.blocks.every(block => block.name === lane.name))").toBool());
+        QCOMPARE(pieceAt("2026-01-05T10:30:00Z", "Globex") + pieceAt("2026-01-05T10:30:00Z", "Acme"), "Globexnothing");
+        QCOMPARE(pieceAt("2026-01-05T11:00:15Z", "Acme"), "Acme");
+        for (const char *lane : {"Globex", "Acme"})
+            QCOMPARE(pieceAt("2026-01-05T13:30:10Z", lane), "visits");
         const QColor globex = evaluate("Session.clientColor('Globex')").value<QColor>();
-        const QPoint middle = pointAt("2026-01-05T11:00:15Z");
-        for (int y = middle.y() - 15; y < middle.y() + 15; ++y)
-            QVERIFY(image.pixelColor(middle.x(), y) != globex);
-        QCOMPARE(evaluate(m_bar + ".legend.find(entry => entry.name === 'Acme').seconds").toInt(), 1830);
-        QCOMPARE(evaluate(m_bar + ".legend.find(entry => entry.name === 'Globex').seconds").toInt(), 9570);
+        const auto hasGlobex = [&](const QPoint &middle, int half) {
+            const QImage image = m_window->grabWindow();
+            for (int y = middle.y() - half; y < middle.y() + half; ++y)
+                if (image.pixelColor(middle.x(), y).rgb() == globex.rgb())
+                    return true;
+            return false;
+        };
+        QVERIFY(!hasGlobex(pointAt("2026-01-05T11:00:15Z", "Acme"), 11) && hasGlobex(pointAt("2026-01-05T10:30:00Z", "Globex"), 11));
+        QCOMPARE(evaluate(m_bar + ".owners.find(entry => entry.name === 'Acme').seconds").toInt(), 1830);
+        QCOMPARE(evaluate(m_bar + ".owners.find(entry => entry.name === 'Globex').seconds").toInt(), 9570);
+
+        m_window->resize(470, 700);
+        QTRY_COMPARE(evaluate(m_bar + ".lanes.length").toInt(), 1);
+        QTest::qWait(100);
+        QCOMPARE(pieceAt("2026-01-05T10:30:00Z"), "Globex");
+        QCOMPARE(pieceAt("2026-01-05T11:30:00Z"), "Globex");
+        for (const char *instant : {"2026-01-05T11:00:15Z", "2026-01-05T13:00:30Z", "2026-01-05T13:30:10Z", "2026-01-05T13:59:30Z"})
+            QCOMPARE(pieceAt(instant), "mixed");
+        QVERIFY(!hasGlobex(pointAt("2026-01-05T11:00:15Z"), 15));
+    }
+
+    void theTimelineFitsTheHoursWithTime() {
+        const auto range = [this] { return evaluate("(bar => bar.clock(bar.from) + ' ' + bar.hours)(" + m_bar + ")").toString(); };
+        const QString fitted = QDateTime(QDate(2026, 1, 5), QTime(7, 0), QTimeZone::UTC).toLocalTime().toString("HH:mm:ss") + " 7";
+        QCOMPARE(range(), fitted);
+        press(Qt::Key_W);
+        QCOMPARE(range(), "04:00:00 24");
+        press(Qt::Key_W);
+        QCOMPARE(range(), fitted);
+        press(Qt::Key_Minus);
+        QCOMPARE(range(), "04:00:00 24");
+        press(Qt::Key_Plus);
+        QTRY_COMPARE(evaluate(m_bar + ".hours").toReal(), 12);
+        press(Qt::Key_W);
+        QTRY_COMPARE(evaluate(m_bar + ".hours").toReal(), 24);
+        press(Qt::Key_W);
+        QCOMPARE(range(), fitted);
     }
 
     void aMixedStretchIsNeverEditedAsOne() {
@@ -245,9 +278,12 @@ private slots:
         QVERIFY(!evaluate("assignDialog.visible || breakDialog.visible || !!item").toBool());
         press(Qt::Key_W);
         QTRY_VERIFY(!evaluate(m_bar + ".isZoomed").toBool());
+        m_window->resize(1280, 860);
+        QTRY_VERIFY(evaluate(m_bar + ".isLanes").toBool());
+        QTest::qWait(60);
 
-        QTest::mouseClick(m_window, Qt::LeftButton, {}, pointAt("2026-01-05T13:30:10Z"));
-        QTRY_COMPARE(evaluate(m_bar + ".hours").toReal(), 4);
+        QTest::mouseClick(m_window, Qt::LeftButton, {}, pointAt("2026-01-05T13:30:10Z", "Acme"));
+        QTRY_VERIFY(evaluate(m_bar + ".isZoomed && " + m_bar + ".hours <= 4").toBool());
         press(Qt::Key_1);
         for (int zoom = 0; zoom < 3; ++zoom)
             press(Qt::Key_Plus);
@@ -264,6 +300,75 @@ private slots:
         m_window->resize(1280, 860);
         m_server.addedTime = {};
         evaluate("Session.date = Session.today; Api.changed()");
+    }
+
+    void theSmallestClientsShareOneRowUntilItIsOpened() {
+        const QStringList clients{"Globex", "Acme", "Umbrella", "Initech", "Hooli", "Stark"};
+        m_server.addedTime = {};
+        for (int at = 0; at < clients.size(); ++at)
+            m_server.addedTime << visit(QTime(10 + at, 0), 600 * (at + 1), clients[at]);
+        openLog();
+        evaluate("Api.changed()");
+        const auto lanes = [this] { return evaluate(m_bar + ".lanes.map(lane => lane.name).join()").toString(); };
+        QTRY_VERIFY(lanes().contains("2 more clients"));
+        QVERIFY(!lanes().contains("Acme") && !lanes().contains("Globex") && lanes().endsWith(",2 more clients,Unassigned,Away,Excluded"));
+        const QString rest = "(bar => bar.lanes.find(lane => lane.isMore))(" + m_bar + ")";
+        QCOMPARE(evaluate(rest + ".seconds").toInt(), 600 + 600 + 1200);
+        QCOMPARE(evaluate(rest + ".blocks.map(block => block.name + String(block.color === Session.clientColor(block.name))).join()").toString(), "Globextrue,Globextrue,Acmetrue");
+        QTest::mouseClick(m_window, Qt::LeftButton, {}, evaluate(QString("(bar => { const at = bar.mapToItem(contentItem, 20, bar.barsTop + 4 * bar.pitch + 8); return Qt.point(at.x, at.y) })(%1)").arg(m_bar)).toPointF().toPoint());
+        QTRY_VERIFY(lanes().contains("Globex") && lanes().contains("Acme") && lanes().contains("Show fewer"));
+        QVERIFY(evaluate("view.lane === null").toBool());
+        evaluate(m_bar + ".isOpen = false");
+        m_server.addedTime = {};
+        evaluate("Session.date = Session.today; Api.changed()");
+    }
+
+    void theAssignBarSendsTheSameFromEachPage_data() {
+        QTest::addColumn<QString>("page");
+        for (const char *page : {"today", "activity", "review"})
+            QTest::newRow(page) << page;
+    }
+
+    void theAssignBarSendsTheSameFromEachPage() {
+        QFETCH(QString, page);
+        openItems(3);
+        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, page));
+        QTRY_VERIFY(evaluate("!view.isBlank && !!view.list").toBool());
+        QTest::qWait(60);
+        const auto choose = [&] {
+            evaluate(page == "review" ? "view.shown = Rules.itemKey(view.queue.find(row => row.detail === 'item 2'))" : page == "today" ? "list.select(list.rows.findIndex(row => row.detail === 'item 2'))" : "list.select(view.log.findIndex(row => row.detail === 'item 2'))");
+            QCOMPARE(evaluate("item?.detail ?? ''").toString(), "item 2");
+        };
+        choose();
+        QCOMPARE(evaluate("view.bar.text").toString(), "Assign 10m today to");
+        QStringList sent;
+        const auto send = [&](Qt::Key key) {
+            const int before = m_server.writes.size();
+            press(key);
+            QTRY_COMPARE(m_server.writes.size(), before + 1);
+            sent << m_server.writes.last().path + ' ' + m_server.writes.last().body;
+            press(Qt::Key_Z, Qt::ControlModifier);
+            QTRY_COMPARE(m_server.writes.size(), before + 2);
+            QTRY_COMPARE(evaluate("Api.writes").toInt(), 0);
+            QTest::qWait(60);
+            choose();
+        };
+        send(Qt::Key_1);
+        send(Qt::Key_0);
+        press(Qt::Key_A);
+        QTRY_VERIFY(evaluate("view.bar.always && !!view.bar.rule").toBool());
+        QTest::qWait(60);
+        QVERIFY(seenTexts().contains("50m on 31 days") && seenTexts().contains("Assign always to"));
+        send(Qt::Key_1);
+        static QStringList first;
+        if (first.isEmpty())
+            first = sent;
+        QCOMPARE(sent, first);
+        QVERIFY(sent[0].startsWith("/api/clients/blocks") && sent[2].startsWith("/api/clients/rules"));
+        m_server.rules = {m_server.rules.first()};
+        if (page == "activity")
+            evaluate("list.leave()");
+        closeItems();
     }
 };
 

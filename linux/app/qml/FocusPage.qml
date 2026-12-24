@@ -125,7 +125,7 @@ Page {
                 visible: clientField.client !== ""
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap
-                text: "Time with no client in this session goes to " + Session.label(clientField.client) + " when it ends."
+                text: "Unassigned time in this session goes to " + Session.label(clientField.client) + " when it ends."
                 color: Theme.muted
                 font.pixelSize: Theme.small
             }

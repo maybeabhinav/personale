@@ -22,6 +22,12 @@ Page {
     readonly property var billable: (report?.clients ?? []).filter(entry => entry.client !== Session.internalClient)
     readonly property real clientSeconds: billable.reduce((sum, entry) => sum + entry.seconds, 0)
     readonly property alias list: work
+    readonly property alias bar: assignBar
+    dock: AssignBar {
+        id: assignBar
+        entry: work.selected
+        marks: work.marks
+    }
     isBlank: !reportQuery.ready
     readonly property string problem: reportQuery.error
     readonly property var groups: {
@@ -105,7 +111,7 @@ Page {
         if (filter.text)
             filter.text = ""
         else
-            work.client = ""
+            work.back()
     }
     function focusFilter() {
         filter.forceActiveFocus()
@@ -327,6 +333,7 @@ Page {
             to: root.to
             period: root.period
             limit: 8
+            onClicked: assignBar.hold()
         }
         Card {
             visible: Session.clients.length > 0 || Session.clientRules.length > 0

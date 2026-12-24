@@ -1,7 +1,7 @@
 pragma Singleton
 import QtQuick
 
-/** Whether time is recorded now, with the words for the status bar and the banner. The bar widget uses the same words. */
+/** Whether time is recorded now, with the words for the tracking bar. The bar widget uses the same words. */
 Item {
     id: root
     readonly property bool canStartServer: Api.baseUrl === Settings.localUrl && Desktop.installed
@@ -63,7 +63,7 @@ Item {
             silent: "Tracker silent",
             error: "Server error",
             waiting: "Nothing received yet",
-            recording: "Recording",
+            recording: "Tracking",
             away: "Away"
         })[kind] ?? ""
     readonly property string problem: {
@@ -73,18 +73,21 @@ Item {
             return "The tracker stopped. New time is not recorded."
         if (kind === "silent")
             return "The tracker has sent nothing " + (hasReported ? "for " + Format.duration(silence) : "yet") + ". New time may be missing."
+        if (kind === "error")
+            return "The server could not say what is tracked. Your recorded time is safe."
         return kind === "paused" && !until ? "Tracking is paused. New time is not recorded." : ""
     }
     readonly property string remedy: kind === "unreachable" ? (canStartServer ? "Start server" : "Try again") : ({
             stopped: "Start tracker",
             silent: "Restart tracker",
-            paused: "Resume tracking"
+            paused: "Resume",
+            error: "Try again"
         })[kind] ?? ""
 
     readonly property var reason: current?.reason ?? null
     readonly property var owner: isSelf ? before : reason?.kind === "work" ? Work.running : reason?.kind === "focus" ? FocusTimer.running : current
     readonly property string client: isRecording ? owner?.client ?? "" : ""
-    readonly property string clientName: Session.fullName(client, owner?.project) || "No client"
+    readonly property string clientName: Session.fullName(client, owner?.project) || "Unassigned"
     readonly property string why: !isRecording || isSelf ? "" : !reason ? Rules.conflictText(current) : ({
             work: "working for " + (Work.running?.client ?? ""),
             focus: "focus session"
@@ -109,7 +112,7 @@ Item {
     function repair() {
         if (kind === "unreachable" && canStartServer)
             Desktop.startBackend()
-        else if (kind === "unreachable")
+        else if (kind === "unreachable" || kind === "error")
             Api.refresh()
         else if (kind === "silent")
             Desktop.restartTracker()

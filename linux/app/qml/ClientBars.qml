@@ -40,7 +40,7 @@ Card {
                 client: "",
                 project: "",
                 isPart: false,
-                name: "No client",
+                name: "Unassigned",
                 seconds: report.unmatchedSeconds,
                 color: Theme.strongBorder
             })
@@ -92,7 +92,7 @@ Card {
                         Layout.fillWidth: true
                         textFormat: Text.StyledText
                         text: Format.plain(entry.modelData.name) + (entry.wanted > 0 ? "&nbsp;&nbsp;<font color='" + (entry.modelData.seconds > entry.wanted ? Theme.destructive : entry.modelData.seconds > entry.wanted * 0.8 && !root.isThisMonth ? Theme.warning : Theme.muted) + "'>" + (root.isThisMonth ? root.pace(entry.modelData.seconds, entry.wanted) : Format.percent(entry.modelData.seconds, entry.wanted) + " of " + entry.wanted / 3600 + "h") + "</font>" : "")
-                        color: entry.modelData.isPart || ["No client", "Not client work"].includes(entry.modelData.name) ? Theme.muted : Theme.text
+                        color: entry.modelData.isPart || ["Unassigned", "Not client work"].includes(entry.modelData.name) ? Theme.muted : Theme.text
                     }
                     Label {
                         text: Format.percent(entry.modelData.seconds, root.report.totalSeconds)

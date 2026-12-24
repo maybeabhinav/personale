@@ -63,16 +63,16 @@ private slots:
         m_server.projectFigures = {{"seconds", 5400}, {"days", 4}};
         addItem(thread(false));
         openItem();
-        QTRY_COMPARE(evaluate("view.rule?.keyword ?? ''").toString(), "website");
+        QTRY_COMPARE(evaluate("view.bar.rule?.keyword ?? ''").toString(), "website");
         press(Qt::Key_A);
         QTest::qWait(60);
         QVERIFY(shownTexts().contains(QString::fromUtf8("Always, everything in project “website”")) && shownTexts().contains("1h 30m on 4 days"));
         press(Qt::Key_A);
-        QCOMPARE(evaluate("view.rule.keyword").toString(), "thread-7");
+        QCOMPARE(evaluate("view.bar.rule.keyword").toString(), "thread-7");
         QTest::qWait(60);
         QVERIFY(shownTexts().contains("Always, this thread"));
         press(Qt::Key_A);
-        QVERIFY(!evaluate("view.always").toBool());
+        QVERIFY(!evaluate("view.bar.always").toBool());
         press(Qt::Key_A);
         QVERIFY(m_server.writes.isEmpty());
         press(Qt::Key_0);
@@ -89,9 +89,9 @@ private slots:
         m_server.projectFigures = {{"movedSeconds", 1200}, {"movedFrom", QJsonArray{"Acme"}}};
         addItem(thread(false));
         openItem();
-        QTRY_COMPARE(evaluate("view.rules.length").toInt(), 2);
-        QCOMPARE(evaluate("view.rule.keyword").toString(), "thread-7");
-        evaluate("view.chooseRule(view.rules[0])");
+        QTRY_COMPARE(evaluate("view.bar.rules.length").toInt(), 2);
+        QCOMPARE(evaluate("view.bar.rule.keyword").toString(), "thread-7");
+        evaluate("view.bar.chooseRule(view.bar.rules[0])");
         press(Qt::Key_1);
         QTRY_VERIFY(evaluate("assignDialog.get().opened").toBool());
         QTRY_VERIFY(!dialogTexts().filter("20m from Acme").isEmpty());
@@ -105,8 +105,8 @@ private slots:
         const QString why = "Shared: Acme and Globex worked here. The thread decides.";
         addItem(thread(true));
         openItem();
-        QTRY_COMPARE(evaluate("view.rule?.keyword ?? ''").toString(), "thread-7");
-        QCOMPARE(evaluate("view.rules.length").toInt(), 1);
+        QTRY_COMPARE(evaluate("view.bar.rule?.keyword ?? ''").toString(), "thread-7");
+        QCOMPARE(evaluate("view.bar.rules.length").toInt(), 1);
         QTest::qWait(60);
         QVERIFY(!shownTexts().filter(why).isEmpty());
 
@@ -130,7 +130,7 @@ private slots:
         m_server.places = {QJsonObject{{"name", "website"}, {"state", "open"}, {"why", QJsonValue()}, {"client", QJsonValue()}, {"project", QJsonValue()}, {"ruleId", QJsonValue()}, {"seconds", 5400}, {"openSeconds", 5400}, {"clients", QJsonArray()}}};
         QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "clients"));
         evaluate("Api.changed()");
-        QTRY_VERIFY(shownTexts().contains("1h 30m with no client"));
+        QTRY_VERIFY(shownTexts().contains("1h 30m unassigned"));
         evaluate("Rules.markPlace('website', true)");
         QTRY_VERIFY(evaluate("toast.message").toString().endsWith("never names a client by itself"));
         QCOMPARE(m_server.writes.last().body, QByteArray(R"({"name":"website","shared":true})"));
@@ -156,7 +156,7 @@ private slots:
         openLog();
         selectInLog("row.app === 'T3 Code'");
         QTest::qWait(60);
-        QVERIFY(shownTexts().contains("Two rules match. Give 20m to"));
+        QVERIFY(shownTexts().contains("Two rules match. Assign 20m on 5 Jan to"));
         QVERIFY(shownTexts().contains(QString::fromUtf8("Acme  “cart”")) && shownTexts().contains(QString::fromUtf8("Globex · Shop  “shop”")));
         QCOMPARE(evaluate("Rules.suggested(item)").toString(), "");
         press(Qt::Key_Return);
@@ -175,14 +175,14 @@ private slots:
     void aPointIsInNoSumAndBecomesARangeOnlyByAKey() {
         const QString legend = "(() => { const find = item => { if (item.draggable) return item; for (const child of item.children) { const found = find(child); if (found) return found } return null }; return find(view) })()";
         openLog();
-        const QString before = evaluate("JSON.stringify(" + legend + ".legend)").toString();
+        const QString before = evaluate("JSON.stringify(" + legend + ".owners)").toString();
         const int blocks = evaluate(legend + ".blocks.length").toInt();
         m_server.addedTime = {row("12:00", "12:00", "website / Reply", 0, {{"point", true}, {"threadId", "thread-9"}}), row("12:04", "12:30", "website / Fix cart", 1560, thread(false))};
         evaluate("Api.changed()");
         QTRY_COMPARE(evaluate(legend + ".points.length").toInt(), 1);
         QCOMPARE(evaluate(legend + ".blocks.length").toInt(), blocks + 1);
-        QVERIFY(before != evaluate("JSON.stringify(" + legend + ".legend)").toString());
-        QCOMPARE(evaluate(legend + ".legend.reduce((sum, entry) => sum + entry.seconds, 0)").toInt(), 4200 + 1560);
+        QVERIFY(before != evaluate("JSON.stringify(" + legend + ".owners)").toString());
+        QCOMPARE(evaluate(legend + ".owners.reduce((sum, entry) => sum + entry.seconds, 0)").toInt(), 4200 + 1560);
 
         selectInLog("row.point");
         QTest::qWait(60);
@@ -217,7 +217,7 @@ private slots:
         evaluate("view.shown = 'point2026-01-05T12:00:00Z'");
         QTest::qWait(60);
         QVERIFY(!shownTexts().filter("time not measured").isEmpty());
-        QCOMPARE(evaluate("view.totals.find(row => row.name === 'Recorded').seconds + view.totals.find(row => row.name === 'No client').seconds").toInt(), 7200 + 3600);
+        QCOMPARE(evaluate("view.bar.dayWork.totals.find(row => row.name === 'Recorded').seconds + view.bar.dayWork.totals.find(row => row.name === 'Unassigned').seconds").toInt(), 7200 + 3600);
         press(Qt::Key_1);
         QVERIFY(m_server.writes.isEmpty());
         press(Qt::Key_0);

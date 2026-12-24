@@ -7,11 +7,11 @@ private slots:
     void aRuleIsSavedOnlyAfterItsFiguresAreShown() {
         openReview();
         QVERIFY(evaluate("item.detail").toString().startsWith("Q3 plan"));
-        QVERIFY(!evaluate("view.always").toBool());
-        QTRY_VERIFY(evaluate("!!view.rule").toBool());
-        QCOMPARE(evaluate("view.rule.keyword + ' ' + Rules.figures(view.rule)").toString(), "Q3 plan 50m on 31 days");
+        QVERIFY(!evaluate("view.bar.always").toBool());
+        QTRY_VERIFY(evaluate("!!view.bar.rule").toBool());
+        QCOMPARE(evaluate("view.bar.rule.keyword + ' ' + Rules.figures(view.bar.rule)").toString(), "Q3 plan 50m on 31 days");
         press(Qt::Key_A);
-        QVERIFY(evaluate("view.always").toBool());
+        QVERIFY(evaluate("view.bar.always").toBool());
         QVERIFY(m_server.writes.isEmpty());
         press(Qt::Key_1);
         QTRY_COMPARE(m_server.writes.size(), 1);
@@ -27,7 +27,7 @@ private slots:
 
     void aRuleWithoutFiguresOpensTheDialog() {
         openReview();
-        evaluate("view.always = true; view.rule = null");
+        evaluate("view.bar.always = true; view.bar.rule = null");
         press(Qt::Key_1);
         QTRY_VERIFY(evaluate("assignDialog.get().opened && !assignDialog.get().once").toBool());
         QVERIFY(m_server.writes.isEmpty());
@@ -51,7 +51,7 @@ private slots:
         openReview();
         press(Qt::Key_S);
         QCOMPARE(evaluate("item.detail").toString(), "notes");
-        QTRY_VERIFY(evaluate("!!view.rule").toBool());
+        QTRY_VERIFY(evaluate("!!view.bar.rule").toBool());
         press(Qt::Key_A);
         press(Qt::Key_1);
         QTRY_VERIFY(evaluate("assignDialog.visible").toBool());
@@ -77,9 +77,14 @@ private slots:
         QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "clients"));
         QTRY_VERIFY(evaluate("list?.rows?.length > 0").toBool());
         evaluate("list.client = 'Globex'");
-        QTRY_COMPARE(evaluate("item?.keyword").toString(), "globex");
+        QTRY_COMPARE(evaluate("list.rows[0].keyword").toString(), "globex");
+        QVERIFY(evaluate("item === null").toBool());
+        press(Qt::Key_J);
+        QCOMPARE(evaluate("item?.keyword").toString(), "globex");
         press(Qt::Key_Escape);
-        QTRY_COMPARE(evaluate("item?.detail").toString().left(7), "Q3 plan");
+        QCOMPARE(evaluate("item === null && list.client").toString(), "Globex");
+        press(Qt::Key_Escape);
+        QTRY_COMPARE(evaluate("list.rows[0].detail").toString().left(7), "Q3 plan");
         press(Qt::Key_Left);
         QVERIFY(evaluate("view.to < view.start(Session.today) && view.from === view.to.slice(0, 8) + '01'").toBool());
         press(Qt::Key_T);
@@ -120,6 +125,7 @@ private slots:
         QFETCH(QString, typed);
         QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "today"));
         QTRY_VERIFY(evaluate("list?.rows?.length > 0").toBool());
+        evaluate("list.select(0)");
         press(Qt::Key_Return);
         QTRY_VERIFY(evaluate("assignDialog.get().opened").toBool());
         for (const QChar letter : typed)
@@ -186,9 +192,10 @@ private slots:
         evaluate("assignDialog.get().close()");
         QTRY_VERIFY(!evaluate("assignDialog.visible").toBool());
         press(Qt::Key_A);
-        QTRY_VERIFY(evaluate("assignDialog.get().opened && !assignDialog.get().once").toBool());
-        evaluate("assignDialog.get().close(); Session.date = Session.today");
-        QTRY_VERIFY(!evaluate("assignDialog.visible").toBool());
+        QVERIFY(evaluate("view.bar.always").toBool());
+        press(Qt::Key_Escape);
+        QVERIFY(evaluate("!view.bar.always && !!item").toBool());
+        evaluate("Session.date = Session.today");
         QCOMPARE(m_server.writes.size(), 2);
     }
 

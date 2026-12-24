@@ -148,14 +148,14 @@ class RealServerTest(unittest.TestCase):
         self.assertEqual(self.state(), before)
 
     def test_a_number_key(self):
-        self.undo("today", "1")
-        self.check("today", "1", lambda before, after: after[0]["Acme"] == before[0]["Acme"] + 480 and after[1] == 0)
+        self.undo("today", "J 1")
+        self.check("today", "J 1", lambda before, after: after[0]["Acme"] == before[0]["Acme"] + 480 and after[1] == 0)
 
     def test_part_of_a_break(self):
         self.undo("activity", "/ a w a y Return Return c a l l Tab g l o b e x Return")
 
     def test_a_category(self):
-        self.undo("today", "G Down Return")
+        self.undo("today", "J G Down Return")
 
     def test_a_rule_edit(self):
         self.undo("clients", "/ Tab Tab Tab Return x F5 F5 Return")
@@ -164,7 +164,7 @@ class RealServerTest(unittest.TestCase):
         self.undo("clients", "/ Tab Tab Return n e w Return")
 
     def test_not_client_work(self):
-        self.undo("today", "0")
+        self.undo("today", "J 0")
 
     def test_several_rows(self):
         self.undo("activity", "J X J Shift+J 2")

@@ -188,7 +188,7 @@ Item {
         return range("/api/clients/days", Format.addDays(today, -14), today)
     }
 
-    /** Days with at least a minute without a client, the newest first. */
+    /** Days with at least a minute of unassigned time, the newest first. */
     function openDays(days) {
         return days.filter(day => !day.client && day.seconds >= 60).sort((a, b) => a.date < b.date ? 1 : -1)
     }
@@ -260,6 +260,14 @@ Item {
     function fullName(client, project) {
         return label(client) + (project ? " · " + project : "")
     }
+    function isClient(name) {
+        return name !== "" && name !== internalClient
+    }
+    /** The clients in the order of their number keys, then not client work, then unassigned time. */
+    function inOrder(names) {
+        const rank = name => name === "" ? 2000 : name === internalClient ? 1000 : (Settings.clientOrder.indexOf(name) + 1000) % 1000
+        return [...names].sort((a, b) => rank(a) - rank(b))
+    }
     function projectsOf(client) {
         return projects.filter(entry => entry.client === client).map(entry => entry.project).sort()
     }
@@ -279,8 +287,10 @@ Item {
         const main = block.main
         return review?.title || review?.aiTitle || (main ? title(main) || appName(main) : "")
     }
+    /** A client that has no number yet has no color of its own, and never that of another one. */
     function clientColor(name) {
-        return name === internalClient ? Theme.muted : Theme.clients[Math.max(0, Settings.clientOrder.indexOf(name)) % Theme.clients.length]
+        const at = Settings.clientOrder.indexOf(name)
+        return name === internalClient ? Theme.muted : at < 0 ? Theme.soft : Theme.clients[at % Theme.clients.length]
     }
 
     function appName(item) {

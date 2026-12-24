@@ -5,7 +5,7 @@ import "../omarchy/abhinav.personale/Logic.js" as Logic
 TestCase {
   name: "Widget"
 
-  readonly property var words: ({ hours: "%1h %2m", minutes: "%1m", paused: "Paused", pausedUntil: "Paused until %1", stopped: "Tracker stopped", silent: "Tracker silent", error: "Server error",
+  readonly property var words: ({ hours: "%1h %2m", minutes: "%1m", paused: "Paused", pausedUntil: "Paused until %1", stopped: "Tracker stopped", silent: "Tracker silent", away: "Away", trackingFor: "Tracking · %1", error: "Server error",
     byAnyRule: "by a rule", byRule: "rule “%1”", byProject: "project “%1”", byThread: "same thread", byHand: "given by hand", byWork: "working for %1", byFocus: "focus session", focusEnded: "Focus ended", focusLeft: "%1 left" })
   readonly property string runningSession: '{"id":7,"status":"running","startedAt":"2026-12-24T03:50:00.123Z","targetSeconds":1500}'
 
@@ -71,6 +71,12 @@ TestCase {
     compare(Logic.stateOf({ installed: true, paused: true }, false, true, window), "unreachable")
     compare(Logic.stateOf({ installed: true, paused: true }, true, true, null), "paused")
     compare(Logic.stateOf({ installed: true, stopped: true }, false, true, window), "stopped")
+  }
+
+  function test_the_title_has_the_words_of_the_app() {
+    compare(Logic.stateTitle("recording", "", "Unassigned", t), "Tracking · Unassigned")
+    compare(Logic.stateTitle("paused", "14:30", "Globex", t), "Paused until 14:30")
+    compare(Logic.stateTitle("away", "", "Globex", t), "Away")
   }
 
   function test_a_silent_tracker() {

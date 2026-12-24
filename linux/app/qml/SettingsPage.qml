@@ -213,7 +213,7 @@ Page {
         }
         SettingRow {
             label: "Remind me to review the day"
-            help: "One notification a day, only if 15 minutes or more have no client."
+            help: "One notification a day, only if 15 minutes or more are unassigned."
             Picker {
                 readonly property var choices: [0, 15, 16, 17, 18, 19, 20, 21]
                 readonly property var name: hour => hour ? "At " + hour + ":00" : "Never"

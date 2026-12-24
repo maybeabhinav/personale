@@ -185,7 +185,7 @@ QtObject {
     /** What a rule takes from others, and the time that nobody gets because rules of two clients match. */
     function takes(answer) {
         const moved = answer.movedSeconds > 0 ? Format.duration(answer.movedSeconds) + " from " + answer.movedFrom.map(Session.label).join(", ") : ""
-        const tied = answer.tie ? Format.duration(answer.tie.seconds) + " also matches a rule of " + Format.list([...new Set(answer.tie.rules.map(rule => Session.label(rule.client)))]) + " and gets no client" : ""
+        const tied = answer.tie ? Format.duration(answer.tie.seconds) + " also matches a rule of " + Format.list([...new Set(answer.tie.rules.map(rule => Session.label(rule.client)))]) + " and stays unassigned" : ""
         return [moved, tied].filter(part => part).join(", ")
     }
 
@@ -436,15 +436,6 @@ QtObject {
                 newClient: client,
                 newProject: project
             }))
-    }
-
-    /** Enter on a row: its suggested client for the shown time, or else the choice of a client. */
-    function settle(item) {
-        const offer = offerOf(item)
-        if (offer)
-            assignClient(item, offer.client, offer.project ?? "")
-        else
-            Session.assignRequested(item)
     }
 
     function assignMany(marks, client, project) {

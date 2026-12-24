@@ -11,6 +11,8 @@ RowButton {
     property color tint: Theme.category(item.category ?? "Other")
     property bool assignable: false
     property string verb: "Assign"
+    /** Stands for a row that has no app. */
+    property string glyph
     signal picked
     property bool showsCategory: false
     signal activated
@@ -40,7 +42,18 @@ RowButton {
 
     contentItem: RowLayout {
         spacing: Theme.gap
+        Item {
+            visible: row.glyph !== ""
+            implicitWidth: Theme.largeIcon
+            implicitHeight: Theme.largeIcon
+            Icon {
+                anchors.centerIn: parent
+                name: row.glyph
+                color: Theme.muted
+            }
+        }
         AppIcon {
+            visible: row.glyph === ""
             icon: row.item.domain ? "" : Desktop.app(row.item.bundleId ?? "", row.item.app).icon
             label: Session.appName(row.item)
             tint: row.tint
@@ -61,7 +74,7 @@ RowButton {
             }
         }
         AppButton {
-            visible: row.assignable && row.hovered
+            visible: row.assignable && row.hovered && !row.current
             text: row.verb
             compact: true
             onClicked: row.activated()

@@ -254,11 +254,11 @@ private slots:
         QCOMPARE(evaluate("view.total").toInt(), 60);
         QVERIFY(!evaluate("FocusTimer.active").toBool());
         QTRY_VERIFY(!evaluate("Api.online").toBool());
-        QVERIFY(evaluate("banner.visible").toBool());
-        QVERIFY(evaluate("banner.age").toString().contains(at.toString("HH:mm")));
+        QVERIFY(evaluate("trackingBar.notice !== null").toBool());
+        QVERIFY(evaluate("trackingBar.age").toString().contains(at.toString("HH:mm")));
         QVERIFY(!evaluate("unreachable.visible").toBool());
         evaluate("Settings.serverUrl = ''");
-        QTRY_VERIFY(evaluate("Api.online && !banner.visible && Session.clientRules[0].client === 'Globex'").toBool());
+        QTRY_VERIFY(evaluate("Api.online && trackingBar.notice === null && Session.clientRules[0].client === 'Globex'").toBool());
         evaluate("Settings.clientOrder = []");
     }
 

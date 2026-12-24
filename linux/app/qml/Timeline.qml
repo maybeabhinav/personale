@@ -1,23 +1,35 @@
 import QtQuick
+import QtQuick.Layouts
 import QtQuick.Templates as T
 
 Item {
     id: root
-    /** Each has { from, to, startTime, endTime, durationSeconds, owner, name, color }, in the order of time. */
-    property var blocks: []
+    /** One row with a name and a sum for each lane, or all lanes in one strip without names. */
+    property bool isLanes: false
+    /** Each has { name, color, seconds, blocks }. A block has { from, to, startTime, endTime, durationSeconds, owner, name, color }, in the order of time. */
+    property var lanes: []
+    /** The row of an entry, or -1 for all rows. */
+    property var laneOf: () => 0
     /** Moments without a length. */
     property var points: []
     property var marked: []
     /** One chosen range has the outline, and the other marked ranges only keep their color. */
     property bool isChosen: false
     property int barHeight: 44
+    /** More rows than this height scroll below the axis. */
+    property real mostHeight: Infinity
     /** The color of a marked range. */
     property var tintOf: () => Theme.strongBorder
     property bool isToday: false
     property int current: 0
     signal picked(string time)
-    /** A stretch with more owners than its width can show. It is never one thing to edit. */
+    /** A stretch with more visits than its width can show. It is never one thing to edit. */
     signal opened(real from, real to)
+    signal lanePicked(var lane)
+    /** The first name of the row whose work a list shows. */
+    property var pickedLane
+    /** Who has time on this day, for the line below a strip. Each has { name, color, seconds }. */
+    property var owners: []
     property bool draggable: false
     signal dragged(real from, real to)
 
@@ -26,30 +38,57 @@ Item {
     property real origin: 0
     property real chosenStart: -1
     property real chosenEnd: -1
+    property int chosenLane: -1
+    /** The 24 hours of the day, or only those with time. */
+    property bool isWhole: false
+    readonly property bool isFitted: !isWhole && !isZoomed
     readonly property int dayStart: Settings.dayStartHour
-    readonly property var spans: blocks.map(block => Object.assign({
-            block: block
-        }, spanOf(block.from, block.to)))
+    readonly property var spans: lanes.map(lane => lane.blocks.map(block => Object.assign({
+                block: block
+            }, spanOf(block.from, block.to))))
+    readonly property int nameWidth: isLanes ? 148 : 0
+    readonly property int plotLeft: isLanes ? nameWidth + Theme.gap : 0
+    readonly property real plotWidth: Math.max(1, width - plotLeft - (isLanes ? Theme.figureWidth + Theme.snug : 0))
+    readonly property int laneHeight: isLanes ? Theme.smallHeight : barHeight
+    readonly property int pitch: laneHeight + (isLanes ? Theme.tight : 0)
+    readonly property int barsHeight: pitch * Math.max(1, lanes.length) - (pitch - laneHeight)
+    readonly property int barsTop: isLanes ? Theme.loose : 0
     /** In pixels: a narrower visit cannot show its color, and the mark of a mixed stretch has this width. */
     readonly property int thinnest: 2
     readonly property int markWidth: 6
-    readonly property real pixel: (glide.running ? wantedHours : hours) / Math.max(1, width)
-    readonly property var pieces: cut(spans, mixedStretches(spans, pixel), pixel)
+    readonly property real pixel: (glide.running ? wantedHours : hours) / plotWidth
+    readonly property var pieces: [].concat(...spans.map((spans, lane) => cut(spans, crowdedStretches(spans, pixel), pixel, lane))).sort((a, b) => a.start - b.start || a.lane - b.lane)
     readonly property real now: isToday ? offset(Qt.formatTime(Session.clock, "HH:mm")) : 0
     readonly property var pointHours: points.map(point => hourOf(point.from))
-    readonly property real first: Math.floor(Math.min(...(spans.length + points.length ? [...spans.slice(0, 1).map(span => span.start), ...pointHours] : [offset("09:00")]), isToday ? now : 24))
-    readonly property real last: Math.min(24, Math.max(first + 8, Math.ceil(Math.max(now, ...spans.map(span => span.end), ...pointHours))))
+    readonly property var active: {
+        const all = [].concat(...spans)
+        const starts = [...all.map(span => span.start), ...pointHours]
+        const ends = [...all.map(span => span.end), ...pointHours]
+        const start = Math.floor(2 * (starts.length ? Math.min(...starts) : isToday ? now : offset("09:00"))) / 2
+        return {
+            start: Math.min(23, start),
+            end: Math.min(24, Math.max(start + 1, Math.ceil(2 * Math.max(now, ...ends)) / 2))
+        }
+    }
+    readonly property real first: isWhole ? 0 : active.start
+    readonly property real last: isWhole ? 24 : active.end
     readonly property bool isZoomed: shownHours > 0 && shownHours < last - first
     readonly property real hours: isZoomed ? shownHours : last - first
     readonly property real from: isZoomed ? within(origin) : first
     readonly property real to: from + hours
-    readonly property real step: [1 / 12, 1 / 4, 1 / 2, 1, 2, 4].find(step => (isZoomed || step >= 1) && step / hours * width >= 56) ?? 4
+    readonly property real step: [1 / 12, 1 / 4, 1 / 2, 1, 2, 4].find(step => step / hours * plotWidth >= 56) ?? 4
+    readonly property var ticks: {
+        const first = Math.ceil(from / step - 0.001)
+        return Array.from({
+            length: Math.floor(to / step + 0.001) - first + 1
+        }, (_, at) => (first + at) * step)
+    }
     readonly property int tabStop: {
         const at = Math.min(current, pieces.length - 1)
         return at >= 0 && isInView(pieces[at]) ? at : pieces.findIndex(isInView)
     }
 
-    implicitHeight: barHeight + Theme.loose
+    implicitHeight: Theme.loose + Math.min(mostHeight, barsHeight) + (legend.visible ? Theme.loose : 0)
     onChosenStartChanged: Qt.callLater(showChosen)
 
     function offset(time) {
@@ -65,15 +104,16 @@ Item {
             end: end < start ? end + 24 : end
         }
     }
-    /** The stretches around visits that are too narrow to show and have time of another owner beside them. */
-    function mixedStretches(spans, pixel) {
+    /** The stretches with visits that are too narrow to show: several of one owner, or one beside the time of another owner. */
+    function crowdedStretches(spans, pixel) {
         const found = []
         const least = thinnest * pixel
         const isThin = span => span.end - span.start < least
+        const hasOneOwner = spans.every(span => span.block.owner === spans[0].block.owner)
         spans.forEach((span, at) => {
             if (!isThin(span))
                 return
-            const [middle, half] = [(span.start + span.end) / 2, markWidth * pixel / 2]
+            const [middle, half] = [(span.start + span.end) / 2, (hasOneOwner ? thinnest : markWidth) * pixel / 2]
             let [start, end] = [middle - half, middle + half]
             const [before, after] = [spans[at - 1], spans[at + 1]]
             if (before && before.end > start && start - before.start < least)
@@ -89,18 +129,25 @@ Item {
                     end: end
                 })
         })
-        return found.map(stretch => Object.assign({
-                parts: spans.filter(span => span.end > stretch.start && span.start < stretch.end)
-            }, stretch)).filter(stretch => stretch.parts.some(part => part.block.owner !== stretch.parts[0].block.owner))
+        return found.map(stretch => {
+            const parts = spans.filter(span => span.end > stretch.start && span.start < stretch.end && (!hasOneOwner || isThin(span)))
+            return Object.assign({
+                parts: parts,
+                isMixed: parts.some(part => part.block.owner !== parts[0].block.owner)
+            }, stretch)
+        }).filter(stretch => stretch.isMixed || hasOneOwner && stretch.parts.length > 1)
     }
 
-    /** What is drawn: the blocks without their mixed stretches, and one mark for each of these. */
-    function cut(spans, stretches, pixel) {
+    /** What is drawn: the blocks without their crowded stretches, and one mark for each of these. */
+    function cut(spans, stretches, pixel, lane) {
         const pieces = stretches.map(stretch => ({
                     start: stretch.start,
                     end: stretch.end,
-                    isMixed: true,
-                    summary: mixedText(stretch)
+                    lane: lane,
+                    isCrowded: true,
+                    isMixed: stretch.isMixed,
+                    color: stretch.isMixed ? Theme.muted : stretch.parts[0].block.color ?? Theme.muted,
+                    summary: crowdedText(stretch)
                 }))
         for (const span of spans) {
             let start = span.start
@@ -109,6 +156,7 @@ Item {
                     pieces.push({
                         start: start,
                         end: end,
+                        lane: lane,
                         block: span.block
                     })
             }
@@ -120,32 +168,35 @@ Item {
             if (start === span.start || start < span.end)
                 add(Math.max(span.end, start === span.start ? start + pixel : 0))
         }
-        return pieces.sort((a, b) => a.start - b.start)
+        return pieces
     }
 
-    function mixedText(stretch) {
+    function crowdedText(stretch) {
         const sums = {}
         for (const part of stretch.parts) {
             const share = (Math.min(part.end, stretch.end) - Math.max(part.start, stretch.start)) / Math.max(1 / 3600, part.end - part.start)
             sums[part.block.name] = (sums[part.block.name] ?? 0) + part.block.durationSeconds * share
         }
-        return [timeAt(stretch.start) + " – " + timeAt(stretch.end) + "   Mixed", ...Object.entries(sums).sort((a, b) => b[1] - a[1]).map(([name, seconds]) => name + "  " + Format.duration(seconds)), "Click to see its parts"].join("\n")
+        return [timeAt(stretch.start) + " – " + timeAt(stretch.end) + "   " + (stretch.isMixed ? "Mixed" : stretch.parts.length + " visits"), ...Object.entries(sums).sort((a, b) => b[1] - a[1]).map(([name, seconds]) => name + "  " + Format.duration(seconds)), "Click to see its parts"].join("\n")
     }
 
     function at(hour) {
-        return (hour - from) / hours * width
+        return plotLeft + (hour - from) / hours * plotWidth
     }
     function lengthOf(from, to) {
         return Format.duration(Math.round((to - from) * 60) * 60)
     }
     function edge(hour) {
-        return Math.max(0, Math.min(width, at(hour)))
+        return Math.max(plotLeft, Math.min(plotLeft + plotWidth, at(hour)))
     }
     function isInView(span) {
         return span.end > from && span.start < to
     }
+    function shareAt(x) {
+        return Math.max(0, Math.min(plotWidth, x - plotLeft)) / plotWidth
+    }
     function hourAt(x) {
-        return from + Math.max(0, Math.min(width, x)) / width * hours
+        return from + shareAt(x) * hours
     }
     function snapped(x) {
         const parts = isZoomed ? 60 : 12
@@ -170,20 +221,30 @@ Item {
         if (isZoomed && (span.start < from || span.end > to))
             origin = within((span.start + span.end - hours) / 2)
     }
+    function showLane(lane) {
+        if (lane >= 0)
+            bars.contentY = Math.max(0, Math.min(bars.contentHeight - bars.height, Math.max(lane * pitch + laneHeight - bars.height, Math.min(lane * pitch, bars.contentY))))
+    }
     function showChosen() {
-        if (chosenStart >= 0)
-            reveal({
-                start: chosenStart,
-                end: chosenEnd
-            })
+        if (chosenStart < 0)
+            return
+        reveal({
+            start: chosenStart,
+            end: chosenEnd
+        })
+        showLane(chosenLane)
     }
     function clear() {
         glide.stop()
         shownHours = 0
+        isWhole = false
     }
-    function reset() {
+    /** From a zoom or the whole day back to the active hours, and from there to the whole day. */
+    function toggleWhole() {
         if (isZoomed || glide.running)
             glideTo(last - first, first)
+        else
+            isWhole = !isWhole
     }
 
     function glideTo(hours, start) {
@@ -211,11 +272,15 @@ Item {
         const [hour, wanted] = [hourAt(x), Math.max(1, hours / factor)]
         glide.stop()
         shownHours = wanted < last - first ? wanted : 0
-        origin = within(hour - x / width * hours)
+        origin = within(hour - shareAt(x) * hours)
     }
     /** Zooms around the focused block, the selected row, the pointer or the middle. */
     function zoomStep(factor) {
-        const focused = pieces.find((span, index) => (bars.itemAt(index) as T.AbstractButton)?.visualFocus)
+        if (factor < 1 && isFitted) {
+            isWhole = true
+            return
+        }
+        const focused = pieces.find((span, index) => (blocks.itemAt(index) as T.AbstractButton)?.visualFocus)
         const span = focused ?? (chosenStart >= 0 ? {
                 start: chosenStart,
                 end: chosenEnd
@@ -223,8 +288,8 @@ Item {
         if (span)
             zoom(factor, (span.start + span.end) / 2, 0.5)
         else {
-            const x = pointer.hovered ? pointer.point.position.x : width / 2
-            zoom(factor, hourAt(x), x / width)
+            const x = pointer.hovered ? pointer.point.position.x : plotLeft + plotWidth / 2
+            zoom(factor, hourAt(x), shareAt(x))
         }
     }
 
@@ -261,241 +326,315 @@ Item {
     function move(step) {
         const next = Math.max(0, Math.min(pieces.length - 1, current + step))
         reveal(pieces[next])
-        bars.itemAt(next).forceActiveFocus(Qt.TabFocusReason)
+        showLane(pieces[next].lane)
+        blocks.itemAt(next).forceActiveFocus(Qt.TabFocusReason)
         current = next
     }
 
-    Rectangle {
-        width: parent.width
-        height: root.barHeight
-        radius: Theme.innerRadius
-        color: Theme.raised
-    }
     Repeater {
-        model: Math.floor(root.to / root.step + 0.001) - Math.ceil(root.from / root.step - 0.001) + 1
-        Item {
+        model: root.ticks.length
+        Label {
             required property int index
-            readonly property real hour: (Math.ceil(root.from / root.step - 0.001) + index) * root.step
-            x: root.at(hour)
-            Line {
-                height: root.barHeight
-                visible: parent.x > 0 && parent.x < root.width
-            }
-            Label {
-                x: Math.max(-parent.x, Math.min(root.width - parent.x - width, -width / 2))
-                y: root.barHeight + Theme.snug
-                text: root.timeAt(parent.hour)
-                color: Theme.muted
-                font.pixelSize: Theme.small
-            }
+            x: Math.max(root.plotLeft, Math.min(root.plotLeft + root.plotWidth - width, root.at(root.ticks[index] ?? 0) - width / 2))
+            y: root.isLanes ? 0 : root.barHeight + Theme.snug
+            text: root.timeAt(root.ticks[index] ?? 0)
+            color: Theme.muted
+            font.pixelSize: Theme.small
         }
     }
-    Repeater {
+    Label {
+        visible: root.isLanes
+        x: root.width - width
+        text: "Day total"
+        color: Theme.muted
+        font.pixelSize: Theme.small
+    }
+    Flickable {
         id: bars
-        model: Rows {
-            keys: ["start"]
-            items: root.pieces
-        }
-        T.AbstractButton {
-            id: span
-            required property var modelData
-            required property int index
-            readonly property var block: modelData.block ?? {}
-            readonly property bool isMixed: !!modelData.isMixed
-            readonly property var away: block.away
-            readonly property var excluded: block.excluded
-            readonly property string summary: isMixed ? modelData.summary : away ? "Away " + block.startTime + " – " + block.endTime + "  ·  Click to say what you did" : excluded ? Entries.excludedText(excluded) : block.startTime + " – " + block.endTime + "   " + block.name + "   " + Format.duration(block.durationSeconds)
-            x: Math.min(root.width - root.thinnest, root.edge(modelData.start))
-            width: Math.max(root.thinnest, root.edge(modelData.end) - x - (modelData.end - modelData.start > 4 * root.pixel ? 1 : 0))
-            visible: root.isInView(modelData)
-            height: root.barHeight
-            readonly property color tint: isPlain ? block.color ?? Theme.clear : Theme.clear
-            readonly property color ink: isPlain ? Theme.inkOn(tint) : Theme.muted
-            focusPolicy: activeFocus || index === root.tabStop ? Qt.TabFocus : Qt.NoFocus
-            readonly property bool isDimmed: root.marked.length > 0
-            readonly property bool isPlain: !excluded && !away && !isMixed
-            Accessible.name: summary
-            onClicked: isMixed ? root.opened(modelData.start, modelData.end) : away ? Session.breakRequested(away) : root.picked(root.clock(Math.max(modelData.start, Math.min(modelData.end - 1 / 3600, visualFocus ? modelData.end - 1 / 60 : root.hourAt(x + pressX)))))
-            onDoubleClicked: root.reset()
-            Keys.onShortcutOverride: event => event.accepted = event.key === Qt.Key_Left || event.key === Qt.Key_Right
-            Keys.onLeftPressed: root.move(-1)
-            Keys.onRightPressed: root.move(1)
-            HoverHandler {
-                cursorShape: Qt.PointingHandCursor
-            }
-            background: Rectangle {
-                radius: Math.min(Theme.innerRadius, width / 2)
-                color: span.isPlain ? Theme.card : span.hovered ? Theme.secondary : Theme.raised
-                border.width: span.away ? Theme.line : 0
-                border.color: Theme.strongBorder
-                Rectangle {
-                    visible: span.isPlain
-                    anchors.fill: parent
-                    anchors.margins: parent.border.width
-                    radius: parent.radius
-                    color: span.hovered ? Qt.tint(span.tint, Theme.fade(span.ink, 0.12)) : span.tint
-                    opacity: span.isDimmed ? 0.5 : 1
-                }
-                Repeater {
-                    model: span.isMixed ? 4 : 0
-                    Rectangle {
-                        required property int index
-                        y: Math.round((index + 0.5) * parent.height / 4 - height / 2)
-                        width: parent.width
-                        height: Theme.ring
-                        color: Theme.muted
-                        opacity: span.isDimmed ? 0.5 : 1
+        y: root.barsTop
+        width: root.width + Theme.gap
+        height: Math.min(root.mostHeight, root.barsHeight)
+        contentHeight: root.barsHeight
+        interactive: false
+        clip: contentHeight > height
+        T.ScrollBar.vertical: ScrollThumb {}
+        onContentHeightChanged: contentY = Math.max(0, Math.min(contentHeight - height, contentY))
+
+        Repeater {
+            id: names
+            model: root.isLanes ? root.lanes : 1
+            Item {
+                id: lane
+                required property int index
+                readonly property var entry: root.isLanes ? root.lanes[index] : null
+                y: index * root.pitch
+                width: root.width
+                height: root.laneHeight
+                T.AbstractButton {
+                    id: name
+                    visible: root.isLanes
+                    x: -Theme.snug
+                    width: root.nameWidth + Theme.snug
+                    height: parent.height
+                    checked: lane.entry?.names[0] === root.pickedLane && root.pickedLane !== undefined
+                    leftPadding: Theme.snug
+                    rightPadding: Theme.tight
+                    focusPolicy: activeFocus || lane.index === 0 ? Qt.TabFocus : Qt.NoFocus
+                    Accessible.name: lane.entry ? lane.entry.name + (lane.entry.seconds ? ", " + Format.duration(lane.entry.seconds) : "") : ""
+                    function move(step) {
+                        const next = Math.max(0, Math.min(root.lanes.length - 1, lane.index + step))
+                        root.showLane(next)
+                        names.itemAt(next).button.forceActiveFocus(Qt.TabFocusReason)
                     }
-                }
-                Rectangle {
-                    visible: !!span.excluded
-                    y: Math.round(parent.height / 2) - 1
-                    width: parent.width
-                    height: Theme.ring
-                    color: Theme.strongBorder
-                }
-                Loader {
-                    active: span.width >= 44 && !span.excluded && !span.isMixed && !span.isDimmed
-                    x: 8
-                    width: parent.width - 14
-                    anchors.verticalCenter: parent.verticalCenter
-                    sourceComponent: Column {
-                        visible: nameLabel.implicitWidth <= width
-                        spacing: 0
+                    Keys.onShortcutOverride: event => event.accepted = event.key === Qt.Key_Up || event.key === Qt.Key_Down
+                    Keys.onUpPressed: move(-1)
+                    Keys.onDownPressed: move(1)
+                    onClicked: root.lanePicked(lane.entry)
+                    HoverHandler {
+                        cursorShape: Qt.PointingHandCursor
+                    }
+                    background: RowFill {
+                        control: name
+                    }
+                    contentItem: RowLayout {
+                        spacing: Theme.snug
+                        Swatch {
+                            hollow: !lane.entry?.color
+                            tint: lane.entry?.color ?? Theme.strongBorder
+                        }
                         Label {
                             id: nameLabel
+                            Layout.fillWidth: true
+                            text: lane.entry?.name ?? ""
+                        }
+                    }
+                    Hint {
+                        visible: (name.hovered || name.visualFocus) && text !== ""
+                        text: [nameLabel.truncated ? lane.entry.name : "", lane.entry?.hint ?? ""].filter(part => part).join("\n")
+                    }
+                }
+                readonly property alias button: name
+                Rectangle {
+                    x: root.plotLeft
+                    width: root.plotWidth
+                    height: parent.height
+                    visible: !root.isLanes || lane.entry.names.length > 0
+                    radius: Theme.innerRadius
+                    color: Theme.raised
+                }
+                Label {
+                    visible: root.isLanes && lane.entry.names.length > 0
+                    width: root.width
+                    height: parent.height
+                    horizontalAlignment: Text.AlignRight
+                    verticalAlignment: Text.AlignVCenter
+                    text: lane.entry?.seconds ? Format.duration(lane.entry.seconds) : "–"
+                    color: Theme.soft
+                }
+            }
+        }
+        Repeater {
+            model: root.ticks.length
+            Line {
+                required property int index
+                x: root.at(root.ticks[index] ?? 0)
+                visible: x > root.plotLeft && x < root.plotLeft + root.plotWidth
+                height: root.barsHeight
+            }
+        }
+        Repeater {
+            id: blocks
+            model: Rows {
+                keys: ["lane", "start"]
+                items: root.pieces
+            }
+            T.AbstractButton {
+                id: span
+                required property var modelData
+                required property int index
+                readonly property var block: modelData.block ?? {}
+                readonly property bool isCrowded: !!modelData.isCrowded
+                readonly property var away: block.away
+                readonly property var excluded: block.excluded
+                readonly property bool isPlain: !excluded && !away && !isCrowded
+                readonly property bool isDimmed: root.marked.length > 0
+                readonly property string summary: isCrowded ? modelData.summary : away ? "Away " + block.startTime + " – " + block.endTime + "  ·  Click to say what you did" : excluded ? Entries.excludedText(excluded) : block.startTime + " – " + block.endTime + "   " + block.name + "   " + Format.duration(block.durationSeconds)
+                readonly property color tint: isPlain ? block.color ?? Theme.clear : Theme.clear
+                readonly property color ink: isPlain ? Theme.inkOn(tint) : Theme.muted
+                x: Math.min(root.plotLeft + root.plotWidth - root.thinnest, root.edge(modelData.start))
+                y: modelData.lane * root.pitch
+                width: Math.max(root.thinnest, root.edge(modelData.end) - x - (modelData.end - modelData.start > 4 * root.pixel ? 1 : 0))
+                height: root.laneHeight
+                visible: root.isInView(modelData)
+                focusPolicy: activeFocus || index === root.tabStop ? Qt.TabFocus : Qt.NoFocus
+                Accessible.name: summary
+                onClicked: isCrowded ? root.opened(modelData.start, modelData.end) : away ? Session.breakRequested(away) : root.picked(root.clock(Math.max(modelData.start, Math.min(modelData.end - 1 / 3600, visualFocus ? modelData.end - 1 / 60 : root.hourAt(x + pressX)))))
+                onDoubleClicked: root.toggleWhole()
+                Keys.onShortcutOverride: event => event.accepted = event.key === Qt.Key_Left || event.key === Qt.Key_Right
+                Keys.onLeftPressed: root.move(-1)
+                Keys.onRightPressed: root.move(1)
+                HoverHandler {
+                    cursorShape: Qt.PointingHandCursor
+                }
+                background: Rectangle {
+                    radius: Math.min(Theme.innerRadius, width / 2)
+                    color: !span.isPlain ? (span.hovered ? Theme.secondary : Theme.raised) : span.hovered ? Qt.tint(span.tint, Theme.fade(span.ink, 0.12)) : span.isDimmed ? Qt.tint(Theme.card, Theme.fade(span.tint, 0.5)) : span.tint
+                    border.width: span.away ? Theme.line : 0
+                    border.color: Theme.strongBorder
+                    Repeater {
+                        model: span.isCrowded ? 4 : 0
+                        Rectangle {
+                            required property int index
+                            y: Math.round((index + 0.5) * parent.height / 4 - height / 2)
                             width: parent.width
+                            height: Theme.ring
+                            color: span.modelData.color
+                            opacity: span.isDimmed ? 0.5 : 1
+                        }
+                    }
+                    Rectangle {
+                        visible: !!span.excluded
+                        y: Math.round(parent.height / 2) - 1
+                        width: parent.width
+                        height: Theme.ring
+                        color: Theme.strongBorder
+                    }
+                    Loader {
+                        active: !root.isLanes && span.width >= 44 && !span.excluded && !span.isCrowded && !span.isDimmed
+                        x: Theme.snug
+                        width: parent.width - 2 * Theme.snug
+                        anchors.verticalCenter: parent.verticalCenter
+                        sourceComponent: Label {
+                            visible: implicitWidth <= width
                             text: span.block.name
                             color: span.ink
                             font.pixelSize: Theme.small
                             font.weight: Theme.strong
                         }
-                        Label {
-                            visible: root.barHeight >= 52
-                            width: parent.width
-                            text: Format.duration(span.block.durationSeconds)
-                            color: span.ink
-                            font.pixelSize: Theme.small
-                        }
+                    }
+                    Outline {
+                        visible: span.visualFocus
                     }
                 }
-                Outline {
-                    visible: span.visualFocus
+                Hint {
+                    visible: span.hovered || span.visualFocus
+                    delay: Theme.markHintDelay
+                    text: span.summary
                 }
             }
-            Hint {
-                visible: span.hovered || span.visualFocus
-                delay: Theme.markHintDelay
-                text: span.summary
+        }
+        Repeater {
+            model: root.points
+            T.AbstractButton {
+                id: point
+                required property var modelData
+                readonly property real hour: root.hourOf(modelData.from)
+                visible: hour >= root.from && hour <= root.to
+                x: root.edge(hour) - width / 2
+                y: Math.max(0, root.laneOf(modelData)) * root.pitch
+                width: Theme.smallHeight
+                height: root.laneHeight
+                focusPolicy: Qt.NoFocus
+                Accessible.name: tip.text
+                onClicked: root.picked(root.clock(hour))
+                HoverHandler {
+                    cursorShape: Qt.PointingHandCursor
+                }
+                Rectangle {
+                    anchors.centerIn: parent
+                    width: Theme.dot + 2 * Theme.line
+                    height: width
+                    radius: width / 2
+                    color: point.hovered ? Theme.text : Theme.muted
+                    border.color: Theme.raised
+                }
+                Hint {
+                    id: tip
+                    visible: point.hovered
+                    delay: Theme.markHintDelay
+                    text: Format.timeOf(point.modelData.from) + "   " + Session.nameOf(point.modelData) + "\nOne action, time not measured"
+                }
             }
         }
-    }
-    Repeater {
-        model: root.points
-        T.AbstractButton {
-            id: point
-            required property var modelData
-            readonly property real hour: root.hourOf(modelData.from)
-            visible: hour >= root.from && hour <= root.to
-            x: root.edge(hour) - width / 2
-            width: Theme.smallHeight
-            height: root.barHeight
-            focusPolicy: Qt.NoFocus
-            Accessible.name: tip.text
-            onClicked: root.picked(root.clock(hour))
-            HoverHandler {
-                cursorShape: Qt.PointingHandCursor
-            }
-            Rectangle {
-                anchors.centerIn: parent
-                width: Theme.dot
-                height: Theme.dot
-                radius: Theme.dot / 2
-                color: point.hovered ? Theme.text : Theme.muted
-                border.color: Theme.raised
-            }
-            Hint {
-                id: tip
-                visible: point.hovered
-                delay: Theme.markHintDelay
-                text: Format.timeOf(point.modelData.from) + "   " + Session.nameOf(point.modelData) + "\nOne action, time not measured"
+        Repeater {
+            model: root.marked
+            Mark {
+                required property var modelData
+                span: root.spanOf(modelData.from, modelData.to)
+                lane: root.laneOf(modelData)
+                color: room < (root.isChosen ? root.thinnest : 7) ? Theme.text : modelData.away || modelData.excluded ? Theme.clear : root.tintOf(modelData)
+                Outline {
+                    visible: !root.isChosen
+                }
             }
         }
-    }
-    Repeater {
-        model: root.marked
+        Mark {
+            span: ({
+                    start: root.chosenStart,
+                    end: root.chosenEnd
+                })
+            lane: root.chosenLane
+            isShown: root.isChosen && root.chosenStart >= 0
+            color: width < 7 ? Theme.text : Theme.clear
+            Outline {}
+        }
         Rectangle {
-            required property var modelData
-            readonly property var span: root.spanOf(modelData.from, modelData.to)
-            visible: root.isInView(span)
-            x: Math.min(root.width - 3, root.edge(span.start))
-            readonly property real room: root.edge(span.end) - x
-            width: Math.max(root.thinnest, room)
-            height: root.barHeight
-            radius: Math.min(Theme.innerRadius, width / 2)
-            color: room < (root.isChosen ? root.thinnest : 7) ? Theme.text : modelData.away || modelData.excluded ? Theme.clear : root.tintOf(modelData)
-            Outline {
-                visible: !root.isChosen
+            visible: root.isToday && root.now >= root.from && root.now <= root.to
+            x: root.at(root.now) - Theme.line
+            width: Theme.ring + 2 * Theme.line
+            height: root.barsHeight
+            color: Theme.accent
+            border.color: Theme.card
+        }
+        Rectangle {
+            visible: drag.active
+            x: root.edge(Math.min(drag.from, drag.to))
+            width: root.edge(Math.max(drag.from, drag.to)) - x
+            height: root.barsHeight
+            radius: Theme.innerRadius
+            color: Theme.fade(Theme.text, 0.25)
+            border.color: Theme.text
+            Hint {
+                visible: drag.active
+                delay: 0
+                text: root.timeAt(Math.min(drag.from, drag.to)) + " – " + root.timeAt(Math.max(drag.from, drag.to)) + "   " + root.lengthOf(Math.min(drag.from, drag.to), Math.max(drag.from, drag.to))
             }
         }
-    }
-    Rectangle {
-        readonly property bool isInView: root.isInView({
-            start: root.chosenStart,
-            end: root.chosenEnd
-        })
-        visible: root.isChosen && root.chosenStart >= 0 && isInView
-        x: Math.min(root.width - 3, root.edge(root.chosenStart))
-        width: Math.max(3, root.edge(root.chosenEnd) - x)
-        height: root.barHeight
-        radius: Math.min(Theme.innerRadius, width / 2)
-        color: width < 7 ? Theme.text : Theme.clear
-        Outline {}
-    }
-    DragHandler {
-        id: drag
-        property real from
-        property real to
-        enabled: root.draggable
-        target: null
-        yAxis.enabled: false
-        onActiveChanged: {
-            if (active)
-                from = to = root.snapped(centroid.pressPosition.x)
-            else if (from !== to)
-                root.choose(Math.min(from, to), Math.max(from, to))
+        Line {
+            visible: readout.visible
+            x: readout.x
+            height: root.barsHeight
+            color: Theme.fade(Theme.text, 0.6)
         }
-        onCentroidChanged: if (active)
-            to = root.snapped(centroid.position.x)
-    }
-    Rectangle {
-        id: range
-        visible: drag.active
-        x: root.edge(Math.min(drag.from, drag.to))
-        width: root.edge(Math.max(drag.from, drag.to)) - x
-        height: root.barHeight
-        radius: Theme.innerRadius
-        color: Theme.fade(Theme.text, 0.25)
-        border.color: Theme.text
-        Hint {
-            visible: drag.active
-            delay: 0
-            text: root.timeAt(Math.min(drag.from, drag.to)) + " – " + root.timeAt(Math.max(drag.from, drag.to)) + "   " + root.lengthOf(Math.min(drag.from, drag.to), Math.max(drag.from, drag.to))
+        HoverHandler {
+            id: pointer
         }
-    }
-    Rectangle {
-        visible: root.isToday && root.now >= root.from && root.now <= root.to
-        x: root.at(root.now) - Theme.line
-        y: -Theme.tight
-        width: Theme.ring + 2 * Theme.line
-        height: root.barHeight + 2 * Theme.tight
-        color: Theme.accent
-        border.color: Theme.card
+        DragHandler {
+            id: drag
+            property real from
+            property real to
+            enabled: root.draggable
+            target: null
+            yAxis.enabled: false
+            onActiveChanged: {
+                if (active)
+                    from = to = root.snapped(centroid.pressPosition.x)
+                else if (from !== to)
+                    root.choose(Math.min(from, to), Math.max(from, to))
+            }
+            onCentroidChanged: if (active)
+                to = root.snapped(centroid.position.x)
+        }
+        TapHandler {
+            enabled: root.draggable
+            onDoubleTapped: root.toggleWhole()
+        }
     }
     ScrollThumb {
         orientation: Qt.Horizontal
-        y: root.barHeight
-        width: parent.width
+        x: root.plotLeft
+        y: root.isLanes ? root.height : root.barHeight
+        width: root.plotWidth
         height: Theme.snug
         size: root.hours / (root.last - root.first)
         position: (root.from - root.first) / (root.last - root.first)
@@ -505,16 +644,11 @@ Item {
     Item {
         id: readout
         readonly property real hour: drag.active ? drag.to : root.hourAt(pointer.point.position.x)
-        visible: root.draggable && (pointer.hovered || drag.active)
+        visible: root.draggable && (pointer.hovered && pointer.point.position.x >= root.plotLeft && pointer.point.position.x <= root.plotLeft + root.plotWidth || drag.active)
         x: root.edge(hour)
         Rectangle {
-            width: Theme.line
-            height: root.barHeight
-            color: Theme.fade(Theme.text, 0.6)
-        }
-        Rectangle {
-            x: Math.max(-parent.x, Math.min(root.width - parent.x - width, -width / 2))
-            y: root.barHeight + Theme.tight
+            x: Math.max(root.plotLeft - parent.x, Math.min(root.plotLeft + root.plotWidth - parent.x - width, -width / 2))
+            y: root.isLanes ? -Theme.tight : root.barHeight + Theme.tight
             width: time.width + 2 * Theme.tight
             height: Theme.icon + Theme.tight
             radius: Theme.innerRadius
@@ -527,14 +661,27 @@ Item {
             }
         }
     }
-    HoverHandler {
-        id: pointer
-    }
-    TapHandler {
-        enabled: root.draggable
-        onDoubleTapped: root.reset()
+    Legend {
+        id: legend
+        visible: !root.isLanes && entries.length > 0
+        y: root.barHeight + Theme.loose + Theme.snug
+        width: root.width
+        entries: root.owners.filter(owner => owner.seconds > 0)
     }
 
+    component Mark: Rectangle {
+        id: mark
+        property var span
+        property int lane: -1
+        property bool isShown: true
+        readonly property real room: root.edge(span.end) - x
+        visible: isShown && root.isInView(span)
+        x: Math.min(root.plotLeft + root.plotWidth - 3, root.edge(span.start))
+        y: Math.max(0, lane) * root.pitch
+        width: Math.max(root.isChosen ? 3 : root.thinnest, room)
+        height: lane < 0 ? root.barsHeight : root.laneHeight
+        radius: Math.min(Theme.innerRadius, width / 2)
+    }
     /** Seen on a block of any color, because a line of the card is on each side of it. */
     component Outline: Rectangle {
         anchors.fill: parent
@@ -558,8 +705,10 @@ Item {
             const distance = orientation === Qt.Vertical ? event.angleDelta.y : event.angleDelta.x
             if (event.modifiers & Qt.ControlModifier)
                 root.zoomAt(point.position.x, Math.pow(2, distance / 240))
-            else
+            else if (root.isZoomed)
                 root.pan(-distance / 120 * root.hours * 0.15)
+            else if (orientation === Qt.Vertical)
+                bars.contentY = Math.max(0, Math.min(bars.contentHeight - bars.height, bars.contentY - distance / 120 * 2 * root.pitch))
         }
     }
     Wheel {}

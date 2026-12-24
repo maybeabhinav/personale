@@ -40,7 +40,7 @@ Item {
                 return
             if (started.ended)
                 Settings.workSeen = started.ended.id
-            const given = started.ended?.given.length ? givenText(started.ended, "") : "Time with no client goes to it when you stop"
+            const given = started.ended?.given.length ? givenText(started.ended, "") : "Unassigned time goes to it when you stop"
             Session.toast("Working for " + Session.fullName(started.client, started.project) + ". " + given, done => takeBack(started, done))
         })
     }
@@ -64,7 +64,7 @@ Item {
             if (ended.given.length)
                 showGiven(ended, "")
             else
-                Session.toast("All time has a client since " + Format.timeOf(ended.startedAt) + ", so nothing went to " + Session.fullName(ended.client, ended.project), undefined)
+                Session.toast("All time is assigned since " + Format.timeOf(ended.startedAt) + ", so nothing went to " + Session.fullName(ended.client, ended.project), undefined)
         })
     }
 

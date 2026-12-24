@@ -6,8 +6,11 @@ class TodayTests : public AppTest {
 private slots:
     void aNumberKeyAssignsTheSelectedRowAndCtrlZTakesItBack() {
         QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "today"));
-        QTRY_VERIFY(evaluate("!!item?.detail && Session.quickClients.length > 0").toBool());
+        QTRY_VERIFY(evaluate("list?.rows?.length > 0 && Session.quickClients.length > 0").toBool());
         QTest::qWait(150);
+        press(Qt::Key_1);
+        QVERIFY(m_server.writes.isEmpty() && evaluate("item === null").toBool());
+        press(Qt::Key_J);
         press(Qt::Key_1);
         QTRY_COMPARE(m_server.writes.size(), 1);
         QCOMPARE(m_server.writes[0].path, "/api/clients/blocks");
@@ -108,7 +111,7 @@ private slots:
         QTRY_COMPARE(m_server.writes.size(), 1);
         QCOMPARE(m_server.writes[0].method + m_server.writes[0].path, "POST/api/clients/work");
         QCOMPARE(bodyOf(m_server.writes[0]), (QJsonObject{{"client", "Globex"}, {"project", "Shop"}, {"dayStartHour", 4}}));
-        QTRY_VERIFY(!shownTexts().filter(QRegularExpression(QString::fromUtf8("^Working for Globex · Shop since \\d\\d:\\d\\d: time with no client goes to it when you stop$"))).isEmpty());
+        QTRY_VERIFY(!shownTexts().filter(QRegularExpression(QString::fromUtf8("^Working for Globex · Shop since \\d\\d:\\d\\d: unassigned time goes to it when you stop$"))).isEmpty());
         press(Qt::Key_Return, Qt::ControlModifier | Qt::ShiftModifier);
         QTRY_COMPARE(evaluate("toast.message").toString(), QString::fromUtf8("3m counts for Globex · Shop"));
         QCOMPARE(m_server.writes.last().method, "DELETE");
@@ -193,7 +196,7 @@ private slots:
         m_server.reads.clear();
         evaluate("Session.date = '2026-01-07'");
         const QString strip = "(() => { const find = item => { if (item.days !== undefined && item.most !== undefined) return item; for (const child of item.children) { const found = find(child); if (found) return found } return null }; return find(view) })()";
-        QTRY_VERIFY(shownTexts().contains("2h 31m no client"));
+        QTRY_VERIFY(shownTexts().contains("2h 31m unassigned"));
         QVERIFY(shownTexts().contains("2h 10m"));
         QCOMPARE(m_server.reads.filter("/api/clients/days?from=2026-01"), QStringList("/api/clients/days?from=2026-01-05&to=2026-01-11&dayStartHour=4"));
         evaluate("(() => { const find = item => { if (item.Accessible?.name?.startsWith('Tuesday')) return item; for (const child of item.children) { const found = find(child); if (found) return found } return null }; find(" + strip + ").forceActiveFocus(Qt.TabFocusReason) })()");
@@ -253,6 +256,7 @@ private slots:
     void theSelectionFollowsItsItemWhenNewTimeArrives() {
         QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "today"));
         QTRY_COMPARE(evaluate("list?.rows?.length ?? 0").toInt(), 2);
+        evaluate("list.select(0)");
         press(Qt::Key_J);
         QCOMPARE(evaluate("item.detail").toString(), "notes");
         m_server.newItem = R"({"app":"zed","bundleId":"zed","domain":null,"detail":"cart.ts","seconds":9000},)";
@@ -268,7 +272,7 @@ private slots:
         QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "today"));
         QTRY_COMPARE(evaluate("list?.rows?.length ?? 0").toInt(), 2);
         QTest::qWait(50);
-        evaluate("list.currentRow.forceActiveFocus(Qt.TabFocusReason)");
+        evaluate("list.select(0); list.currentRow.forceActiveFocus(Qt.TabFocusReason)");
         QTRY_VERIFY(evaluate("!!focused?.item").toBool());
         const QString before = evaluate("focused.item.detail").toString();
         m_server.newItem = R"({"app":"zed","bundleId":"zed","domain":null,"detail":"cart.ts","category":"Code","seconds":9000},)";
@@ -287,17 +291,17 @@ private slots:
         press(Qt::Key_A);
         press(Qt::Key_S);
         QCOMPARE(evaluate("item.detail").toString(), "notes");
-        QVERIFY(!evaluate("view.always").toBool());
+        QVERIFY(!evaluate("view.bar.always").toBool());
         press(Qt::Key_K);
         QVERIFY(evaluate("item.detail").toString().startsWith("Q3 plan"));
         press(Qt::Key_S);
         press(Qt::Key_S);
-        QVERIFY(evaluate("item === null && !!list.currentBreak").toBool());
+        QVERIFY(evaluate("item === null && !!view.bar.entry?.away").toBool());
         press(Qt::Key_S);
         QTRY_VERIFY(evaluate("view.isDone && view.unsettled === 3").toBool());
         QTest::qWait(60);
         QCOMPARE(shownTexts().filter("Finished").size(), 0);
-        QVERIFY(shownTexts().contains("1h 00m with no client"));
+        QVERIFY(shownTexts().contains("1h 00m unassigned"));
         QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "today"));
         QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "review"));
         QVERIFY(evaluate("view.isDone").toBool());
@@ -311,7 +315,7 @@ private slots:
         m_server.isAssigned = true;
         serverChanged();
         openReview();
-        QTRY_VERIFY(evaluate("!!view.list.currentBreak").toBool());
+        QTRY_VERIFY(evaluate("!!view.bar.entry?.away").toBool());
         press(Qt::Key_0);
         QTRY_VERIFY(shownTexts().contains("Finished"));
         press(Qt::Key_Z, Qt::ControlModifier);
@@ -326,7 +330,7 @@ private slots:
         serverChanged();
         openReview();
         QTRY_COMPARE(evaluate("view.queue.length").toInt(), 4);
-        QVERIFY(shownTexts().contains(QString::fromUtf8("4 to go  ·  1h 01m with no client")));
+        QVERIFY(shownTexts().contains(QString::fromUtf8("4 to go  ·  1h 01m unassigned")));
         for (int i = 0; i < 3; ++i)
             press(Qt::Key_S);
         m_window->resize(1280, 430);
@@ -453,11 +457,11 @@ private slots:
         };
         m_server.newItem = R"({"app":"zed","bundleId":"zed","domain":null,"detail":"zed","category":"Code","seconds":9000},)";
         show("10:15");
-        QTRY_COMPARE(evaluate("view.suggested?.client ?? ''").toString(), "Globex");
+        QTRY_COMPARE(evaluate("view.bar.suggested?.client ?? ''").toString(), "Globex");
         QTest::qWait(60);
         QVERIFY(shownTexts().contains("Enter or 1") && !shownTexts().contains("1"));
         show("10:40");
-        QTRY_COMPARE(evaluate("view.suggested?.client ?? ''").toString(), "");
+        QTRY_COMPARE(evaluate("view.bar.suggested?.client ?? ''").toString(), "");
         QTRY_VERIFY(shownTexts().contains("1") && !shownTexts().contains("Enter or 1"));
         m_server.newItem.clear();
         m_server.addedTime = {};
@@ -500,6 +504,8 @@ private slots:
         QTRY_VERIFY(evaluate("list?.rows?.length > 0").toBool());
         m_window->resize(700, 430);
         QTest::qWait(150);
+        evaluate("list.select(0)");
+        QTest::qWait(60);
         evaluate("view.contentY = 0");
         press(Qt::Key_1);
         QTest::qWait(100);
@@ -548,7 +554,7 @@ private slots:
 
     void theReviewNeverSavesARuleWithOldFigures() {
         openReview();
-        QTRY_COMPARE(evaluate("view.rule?.movedFrom.length ?? -1").toInt(), 0);
+        QTRY_COMPARE(evaluate("view.bar.rule?.movedFrom.length ?? -1").toInt(), 0);
         QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "clients"));
         m_server.takenWord = "Q3 plan";
         evaluate("Api.changed()");
@@ -559,10 +565,10 @@ private slots:
         QVERIFY(m_server.writes.isEmpty());
         evaluate("assignDialog.get().close()");
         QTRY_VERIFY(!evaluate("assignDialog.visible").toBool());
-        QTRY_COMPARE(evaluate("view.rule?.movedFrom.length ?? -1").toInt(), 1);
+        QTRY_COMPARE(evaluate("view.bar.rule?.movedFrom.length ?? -1").toInt(), 1);
         m_server.takenWord = "notes";
         evaluate("Api.send('PUT', '/api/categories/assignments', [])");
-        QTRY_COMPARE(evaluate("view.rule?.movedFrom.length ?? -1").toInt(), 0);
+        QTRY_COMPARE(evaluate("view.bar.rule?.movedFrom.length ?? -1").toInt(), 0);
     }
 
     void aBreakIsTakenBackOnItsOwnDay() {

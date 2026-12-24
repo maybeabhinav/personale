@@ -13,12 +13,14 @@ T.Popup {
     property int shown: 0
     readonly property bool undoing: steps.length > 0
     property real sidebar: 0
+    /** The height of the bar with the actions of a row, which stays free. */
+    property real dock: 0
     property bool isRaised: false
     readonly property real start: isRaised ? 0 : sidebar
     parent: T.Overlay.overlay
     z: isRaised ? 2 : -1
     x: Math.round((parent.width + start - width) / 2)
-    y: isRaised ? Theme.gap : parent.height - height - Theme.tight
+    y: isRaised ? Theme.gap : parent.height - dock - height - Theme.tight
     width: Math.min(row.implicitWidth + 2 * Theme.gap, parent.width - start - Theme.wide)
     height: row.implicitHeight + 2 * Theme.snug
     leftPadding: Theme.gap

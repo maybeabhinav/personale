@@ -57,7 +57,7 @@ Card {
             id: day
             required property var modelData
             readonly property bool isOpen: modelData.openSeconds >= 60
-            readonly property string summary: [Format.longDate(modelData.date), Format.duration(modelData.clientSeconds) + " client time", isOpen ? Format.duration(modelData.openSeconds) + " no client" : "all time has a client"].join(", ")
+            readonly property string summary: [Format.longDate(modelData.date), Format.duration(modelData.clientSeconds) + " client time", isOpen ? Format.duration(modelData.openSeconds) + " unassigned" : "nothing unassigned"].join(", ")
             enabled: modelData.date <= Session.today
             opacity: enabled ? 1 : 0.5
             checked: modelData.date === Session.date
@@ -101,9 +101,9 @@ Card {
                     color: Theme.soft
                 }
                 Label {
-                    Layout.preferredWidth: 108
+                    Layout.preferredWidth: 122
                     horizontalAlignment: Text.AlignRight
-                    text: day.isOpen ? Format.duration(day.modelData.openSeconds) + " no client" : ""
+                    text: day.isOpen ? Format.duration(day.modelData.openSeconds) + " unassigned" : ""
                     color: Theme.muted
                 }
             }

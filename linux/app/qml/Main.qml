@@ -17,6 +17,8 @@ T.ApplicationWindow {
     readonly property var view: stage?.item ?? null
     readonly property var list: view?.list
     readonly property var item: list?.current ?? null
+    /** A row, or several, that can get a client. */
+    readonly property bool hasChoice: !!view?.bar?.item || !!view?.bar?.isMany
 
     width: 1180
     height: 820
@@ -86,36 +88,12 @@ T.ApplicationWindow {
             action()
     }
 
-    function assign(client, project) {
-        if (list.marks?.items.length)
-            Rules.assignMany(list.marks, client, project)
+    /** Several chosen rows need no look at one of them. */
+    function onBar(action) {
+        if (view.bar.isMany)
+            action()
         else
-            onRow(() => give(item, client, project))
-    }
-
-    /** For a row that matches the rules of several clients, the first numbers are these clients. */
-    function press(number) {
-        const choice = list.marks?.items.length ? undefined : Rules.conflictOf(item)[number]
-        if (choice)
-            assign(choice.client, choice.project ?? "")
-        else
-            assign(Session.quickClients[number])
-    }
-
-    function give(item, client, project) {
-        if (view.pick)
-            view.pick(client, item, project)
-        else
-            Rules.assignClient(item, client, project)
-    }
-
-    function assignAlways() {
-        if (view.toggleScope)
-            view.toggleScope()
-        else
-            onRow(() => openAssign(Object.assign({}, item, {
-                    once: false
-                })))
+            onRow(action)
     }
 
     function openAssign(item) {
@@ -185,7 +163,7 @@ T.ApplicationWindow {
             const open = Session.openDays(days)
             const next = open.find(day => day.date < Session.today) ?? open[0]
             if (!next) {
-                toast.show("All time of the last 14 days has a client")
+                toast.show("All time of the last 14 days is assigned")
                 return
             }
             Session.date = next.date
@@ -199,7 +177,8 @@ T.ApplicationWindow {
         const marked = list?.marks?.items.length ?? 0
         if (!marked && Rules.refuseBilled(item))
             return
-        const what = Rules.isTimed(item) && !view?.always ? Rules.covered([item]) : "“" + Session.nameOf(item) + "”"
+        const bar = view?.bar
+        const what = Rules.isTimed(item) && !bar?.always ? Rules.covered([item]) : "“" + Session.nameOf(item) + "”"
         chooser.get().choose({
             placeholder: marked ? "Assign " + marked + " rows to…" : "Assign " + what + " to…",
             createLabel: "New client “%1”",
@@ -215,10 +194,10 @@ T.ApplicationWindow {
             ],
             handler: choice => {
                 const [client, project] = typeof choice === "string" ? [choice, ""] : [choice.client, choice.project]
-                if (marked)
-                    win.assign(client, project)
+                if (bar)
+                    bar.give(client, project, item)
                 else
-                    win.give(item, client, project)
+                    Rules.assignClient(item, client, project)
             }
         })
     }
@@ -267,7 +246,7 @@ T.ApplicationWindow {
         ] : []
         const recorded = Tracking.isRecording && Tracking.shown ? [
             {
-                label: "Change what is recorded now: " + Session.appName(Tracking.shown),
+                label: "Change what is tracked now: " + Session.appName(Tracking.shown),
                 detail: [Tracking.clientName, Tracking.why].filter(part => part).join(", "),
                 glyph: "pencil",
                 value: () => Tracking.change()
@@ -278,7 +257,7 @@ T.ApplicationWindow {
                 glyph: "pause",
                 value: () => Session.pauseRequested()
             } : {
-                label: Tracking.remedy || "Resume tracking",
+                label: Tracking.kind === "paused" ? "Resume tracking" : Tracking.remedy,
                 glyph: "play",
                 value: () => Desktop.startTracker()
             }]
@@ -668,15 +647,15 @@ T.ApplicationWindow {
             required property int index
             Shortcut {
                 sequence: String(index + 1)
-                enabled: !win.typing && (!!win.item || !!win.list?.marks?.items.length) && index < Math.max(Session.quickClients.length, Rules.conflictOf(win.item).length)
-                onActivated: win.press(index)
+                enabled: !win.typing && win.hasChoice && index < Math.max(Session.quickClients.length, win.view.bar.choices.length)
+                onActivated: win.onBar(() => win.view.bar.press(index))
             }
         }
     }
     Shortcut {
         sequence: "0"
-        enabled: !win.typing && (!!win.item || !!win.list?.marks?.items.length || !!win.view?.finish)
-        onActivated: win.item || win.list?.marks?.items.length ? win.assign(Session.internalClient) : win.onRow(() => win.view.finish())
+        enabled: !win.typing && (win.hasChoice || !!win.view?.bar?.canFinish)
+        onActivated: win.onBar(() => win.view.bar.finish())
     }
     Shortcut {
         sequence: "X"
@@ -737,7 +716,7 @@ T.ApplicationWindow {
     }
     Shortcut {
         sequence: "Return"
-        enabled: !win.typing && !win.focused && !!win.list?.currentGroup
+        enabled: !win.typing && !win.focused && !win.view?.bar?.isShown && !!win.list?.currentGroup
         onActivated: win.view.openGroup(win.list.currentGroup)
     }
     Shortcut {
@@ -776,21 +755,6 @@ T.ApplicationWindow {
         onActivated: win.focused.act ? win.focused.act() : win.focused.click()
     }
     Shortcut {
-        sequence: "Return"
-        enabled: !win.typing && !win.focused && !!win.list?.currentBreak
-        onActivated: win.onRow(() => breakDialog.get().show(win.list.currentBreak))
-    }
-    Shortcut {
-        sequence: "Return"
-        enabled: !win.typing && !win.focused && !!win.list?.currentPoint && Api.online
-        onActivated: win.onRow(() => Session.pointRequested(win.list.currentPoint))
-    }
-    Shortcut {
-        sequence: "Return"
-        enabled: !win.typing && !win.focused && !!win.list?.currentExcluded && Api.online
-        onActivated: win.onRow(() => Entries.restoreTime(win.list.currentExcluded))
-    }
-    Shortcut {
         sequences: ["+", "="]
         enabled: !win.typing && !!win.view?.zoom
         onActivated: win.view.zoom(2)
@@ -802,13 +766,13 @@ T.ApplicationWindow {
     }
     Shortcut {
         sequence: "W"
-        enabled: !win.typing && !!win.view?.zoom
-        onActivated: win.view.zoom(0)
+        enabled: !win.typing && !!win.view?.toggleWhole
+        onActivated: win.view.toggleWhole()
     }
     Shortcut {
         sequence: "Return"
-        enabled: !win.typing && !win.focused && !!win.item
-        onActivated: win.onRow(() => win.view.accept ? win.view.accept() : win.list.marks?.items.length ? win.openAssign(win.item) : Rules.settle(win.item))
+        enabled: !win.typing && !win.focused && !!win.view?.bar?.isShown
+        onActivated: win.onBar(() => win.view.bar.accept())
     }
     Shortcut {
         sequence: "Shift+Return"
@@ -817,13 +781,13 @@ T.ApplicationWindow {
     }
     Shortcut {
         sequence: "A"
-        enabled: !win.typing && !!win.item
-        onActivated: win.assignAlways()
+        enabled: !win.typing && !!win.view?.bar?.item
+        onActivated: win.onRow(() => win.view.bar.toggleScope())
     }
     Shortcut {
         sequence: "C"
-        enabled: !win.typing && (!!win.item || !!win.list?.marks?.items.length)
-        onActivated: win.item ? win.onRow(() => win.chooseClient(win.item)) : win.chooseClient(win.list.marks.items[0])
+        enabled: !win.typing && win.hasChoice
+        onActivated: win.onBar(() => win.view.bar.choose())
     }
     Shortcut {
         sequence: "G"
@@ -853,7 +817,7 @@ T.ApplicationWindow {
     Shortcut {
         sequence: "Escape"
         enabled: !win.typing && !!win.view?.back
-        onActivated: win.list?.marks?.items.length ? win.list.marks.clear() : win.view.back()
+        onActivated: win.view.bar?.isMany ? win.list.marks.clear() : win.view.bar?.always && !win.view.bar.isReview ? win.view.bar.always = false : win.view.back()
     }
 
     Item {
@@ -872,8 +836,8 @@ T.ApplicationWindow {
             anchors.fill: parent
             anchors.leftMargin: sidebar.width
             spacing: 0
-            Banner {
-                id: banner
+            TrackingBar {
+                id: trackingBar
                 Layout.fillWidth: true
                 isBlank: win.view?.isBlank ?? false
                 problem: win.view && !win.view.isBlank ? win.view.problem ?? "" : ""
@@ -917,17 +881,13 @@ T.ApplicationWindow {
                     id: unreachable
                     glyph: "triangle-alert"
                     anchors.fill: parent
-                    anchors.topMargin: Theme.wide
+                    anchors.margins: Theme.loose
                     visible: !!win.view?.isBlank && (!Api.online || !!win.view.problem)
                     title: Api.online ? "The server could not load this page" : "Your time cannot be shown yet"
                     detail: Api.online ? (win.view?.problem ?? "") + (/[.!?]$/.test(win.view?.problem ?? "") ? "" : ".") + " Your recorded time is safe. Try again, or restart the server if this stays." : "The server does not answer. Your recorded time is safe. This page loads by itself when the server is back."
                     action: Api.online ? "Try again" : ""
                     onTriggered: Api.refresh()
                 }
-            }
-            StatusBar {
-                id: statusBar
-                Layout.fillWidth: true
             }
         }
     }
@@ -975,6 +935,7 @@ T.ApplicationWindow {
     Toast {
         id: toast
         sidebar: win.width - area.width
+        dock: win.view?.dockHeight ?? 0
         isRaised: isError && win.hasPopup
     }
     Tip {

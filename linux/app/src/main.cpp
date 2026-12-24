@@ -11,6 +11,8 @@
 #include <QTextStream>
 #include <QTimer>
 
+#include <algorithm>
+
 #include <QtQml/qqmlextensionplugin.h>
 
 #include "api.h"
@@ -55,6 +57,72 @@ void logTimes(QQmlApplicationEngine &engine, const QElapsedTimer &clock) {
     });
 }
 
+/** "click@x,y", "scroll@x,y,distance" and "drag@x,y,x2,y2". The last two take 60 frames and log how long these took. */
+class Gesture : public QObject {
+public:
+    Gesture(QQuickWindow *window, const QString &step) : QObject(window), m_window(window), m_step(step), m_kind(step.section('@', 0, 0)) {
+        const QStringList numbers = step.section('@', 1).split(',');
+        m_from = {numbers.value(0).toDouble(), numbers.value(1).toDouble()};
+        m_to = m_kind == "drag" ? QPointF(numbers.value(2).toDouble(), numbers.value(3).toDouble()) : m_from;
+        m_distance = numbers.value(2).toInt();
+        mouse(QEvent::MouseMove, m_from, Qt::NoButton);
+        if (m_kind != "scroll")
+            mouse(QEvent::MouseButtonPress, m_from, Qt::LeftButton);
+        if (m_kind == "click") {
+            mouse(QEvent::MouseButtonRelease, m_from, Qt::LeftButton);
+            deleteLater();
+            return;
+        }
+        connect(window, &QQuickWindow::frameSwapped, this, &Gesture::next);
+        next();
+    }
+
+private:
+    static constexpr int frames = 60;
+
+    void mouse(QEvent::Type type, const QPointF &at, Qt::MouseButton button) {
+        const bool isHeld = type != QEvent::MouseButtonRelease && (button || m_kind == "drag" && type == QEvent::MouseMove && !m_times.isEmpty());
+        QMouseEvent event(type, at, m_window->mapToGlobal(at), button, isHeld ? Qt::LeftButton : Qt::NoButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(m_window, &event);
+    }
+
+    void next() {
+        if (m_clock.isValid())
+            m_times << m_clock.nsecsElapsed() / 1000000.0;
+        else
+            m_times << 0;
+        if (m_times.size() > frames) {
+            finish();
+            return;
+        }
+        m_clock.start();
+        if (m_kind == "drag") {
+            mouse(QEvent::MouseMove, m_from + (m_to - m_from) * m_times.size() / frames, Qt::NoButton);
+        } else {
+            QWheelEvent event(m_from, m_window->mapToGlobal(m_from), {}, {0, m_distance / frames}, Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+            QCoreApplication::sendEvent(m_window, &event);
+        }
+        m_window->update();
+    }
+
+    void finish() {
+        disconnect(m_window, nullptr, this, nullptr);
+        if (m_kind == "drag")
+            mouse(QEvent::MouseButtonRelease, m_to, Qt::LeftButton);
+        m_times.removeFirst();
+        std::ranges::sort(m_times);
+        qInfo("timing: frames %s median %.1f ms, 95%% %.1f ms, worst %.1f ms", qPrintable(m_step), m_times[frames / 2], m_times[frames * 95 / 100], m_times.last());
+        deleteLater();
+    }
+
+    QQuickWindow *m_window;
+    QString m_step, m_kind;
+    QPointF m_from, m_to;
+    int m_distance = 0;
+    QElapsedTimer m_clock;
+    QList<double> m_times;
+};
+
 void saveScreenshot(QQmlApplicationEngine &engine, const QString &path) {
     auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst());
     const QStringList size = qEnvironmentVariable("OMARCHY_LOOK_SIZE", "1280x860").split('x');
@@ -62,6 +130,11 @@ void saveScreenshot(QQmlApplicationEngine &engine, const QString &path) {
     const QStringList steps = qEnvironmentVariable("OMARCHY_LOOK_KEYS").split(' ', Qt::SkipEmptyParts);
     int at = 700;
     for (const QString &step : steps) {
+        if (step.contains('@')) {
+            QTimer::singleShot(at, window, [window, step] { new Gesture(window, step); });
+            at += step.startsWith("click") ? 350 : 2500;
+            continue;
+        }
         QTimer::singleShot(at, window, [window, step] {
             auto *clock = new QElapsedTimer;
             clock->start();

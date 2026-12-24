@@ -53,7 +53,7 @@ QtObject {
     readonly property color secondary: follows ? mix(0.12) : base.secondary
     readonly property color hover: follows ? mix(0.18) : base.hover
     readonly property color border: follows ? mix(0.14) : base.border
-    /** Edges of controls, marks and the time without a client. */
+    /** Edges of controls, marks and unassigned time. */
     readonly property color strongBorder: follows ? readable(0.42, 3) : base.strongBorder
     readonly property color soft: follows ? readable(0.8, 6) : base.soft
     readonly property color muted: follows ? readable(0.62, 4.6) : base.muted

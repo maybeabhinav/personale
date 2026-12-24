@@ -128,7 +128,7 @@ private slots:
         QCOMPARE(evaluate("view.from").toString(), first.addMonths(-1).toString(Qt::ISODate));
         QCOMPARE(evaluate("view.to").toString(), first.addDays(-1).toString(Qt::ISODate));
         const QStringList shown = shownTexts();
-        for (const char *text : {"9.99", "CHF 12.34", "1.23", "$ 45.67", "9.98", "CHF 12.35", "1.24", "$ 45.68", "$ 1.01", "$ 44.67", "1h 30m of this month has no client yet"})
+        for (const char *text : {"9.99", "CHF 12.34", "1.23", "$ 45.67", "9.98", "CHF 12.35", "1.24", "$ 45.68", "$ 1.01", "$ 44.67", "1h 30m of this month is unassigned"})
             QVERIFY2(shown.contains(text), text);
         QVERIFY(shown.contains("NOK 119.01"));
         press(Qt::Key_Left);

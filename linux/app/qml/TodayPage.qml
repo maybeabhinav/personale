@@ -4,6 +4,7 @@ import QtQuick.Layouts
 Page {
     id: root
     readonly property bool wide: width > 860
+    readonly property bool isRoomy: width > 760
     readonly property bool isToday: Session.date === Session.today
     readonly property bool byClient: Settings.byClient && !Session.hasNoRules
     readonly property var report: day.report
@@ -11,6 +12,14 @@ Page {
     readonly property real total: day.totalSeconds
     readonly property bool isEmpty: report !== undefined && total === 0
     readonly property alias list: work
+    readonly property alias bar: assignBar
+    dock: AssignBar {
+        id: assignBar
+        entry: work.selected
+        marks: work.marks
+        dayWork: day
+        nearby: Entries.placeOf(work.current, day.log).client
+    }
     isBlank: !day.ready
     readonly property string problem: day.error || appsQuery.error
 
@@ -18,28 +27,14 @@ Page {
         Session.stepDate(direction, 1)
     }
     function back() {
-        work.client = ""
+        work.back()
+    }
+    function toggleWhole() {
+        timeline.toggleWhole()
     }
     readonly property string target: {
         const missing = Settings.targetHours * 3600 - total
         return !Settings.targetHours ? "" : missing > 0 ? ", " + Format.duration(missing) + " left of " + Settings.targetHours + "h" : ", target reached"
-    }
-
-    component Figure: ColumnLayout {
-        id: figure
-        required property string name
-        required property real seconds
-        spacing: Theme.tight
-        Label {
-            text: day.ready ? Format.duration(figure.seconds) : "–"
-            font.pixelSize: Theme.title
-            font.weight: Theme.strong
-            color: figure.seconds > 0 ? Theme.text : Theme.muted
-        }
-        Label {
-            text: figure.name
-            color: Theme.muted
-        }
     }
 
     DayWork {
@@ -59,6 +54,13 @@ Page {
         isTimed: true
         isNow: root.isToday
         onStepped: direction => root.step(direction)
+        AppButton {
+            glyph: "plus"
+            text: "Add time"
+            hint: "Time that no device recorded  N"
+            enabled: Api.online
+            onClicked: Session.timeRequested()
+        }
     }
 
     Card {
@@ -67,8 +69,8 @@ Page {
         spacing: Theme.pad
         GridLayout {
             Layout.fillWidth: true
-            columns: root.width > 760 ? 3 : 1
-            columnSpacing: Theme.wide
+            columns: root.isRoomy ? 3 : 2
+            columnSpacing: Theme.gap
             rowSpacing: Theme.pad
             ColumnLayout {
                 spacing: Theme.tight
@@ -78,37 +80,29 @@ Page {
                     font.weight: Theme.strong
                 }
                 Label {
+                    Layout.fillWidth: true
                     text: (root.isToday ? "recorded so far" : "recorded") + root.target
                     color: Theme.muted
                 }
             }
             RowLayout {
-                visible: !Session.hasNoRules
-                Layout.alignment: Qt.AlignBottom
-                Layout.fillWidth: true
-                spacing: root.width > 480 ? Theme.wide : Theme.loose
-                Figure {
-                    name: "Client time"
-                    seconds: day.clientSeconds
+                Layout.columnSpan: root.width < 400 ? 2 : 1
+                Layout.alignment: Qt.AlignBottom | (root.width < 400 ? Qt.AlignLeft : Qt.AlignRight)
+                spacing: Theme.snug
+                WholeDayButton {
+                    view: timeline
+                    isTight: root.width < 480
                 }
-                Figure {
-                    name: "No client"
-                    seconds: day.openSeconds
-                }
-                Figure {
-                    visible: day.internalSeconds > 0
-                    name: "Not client work"
-                    seconds: day.internalSeconds
-                }
-                Item {
-                    Layout.fillWidth: true
+                ByClientSwitch {
+                    visible: !Session.hasNoRules
                 }
             }
             AppButton {
                 readonly property bool isOpen: day.open.length > 0
                 visible: !Session.hasNoRules
                 enabled: isOpen || day.isSettled
-                Layout.fillWidth: root.width <= 760
+                Layout.fillWidth: !root.isRoomy
+                Layout.columnSpan: root.isRoomy ? 1 : 2
                 Layout.alignment: Qt.AlignBottom
                 keys: isOpen ? "R" : ""
                 text: !isOpen ? (day.isSettled ? "Nothing to review" : Api.writes ? "Saving…" : "Checking…") : "Review " + (day.openSeconds ? Format.duration(day.openSeconds) + "  ·  " + Format.plural(day.open.length, "item", "items") : day.openText)
@@ -119,17 +113,27 @@ Page {
             }
         }
         DayTimeline {
+            id: timeline
             Layout.fillWidth: true
             log: day.log
+            pickedLane: work.client || undefined
             onPicked: time => Session.momentRequested(Session.date, time)
             onOpened: (from, to) => Session.stretchRequested(Session.date, from, to)
+            onLanePicked: lane => {
+                if (!byClient || lane.isMore)
+                    return
+                if (lane.names[0] && Session.isClient(lane.names[0]))
+                    work.show(lane.names[0], undefined)
+                else
+                    work.client = ""
+            }
         }
         Label {
             visible: root.isToday && !!Work.running
             Layout.fillWidth: true
             Layout.topMargin: -Theme.tight
             wrapMode: Text.WordWrap
-            text: Work.running ? "Working for " + Work.name + " since " + Format.timeOf(Work.running.startedAt) + ": time with no client goes to it when you stop" : ""
+            text: Work.running ? "Working for " + Work.name + " since " + Format.timeOf(Work.running.startedAt) + ": unassigned time goes to it when you stop" : ""
             color: Theme.muted
         }
     }
@@ -163,7 +167,7 @@ Page {
     GridLayout {
         id: area
         readonly property real space: Math.min(root.width - 2 * root.margin, root.maximumWidth)
-        readonly property real side: root.wide ? Math.round((space - Theme.gap) * 0.46) : space
+        readonly property real side: root.wide ? Math.round((space - Theme.gap) * 0.38) : space
         visible: !root.isEmpty
         Layout.fillWidth: true
         columns: root.wide ? 2 : 1
@@ -171,48 +175,54 @@ Page {
         rowSpacing: Theme.gap
 
         ColumnLayout {
-            Layout.preferredWidth: area.side
-            Layout.maximumWidth: area.side
+            Layout.fillWidth: true
+            Layout.preferredWidth: root.wide ? area.space - area.side - Theme.gap : area.space
             Layout.alignment: Qt.AlignTop
             spacing: Theme.gap
-            ClientBars {
-                visible: root.byClient
+            WorkList {
+                id: work
                 Layout.fillWidth: true
-                actions: ByClientSwitch {}
                 report: root.report
-                selected: work.client
-                project: work.project
-                onPicked: (client, project) => work.show(client, project)
+                items: day.known
+                others: [...day.breaks, ...day.points]
+                shortest: day.shortestItem
+                isSettled: day.isSettled
+                limit: 8
+                isOneDay: true
+                page: root
+                from: Session.date
+                to: Session.date
+                onClicked: assignBar.hold()
             }
             AppList {
                 visible: !root.byClient
                 Layout.fillWidth: true
-                actions: ByClientSwitch {
-                    visible: !Session.hasNoRules
-                }
                 apps: root.apps
                 query: appsQuery
                 total: root.total
+            }
+        }
+        ColumnLayout {
+            Layout.preferredWidth: area.side
+            Layout.maximumWidth: area.side
+            Layout.alignment: Qt.AlignTop
+            spacing: Theme.gap
+            Card {
+                Layout.fillWidth: true
+                visible: !Session.hasNoRules
+                title: "Recorded time"
+                DaySums {
+                    dayWork: day
+                    showsClients: !timeline.isLanes || !root.byClient
+                    canPick: true
+                    selected: work.client
+                    onPicked: client => work.show(client, undefined)
+                }
             }
             WeekCard {
                 Layout.fillWidth: true
                 isShown: !root.isBlank && root.wide && !Session.hasNoRules
             }
-        }
-        WorkList {
-            id: work
-            Layout.fillWidth: true
-            Layout.preferredWidth: root.wide ? area.space - area.side - Theme.gap : area.space
-            Layout.alignment: Qt.AlignTop
-            report: root.report
-            items: day.known
-            shortest: day.shortestItem
-            isSettled: day.isSettled
-            limit: 8
-            isOneDay: true
-            page: root
-            from: Session.date
-            to: Session.date
         }
     }
 }

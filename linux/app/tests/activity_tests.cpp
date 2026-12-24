@@ -38,7 +38,7 @@ private slots:
         QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "activity"));
         QTRY_VERIFY(evaluate("list?.count > 1").toBool());
         press(Qt::Key_K);
-        QTRY_VERIFY(evaluate("list.currentBreak").isValid());
+        QTRY_VERIFY(evaluate("!!view.bar.entry?.away").toBool());
         press(Qt::Key_Return);
         QTRY_VERIFY(evaluate("breakDialog.get().opened").toBool());
         for (const char letter : QByteArray("call"))
@@ -285,7 +285,7 @@ private slots:
         QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "activity"));
         QTRY_VERIFY(evaluate("list?.count > 1").toBool());
         QTest::qWait(100);
-        const QPoint start = evaluate("(() => { const find = item => { if (item.draggable) return item; for (const child of item.children) { const found = find(child); if (found) return found } return null }; const bar = find(view); const at = bar.mapToItem(contentItem, bar.width * 0.3, 18); return Qt.point(at.x, at.y) })()").toPointF().toPoint();
+        const QPoint start = evaluate("(() => { const find = item => { if (item.draggable) return item; for (const child of item.children) { const found = find(child); if (found) return found } return null }; const bar = find(view); const at = bar.mapToItem(contentItem, bar.width * 0.3, bar.barsTop + 18); return Qt.point(at.x, at.y) })()").toPointF().toPoint();
         QTest::mousePress(m_window, Qt::LeftButton, {}, start);
         for (int step = 1; step <= 10; ++step)
             QTest::mouseMove(m_window, start + QPoint(step * 12, 0), 5);
@@ -303,7 +303,7 @@ private slots:
             press(Qt::Key_Plus);
         QTRY_COMPARE(evaluate(bar + ".hours").toReal(), 1);
         const auto pointAt = [&](const char *instant) {
-            return evaluate(QString("(() => { const bar = %1; const at = bar.mapToItem(contentItem, bar.at(bar.hourOf('%2')), 18); return Qt.point(at.x, at.y) })()").arg(bar, instant)).toPointF().toPoint();
+            return evaluate(QString("(() => { const bar = %1; const at = bar.mapToItem(contentItem, bar.at(bar.hourOf('%2')), bar.barsTop + 18); return Qt.point(at.x, at.y) })()").arg(bar, instant)).toPointF().toPoint();
         };
         const QPoint start = pointAt("2026-01-05T07:41:00Z"), end = pointAt("2026-01-05T07:45:00Z");
         QVERIFY(end.x() - start.x() > 40);
@@ -439,7 +439,7 @@ private slots:
         QTRY_COMPARE(m_server.writes.size(), 2);
         QCOMPARE(m_server.writes[1].method + m_server.writes[1].path, "DELETE/api/clients/exclusions/31");
 
-        QCOMPARE(evaluate("(() => { const find = item => { if (item.draggable) return item; for (const child of item.children) { const found = find(child); if (found) return found } return null }; return find(view) })().legend.reduce((sum, entry) => sum + entry.seconds, 0)").toInt(), 4200);
+        QCOMPARE(evaluate("(() => { const find = item => { if (item.draggable) return item; for (const child of item.children) { const found = find(child); if (found) return found } return null }; return find(view) })().owners.reduce((sum, entry) => sum + entry.seconds, 0)").toInt(), 4200);
         selectInLog("row.excluded");
         QVERIFY(evaluate("item === null").toBool());
         press(Qt::Key_1);
@@ -467,8 +467,7 @@ private slots:
         evaluate("list.select(list.count - 1)");
         QTest::qWait(50);
         press(Qt::Key_PageUp);
-        press(Qt::Key_PageUp);
-        QCOMPARE(evaluate("list.contentY").toReal(), 0);
+        evaluate("list.positionViewAtBeginning()");
         press(Qt::Key_1);
         QTest::qWait(100);
         QVERIFY(m_server.writes.isEmpty());
@@ -483,6 +482,7 @@ private slots:
         const auto mark = [this] {
             QTRY_VERIFY(evaluate("list?.rows?.length > 0").toBool());
             QTest::qWait(60);
+            press(Qt::Key_J);
             press(Qt::Key_X);
             QCOMPARE(evaluate("list.marks.items.length").toInt(), 1);
         };

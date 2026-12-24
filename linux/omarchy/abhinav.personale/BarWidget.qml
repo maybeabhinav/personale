@@ -35,7 +35,7 @@ BarWidget {
   readonly property int remoteGapMinutes: Number.isInteger(sharedSettings.remoteGapMinutes) ? sharedSettings.remoteGapMinutes : 10
   readonly property string kind: Logic.stateOf(tracker, online, isSilent, current, trackingState)
   readonly property string until: tracker?.resumesAt > 0 ? timeOf(tracker.resumesAt) : ""
-  readonly property string stateText: Logic.stateName(kind, until, translate)
+  readonly property string stateText: Logic.stateTitle(kind, until, clientText, translate)
   readonly property bool isBroken: ["stopped", "silent", "error"].includes(kind)
   readonly property bool isHalted: kind === "stopped" || kind === "paused"
   property string choosing: ""
@@ -57,11 +57,11 @@ BarWidget {
   readonly property string glyph: isBroken ? "󰀦" : kind === "paused" ? "󰏤" : "󰔟"
   readonly property string barText: Logic.barText({ kind: kind, until: until, focus: focusSession, now: now, work: work, todaySeconds: todaySeconds }, translate)
   readonly property string clientNow: Logic.clientNow(current, focusSession)
-  readonly property string clientText: clientNow === "Internal" ? strings.t("notClient") : clientNow ? oneLine(clientNow) : strings.t("noClient")
+  readonly property string clientText: clientNow === "Internal" ? strings.t("notClient") : clientNow ? oneLine(clientNow) : strings.t("unassigned")
   readonly property string stateDetail: isHalted ? strings.t("notRecorded")
     : kind === "silent" && !Logic.hasReported(trackingState) ? strings.t("silentEver")
     : kind === "silent" ? strings.t("silentFor").arg(duration(trackingState?.trackerSilentSeconds ?? 0))
-    : kind === "recording" ? [strings.t("recordingApp").arg(oneLine(current.domain || current.app)), Logic.reasonText(current, translate)].filter(part => part).join("  ·  ") : ""
+    : kind === "recording" ? [oneLine(current.domain || current.app), clientNow ? Logic.reasonText(current, translate) : strings.t("noRule")].filter(part => part).join("  ·  ") : ""
   /** The answer for the chosen range, or null until it is there. */
   property var report: null
   property bool isReportBroken: false
@@ -73,7 +73,7 @@ BarWidget {
     const list = work.slice(0, maxRows).map(c => ({
       name: c.project ? strings.t("project").arg(c.client).arg(c.project) : c.client, seconds: c.seconds, known: true }))
     if (rest > 0) list.push({ name: strings.t("notClient"), seconds: rest, known: false })
-    if (report.unmatchedSeconds > 0) list.push({ name: strings.t("noClient"), seconds: report.unmatchedSeconds, known: false })
+    if (report.unmatchedSeconds > 0) list.push({ name: strings.t("unassigned"), seconds: report.unmatchedSeconds, known: false })
     return list
   }
   readonly property real longest: rows.reduce((most, row) => Math.max(most, row.seconds), 1)
@@ -333,7 +333,7 @@ BarWidget {
     text: root.barText && !root.vertical ? root.glyph + " " + root.barText : root.glyph
     dimmed: root.kind === "unreachable"
     active: root.isBroken
-    tooltipText: [root.stateText, root.kind === "recording" ? root.clientText : "", root.kind === "recording" ? [root.oneLine(root.current.domain || root.current.app), Logic.reasonKind(root.current, root.translate)].filter(part => part).join("  ·  ") : root.stateDetail].filter(line => line).join("\n")
+    tooltipText: [root.stateText, root.kind === "recording" ? [root.oneLine(root.current.domain || root.current.app), Logic.reasonKind(root.current, root.translate)].filter(part => part).join("  ·  ") : root.stateDetail].filter(line => line).join("\n")
     onPressed: root.popupOpen = !root.popupOpen
   }
 
@@ -435,7 +435,7 @@ BarWidget {
 
       ActionRow {
         visible: !["unreachable", "starting"].includes(root.kind)
-        title: root.kind === "recording" ? root.clientText : root.stateText
+        title: root.stateText
         detail: root.stateDetail
         action: !root.tracker?.installed ? "" : root.kind === "paused" ? strings.t("resume") : root.kind === "stopped" ? strings.t("startTracker") : root.kind === "silent" ? strings.t("restartTracker") : root.choosing === "pause" ? strings.t("cancel") : strings.t("pause")
         busy: root.busy

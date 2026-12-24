@@ -15,7 +15,7 @@ ColumnLayout {
             return "Counts for " + Session.fullName(place.client, place.project)
         if (place.state === "shared")
             return place.why === "owner" ? "Shared, as you said" : place.why === "name" ? "Shared, a common name" : "Shared: " + Format.list(clients)
-        return place.openSeconds > 0 ? Format.duration(place.openSeconds) + " with no client" : Format.list(clients)
+        return place.openSeconds > 0 ? Format.duration(place.openSeconds) + " unassigned" : Format.list(clients)
     }
 
     function map(place) {

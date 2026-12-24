@@ -124,6 +124,11 @@ function stateName(kind, until, t) {
   return kind === "starting" ? "" : kind === "paused" && until ? t("pausedUntil").arg(until) : t(kind)
 }
 
+/** The same words as the tracking bar of the app. */
+function stateTitle(kind, until, client, t) {
+  return kind === "recording" ? t("trackingFor").arg(client) : stateName(kind, until, t)
+}
+
 /** Who gets the time that is recorded now, or "" for nobody. */
 function clientNow(current, focus) {
   const kind = current?.reason?.kind

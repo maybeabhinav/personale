@@ -54,12 +54,47 @@ Item {
     readonly property real openSeconds: report?.unmatchedSeconds ?? 0
     readonly property real internalSeconds: sum((report?.clients ?? []).filter(entry => entry.client === Session.internalClient))
     readonly property real clientSeconds: sum(report?.clients ?? []) - internalSeconds
+    readonly property real awaySeconds: sum(log.filter(entry => entry.away && entry.seconds >= Entries.shortestAway))
+    /** The recorded time and its parts, in the order of the timeline. */
+    readonly property var totals: {
+        const seconds = {}
+        for (const entry of report?.clients ?? [])
+            seconds[entry.client] = (seconds[entry.client] ?? 0) + entry.seconds
+        const line = (name, seconds, extra) => Object.assign({
+                name: name,
+                seconds: seconds
+            }, extra)
+        const openItems = [[items.length, "item", "items"], [visits.count, "short visit", "short visits"]].filter(part => part[0] > 0).map(part => Format.plural(...part)).join(", ")
+        return [line("Recorded", totalSeconds, {
+                isStrong: true
+            }), line("Client time", clientSeconds), ...Session.inOrder(Object.keys(seconds)).filter(name => name !== Session.internalClient).map(name => line(name, seconds[name], {
+                    client: name
+                })), ...(internalSeconds ? [line("Not client work", internalSeconds)] : []), ...(openSeconds ? [line("Unassigned", openSeconds, {
+                        detail: openItems
+                    })] : []), ...(awaySeconds ? [line("Away", awaySeconds, {
+                        detail: "not in recorded time"
+                    })] : [])]
+    }
     readonly property string openText: [[items.length, "item", "items"], [visits.count, "short visit", "short visits"], [breaks.length, "break", "breaks"], [points.length, "action without a time", "actions without a time"]].filter(part => part[0] > 0).map(part => Format.plural(...part)).join(", ")
 
     visible: false
 
     function sum(entries) {
         return entries.reduce((sum, entry) => sum + entry.seconds, 0)
+    }
+
+    function nameOf(entry) {
+        return entry.visits ? Format.plural(entry.count, "short visit", "short visits") : entry.away ? "Away " + Entries.timesOf(entry) : Session.nameOf(entry)
+    }
+
+    /** A break that was a break, or an action that stays without a time. */
+    function settle(entry) {
+        const [date, key] = [Session.date, keyOf(entry)]
+        Entries.answer(key)
+        Session.toast(entry.away ? "It was a break" : "It stays without a time", done => {
+            Entries.takeBack(date, key)
+            done(true)
+        })
     }
 
     function keyOf(entry) {

@@ -1,6 +1,6 @@
 #include "app_test.h"
 
-/** The state of the recording, and what the app proposes for time without a client. */
+/** The state of the recording, and what the app proposes for time that is unassigned. */
 class TrackingTests : public AppTest {
     Q_OBJECT
 
@@ -41,11 +41,11 @@ class TrackingTests : public AppTest {
     }
 
     QStringList barTexts() {
-        return evaluate("(() => { const found = []; const walk = item => { if (!item.visible) return; if (typeof item.text === 'string' && item.text && !item.truncated && item.width > 0) found.push(item.text); for (const child of item.children) walk(child) }; walk(statusBar); return found })()").toStringList();
+        return evaluate("(() => { const found = []; const walk = item => { if (!item.visible) return; if (typeof item.text === 'string' && item.text && !item.truncated && item.width > 0) found.push(item.text); for (const child of item.children) walk(child) }; walk(trackingBar); return found })()").toStringList();
     }
 
 private slots:
-    void theStatusBarSaysWhatIsRecordedForWhomAndWhy_data() {
+    void theTrackingBarSaysWhatIsRecordedForWhomAndWhy_data() {
         QTest::addColumn<QJsonObject>("current");
         QTest::addColumn<QJsonObject>("work");
         QTest::addColumn<QString>("client");
@@ -61,13 +61,13 @@ private slots:
         QTest::newRow("project") << QJsonObject{{"reason", QJsonObject{{"kind", "project"}, {"keyword", "website"}, {"ruleId", 5}}}} << QJsonObject() << "Globex" << QString::fromUtf8("project “website”");
         QJsonObject conflict = with(QJsonValue());
         conflict["choices"] = QJsonArray{QJsonObject{{"client", "Acme"}, {"keyword", "acme"}}, QJsonObject{{"client", "Globex"}, {"keyword", "globex"}}};
-        QTest::newRow("two rules") << conflict << QJsonObject() << "No client" << "Two rules match";
+        QTest::newRow("two rules") << conflict << QJsonObject() << "Unassigned" << "Two rules match";
         QTest::newRow("work") << with(kind("work")) << acme << "Acme" << "working for Acme";
         QTest::newRow("focus") << with(kind("focus")) << QJsonObject() << "Globex" << "focus session";
-        QTest::newRow("nobody") << with(QJsonValue()) << QJsonObject() << "No client" << "";
+        QTest::newRow("nobody") << with(QJsonValue()) << QJsonObject() << "Unassigned" << "";
     }
 
-    void theStatusBarSaysWhatIsRecordedForWhomAndWhy() {
+    void theTrackingBarSaysWhatIsRecordedForWhomAndWhy() {
         QFETCH(QJsonObject, current);
         QFETCH(QJsonObject, work);
         QFETCH(QString, client);
@@ -81,9 +81,8 @@ private slots:
         QTRY_COMPARE(evaluate("Tracking.why").toString(), why);
         QTRY_COMPARE(evaluate("Tracking.clientName").toString(), client);
         const QStringList shown = barTexts();
-        QCOMPARE(shown.mid(0, 2).join(QChar(0x20)), "Recording Foot");
-        QVERIFY(shown.contains(client) && (why.isEmpty() || shown.contains(why)));
-        QCOMPARE(shown.filter(QRegularExpression("^Acme")).size(), work.isEmpty() ? 0 : 1);
+        QCOMPARE(shown.mid(0, 2), (QStringList{QString::fromUtf8("Tracking · ") + client, QString::fromUtf8("Foot  ·  ") + (why.isEmpty() ? "No matching rule" : why)}));
+        QCOMPARE(shown.filter(QRegularExpression("^Acme since")).size(), work.isEmpty() ? 0 : 1);
         m_server.current = {};
         m_server.work = {};
         m_server.focusStartedAt = {};
@@ -96,7 +95,7 @@ private slots:
         serverChanged();
         QTRY_COMPARE(evaluate("Tracking.current.app").toString(), "firefox");
         press(Qt::Key_K, Qt::ControlModifier);
-        choose("change what is recorded");
+        choose("change what is tracked");
         QTRY_VERIFY(evaluate("assignDialog.get().opened && assignDialog.get().once").toBool());
         QCOMPARE(evaluate("assignDialog.get().item.from").toString(), "2026-01-05T07:50:00Z");
         QVERIFY(!m_server.reads.filter("/api/clients/log?date=" + evaluate("Session.today").toString()).isEmpty());
@@ -124,10 +123,10 @@ private slots:
         evaluate("Api.refreshLive()");
         QTest::qWait(60);
         evaluate("Api.refreshLive()");
-        QTRY_COMPARE(evaluate("banner.notice?.text").toString(), "The tracker has sent nothing for 14m. New time may be missing.");
+        QTRY_COMPARE(evaluate("trackingBar.notice?.text").toString(), "The tracker has sent nothing for 14m. New time may be missing.");
         QCOMPARE(barTexts().first(), "Tracker silent");
         QFile::remove(m_config.filePath("commands"));
-        evaluate("banner.notice.run()");
+        evaluate("Tracking.repair()");
         QTRY_COMPARE(takeCommands(), QStringList("systemctl --user restart personale-tracker.service"));
 
         m_server.current = {{"bundleId", "t3code-remote"}};
@@ -138,28 +137,30 @@ private slots:
         QTRY_COMPARE(evaluate("Tracking.kind").toString(), "silent");
         m_server.silentSeconds = 3;
         evaluate("Api.refreshLive()");
-        QTRY_VERIFY(evaluate("banner.notice === null && Tracking.kind === 'recording'").toBool());
+        QTRY_VERIFY(evaluate("trackingBar.notice === null && Tracking.kind === 'recording'").toBool());
         evaluate("Tracking.patience = 15000");
         QTRY_VERIFY(!evaluate("Desktop.busy").toBool());
         forgetTracker();
     }
 
     void eachStateOfTheTrackerHasItsWords() {
-        const auto state = [this] { return evaluate("[Tracking.name, banner.notice?.text ?? '', banner.notice?.action ?? ''].join(' | ')").toString(); };
+        const auto state = [this] { return evaluate("[Tracking.name, trackingBar.notice?.text ?? '', Tracking.remedy].join(' | ')").toString(); };
         setTracker("inactive");
-        QTRY_COMPARE(state(), "Paused | Tracking is paused. New time is not recorded. | Resume tracking");
+        QTRY_COMPARE(state(), "Paused | Tracking is paused. New time is not recorded. | Resume");
         const auto pauseUntil = [this](const QDateTime &end) {
             setTracker("inactive", "LoadState=loaded\nActiveState=active\nTimersCalendar={ OnCalendar=" + end.toUTC().toString("yyyy-MM-dd HH:mm:ss").toUtf8() + " UTC ; next_elapse=n/a }");
         };
         const QDateTime now = QDateTime::currentDateTime();
         pauseUntil(now.addSecs(4500));
-        QTRY_COMPARE(state(), "Paused until " + now.addSecs(4500).toString("HH:mm") + " |  | ");
+        QTRY_COMPARE(state(), "Paused until " + now.addSecs(4500).toString("HH:mm") + " |  | Resume");
+        QTest::qWait(60);
+        QCOMPARE(barTexts().mid(0, 3), (QStringList{"Paused until " + now.addSecs(4500).toString("HH:mm"), "New time is not recorded", "Resume"}));
         pauseUntil(now.addSecs(-600));
         QTRY_COMPARE(state(), "Tracker stopped | The tracker stopped. New time is not recorded. | Start tracker");
         setTracker("failed");
         QTRY_COMPARE(state(), "Tracker stopped | The tracker stopped. New time is not recorded. | Start tracker");
         setTracker("active");
-        QTRY_COMPARE(state(), "Recording |  | ");
+        QTRY_COMPARE(state(), "Tracking |  | ");
         m_server.current = {{"app", QJsonValue()}, {"client", QJsonValue()}, {"reason", QJsonValue()}};
         serverChanged();
         QTRY_COMPARE(state(), "Away |  | ");
@@ -167,7 +168,7 @@ private slots:
         evaluate("Settings.serverUrl = 'http://127.0.0.1:1'");
         QTRY_COMPARE(state().replace(QRegularExpression("Showing[^.]+\\. "), ""), "Server not reachable | Cannot reach http://127.0.0.1:1. New time is kept until it returns. | Try again");
         evaluate("Settings.serverUrl = ''");
-        QTRY_COMPARE(state(), "Recording |  | ");
+        QTRY_COMPARE(state(), "Tracking |  | ");
         forgetTracker();
     }
 
@@ -178,7 +179,7 @@ private slots:
         serverChanged();
         QTRY_COMPARE(evaluate("Tracking.name").toString(), "Nothing received yet");
         evaluate("Tracking.patience = 0; Session.tick()");
-        QTRY_COMPARE(evaluate("banner.notice?.text").toString(), "The tracker has sent nothing yet. New time may be missing.");
+        QTRY_COMPARE(evaluate("trackingBar.notice?.text").toString(), "The tracker has sent nothing yet. New time may be missing.");
         evaluate("Tracking.patience = 15000");
         m_server.silentSeconds = 3;
         m_server.current = {};
@@ -226,7 +227,8 @@ private slots:
         QVERIFY(shownTexts().contains(QString::fromUtf8("zsh · acme-shop")));
         QVERIFY(shownTexts().contains(QString::fromUtf8("zsh · globex-api")));
         QVERIFY(shownTexts().contains(QString::fromUtf8("Kitty  ·  Acme · Site, as on 6 days: repo acme-shop")));
-        evaluate("list.select(list.rows.findIndex(row => row.folder === 'acme-shop'))");
+        evaluate("list.select(list.rows.findIndex(row => row.folder === 'acme-shop')); view.reveal(list.currentRow)");
+        QTest::qWait(60);
         press(Qt::Key_Return);
         QTRY_COMPARE(m_server.writes.size(), 1);
         QCOMPARE(m_server.writes[0].path, "/api/clients/blocks");
@@ -239,12 +241,10 @@ private slots:
         QTRY_COMPARE(m_server.writes.size(), 2);
         verifyCleared(2);
         press(Qt::Key_A);
-        QTRY_VERIFY(evaluate("assignDialog.get().opened && !assignDialog.get().once").toBool());
-        QCOMPARE(evaluate("assignDialog.get().clientName()").toString(), "Acme");
-        QTRY_COMPARE(evaluate("assignDialog.get().keyword + ' ' + assignDialog.get().effect(assignDialog.get().choice)").toString(), "acme-shop 50m on 31 days");
+        QTRY_COMPARE(evaluate("view.bar.rule ? view.bar.rule.keyword + ' ' + Rules.figures(view.bar.rule) : ''").toString(), "acme-shop 50m on 31 days");
         QCOMPARE(m_server.writes.size(), 2);
-        evaluate("assignDialog.get().close()");
-        QTRY_VERIFY(!evaluate("assignDialog.visible").toBool());
+        press(Qt::Key_Escape);
+        QVERIFY(!evaluate("view.bar.always").toBool());
         removeFolders();
     }
 
@@ -255,8 +255,8 @@ private slots:
         openReview();
         QTest::qWait(60);
         QVERIFY(shownTexts().contains(QString::fromUtf8("Accept 2 suggestions  ·  50m")));
-        QVERIFY(shownTexts().contains(QString::fromUtf8("Acme · Site  ·  40m today")));
-        m_window->resize(1280, 430);
+        QVERIFY(shownTexts().contains(QString::fromUtf8("Acme · Site")));
+        m_window->resize(800, 430);
         QTest::qWait(80);
         press(Qt::Key_Return, Qt::ShiftModifier);
         QTest::qWait(80);
@@ -288,7 +288,7 @@ private slots:
         QTRY_COMPARE(evaluate("view.suggestions.length").toInt(), 2);
         openReview();
         QCOMPARE(evaluate("item.folder").toString(), "acme-shop");
-        QTRY_COMPARE(evaluate("view.rule?.keyword ?? ''").toString(), "acme-shop");
+        QTRY_COMPARE(evaluate("view.bar.rule?.keyword ?? ''").toString(), "acme-shop");
         press(Qt::Key_A);
         QTest::qWait(60);
         QVERIFY(shownTexts().contains(QString::fromUtf8("Always, everything in “acme-shop”")) && shownTexts().contains("50m on 31 days"));
@@ -313,7 +313,7 @@ private slots:
         addFolders();
         QTRY_COMPARE(evaluate("view.log.filter(row => row.app === 'kitty').map(row => row.folder).join()").toString(), "acme-shop,globex-api,acme-shop");
         QTest::qWait(60);
-        QVERIFY(shownTexts().contains(QString::fromUtf8("Acme · Site?")));
+        QVERIFY(!shownTexts().filter(QString::fromUtf8("Kitty  ·  Acme · Site?")).isEmpty());
         selectInLog("row.folder === 'acme-shop'");
         QCOMPARE(evaluate("view.occurrencesOf(item).length").toInt(), 2);
         press(Qt::Key_Return);

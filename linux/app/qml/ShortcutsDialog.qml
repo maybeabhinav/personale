@@ -8,7 +8,7 @@ Dialog {
     readonly property var groups: [
         {
             title: "Go",
-            keys: [["Ctrl K", "Search everything"], ["Ctrl 1 – 5", "Go to a page"], ["Ctrl ,", "Settings"], ["← →", "Earlier, later"], ["T", "Today"], ["/", "Filter"], ["PgUp PgDn", "Scroll"], ["Esc", "Close or go back"], ["Ctrl Q", "Quit"]]
+            keys: [["Ctrl K", "Search everything"], ["Ctrl 1 – 5", "Go to a page"], ["Ctrl ,", "Settings"], ["← →", "Earlier, later"], ["T", "Today"], ["/", "Filter"], ["PgUp PgDn", "Scroll"], ["Esc", "Deselect, close or go back"], ["Ctrl Q", "Quit"]]
         },
         {
             title: "Assign",
@@ -19,8 +19,8 @@ Dialog {
             keys: [["N", "Add time"], ["R", "Review the day"], ["S", "Skip in the review"], ["Shift Enter", "Accept all suggestions"], ["Ctrl Enter", "Start or end a focus session"], ["Ctrl Shift Enter", "Work for a client, or stop"]]
         },
         {
-            title: "Timeline in Activity",
-            keys: [["+ –", "Zoom, also Ctrl and wheel"], ["W", "Whole day"], ["Wheel", "Move when zoomed"], ["Drag", "Choose a time"]]
+            title: "Timeline",
+            keys: [["+ –", "Zoom, also Ctrl and wheel"], ["W", "Whole day, or active hours"], ["Wheel", "Move when zoomed"], ["Drag", "Choose a time in Activity"]]
         },
         {
             title: Settings.billing ? "Timesheet" : "Hours of a client",
