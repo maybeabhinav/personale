@@ -45,7 +45,7 @@ private slots:
         m_server.focusEndedAt = {};
         m_server.focusSessions = {};
         m_server.brokenRead.clear();
-        evaluate("leaving = false; show(); requestActivate(); Api.refresh()");
+        evaluate("leaving = false; quitting = false; show(); requestActivate(); Api.refresh()");
         QTRY_VERIFY(!evaluate("FocusTimer.active").toBool());
         AppTest::cleanup();
     }
