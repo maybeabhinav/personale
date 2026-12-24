@@ -423,6 +423,14 @@ T.ApplicationWindow {
                 handler: action => action()
             })
         }
+        function onDateRequested(question, label, options, handler) {
+            chooser.get().choose({
+                placeholder: question,
+                dateLabel: label,
+                options: options,
+                handler: handler
+            })
+        }
         function onRuleOpened(rule) {
             assignDialog.get().edit(rule)
         }

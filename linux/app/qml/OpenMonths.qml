@@ -5,9 +5,7 @@ import QtQuick.Templates as T
 Card {
     id: root
     property int count: 3
-    property var open: ({})
-    readonly property bool isLoaded: Object.keys(open).length >= count
-    readonly property bool isEmpty: isLoaded && !Object.values(open).some(isOpen => isOpen)
+    readonly property var rows: (months.data ?? []).filter(month => month.open.length || month.clients.length)
 
     title: "Not billed yet"
     spacing: 2
@@ -15,30 +13,26 @@ Card {
         text: root.count > 3 ? "Show less" : "Earlier months"
         quiet: true
         implicitHeight: 24
-        onClicked: {
-            root.open = {}
-            root.count = root.count > 3 ? 3 : 12
-        }
+        onClicked: root.count = root.count > 3 ? 3 : 12
+    }
+
+    Query {
+        id: months
+        live: false
+        path: Billing.monthsPath(root.count)
     }
 
     Repeater {
-        model: root.count
+        model: Rows {
+            keys: ["month"]
+            items: root.rows
+        }
         T.AbstractButton {
             id: row
-            required property int index
-            readonly property string month: Format.month(Session.today, -1 - index)
-            readonly property string name: Qt.formatDate(Format.parse(month), month.slice(0, 4) === Session.today.slice(0, 4) ? "MMMM" : "MMMM yyyy")
-            readonly property var clients: [...new Set((billing.data?.rows ?? []).filter(line => !line.billed && line.seconds >= 60).map(line => line.client))]
-            readonly property string amounts: (billing.data?.totals ?? []).filter(total => total.openAmount > 0).map(total => Format.money(total.openAmount, total.currency)).join(", ")
-            readonly property bool isOpen: amounts !== "" || clients.length > 0
-            function report() {
-                if (billing.ready)
-                    root.open = Object.assign({}, root.open, {
-                        [index]: isOpen
-                    })
-            }
-            onIsOpenChanged: report()
-            visible: isOpen
+            required property var modelData
+            readonly property string name: Qt.formatDate(Format.parse(modelData.from), modelData.from.slice(0, 4) === Session.today.slice(0, 4) ? "MMMM" : "MMMM yyyy")
+            readonly property string clients: modelData.clients.join(", ")
+            readonly property string amounts: modelData.open.map(open => Format.money(open.amount, open.currency)).join(", ")
             Layout.fillWidth: true
             Layout.leftMargin: -8
             Layout.rightMargin: -8
@@ -46,16 +40,10 @@ Card {
             leftPadding: 8
             rightPadding: 8
             focusPolicy: Qt.TabFocus
-            Accessible.name: ["Billing of " + name, clients.join(", "), amounts].filter(text => text).join(", ")
-            onClicked: Session.billingRequested(month)
+            Accessible.name: ["Billing of " + name, clients, amounts].filter(text => text).join(", ")
+            onClicked: Session.billingRequested(modelData.from)
             HoverHandler {
                 cursorShape: Qt.PointingHandCursor
-            }
-            Query {
-                id: billing
-                live: false
-                path: Billing.billingPath(row.month, Session.monthSpan(row.month).to)
-                onDataChanged: row.report()
             }
             background: Rectangle {
                 radius: Theme.controlRadius
@@ -71,7 +59,7 @@ Card {
                 }
                 Label {
                     Layout.fillWidth: true
-                    text: row.clients.join(", ")
+                    text: row.clients
                     color: Theme.muted
                 }
                 Label {
@@ -82,7 +70,7 @@ Card {
         }
     }
     Label {
-        visible: root.isEmpty
+        visible: months.ready && root.rows.length === 0
         Layout.fillWidth: true
         text: "The last " + root.count + " months are billed"
         color: Theme.muted

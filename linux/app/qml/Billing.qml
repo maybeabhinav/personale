@@ -22,12 +22,50 @@ Item {
     }
 
     /** No project means all projects of the client, an empty one means the time without a project. */
-    function statementPath(client, project, from, to, extra) {
-        return Session.range("/api/clients/statement", from, to, Object.assign({
+    function statementOf(client, project, from, to, extra) {
+        return Object.assign({
+            from: from,
+            to: to,
+            dayStartHour: Settings.dayStartHour,
             client: client
         }, project === undefined ? {} : {
             project: project
-        }, terms(), extra))
+        }, terms(), {
+            dueDays: Settings.dueDays
+        }, extra)
+    }
+
+    function pathOf(statement) {
+        return "/api/clients/statement" + Format.query(statement)
+    }
+
+    function statementPath(client, project, from, to, extra) {
+        return pathOf(statementOf(client, project, from, to, extra))
+    }
+
+    function invoicesPath() {
+        return "/api/invoices" + Format.query({
+            today: Session.today
+        })
+    }
+
+    function summaryPath() {
+        return "/api/invoices/summary" + Format.query({
+            today: Session.today
+        })
+    }
+
+    function monthsPath(count) {
+        return "/api/clients/billing/months" + Format.query(Object.assign({
+            count: count,
+            today: Session.today,
+            dayStartHour: Settings.dayStartHour
+        }, terms()))
+    }
+
+    /** The text of a line on paper. Window titles are private, so they are printed only when the owner wants them. */
+    function printed(line, typed) {
+        return (typed ?? line.note) || (line.raw && !Settings.windowTitles ? line.project ?? "Work" : line.descriptions.join(", "))
     }
 
     function terms() {
@@ -46,7 +84,11 @@ Item {
             archived: false,
             address: null,
             currency: null,
-            projectRates: {}
+            projectRates: {},
+            taxPercent: null,
+            dueDays: null,
+            invoiceNote: null,
+            invoiceLayout: null
         }
     }
 
@@ -136,21 +178,24 @@ Item {
     }
 
     function createInvoice(invoice, done) {
-        Api.send("POST", "/api/invoices", invoice, (ok, saved) => {
+        Api.send("POST", invoicesPath(), invoice, (ok, saved) => {
             Session.reply(done, ok, saved)
             if (ok)
-                Session.toast("Invoice " + saved.number + " is saved and its hours are fixed", done => Api.send("DELETE", "/api/invoices/" + saved.id, undefined, done))
+                Session.toast("Invoice " + saved.number + (saved.madePeriod === false ? " is saved. Its hours were billed before, so they stay billed if you undo" : " is saved and its hours are fixed"), done => Api.send("DELETE", "/api/invoices/" + saved.id, undefined, done))
         }, true)
     }
 
     function changeInvoice(invoice, paidOn, canceled) {
-        const path = "/api/invoices/" + invoice.id
+        const path = "/api/invoices/" + invoice.id + Format.query({
+            today: Session.today
+        })
+        const message = canceled ? " is canceled. Its hours " + (invoice.madePeriod === false ? "stay billed" : "are open again") : paidOn ? " is paid, " + Format.shortDate(paidOn) : " is not paid"
         Api.send("PUT", path, {
             paidOn: paidOn,
             canceled: canceled
         }, ok => {
             if (ok)
-                Session.toast("Invoice " + invoice.number + (canceled ? " is canceled" : paidOn ? " is paid" : " is open"), done => Api.send("PUT", path, {
+                Session.toast("Invoice " + invoice.number + message, done => Api.send("PUT", path, {
                         paidOn: invoice.paidOn,
                         canceled: invoice.canceled
                     }, done))
@@ -172,8 +217,24 @@ Item {
         })
     }
 
+    /** A due date on the invoice date was never printed. */
     function invoiceState(invoice) {
-        return invoice.canceled ? "Canceled" : invoice.paidOn ? "Paid" : invoice.dueOn < Session.today ? "Overdue" : "Due " + Format.shortDate(invoice.dueOn)
+        const hasDueDate = invoice.dueOn && invoice.dueOn !== invoice.issuedOn
+        return ({
+                canceled: "Canceled",
+                paid: "Paid",
+                overdue: "Overdue"
+            })[invoice.state] ?? (hasDueDate ? "Due " + Format.shortDate(invoice.dueOn) : "Not paid")
+    }
+
+    function choosePaidDate(invoice) {
+        const days = [["Today", Session.today], ["Yesterday", Format.addDays(Session.today, -1)]].filter(([, date]) => date >= invoice.issuedOn)
+        Session.dateRequested("Paid on? Type another date, for example 19 Dec", "Paid on %1", days.map(([label, date]) => ({
+                    label: label,
+                    detail: date,
+                    value: date,
+                    glyph: "calendar"
+                })), date => changeInvoice(invoice, date, false))
     }
 
     function invoiceOptions(invoice) {
@@ -182,8 +243,11 @@ Item {
                     glyph: glyph,
                     value: value
                 })
-        const paid = option(invoice.paidOn ? "Mark as not paid" : "Mark as paid", "circle-check", () => changeInvoice(invoice, invoice.paidOn ? null : Session.today, false))
-        return [option("Save the invoice PDF again", "briefcase", () => printInvoice(invoice)), ...(invoice.canceled ? [] : [paid]), option(invoice.canceled ? "Use this invoice again" : "Cancel this invoice and reopen its hours", "x", () => changeInvoice(invoice, null, !invoice.canceled))]
+        const save = option("Save the invoice PDF again", "briefcase", () => printInvoice(invoice))
+        if (invoice.canceled)
+            return [save, ...(invoice.restorable ? [option("Use this invoice again", "undo", () => changeInvoice(invoice, null, false))] : [])]
+        const paid = invoice.paidOn ? option("Mark as not paid", "circle-check", () => changeInvoice(invoice, null, false)) : option("Mark as paid…", "circle-check", () => choosePaidDate(invoice))
+        return [save, paid, option(invoice.madePeriod === false ? "Cancel this invoice, its hours stay billed" : "Cancel this invoice and reopen its hours", "x", () => changeInvoice(invoice, null, true))]
     }
 
     function chooseForInvoice(invoice) {

@@ -92,8 +92,8 @@ QtObject {
     }
 
     function money(value, currency) {
-        const text = value.toFixed(2).replace(/\B(?=(\d{3})+(?!\d)\.)/g, ",")
-        return Settings.decimalComma ? text.replace(/[.,]/g, mark => mark === "." ? "," : ".") + " " + currency : currency + " " + text
+        const text = Math.abs(value).toFixed(2).replace(/\B(?=(\d{3})+(?!\d)\.)/g, ",")
+        return (value < 0 ? "−" : "") + (Settings.decimalComma ? text.replace(/[.,]/g, mark => mark === "." ? "," : ".") + " " + currency : currency + " " + text)
     }
 
     function plain(text) {

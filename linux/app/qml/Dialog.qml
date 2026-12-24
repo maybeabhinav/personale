@@ -7,6 +7,7 @@ T.Dialog {
     default property alias body: column.data
     property alias buttons: foot.data
     property T.AbstractButton primary: null
+    readonly property alias isTyping: pane.isTyping
     parent: T.Overlay.overlay
     x: Math.round((parent.width - width) / 2)
     y: Math.round(Math.min(120, (parent.height - height) / 2))

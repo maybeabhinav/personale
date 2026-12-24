@@ -34,6 +34,7 @@ public:
         QByteArray body;
     };
     QList<Request> writes;
+    QList<QJsonObject> pricings;
     QStringList reads;
     QString heldPath;
     QList<std::function<void()>> held;
@@ -53,6 +54,11 @@ public:
     QJsonArray billingClients;
     QJsonArray billingTotals;
     QJsonObject billedPeriod;
+    QJsonObject clientTerms{{"taxPercent", QJsonValue()}, {"dueDays", QJsonValue()}, {"invoiceNote", QJsonValue()}, {"layout", "day"}};
+    QJsonObject invoiceFields;
+    QJsonArray invoiceSums;
+    QJsonArray openMonths;
+    int unwrittenDays = 0;
     QJsonArray rules{QJsonObject{{"id", 1}, {"client", "Globex"}, {"keyword", "globex"}}};
 
     FakeServer() {
@@ -90,7 +96,7 @@ private:
 
     QByteArray answer(const Request &request) {
         const QString path = request.path.section('?', 0, 0);
-        if (request.method != "GET" && path != "/api/clients/rules/preview")
+        if (request.method != "GET" && path != "/api/clients/rules/preview" && path != "/api/clients/statement")
             writes << request;
         if (request.method != "GET" && !refusedPath.isEmpty() && request.path.startsWith(refusedPath))
             return R"({"status":409,"message":"Globex is billed"})";
@@ -134,22 +140,12 @@ private:
             return R"({"app":"foot","bundleId":"foot","domain":null,"detail":"globex api","category":"Code","client":"Globex","project":null,"ruleId":1,"keyword":"globex","lastDate":null,"seconds":0})";
         if (path == "/api/clients/profiles")
             return R"([{"client":"Globex","rate":80,"monthlyHours":60,"archived":false}])";
-        if (path == "/api/clients/statement") {
-            const QUrlQuery query(QUrl(request.path));
-            const double tax = query.queryItemValue("taxPercent").toDouble();
-            const double rate = query.hasQueryItem("rate") ? query.queryItemValue("rate").toDouble() : 80;
-            const auto line = [&](const char *date, const QJsonValue &project, const QJsonArray &texts, double hours, double amount) {
-                return QJsonObject{{"date", date}, {"project", project}, {"seconds", 3700}, {"hours", hours}, {"rate", rate}, {"amount", amount},
-                    {"descriptions", texts}, {"note", notes.value(date)}, {"raw", false}};
-            };
-            QJsonObject second = line("2026-01-06", "Shop", {"Shop"}, 0.44, 33.33);
-            if (!lineCurrency.isEmpty())
-                second["currency"] = lineCurrency;
-            return QJsonDocument(QJsonObject{{"client", query.queryItemValue("client")}, {"from", query.queryItemValue("from")}, {"to", query.queryItemValue("to")},
-                {"rounding", query.queryItemValue("rounding").toInt()}, {"taxPercent", tax}, {"currency", "CHF"}, {"rate", rate}, {"uniformRate", true}, {"billedId", billedPeriod.value("id")},
-                {"lines", QJsonArray{line("2026-01-05", QJsonValue(), {"Cart fix", "Call, \"launch\""}, 1.11, 77.77), second}},
-                {"seconds", 7400}, {"hours", 1.57}, {"net", 111.12}, {"tax", tax ? 21.07 : 0}, {"gross", tax ? 132.19 : 111.12}, {"missing", 0}}).toJson();
-        }
+        if (path == "/api/clients/statement")
+            return QJsonDocument(statement(request)).toJson();
+        if (path == "/api/clients/billing/months")
+            return QJsonDocument(openMonths).toJson();
+        if (path == "/api/clients/projects")
+            return R"([{"client":"Globex","project":"Shop"},{"client":"Globex","project":"Call"},{"client":"Acme","project":"Other"}])";
         if (path == "/api/clients/billing")
             return QJsonDocument(QJsonObject{{"unassignedSeconds", 5400}, {"rows", billingRows}, {"clients", billingClients}, {"totals", billingTotals}}).toJson();
         if (path == "/api/clients/billed" && request.method == "GET")
@@ -160,8 +156,17 @@ private:
             return QJsonDocument(QJsonArray{QJsonObject{{"date", QDate::currentDate().toString(Qt::ISODate)}, {"client", "Globex"}, {"project", QJsonValue()}, {"seconds", 3600}}}).toJson();
         if (path == "/api/clients/billed" && request.method == "POST")
             return R"({"id":3,"client":"Globex","fromDate":"2026-01-01","toDate":"2026-01-31","seconds":3600})";
-        if (path == "/api/invoices")
-            return request.method == "POST" ? R"({"id":4,"number":"2026-08","client":"Globex"})" : R"([{"id":3,"number":"2026-07","client":"Globex","project":null,"fromDate":"2025-12-01","toDate":"2025-12-31","issuedOn":"2026-01-02","dueOn":"2026-01-16","net":100,"tax":19,"currency":"NOK","billedId":1,"paidOn":null,"canceled":false}])";
+        if (path == "/api/invoices/summary")
+            return QJsonDocument(invoiceSums).toJson();
+        if (path == "/api/invoices" && request.method == "POST")
+            return R"({"id":4,"number":"2026-08","client":"Globex","net":500.01,"tax":95.02,"gross":595.04,"taxPercent":19,"madePeriod":true})";
+        if (path == "/api/invoices") {
+            QJsonObject invoice = QJsonDocument::fromJson(R"({"id":3,"number":"2026-07","client":"Globex","project":null,"fromDate":"2025-12-01","toDate":"2025-12-31","issuedOn":"2026-01-02",
+                "dueOn":"2026-01-16","net":100,"tax":19,"gross":119.01,"taxPercent":19,"currency":"NOK","billedId":1,"paidOn":null,"canceled":false,"madePeriod":true,"state":"overdue","restorable":false,"items":[]})").object();
+            for (auto field = invoiceFields.constBegin(); field != invoiceFields.constEnd(); ++field)
+                invoice[field.key()] = field.value();
+            return QJsonDocument(QJsonArray{invoice}).toJson();
+        }
         if (path == "/api/clients/entries")
             return R"({"ids":[1],"breaks":[],"blocks":[]})";
         if (path.startsWith("/api/clients/entries/"))
@@ -226,6 +231,52 @@ private:
                 "categoryBreakdownPriorPeriod":[{"category":"Code","totalSeconds":3600,"percent":40}]})";
         return "[]";
     }
+
+    /** Its numbers never add up, so a sum made by the app shows. */
+    QJsonObject statement(const Request &request) {
+        QJsonObject wanted = QJsonDocument::fromJson(request.body).object();
+        if (request.method == "POST")
+            pricings << wanted;
+        const auto query = QUrlQuery(QUrl(request.path)).queryItems(QUrl::FullyDecoded);
+        for (const auto &[key, value] : query)
+            wanted[key] = value;
+        const auto number = [&](const char *key) { return wanted[QLatin1String(key)].toVariant().toDouble(); };
+        const double tax = wanted.contains("tax") ? number("tax") : clientTerms["taxPercent"].toDouble(number("taxPercent"));
+        const double rate = wanted.contains("rate") ? number("rate") : 80;
+        const QString layout = wanted["layout"].toString(clientTerms["layout"].toString());
+        const auto line = [&](const QString &date, const QJsonValue &project, const QJsonArray &texts, double hours, double amount, bool isRaw) {
+            return QJsonObject{{"date", date}, {"project", project}, {"seconds", 3700}, {"hours", hours}, {"rate", rate}, {"amount", amount},
+                {"descriptions", texts}, {"note", notes.value(date)}, {"raw", isRaw}};
+        };
+        QJsonObject second = line("2026-01-06", "Shop", {"Shop"}, 0.44, 33.33, false);
+        if (!lineCurrency.isEmpty())
+            second["currency"] = lineCurrency;
+        QJsonArray lines{line("2026-01-05", QJsonValue(), {"Cart fix", "Call, \"launch\""}, 1.11, 77.77, false), second};
+        if (unwrittenDays > 0)
+            lines = {};
+        for (int day = 1; day <= unwrittenDays; ++day)
+            lines << line(QDate(2026, 1, day).toString(Qt::ISODate), day % 2 ? QJsonValue() : QJsonValue("Shop"), {QString("secret %1").arg(day)}, 1, 80, true);
+        QJsonArray printed;
+        if (layout == "day")
+            for (const QJsonValue &day : std::as_const(lines))
+                printed << QJsonObject{{"text", day["date"]}, {"hours", day["hours"]}, {"rate", day["rate"]}, {"amount", day["amount"]}};
+        else if (layout == "project")
+            printed = {QJsonObject{{"text", QJsonValue()}, {"hours", 1.12}, {"rate", 80}, {"amount", 77.78}}, QJsonObject{{"text", "Shop"}, {"hours", 0.45}, {"rate", QJsonValue()}, {"amount", 33.34}}};
+        else
+            printed = {QJsonObject{{"text", "2026-01-01 to 2026-01-31"}, {"hours", 1.58}, {"rate", 80}, {"amount", 111.13}}};
+        QJsonArray items;
+        for (const QJsonValue &item : wanted["items"].toArray()) {
+            QJsonObject priced = item.toObject();
+            priced["amount"] = item["price"].toDouble() < 0 ? -12.34 : 56.78;
+            items << priced;
+        }
+        const double net = items.isEmpty() ? 111.12 : 500.01;
+        return {{"client", wanted["client"]}, {"from", wanted["from"]}, {"to", wanted["to"]}, {"rounding", number("rounding")}, {"taxPercent", tax}, {"currency", "CHF"},
+            {"rate", rate}, {"uniformRate", true}, {"billedId", billedPeriod.value("id")}, {"lines", lines}, {"invoiceLines", printed}, {"layout", layout},
+            {"dueDays", clientTerms["dueDays"].isNull() ? QJsonValue(number("dueDays")) : clientTerms["dueDays"]}, {"invoiceNote", clientTerms["invoiceNote"]}, {"items", items},
+            {"seconds", 7400}, {"hours", 1.57}, {"timeNet", 111.12}, {"net", net}, {"tax", tax ? (items.isEmpty() ? 21.07 : 95.02) : 0},
+            {"gross", !tax ? net : items.isEmpty() ? 132.19 : 595.04}, {"missing", unwrittenDays}};
+    }
 };
 
 class AppTest : public QObject {
@@ -257,7 +308,7 @@ protected:
 
     static QJsonObject billingRow(const char *client, const QJsonValue &project, double hours, double amount, const char *currency) {
         return {{"client", client}, {"project", project}, {"seconds", 7200}, {"hours", hours}, {"rate", 70}, {"currency", currency}, {"amount", amount},
-            {"lines", 2}, {"missing", 1}, {"billed", QJsonValue()}, {"billedParts", QJsonArray()}, {"invoice", QJsonValue()}};
+            {"uniformRate", true}, {"lines", 2}, {"missing", 1}, {"billed", QJsonValue()}, {"billedParts", QJsonArray()}, {"invoice", QJsonValue()}};
     }
 
     void openBilling(const QJsonArray &rows, const QJsonArray &totals) {
@@ -305,10 +356,25 @@ protected:
     }
 
     /** Types into the field with this accessible name. */
-    void fill(const char *dialog, const char *name, const char *text) {
-        QVERIFY(evaluate(QString("(() => { const find = item => { if (item.placeholderText !== undefined && item.Accessible.name === '%2') return item; for (const child of item.children) { const found = find(child); if (found) return found } return null }; const field = find(%1.get().contentItem); field?.forceActiveFocus(); field?.selectAll(); return !!field })()").arg(dialog, name)).toBool());
+    void fill(const char *dialog, const char *name, const char *text) { fillIn(QString("%1.get().contentItem").arg(dialog), name, text); }
+
+    void fillIn(const QString &area, const char *name, const char *text) {
+        QVERIFY2(evaluate(QString("(() => { const find = item => { if (item.visible && item.selectionStart !== undefined && item.Accessible.name === '%2') return item; for (const child of item.children) { const found = find(child); if (found) return found } return null }; const field = find(%1); field?.forceActiveFocus(); field?.selectAll(); return !!field })()").arg(area, name)).toBool(), name);
         type(text);
     }
+
+    /** The page as text, with plain spaces. */
+    QString page(const char *number = "") { return evaluate(QString("timesheet.get().page('%1').replace(/\\u00a0/g, ' ')").arg(number)).toString(); }
+
+    /** Opens the invoice step of the timesheet of January. */
+    void openInvoice() {
+        evaluate("Settings.business = 'Jane Doe'");
+        openTimesheet();
+        click("Invoice…");
+        QTRY_VERIFY(evaluate("timesheet.get().invoicing").toBool());
+    }
+
+    static QJsonObject bodyOf(const FakeServer::Request &request) { return QJsonDocument::fromJson(request.body).object(); }
 
     void openMenuOf(int row) {
         evaluate(QString("list.select(%1)").arg(row));
@@ -323,13 +389,13 @@ protected:
 
     void click(const char *name) {
         QTest::qWait(80);
-        const QPointF at = evaluate(QString("(() => { const find = item => { if (item.visible && item.text === '%1' && (item.cursorPosition !== undefined || item.iconSpace !== undefined)) return item; for (const child of item.children) { const found = find(child); if (found) return found } return null }; const item = find(timesheet.get().contentItem); const at = item.mapToItem(null, item.width / 2, item.height / 2); return Qt.point(at.x, at.y) })()").arg(name)).toPointF();
+        const QPointF at = evaluate(QString("(() => { const find = item => { if (item.visible && item.text === '%1' && (item.cursorPosition !== undefined || item.checked !== undefined)) return item; for (const child of item.children) { const found = find(child); if (found) return found } return null }; const item = find(timesheet.get().contentItem); const at = item.mapToItem(null, item.width / 2, item.height / 2); return Qt.point(at.x, at.y) })()").arg(name)).toPointF();
         QTest::mouseClick(m_window, Qt::LeftButton, {}, at.toPoint());
     }
 
     void openTimesheet() {
         evaluate("timesheet.get().show('Globex', undefined, '2026-01-01', '2026-01-31', 'January 2026', false)");
-        QTRY_COMPARE(evaluate("timesheet.get().rows.length").toInt(), 2);
+        QTRY_COMPARE(evaluate("timesheet.get().rows.length").toInt(), m_server.unwrittenDays ? m_server.unwrittenDays : 2);
         QTest::qWait(100);
     }
 

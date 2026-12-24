@@ -148,9 +148,20 @@ private slots:
         QTRY_VERIFY(shownTexts().contains(QString::fromUtf8("“acme” 50m on 31 days in the last 12 months")));
         press(Qt::Key_Return);
         QTRY_COMPARE(m_server.writes.size(), 1);
+        QTRY_VERIFY(!evaluate("Session.hasNoRules").toBool());
+        QTest::qWait(60);
+        QCOMPARE(evaluate("activeFocusItem.Accessible.name").toString(), "Hourly rate of acme");
+        fillIn("view", "Your business", "Jane Doe");
+        fillIn("view", "Hourly rate of acme", "95");
+        press(Qt::Key_Return);
+        QTRY_COMPARE(m_server.writes.size(), 2);
+        QCOMPARE(m_server.writes[1].path, "/api/clients/profiles");
+        QCOMPARE(bodyOf(m_server.writes[1])["client"].toString() + ' ' + QString::number(bodyOf(m_server.writes[1])["rate"].toDouble()), "acme 95");
+        QCOMPARE(evaluate("Settings.business").toString(), "Jane Doe");
+        QTRY_VERIFY(!shownTexts().contains("GET STARTED") && !shownTexts().contains("Get started"));
+        evaluate("Settings.business = ''");
         m_server.rules = rules;
         serverChanged();
-        QTRY_VERIFY(!evaluate("Session.hasNoRules").toBool());
         evaluate("Settings.clientOrder = []");
     }
 
@@ -243,6 +254,24 @@ private slots:
         QTRY_VERIFY(m_server.reads.size() > 2);
         QTest::qWait(60);
         QVERIFY(!m_server.reads.contains("/api/events/browsers"));
+    }
+
+    void todayShowsAnOverdueInvoiceAndAsksOnce() {
+        const auto overdue = [this] { return shownTexts().filter("overdue"); };
+        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "today"));
+        QTRY_VERIFY(!evaluate("view.isBlank").toBool());
+        QTest::qWait(60);
+        QCOMPARE(overdue(), QStringList());
+        m_server.invoiceSums = {QJsonObject{{"currency", "€"}, {"open", 1200}, {"overdue", 300}, {"openCount", 2}, {"overdueCount", 1}}};
+        m_server.reads.clear();
+        evaluate("Api.refresh()");
+        QTRY_VERIFY(overdue().contains("1 invoice overdue  ·  € 300.00"));
+        evaluate("Api.refreshLive()");
+        QTest::qWait(60);
+        QCOMPARE(m_server.reads.filter("/api/invoices").size(), 1);
+        m_server.invoiceSums = {};
+        evaluate("Api.refresh()");
+        QTRY_COMPARE(overdue(), QStringList());
     }
 
     void aKeyFirstShowsARowOutsideTheWindow() {

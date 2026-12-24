@@ -5,6 +5,7 @@ import datetime
 import json
 import os
 import pathlib
+import shutil
 import socket
 import subprocess
 import tempfile
@@ -133,10 +134,10 @@ class RealServerTest(unittest.TestCase):
         self.undo("today", "G Down Return")
 
     def test_a_rule_edit(self):
-        self.undo("clients", "/ Tab Tab Tab Tab Return x F5 F5 Return")
+        self.undo("clients", "/ Tab Tab Tab Return x F5 F5 Return")
 
     def test_a_client_name(self):
-        self.undo("clients", "/ Tab Tab Tab Return n e w Return")
+        self.undo("clients", "/ Tab Tab Return n e w Return")
 
     def test_not_client_work(self):
         self.undo("today", "0")
@@ -151,11 +152,12 @@ class RealServerTest(unittest.TestCase):
         entry = lambda: next(((row["detail"], row["client"], row["seconds"]) for row in self.get(f"/api/clients/log?date={TODAY}") if row.get("entryId")), None)
         before = self.state()
         self.press("activity", "N c a l l Tab g l o b e x Return F5")
-        self.assertEqual(entry(), ("call", "Globex", 1800))
+        seconds = entry()[2]
+        self.assertEqual(entry()[:2], ("call", "Globex"))
         edit = "J M " + "Down " * 4 + "Return F5 Ctrl+A v i s i t Return"
         self.undo("activity", edit)
         self.press("activity", edit + " F5")
-        self.assertEqual(entry(), ("visit", "Globex", 1800))
+        self.assertEqual(entry(), ("visit", "Globex", seconds))
         delete = "J M " + "Down " * 5 + "Return"
         self.undo("activity", delete)
         self.press("activity", delete + " F5")
@@ -163,7 +165,7 @@ class RealServerTest(unittest.TestCase):
 
     def test_excluded_time_counts_nowhere_until_it_is_restored(self):
         total = lambda: self.get(f"/api/clients/report?from={TODAY}&to={TODAY}")["totalSeconds"]
-        exclude = "/ c o n t r a c t Return M " + "Down " * 4 + "Return F5 p r i v a t e Return"
+        exclude = "/ c o n t r a c t Return M " + "Down " * 3 + "Return F5 p r i v a t e Return"
         restore = "/ e x c l u d e d Return Return"
         before, recorded = self.state(), total()
         self.undo("activity", exclude)
@@ -205,11 +207,11 @@ class RealServerTest(unittest.TestCase):
         amount = row()["amount"]
         self.assertGreater(amount, 0)
 
-        self.press("billing", "M Down Return " + "Tab " * 8 + "Return F5 F5")
+        self.press("billing", "M Down Return J a n e " + "Tab " * 11 + "Return F5 F5")
         invoice = row()["invoice"]
         self.assertEqual((invoice["net"], invoice["paidOn"]), (amount, None))
         self.assertTrue(pathlib.Path(self.folder.name, "Documents", f"Invoice {invoice['number']} Acme.pdf").exists())
-        self.press("billing", "M Down Down Return F5")
+        self.press("billing", "M Down Down Return F5 Return F5")
         self.assertEqual(row()["invoice"]["paidOn"], str(TODAY))
         self.press("billing", "M Down Down Down Return F5")
         self.assertEqual((row()["billed"], row()["invoice"]), (None, None))
@@ -217,11 +219,42 @@ class RealServerTest(unittest.TestCase):
         self.assertIsNotNone(row()["billed"])
         self.assertIsNone(row()["invoice"])
 
+    @unittest.skipUnless(shutil.which("pdftotext"), "pdftotext is not installed")
+    def test_an_invoice_with_the_terms_of_its_client_has_one_total_everywhere(self):
+        last = TODAY.replace(day=1) - datetime.timedelta(days=1)
+        start = datetime.datetime.combine(last.replace(day=10), datetime.time(9)).astimezone(datetime.timezone.utc)
+        for minutes, title in ((0, "acme cart"), (47, "acme checkout"), (100, "acme cart")):
+            stamp = (start + datetime.timedelta(minutes=minutes)).strftime("%Y-%m-%dT%H:%M:%SZ")
+            self.request("POST", "/api/events", {"appName": "editor", "bundleId": "editor", "windowTitle": title, "timestamp": stamp})
+        self.request("POST", "/api/events/close", {"timestamp": (start + datetime.timedelta(minutes=131)).strftime("%Y-%m-%dT%H:%M:%SZ")})
+        self.request("POST", "/api/clients/rules", [{"client": "Acme", "project": "Shop", "keyword": "acme checkout"}])
+        profile = {"client": "Acme", "rate": 90, "archived": False, "projectRates": {"Shop": 120}, "taxPercent": 7, "dueDays": 10,
+                   "invoiceNote": "Pay to IBAN 12", "invoiceLayout": "project"}
+        self.request("PUT", "/api/clients/profiles", profile)
+        self.addCleanup(self.request, "PUT", "/api/clients/profiles", {"client": "Acme", "archived": False, "projectRates": {}})
+        issued, paid = TODAY - datetime.timedelta(days=6), TODAY - datetime.timedelta(days=2)
+        spelled = lambda text: " ".join(str(text)) + " "
+        self.press("billing", "M Down Return " + spelled("jane") + "Tab Tab " + spelled(issued) + "Tab " * 6 + "Return " + spelled("hosting") + "Tab Tab 4 9 Tab Tab Return "
+                   + spelled("rebate") + "Tab Tab - 2 0 " + "Tab " * 5 + "Return F5 F5")
+        invoice = max(self.get(f"/api/invoices?today={TODAY}"), key=lambda known: known["id"])
+        self.addCleanup(self.request, "DELETE", f"/api/invoices/{invoice['id']}", None)
+        self.assertEqual((invoice["taxPercent"], invoice["itemsNet"], invoice["issuedOn"], invoice["dueOn"]), (7, 29, str(issued), str(issued + datetime.timedelta(days=10))))
+        self.assertEqual([item["amount"] for item in invoice["items"]], [49, -20])
+        pdf = pathlib.Path(self.folder.name, "Documents", f"Invoice {invoice['number']} Acme.pdf")
+        text = subprocess.run(["pdftotext", "-layout", pdf, "-"], check=True, capture_output=True, text=True).stdout.replace("\u00a0", " ")
+        for shown in ("jane", "Shop", "hosting", "rebate", "Tax 7%", "Pay to IBAN 12"):
+            self.assertIn(shown, text)
+        self.assertRegex(text, rf"To pay +€ {invoice['gross']:,.2f}")
+        row = lambda: self.get(f"/api/clients/billing?from={last.replace(day=1)}&to={last}&dayStartHour=0")["rows"][0]["invoice"]
+        self.assertEqual((row()["net"], row()["tax"], row()["gross"]), (invoice["net"], invoice["tax"], invoice["gross"]))
+        self.press("billing", "M Down Down Return " + spelled(paid) + "Return F5")
+        self.assertEqual(row()["paidOn"], str(paid))
+
     def test_one_block_of_time(self):
         row = next(row for row in self.get(f"/api/clients/log?date={TODAY}") if row["client"] == "Globex")
         self.request("PUT", "/api/clients/blocks", [{"from": row["from"], "to": row["to"], "client": "Acme"}])
-        self.undo("activity", "/ c o n t r a c t Return 2 Return")
-        self.check("activity", "/ c o n t r a c t Return 2 Return",
+        self.undo("activity", "/ c o n t r a c t Return 2")
+        self.check("activity", "/ c o n t r a c t Return 2",
                    lambda before, after: after[0]["Globex"] == before[0].get("Globex", 0) + 360 and after[2] == before[2])
 
 

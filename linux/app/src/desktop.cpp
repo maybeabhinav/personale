@@ -11,6 +11,7 @@
 #include <QGuiApplication>
 #include <QIcon>
 #include <QPageSize>
+#include <QPainter>
 #include <QPdfWriter>
 #include <QProcess>
 #include <QRegularExpression>
@@ -69,6 +70,48 @@ QHash<QString, QString> desktopEntry(const QString &path) {
 
 const QRegularExpression webApp("^(?:brave|chrome|chromium|msedge)-((.+?)__.*)$", QRegularExpression::CaseInsensitiveOption);
 
+/** Moves a table without a heading, such as the sums, to the next page if a page would cut it. */
+void keepTablesWhole(QTextDocument &document) {
+    const qreal page = document.pageSize().height();
+    for (QTextFrame *frame : document.rootFrame()->childFrames()) {
+        auto *table = qobject_cast<QTextTable *>(frame);
+        if (!table || table->format().headerRowCount() > 0)
+            continue;
+        const QRectF area = document.documentLayout()->frameBoundingRect(table);
+        if (int(area.top() / page) == int(area.bottom() / page) || area.height() > page)
+            continue;
+        QTextTableFormat format = table->format();
+        format.setPageBreakPolicy(QTextFormat::PageBreak_AlwaysBefore);
+        table->setFormat(format);
+    }
+}
+
+void print(QTextDocument &document, QPdfWriter &writer) {
+    QPainter painter(&writer);
+    const QSizeF page = document.pageSize();
+    const int pages = document.pageCount();
+    painter.scale(writer.width() / page.width(), writer.width() / page.width());
+    for (int at = 0; at < pages; ++at) {
+        if (at > 0)
+            writer.newPage();
+        QAbstractTextDocumentLayout::PaintContext context;
+        context.palette.setColor(QPalette::Text, Qt::black);
+        context.clip = QRectF(0, at * page.height(), page.width(), page.height());
+        painter.save();
+        painter.translate(0, -context.clip.top());
+        painter.setClipRect(context.clip);
+        document.documentLayout()->draw(&painter, context);
+        painter.restore();
+        if (pages == 1)
+            continue;
+        QFont font = document.defaultFont();
+        font.setPixelSize(8);
+        painter.setFont(font);
+        painter.setPen(QColor("#7c7c88"));
+        painter.drawText(QRectF(0, page.height() + 16, page.width() - document.documentMargin(), 14), Qt::AlignRight, QString("Page %1 of %2").arg(at + 1).arg(pages));
+    }
+}
+
 void keepRowsWhole(QTextDocument &document) {
     const qreal page = document.pageSize().height();
     for (QTextFrame *frame : document.rootFrame()->childFrames()) {
@@ -88,8 +131,10 @@ void keepRowsWhole(QTextDocument &document) {
                 QTextTableCellFormat format = cell.format().toTableCellFormat();
                 format.setTopPadding((int(top / page) + 1) * page - top - 2);
                 format.setBottomPadding(table->format().cellPadding());
-                format.setLeftPadding(table->format().cellPadding());
-                format.setRightPadding(table->format().cellPadding());
+                if (!format.hasProperty(QTextFormat::TableCellLeftPadding))
+                    format.setLeftPadding(table->format().cellPadding());
+                if (!format.hasProperty(QTextFormat::TableCellRightPadding))
+                    format.setRightPadding(table->format().cellPadding());
                 cell.setFormat(format);
             }
         }
@@ -243,11 +288,14 @@ QString Desktop::savePdf(const QString &name, const QString &html) {
     writer.setPageSize(QPageSize(QPageSize::A4));
     writer.setPageMargins(QMarginsF(20, 20, 20, 20), QPageLayout::Millimeter);
     QTextDocument document;
-    document.setDefaultFont(QFont("Inter Variable", 10));
+    QFont font("Inter Variable", 10);
+    font.setFeature("calt", 0);
+    document.setDefaultFont(font);
     document.setHtml(html);
     document.setPageSize(writer.pageLayout().paintRectPoints().size());
     keepRowsWhole(document);
-    document.print(&writer);
+    keepTablesWhole(document);
+    print(document, writer);
     if (QFileInfo(path).size() > 0)
         return path;
     emit failed(tr("Could not save %1").arg(path));

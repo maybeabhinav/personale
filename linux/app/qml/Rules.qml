@@ -93,14 +93,16 @@ QtObject {
         })
     }
 
-    function addClients(names) {
+    function addClients(names, done) {
         const rules = names.map(name => ({
                     client: name,
                     keyword: name
                 }))
         Api.send("POST", "/api/clients/rules", rules, ok => {
-            if (ok)
-                Session.toast("Added " + names.join(", "), done => forgetRules(rules, done))
+            if (!ok)
+                return
+            done?.()
+            Session.toast("Added " + names.join(", "), done => forgetRules(rules, done))
         })
     }
 

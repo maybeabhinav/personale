@@ -6,18 +6,36 @@ Card {
     id: root
     required property var invoices
     property bool showsAll: false
-    readonly property int open: invoices.filter(invoice => !invoice.canceled && !invoice.paidOn).length
+    readonly property var sums: summary.data ?? []
+
+    function amounts(key) {
+        return sums.filter(sum => sum[key] > 0).map(sum => Format.money(sum[key], sum.currency)).join(", ")
+    }
 
     visible: invoices.length > 0
     title: "All invoices"
-    hint: open ? open + " not paid" : ""
+    hint: amounts("open") ? amounts("open") + " not paid" : ""
     spacing: 2
-    actions: AppButton {
-        visible: root.invoices.length > 6
-        text: root.showsAll ? "Show less" : "Show all"
-        quiet: true
-        implicitHeight: 24
-        onClicked: root.showsAll = !root.showsAll
+    actions: [
+        Label {
+            visible: root.amounts("overdue") !== ""
+            text: root.amounts("overdue") + " overdue"
+            color: Theme.destructive
+            font.pixelSize: Theme.small
+        },
+        AppButton {
+            visible: root.invoices.length > 6
+            text: root.showsAll ? "Show less" : "Show all"
+            quiet: true
+            implicitHeight: 24
+            onClicked: root.showsAll = !root.showsAll
+        }
+    ]
+
+    Query {
+        id: summary
+        live: false
+        path: Billing.summaryPath()
     }
 
     Repeater {
@@ -62,7 +80,7 @@ Card {
                     }
                     Label {
                         Layout.fillWidth: true
-                        text: Format.shortDate(row.modelData.fromDate) + " – " + Format.shortDate(row.modelData.toDate)
+                        text: Format.shortDate(row.modelData.fromDate) + " – " + Format.shortDate(row.modelData.toDate) + (row.modelData.tax ? "  ·  " + Format.money(row.modelData.net, row.modelData.currency) + "  +  " + Format.money(row.modelData.tax, row.modelData.currency) + " tax" : "")
                         color: Theme.muted
                         font.pixelSize: Theme.small
                     }
@@ -71,7 +89,8 @@ Card {
                     spacing: 1
                     Label {
                         Layout.alignment: Qt.AlignRight
-                        text: Format.money(row.modelData.net, row.modelData.currency) + (row.modelData.tax ? "  +  " + Format.money(row.modelData.tax, row.modelData.currency) + " tax" : "")
+                        text: Format.money(row.modelData.gross, row.modelData.currency)
+                        font.features: Theme.figures
                         color: row.modelData.canceled ? Theme.muted : Theme.soft
                     }
                     Label {

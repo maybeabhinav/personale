@@ -67,8 +67,7 @@ Page {
     function wholeOf(client, rows) {
         const whole = billing.clients?.find(entry => entry.client === client)
         return whole ? Object.assign({}, whole, {
-            rate: rows[0].rate,
-            uniformRate: rows.every(row => row.rate === rows[0].rate)
+            rate: rows[0].rate
         }) : undefined
     }
 
@@ -76,10 +75,15 @@ Page {
         if (line.followsClient)
             return ""
         if (line.invoice)
-            return line.invoice.number + " " + (line.invoice.paidOn ? "paid" : recordOf(line.invoice.id)?.dueOn < Session.today ? "overdue" : "open")
+            return [line.invoice.number, stateWords[recordOf(line.invoice.id)?.state]].filter(text => text).join(" ")
         return line.billed ? "Billed" : line.allBilled ? "Billed by project" : line.periods.length ? "Partly billed" : "Open"
     }
 
+    readonly property var stateWords: ({
+            open: "not paid",
+            overdue: "overdue",
+            paid: "paid"
+        })
     function recordOf(id) {
         return invoices.find(invoice => invoice.id === id)
     }
@@ -144,7 +148,7 @@ Page {
         const isFree = line.periods.length === 0 && isOver
         const actions = isFree ? [create, option("Mark as billed", "circle-check", () => Billing.bill(line.client, line.project, from, to, period, line.source?.currency ?? Settings.currency))] : line.billed && !line.invoice && isExact && !line.followsClient ? [create] : []
         const ranges = line.isSplit || line.billed || line.periods.length === 0 ? [] : openRanges(line.periods)
-        Session.choiceRequested(line.client + (line.isPart ? " · " + (line.project || "No project") : "") + ", " + period, [option("Timesheet", "calendar", () => openTimesheet(line, false)), ...actions, ...ranges.map(range => option("Timesheet " + dates(range), "calendar", () => Session.timesheetRequested(line.client, line.project, range.from, range.to, dates(range), false))), ...(line.invoice && recordOf(line.invoice.id) ? Billing.invoiceOptions(recordOf(line.invoice.id)) : line.periods.map(reopen)), option("Rate, currency and address", "pencil", () => Session.profileRequested(line.client))])
+        Session.choiceRequested(line.client + (line.isPart ? " · " + (line.project || "No project") : "") + ", " + period, [option("Timesheet", "calendar", () => openTimesheet(line, false)), ...actions, ...ranges.map(range => option("Timesheet " + dates(range), "calendar", () => Session.timesheetRequested(line.client, line.project, range.from, range.to, dates(range), false))), ...(line.invoice && recordOf(line.invoice.id) ? Billing.invoiceOptions(recordOf(line.invoice.id)) : line.periods.map(reopen)), option("Rates, terms and address", "pencil", () => Session.profileRequested(line.client))])
     }
 
     Query {
@@ -155,7 +159,7 @@ Page {
     Query {
         id: invoicesQuery
         live: false
-        path: "/api/invoices"
+        path: Billing.invoicesPath()
     }
 
     PageHeader {
@@ -273,7 +277,7 @@ Page {
                     swatch: row.modelData.isPart ? "transparent" : Session.clientColor(row.modelData.client)
                     recorded: Format.duration(row.modelData.seconds)
                     hours: row.source ? Format.decimal(row.source.hours) : ""
-                    rate: !row.source || row.isMixed ? "" : row.source.uniformRate === false ? "By project" : row.rate > 0 ? Format.money(row.rate, row.source.currency) : "No rate"
+                    rate: !row.source || row.isMixed ? "" : row.source.uniformRate === false ? "Mixed" : row.rate > 0 ? Format.money(row.rate, row.source.currency) : "No rate"
                     amount: row.money
                     missing: row.modelData.allBilled ? "" : row.modelData.missing || ""
                     detail: [recorded, hours ? hours + " h" : "", missing ? missing + " no text" : ""].filter(text => text).join("  ·  ")
@@ -298,6 +302,11 @@ Page {
                             FocusRing {
                                 control: mark
                             }
+                        }
+                        Hint {
+                            readonly property var invoice: row.record
+                            visible: mark.hovered && !!invoice?.tax
+                            text: invoice ? Format.money(invoice.net, invoice.currency) + "  +  " + Format.money(invoice.tax, invoice.currency) + " tax  =  " + Format.money(invoice.gross, invoice.currency) : ""
                         }
                         contentItem: RowLayout {
                             id: markRow

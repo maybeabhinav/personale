@@ -315,7 +315,7 @@ Page {
         }
         SettingRow {
             label: "Days to pay"
-            help: "Printed as the due date. 0 leaves it out."
+            help: "Printed as the due date, for clients without their own. 0 leaves it out."
             Stepper {
                 value: Settings.dueDays
                 from: 0
@@ -326,7 +326,7 @@ Page {
         }
         SettingRow {
             label: "Tax"
-            help: "Percent added on invoices. 0 leaves it out."
+            help: "Percent added on invoices, for clients without their own. 0 leaves it out."
             Field {
                 implicitWidth: 70
                 text: Format.typed(Settings.taxPercent)

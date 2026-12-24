@@ -36,6 +36,7 @@ qmlformat -i qml/*.qml    # format, settings are in .qmlformat.ini
 | W | Show the whole day again. A double click does the same |
 | Wheel | Move the zoomed timeline. You can also drag the bar below it |
 | / | Filter |
+| ↓, Enter, Ctrl+D | In a timesheet: write the first line without a text, save and go to the next one, repeat the line above. Shift+Enter, ↓ and ↑ move one line |
 | Ctrl+Z | Undo the last change |
 | Ctrl+Enter | Start or end a focus session |
 | ? | All shortcuts |
@@ -54,13 +55,19 @@ The colors, spacing and icons follow `design-system/`. These points differ from 
 - **"What did you deliver?" is optional.** The text goes to the timesheet line of that day and project. Window titles are never suggested as this text. "Show activity" shows them for you only.
 - **A client opens to its time.** Select a client to see each activity and the rule that matched it.
 - **Clients has two views.** Time shows who got the time. Billing closes a month: one table with the hours, the amount and the state of each client and project. It opens on the last completed month.
-- **The server calculates all hours and money.** The app shows, prints and exports the numbers of `/api/clients/billing` and `/api/clients/statement`. It adds up recorded seconds only. Net and tax of an invoice are shown side by side, because no answer holds their sum.
-- **Money is in Billing.** Time shows one kind of amount: the open sum of each month in "Not billed yet". That card is a pointer to Billing. It asks for the last 3 completed months, and for 12 after "Earlier months".
+- **The server calculates all hours and money.** The app shows, prints and exports the numbers of `/api/clients/billing` and `/api/clients/statement`. It adds up recorded seconds only.
+- **Money is in Billing.** Time shows one kind of amount: the open sum of each month in "Not billed yet". That card is a pointer to Billing. It makes one request for the last 3 completed months, or for 12 after "Earlier months".
 - **A client row holds the numbers of one invoice for the whole client.** Project rows hold the numbers of one invoice for the project. The total is the sum of what is or will be invoiced. All of them come from the server.
 - **A client that is billed in parts has no amount of its own.** Its projects show theirs, and the whole client cannot enter an invoice.
 - **Amounts of different currencies are never added.** Each currency has its own total. A row or a timesheet that holds more than one says "Several currencies". An invoice keeps the currency it was made with.
 - **One Export button.** It names its period, client and rounding, and gives totals or hours per day, with the recorded seconds.
-- **The timesheet has two steps.** First the hours, the descriptions and the direct exports. Then the invoice with its number, dates, rate, tax and a draft. The final PDF is made from the stored invoice.
+- **The timesheet has two steps.** First the hours, the descriptions and the direct exports. Then the invoice with its number, dates, rate, tax, layout, extra lines and a draft. The final PDF is made from the stored invoice.
+- **A line without a text is an empty field.** Gray text is what is printed if you write nothing. The focused line shows its recorded activity, only for you. The switch "Only lines without text" keeps the lines you just wrote, so you can go back to them.
+- **The terms of a client win over Settings, and a value typed for an invoice wins over both.** The server decides this. The app prints the tax, days to pay, text and layout of the statement.
+- **Extra lines are priced by the server.** A price below 0 is a discount. An invoice prints the lines of the server, and its total is the same in each layout.
+- **No invoice without a sender.** If "Your business" is empty, the invoice step asks for it and saves it in Settings.
+- **The server decides the state of an invoice.** Without a due date it is "Not paid" and never overdue. Today shows one line when an invoice is overdue.
+- **Digits in a PDF are not tabular.** The tabular digits and the contextual hyphen of Inter cannot be copied or searched in a PDF, so `savePdf` does not use them. An amount or an invoice number must stay readable for accounting software.
 - **Invoice numbers follow the year.** If the last number starts with another year than the invoice date, the proposal is number 1 of the new year.
 - **A typed number follows the "Amounts" format.** `1,250` is 1250 or 1.25, as in Settings. A number that is not clear is refused.
 - **A rate typed for an invoice counts only there.** Gray text in these fields is the value that is used when you type nothing. The lasting rates are in the client settings, also per project.
@@ -103,7 +110,7 @@ The colors, spacing and icons follow `design-system/`. These points differ from 
 - **A stopped tracker or server shows a banner.** An error never looks like an empty day.
 - **No header arrows, avatar or sound controls.** They have no function in the macOS app.
 
-The singletons in `qml/` have one job each: `Session` holds the page, the date, the shared queries and the signals, `Rules` gives time to clients, `Billing` holds billed periods and invoices, `Entries` holds added time, breaks and excluded time, and `Apps` holds categories and privacy of apps. The others use `Session`; `Session` uses none of them. The tests in `tests/` are split the same way over one fake server in `app_test.h`. `build/personale-app-tests <name>` runs one test.
+The singletons in `qml/` have one job each: `Session` holds the page, the date, the shared queries and the signals, `Rules` gives time to clients, `Billing` holds billed periods and invoices, `Paper` builds the printed page, `Entries` holds added time, breaks and excluded time, and `Apps` holds categories and privacy of apps. The others use `Session`; `Session` uses none of them. The tests in `tests/` are split the same way over one fake server in `app_test.h`. `build/personale-app-tests <name>` runs one test.
 
 `Query` in `src/api.h` is the only way QML reads data. It shows the cached answer at once and then refreshes.
 

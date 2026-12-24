@@ -48,6 +48,7 @@ Item {
     signal serverEditRequested
     signal pauseRequested
     signal choiceRequested(string heading, var options)
+    signal dateRequested(string question, string label, var options, var handler)
     signal clientRenamed(string from, string to)
     signal activityRequested(string start)
     signal momentRequested(string date, string time)

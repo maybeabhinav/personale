@@ -22,6 +22,10 @@ Dialog {
             keys: [["+ –", "Zoom, also Ctrl and wheel"], ["W", "Whole day"], ["Wheel", "Move when zoomed"], ["Drag", "Choose a time"]]
         },
         {
+            title: "Timesheet",
+            keys: [["↓", "Write the first line without a text"], ["Enter", "Save, next line without a text"], ["Shift Enter", "Next line, also ↓ and ↑"], ["Ctrl D", "Repeat the line above"]]
+        },
+        {
             title: "Undo",
             keys: [["Ctrl Z", "Undo, up to 30 changes"]]
         }

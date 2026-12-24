@@ -12,6 +12,7 @@ Page {
     readonly property real total: day.totalSeconds
     readonly property bool isEmpty: report !== undefined && total === 0
     readonly property alias list: work
+    readonly property var late: (invoicesQuery.data ?? []).filter(sum => sum.overdueCount > 0)
     readonly property bool isBlank: !report
     readonly property string problem: day.error || appsQuery.error || sessionsQuery.error
 
@@ -65,6 +66,12 @@ Page {
         id: sessionsQuery
         live: root.isToday
         path: root.byClient ? "" : Session.day("/api/stats/sessions")
+    }
+
+    Query {
+        id: invoicesQuery
+        live: false
+        path: root.isToday ? Billing.summaryPath() : ""
     }
 
     PageHeader {
@@ -152,6 +159,17 @@ Page {
         Legend {
             entries: root.byClient ? [] : root.categories
         }
+    }
+
+    AppButton {
+        visible: root.isToday && root.late.length > 0
+        Layout.topMargin: -4
+        Layout.bottomMargin: -4
+        text: Format.plural(root.late.reduce((sum, late) => sum + late.overdueCount, 0), "invoice", "invoices") + " overdue  ·  " + root.late.map(late => Format.money(late.overdue, late.currency)).join(", ")
+        glyph: "briefcase"
+        hint: "Opens Billing"
+        quiet: true
+        onClicked: Session.show("billing")
     }
 
     SetupCard {

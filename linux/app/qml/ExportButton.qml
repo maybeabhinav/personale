@@ -20,11 +20,20 @@ AppButton {
                 value: () => load(deliver)
             })))
 
-    function loadRows(done) {
+    function loadBilling(done) {
         Api.ask("GET", Billing.billingPath(from, to), undefined, (ok, billing) => {
             if (ok)
-                done(billing.rows.filter(row => !client || row.client === client && (project === undefined || (row.project ?? "") === project)))
+                done(billing.rows.filter(row => !client || row.client === client && (project === undefined || (row.project ?? "") === project)), billing.clients)
         })
+    }
+
+    /** One entry per statement: the whole client, or each project of a client that is billed per project. */
+    function statementsOf(rows, clients) {
+        const byProject = row => project !== undefined || clients.some(entry => entry.client === row.client && entry.perProject)
+        return rows.filter((row, at) => byProject(row) || rows.findIndex(other => other.client === row.client) === at).map(row => ({
+                    client: row.client,
+                    project: byProject(row) ? row.project ?? "" : undefined
+                }))
     }
 
     function amounts(row, currency) {
@@ -34,23 +43,24 @@ AppButton {
     }
 
     function loadTotals(deliver) {
-        loadRows(rows => deliver("totals", [["Client", "Project", "Recorded seconds", "Hours", "Rate", "Amount", "Currency"], ...rows.map(row => [row.client, row.project ?? "", ...amounts(row, row.currency)])]))
+        loadBilling(rows => deliver("totals", [["Client", "Project", "Recorded seconds", "Hours", "Rate", "Amount", "Currency"], ...rows.map(row => [row.client, row.project ?? "", ...amounts(row, row.currency)])]))
     }
 
     function loadDays(deliver) {
-        loadRows(rows => {
+        loadBilling((rows, clients) => {
+            const statements = statementsOf(rows, clients)
             const lines = []
             const next = at => {
-                if (at === rows.length) {
+                if (at === statements.length) {
                     lines.sort((a, b) => a[0].localeCompare(b[0]))
-                    deliver("days", [["Date", "Client", "Project", "Recorded seconds", "Hours", "Rate", "Amount", "Currency"], ...lines])
+                    deliver("days", [["Date", "Client", "Project", "Description", "Recorded seconds", "Hours", "Rate", "Amount", "Currency"], ...lines])
                     return
                 }
-                const row = rows[at]
-                Api.ask("GET", Billing.statementPath(row.client, row.project ?? "", from, to), undefined, (ok, statement) => {
+                const wanted = statements[at]
+                Api.ask("GET", Billing.statementPath(wanted.client, wanted.project, from, to), undefined, (ok, statement) => {
                     if (!ok)
                         return
-                    lines.push(...statement.lines.map(line => [line.date, row.client, row.project ?? "", ...amounts(line, line.currency ?? statement.currency)]))
+                    lines.push(...statement.lines.map(line => [line.date, wanted.client, line.project ?? "", Billing.printed(line), ...amounts(line, line.currency ?? statement.currency)]))
                     next(at + 1)
                 })
             }
