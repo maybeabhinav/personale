@@ -9,7 +9,7 @@ Rectangle {
     readonly property bool recording: Api.online && !!current?.app && (Desktop.trackerRunning || !Desktop.installed)
     readonly property string status: !Api.online ? "Server not reachable" : Work.error ? "Server error" : Desktop.installed && !Desktop.trackerRunning ? "Tracking paused" : recording ? "Recording" : "Away"
 
-    implicitHeight: 50
+    implicitHeight: 48
     color: Theme.card
     Rectangle {
         width: parent.width
@@ -23,10 +23,7 @@ Rectangle {
         anchors.leftMargin: 20
         anchors.rightMargin: 12
         spacing: 10
-        Rectangle {
-            implicitWidth: 8
-            implicitHeight: 8
-            radius: 4
+        Swatch {
             color: root.recording ? Theme.success : root.status === "Away" ? Theme.muted : Theme.warning
         }
         Label {
@@ -45,7 +42,7 @@ Rectangle {
             visible: root.recording
             Layout.maximumWidth: implicitWidth
             Layout.fillWidth: true
-            implicitHeight: 28
+            implicitHeight: Theme.compactHeight
             leftPadding: 6
             rightPadding: 6
             focusPolicy: Qt.TabFocus
@@ -75,11 +72,8 @@ Rectangle {
         Item {
             Layout.fillWidth: true
         }
-        Rectangle {
+        Swatch {
             visible: !!Work.running
-            implicitWidth: 8
-            implicitHeight: 8
-            radius: 4
             color: Work.running ? Session.clientColor(Work.running.client) : "transparent"
         }
         Label {
@@ -91,6 +85,7 @@ Rectangle {
             visible: !!Work.running || Session.choices.length > 0
             glyph: Work.running ? "square" : "briefcase"
             text: !root.wide ? "" : Work.running ? "Stop" : "Work for…"
+            quiet: true
             hint: (Work.running ? "Stop working for " + Work.name : "Open time goes to a client until you stop") + "  Ctrl+Shift+Enter"
             enabled: Api.online && !Work.busy
             onClicked: Session.workRequested()
@@ -119,6 +114,7 @@ Rectangle {
         AppButton {
             visible: FocusTimer.active || Session.page !== "focus"
             glyph: FocusTimer.active ? "square" : "play"
+            quiet: true
             text: FocusTimer.active ? (root.wide ? "End focus" : "") : "Focus " + Settings.focusMinutes + " min"
             hint: (FocusTimer.active ? "End the focus session" : "Start a focus session") + "  Ctrl+Enter"
             enabled: Api.online

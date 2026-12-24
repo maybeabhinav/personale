@@ -8,7 +8,7 @@ Page {
     property string customFrom: Format.addDays(Session.today, -13)
     property string customTo: Session.today
     readonly property bool wide: width > 860
-    readonly property bool roomy: width > 1400
+    readonly property bool isTight: Settings.billing && width < 480
     readonly property string from: span === "custom" ? customFrom : start(anchor || Session.today)
     readonly property string to: {
         if (span === "custom")
@@ -17,12 +17,12 @@ Page {
         return last > Session.today ? Session.today : last
     }
     readonly property bool isNow: span === "custom" ? to === Session.today : from === start(Session.today)
-    readonly property string period: span === "day" ? (isNow ? "Today" : Format.longDate(from)) : span === "custom" ? Format.shortDate(from) + " – " + Format.shortDate(to) : span === "week" ? Format.shortDate(from) + " – " + Format.shortDate(Format.addDays(from, 6)) : Qt.formatDate(Format.parse(from), span === "month" ? "MMMM yyyy" : "yyyy")
+    readonly property string period: span === "custom" ? Format.shortDate(from) + " – " + Format.shortDate(to) : span === "week" ? Format.shortDate(from) + " – " + Format.shortDate(Format.addDays(from, 6)) : Qt.formatDate(Format.parse(from), span === "month" ? "MMMM yyyy" : "yyyy")
     readonly property var report: reportQuery.data
     readonly property var billable: (report?.clients ?? []).filter(entry => entry.client !== Session.internalClient)
     readonly property real clientSeconds: billable.reduce((sum, entry) => sum + entry.seconds, 0)
     readonly property alias list: work
-    readonly property bool isBlank: !reportQuery.ready
+    isBlank: !reportQuery.ready
     readonly property string problem: reportQuery.error
     readonly property var groups: {
         const words = filter.text.trim().toLowerCase()
@@ -39,12 +39,14 @@ Page {
                 })).sort((a, b) => (a.client === Session.internalClient) - (b.client === Session.internalClient) || a.client.localeCompare(b.client))
     }
 
+    readonly property bool isEmpty: report !== undefined && !report.totalSeconds
+
     function start(date) {
         if (span === "month")
             return date.slice(0, 8) + "01"
         if (span === "year")
             return date.slice(0, 5) + "01-01"
-        return span === "week" ? Format.week(date) : date
+        return Format.week(date)
     }
 
     function shift(date, count) {
@@ -54,7 +56,7 @@ Page {
         else if (span === "year")
             day.setFullYear(day.getFullYear() + count)
         else
-            day.setDate(day.getDate() + count * (span === "week" ? 7 : 1))
+            day.setDate(day.getDate() + count * 7)
         return Format.iso(day)
     }
 
@@ -130,24 +132,20 @@ Page {
         })
     }
 
-    PageHeader {
+    header: PageHeader {
         title: "Clients"
         detail: root.period
-        ViewSwitch {}
-        ExportButton {
-            visible: root.billable.length > 0 && work.client !== Session.internalClient
-            from: root.from
-            to: root.to
-            period: root.period
-            client: work.client
-            project: work.project
+        isTimed: true
+        isNow: root.isNow
+        nowLabel: "Now"
+        onStepped: direction => root.step(direction)
+        ViewSwitch {
+            visible: Settings.billing
+            compact: root.isTight
         }
         Segmented {
+            compact: root.isTight
             options: [
-                {
-                    label: "Day",
-                    value: "day"
-                },
                 {
                     label: "Week",
                     value: "week"
@@ -168,10 +166,15 @@ Page {
             value: root.span
             onPicked: value => root.span = value
         }
-        DateNavigator {
-            isNow: root.isNow
-            nowLabel: "Now"
-            onStepped: direction => root.step(direction)
+        ExportButton {
+            compact: root.isTight
+            enabled: root.billable.length > 0 && work.client !== Session.internalClient
+            from: root.from
+            to: root.to
+            period: root.period
+            client: work.client
+            project: work.project
+            clients: root.billable.map(entry => entry.client)
         }
     }
 
@@ -213,26 +216,86 @@ Page {
         }
     }
 
-    GridLayout {
+    Card {
+        visible: root.isEmpty
         Layout.fillWidth: true
-        columns: root.roomy ? 3 : root.wide ? 2 : 1
+        EmptyState {
+            minimumHeight: 240
+            glyph: "briefcase"
+            title: Session.clients.length ? "Nothing recorded in this period" : "No clients yet"
+            detail: Session.clients.length ? "" : "Add a client. Time with its name in a title or address can then count for it."
+            action: Session.clients.length ? "" : "Add client"
+            onTriggered: Session.profileRequested("")
+        }
+    }
+
+    Card {
+        visible: !root.isEmpty
+        Layout.fillWidth: true
+        GridLayout {
+            Layout.fillWidth: true
+            columns: root.wide ? 2 : 1
+            columnSpacing: 32
+            rowSpacing: Theme.gap
+            ColumnLayout {
+                Layout.alignment: Qt.AlignTop
+                Layout.fillWidth: !root.wide
+                Layout.preferredWidth: root.wide ? 210 : -1
+                Layout.maximumWidth: root.wide ? 210 : Infinity
+                spacing: 2
+                Label {
+                    text: Format.duration(work.client ? work.total : root.clientSeconds)
+                    font.pixelSize: Theme.display
+                    font.weight: Font.DemiBold
+                    font.letterSpacing: -0.6
+                }
+                Label {
+                    Layout.fillWidth: true
+                    wrapMode: Text.WordWrap
+                    text: (work.client ? Session.fullName(work.client, work.project) : "client time") + ", of " + Format.duration(root.report?.totalSeconds ?? 0) + " recorded"
+                    color: Theme.muted
+                }
+            }
+            DayChart {
+                Layout.fillWidth: true
+                Layout.preferredHeight: 150
+                from: root.from
+                to: root.to
+                live: root.isNow
+                client: work.client
+                onPicked: date => {
+                    Session.date = date
+                    Session.show("today")
+                }
+            }
+        }
+    }
+
+    GridLayout {
+        id: area
+        readonly property real space: Math.min(root.width - 2 * root.margin, root.maximumWidth)
+        readonly property bool isSplit: root.wide && !root.isEmpty
+        readonly property real side: isSplit ? Math.round((space - Theme.gap) * 0.46) : space
+        Layout.fillWidth: true
+        columns: isSplit ? 2 : 1
         columnSpacing: Theme.gap
         rowSpacing: Theme.gap
-        uniformCellWidths: true
         ColumnLayout {
-            Layout.fillWidth: true
+            visible: !root.isEmpty
+            Layout.preferredWidth: area.side
+            Layout.maximumWidth: area.side
             Layout.alignment: Qt.AlignTop
             spacing: Theme.gap
             ClientBars {
+                visible: !root.isEmpty
+                Layout.fillWidth: true
                 actions: AppButton {
                     text: "Add client"
+                    glyph: "plus"
                     quiet: true
-                    implicitHeight: 24
+                    compact: true
                     onClicked: Session.profileRequested("")
                 }
-                hint: root.report?.totalSeconds ? Format.duration(root.clientSeconds) + " of " + Format.duration(root.report.totalSeconds) : ""
-                Layout.fillWidth: true
-                Layout.alignment: Qt.AlignTop
                 report: root.report
                 selected: work.client
                 project: work.project
@@ -245,42 +308,49 @@ Page {
                         root.showWork()
                 }
             }
-            OpenMonths {
-                visible: Session.clients.length > 0
+            Loader {
+                active: Settings.billing && Session.clients.length > 0
+                visible: active
                 Layout.fillWidth: true
+                sourceComponent: OpenMonths {}
             }
         }
         WorkList {
             id: work
+            visible: !root.isEmpty
             Layout.fillWidth: true
+            Layout.preferredWidth: root.wide ? area.space - area.side - Theme.gap : area.space
             Layout.alignment: Qt.AlignTop
-            Layout.rowSpan: root.wide && !root.roomy ? 3 : 1
+            Layout.rowSpan: root.wide ? 3 : 1
             report: root.report
             page: root
             from: root.from
             to: root.to
             period: root.period
-            limit: Math.max(10, Math.floor((root.height - 230) / 48))
+            limit: 8
         }
         Card {
-            Layout.fillWidth: true
+            visible: Session.clients.length > 0 || Session.clientRules.length > 0
+            Layout.preferredWidth: area.side
+            Layout.maximumWidth: area.side
             Layout.alignment: Qt.AlignTop
             title: "Rules"
             hint: Session.clientRules.length || ""
-            spacing: 14
+            spacing: 6
             actions: [
                 Field {
                     id: filter
                     glyph: "search"
                     placeholderText: "Filter"
-                    implicitWidth: Math.min(180, root.width * 0.3)
-                    implicitHeight: 28
+                    implicitWidth: 130
+                    compact: true
                     Accessible.name: "Filter rules"
                 },
                 AppButton {
                     text: "Add rule"
                     glyph: "plus"
-                    implicitHeight: 28
+                    quiet: true
+                    compact: true
                     onClicked: Session.assignRequested({
                         app: "",
                         detail: ""
@@ -292,47 +362,38 @@ Page {
                 RowLayout {
                     id: group
                     required property var modelData
+                    readonly property bool isClient: modelData.client !== Session.internalClient
                     Layout.fillWidth: true
-                    spacing: 12
-                    Rectangle {
+                    spacing: 10
+                    Swatch {
                         Layout.alignment: Qt.AlignTop
-                        Layout.topMargin: 9
-                        implicitWidth: 8
-                        implicitHeight: 8
-                        radius: 4
+                        Layout.topMargin: 10
                         color: Session.clientColor(group.modelData.client)
                     }
-                    Label {
-                        Layout.alignment: Qt.AlignTop
-                        Layout.topMargin: 5
-                        Layout.preferredWidth: Math.min(130, root.width * 0.2)
-                        text: Session.label(group.modelData.client)
-                        font.weight: Font.Medium
-                        HoverHandler {
-                            id: nameHover
-                        }
-                        Hint {
-                            visible: nameHover.hovered && parent.truncated
-                            text: group.modelData.client
-                        }
-                    }
                     AppButton {
+                        id: name
                         Layout.alignment: Qt.AlignTop
-                        opacity: enabled ? 1 : 0
-                        enabled: group.modelData.client !== Session.internalClient
-                        glyph: "pencil"
+                        Layout.preferredWidth: 116
+                        text: Session.label(group.modelData.client)
+                        leftPadding: 0
+                        compact: true
                         quiet: true
-                        implicitHeight: 26
-                        implicitWidth: 26
-                        hint: "Name, rates, hours per month, archive"
+                        enabled: group.isClient
+                        opacity: 1
+                        hint: "Edit " + group.modelData.client
+                        contentItem: Label {
+                            text: name.text
+                            color: name.hovered ? Theme.text : Theme.soft
+                            verticalAlignment: Text.AlignVCenter
+                        }
                         onClicked: Session.profileRequested(group.modelData.client)
                     }
                     Label {
                         visible: group.modelData.rules.length === 0
                         Layout.alignment: Qt.AlignTop
-                        Layout.topMargin: 5
+                        Layout.topMargin: 6
                         Layout.fillWidth: true
-                        text: "No rules, only time set by hand"
+                        text: "Only time set by hand"
                         color: Theme.muted
                     }
                     Flow {
@@ -343,9 +404,7 @@ Page {
                             model: group.modelData.rules
                             AppButton {
                                 required property var modelData
-                                implicitHeight: 26
-                                font.pixelSize: Theme.small
-                                glyph: "tag"
+                                compact: true
                                 hint: "Edit this rule"
                                 width: Math.min(implicitWidth, parent.width)
                                 text: modelData.keyword + (modelData.project ? " → " + modelData.project : "") + (modelData.app ? " in " + Session.appName({
@@ -360,22 +419,14 @@ Page {
             }
             EmptyState {
                 visible: Session.hasNoRules || (filter.text && root.groups.length === 0)
+                minimumHeight: 90
                 title: filter.text ? "No match" : "No rules yet"
                 detail: filter.text ? "" : "A rule says: when a title or address contains these words, the time belongs to this client."
             }
         }
         Item {
-            visible: root.wide && !root.roomy
+            visible: root.wide
             Layout.fillHeight: true
         }
-    }
-
-    ClientDays {
-        visible: root.span !== "day" && root.billable.length > 0
-        Layout.fillWidth: true
-        from: root.from
-        to: root.to
-        live: root.isNow
-        client: work.client === Session.internalClient ? "" : work.client
     }
 }

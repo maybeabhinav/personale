@@ -15,7 +15,7 @@ T.Switch {
         width: 36
         height: 20
         radius: 10
-        color: toggle.checked ? Theme.primary : Theme.hover
+        color: toggle.checked ? Theme.primary : Theme.isLight ? Theme.strongBorder : Theme.hover
         border.color: toggle.checked ? Theme.primary : Theme.strongBorder
         Rectangle {
             x: toggle.checked ? 18 : 2
@@ -23,11 +23,11 @@ T.Switch {
             width: 16
             height: 16
             radius: 8
-            color: toggle.checked ? Theme.primaryInk : Theme.text
+            color: toggle.checked ? Theme.primaryInk : Theme.isLight ? Theme.card : Theme.text
             Behavior on x {
                 NumberAnimation {
-                    duration: 120
-                    easing.type: Easing.OutCubic
+                    duration: Theme.quick
+                    easing.type: Theme.easing
                 }
             }
         }

@@ -63,10 +63,8 @@ Rectangle {
             label: "Search"
             glyph: "search"
             keys: "Ctrl K"
+            Layout.bottomMargin: 10
             onClicked: root.search()
-        }
-        Item {
-            Layout.preferredHeight: 8
         }
         Repeater {
             model: root.pages
@@ -83,13 +81,6 @@ Rectangle {
         }
         Item {
             Layout.fillHeight: true
-        }
-        SidebarItem {
-            compact: root.compact
-            label: "Shortcuts"
-            glyph: "keyboard"
-            keys: "?"
-            onClicked: Session.show("shortcuts")
         }
         SidebarItem {
             compact: root.compact

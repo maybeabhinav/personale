@@ -3,7 +3,7 @@ import QtQuick.Layouts
 
 Page {
     id: root
-    maximumWidth: 720
+    maximumWidth: Theme.narrowPage
     readonly property var hidden: Session.untitled
     readonly property var apps: recent.data ?? []
 
@@ -49,53 +49,23 @@ Page {
         path: Session.range("/api/clients/apps", Session.lastMonth().from, Session.today)
     }
 
-    PageHeader {
+    header: PageHeader {
         title: "Settings"
-    }
-
-    Card {
-        Layout.fillWidth: true
-        title: "Day"
-        spacing: 16
-        SettingRow {
-            label: "Day starts at"
-            help: "Work after midnight counts for the day before, until this time."
-            Picker {
-                implicitWidth: 100
-                model: Array.from({
-                    length: 24
-                }, (_, hour) => ({
-                            label: String(hour).padStart(2, "0") + ":00",
-                            value: hour
-                        }))
-                currentIndex: Settings.dayStartHour
-                Accessible.name: "Day starts at"
-                onActivated: Settings.dayStartHour = currentValue
-            }
-        }
-        SettingRow {
-            label: "Daily target"
-            help: "Tracked time you aim for. Breaks do not count."
-            Stepper {
-                visible: Settings.targetHours > 0
-                value: Settings.targetHours
-                from: 1
-                to: 16
-                format: value => value + "h"
-                onMoved: value => Settings.targetHours = value
-            }
-            Toggle {
-                checked: Settings.targetHours > 0
-                Accessible.name: "Daily target"
-                onToggled: Settings.targetHours = checked ? 6 : 0
-            }
+        AppButton {
+            text: "Keyboard shortcuts"
+            keys: "?"
+            quiet: true
+            onClicked: Session.show("shortcuts")
         }
     }
 
-    Card {
+    component Group: Card {
         Layout.fillWidth: true
+        spacing: 12
+    }
+
+    Group {
         title: "Tracking"
-        spacing: 16
         SettingRow {
             label: "Stop counting after"
             help: "Time without keyboard or mouse input."
@@ -112,6 +82,107 @@ Page {
                 onActivated: Settings.idleMinutes = currentValue
             }
         }
+        SettingRow {
+            visible: Desktop.hasT3Code
+            label: "Count T3 Code from other devices"
+            help: "Counts the prompts you send while you are away from this computer."
+            Toggle {
+                checked: Settings.remoteWork
+                Accessible.name: "Count T3 Code from other devices"
+                onToggled: Settings.remoteWork = checked
+            }
+        }
+        SettingRow {
+            visible: Desktop.installed
+            label: "Start at login"
+            help: "Starts the tracker and the server."
+            Toggle {
+                checked: Desktop.autostart
+                enabled: !Desktop.busy
+                Accessible.name: "Start at login"
+                onToggled: Desktop.autostart = checked
+            }
+        }
+        SettingRow {
+            label: "Categories"
+            help: "What kind of work each app or website is, and which kinds count as focus."
+            AppButton {
+                text: "Open"
+                onClicked: Session.show("categories")
+            }
+        }
+        SettingRow {
+            label: "Private apps and websites"
+            help: "Not recorded, or without titles, from now on. You can also right-click any app or website."
+            AppButton {
+                text: "Add"
+                glyph: "plus"
+                implicitHeight: 28
+                enabled: recent.ready
+                onClicked: Session.privacyRequested([...root.apps.filter(app => Apps.canExclude(app) && !Apps.isIgnored(app)).map(app => ({
+                                label: "Do not record " + Session.appName(app),
+                                glyph: "monitor-off",
+                                value: () => Apps.ignoreApp(app, true)
+                            })), ...root.apps.filter(app => !Apps.isUntitled(app)).map(app => ({
+                                label: "Hide titles of " + Session.appName(app),
+                                glyph: "eye-off",
+                                value: () => Apps.recordTitles(app, false)
+                            }))], root.makePrivate)
+            }
+        }
+        ColumnLayout {
+            visible: Settings.ignoredApps.length + root.hidden.length > 0
+            Layout.fillWidth: true
+            spacing: 0
+            Repeater {
+                model: [...Settings.ignoredApps.map(id => ({
+                                item: {
+                                    app: id,
+                                    bundleId: id
+                                },
+                                effect: "Not recorded",
+                                ignored: true
+                            })), ...root.hidden.map(rule => ({
+                                item: rule.source === "browser" ? {
+                                    app: rule.appName,
+                                    domain: rule.appName
+                                } : {
+                                    app: rule.appName,
+                                    bundleId: rule.appName
+                                },
+                                effect: "No titles",
+                                ignored: false
+                            }))]
+                RowLayout {
+                    id: entry
+                    required property var modelData
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 34
+                    spacing: 10
+                    Icon {
+                        name: entry.modelData.ignored ? "monitor-off" : "eye-off"
+                    }
+                    Label {
+                        Layout.fillWidth: true
+                        text: Session.appName(entry.modelData.item)
+                    }
+                    Label {
+                        text: entry.modelData.effect
+                        color: Theme.muted
+                    }
+                    AppButton {
+                        glyph: "x"
+                        quiet: true
+                        hint: "Record again"
+                        onClicked: entry.modelData.ignored ? Apps.ignoreApp(entry.modelData.item, false) : Apps.recordTitles(entry.modelData.item, true)
+                    }
+                }
+            }
+        }
+    }
+
+    Group {
+        title: "Review and reminders"
         SettingRow {
             label: "Ask about breaks"
             help: "A notification when you return, so a call or a meeting is not lost."
@@ -147,232 +218,49 @@ Page {
             }
         }
         SettingRow {
-            visible: Desktop.hasT3Code
-            label: "Count T3 Code from other devices"
-            help: "Counts the prompts you send while you are away from this computer."
-            Toggle {
-                checked: Settings.remoteWork
-                Accessible.name: "Count T3 Code from other devices"
-                onToggled: Settings.remoteWork = checked
-            }
-        }
-        SettingRow {
-            visible: Desktop.hasT3Code && Settings.remoteWork
-            label: "Join T3 Code activity within"
-            help: "Longer gaps do not count."
-            Picker {
-                readonly property var choices: [5, 10, 15, 30]
-                implicitWidth: 100
-                model: choices.map(minutes => ({
-                            label: minutes + " min",
-                            value: minutes
-                        }))
-                currentIndex: choices.indexOf(Settings.remoteGapMinutes)
-                displayText: Settings.remoteGapMinutes + " min"
-                Accessible.name: "Join T3 Code activity within"
-                onActivated: Settings.remoteGapMinutes = currentValue
-            }
-        }
-    }
-
-    Card {
-        Layout.fillWidth: true
-        title: "Private apps & websites"
-        actions: AppButton {
-            text: "Add"
-            glyph: "plus"
-            implicitHeight: 28
-            enabled: recent.ready
-            onClicked: Session.privacyRequested([...root.apps.filter(app => Apps.canExclude(app) && !Apps.isIgnored(app)).map(app => ({
-                            label: "Do not record " + Session.appName(app),
-                            glyph: "monitor-off",
-                            value: () => Apps.ignoreApp(app, true)
-                        })), ...root.apps.filter(app => !Apps.isUntitled(app)).map(app => ({
-                            label: "Hide titles of " + Session.appName(app),
-                            glyph: "eye-off",
-                            value: () => Apps.recordTitles(app, false)
-                        }))], root.makePrivate)
-        }
-        spacing: 4
-        Label {
-            Layout.fillWidth: true
-            Layout.bottomMargin: 6
-            wrapMode: Text.WordWrap
-            color: Theme.muted
-            text: "You can also right-click an app or website on any page. This applies from now on. Recorded time does not change."
-        }
-        Repeater {
-            model: [...Settings.ignoredApps.map(id => ({
-                            item: {
-                                app: id,
-                                bundleId: id
-                            },
-                            effect: "Not recorded",
-                            ignored: true
-                        })), ...root.hidden.map(rule => ({
-                            item: rule.source === "browser" ? {
-                                app: rule.appName,
-                                domain: rule.appName
-                            } : {
-                                app: rule.appName,
-                                bundleId: rule.appName
-                            },
-                            effect: "No titles",
-                            ignored: false
-                        }))]
-            RowLayout {
-                id: entry
-                required property var modelData
-                Layout.fillWidth: true
-                Layout.preferredHeight: 34
-                spacing: 10
-                Icon {
-                    name: entry.modelData.ignored ? "monitor-off" : "eye-off"
-                }
-                Label {
-                    Layout.fillWidth: true
-                    text: Session.appName(entry.modelData.item)
-                }
-                Label {
-                    text: entry.modelData.effect
-                    color: Theme.muted
-                }
-                AppButton {
-                    glyph: "x"
-                    quiet: true
-                    hint: "Record again"
-                    onClicked: entry.modelData.ignored ? Apps.ignoreApp(entry.modelData.item, false) : Apps.recordTitles(entry.modelData.item, true)
-                }
-            }
-        }
-        Label {
-            visible: Settings.ignoredApps.length + root.hidden.length === 0
-            text: "None"
-            color: Theme.soft
-        }
-    }
-
-    Card {
-        Layout.fillWidth: true
-        title: "Rules"
-        spacing: 16
-        SettingRow {
-            label: "Clients"
-            help: "Decide which time belongs to which client."
-            Label {
-                visible: Session.rulesReady
-                text: Format.plural(Session.clientRules.length, "rule", "rules")
-                color: Theme.muted
-            }
-            AppButton {
-                text: "Open"
-                onClicked: Session.show("clients")
-            }
-        }
-        SettingRow {
-            label: "Categories"
-            help: "Decide what kind of work each app or website is."
-            AppButton {
-                text: "Open"
-                onClicked: Session.show("categories")
-            }
-        }
-    }
-
-    Card {
-        Layout.fillWidth: true
-        title: "Invoices"
-        spacing: 16
-        SettingRow {
-            label: "Currency"
-            help: "For clients without a currency of their own. Old invoices keep theirs."
-            Field {
-                implicitWidth: 70
-                text: Settings.currency
-                Accessible.name: "Currency"
-                onEditingFinished: if (text.trim())
-                    Settings.currency = text
-            }
-        }
-        SettingRow {
-            label: "Amounts"
-            Picker {
-                implicitWidth: 150
-                model: [
-                    {
-                        label: "€ 1,234.50".replace("€", Settings.currency),
-                        value: false
-                    },
-                    {
-                        label: "1.234,50 €".replace("€", Settings.currency),
-                        value: true
-                    }
-                ]
-                currentIndex: Settings.decimalComma ? 1 : 0
-                Accessible.name: "Amounts"
-                onActivated: Settings.decimalComma = currentValue
-            }
-        }
-        SettingRow {
-            label: "Days to pay"
-            help: "Printed as the due date, for clients without their own. 0 leaves it out."
+            label: "Daily target"
+            help: "Tracked time you aim for. Breaks do not count."
             Stepper {
-                value: Settings.dueDays
-                from: 0
-                to: 120
-                step: 7
-                onMoved: value => Settings.dueDays = value
+                visible: Settings.targetHours > 0
+                value: Settings.targetHours
+                from: 1
+                to: 16
+                format: value => value + "h"
+                onMoved: value => Settings.targetHours = value
             }
-        }
-        SettingRow {
-            label: "Tax"
-            help: "Percent added on invoices, for clients without their own. 0 leaves it out."
-            Field {
-                implicitWidth: 70
-                text: Format.typed(Settings.taxPercent)
-                Accessible.name: "Tax percent"
-                onEditingFinished: {
-                    const value = Format.number(text) ?? 0
-                    if (value >= 0 && value < 100)
-                        Settings.taxPercent = value
-                    else
-                        text = Format.typed(Settings.taxPercent)
-                }
-            }
-        }
-        ColumnLayout {
-            Layout.fillWidth: true
-            spacing: 6
-            Label {
-                text: "Your business"
-            }
-            Label {
-                Layout.fillWidth: true
-                wrapMode: Text.WordWrap
-                text: "Name, address, tax number and bank details. It is printed at the top of a PDF and stays on this computer."
-                color: Theme.muted
-                font.pixelSize: 12
-            }
-            NotesField {
-                Layout.fillWidth: true
-                text: Settings.business
-                Accessible.name: "Your business"
-                onActiveFocusChanged: if (!activeFocus)
-                    Settings.business = text
+            Toggle {
+                checked: Settings.targetHours > 0
+                Accessible.name: "Daily target"
+                onToggled: Settings.targetHours = checked ? 6 : 0
             }
         }
     }
 
-    Card {
-        Layout.fillWidth: true
-        title: "System"
-        spacing: 16
+    Group {
+        title: "Appearance"
+        SettingRow {
+            label: "Colors"
+            help: Settings.appearance === "desktop" && !Theme.follows ? "This desktop has no theme to follow, so the app is dark." : ""
+            Segmented {
+                options: [["dark", "Dark"], ["light", "Light"], ["desktop", "Follow desktop"]].filter(([value]) => value !== "desktop" || Object.keys(Desktop.colors).length > 0 || Settings.appearance === "desktop").map(([value, label]) => ({
+                            value,
+                            label
+                        }))
+                value: Settings.appearance
+                onPicked: value => Settings.appearance = value
+            }
+        }
+    }
+
+    Group {
+        title: "Data and backup"
         SettingRow {
             label: "Backup"
-            help: !backup.data ? "" : (backup.data.lastAt ? "Last " + Qt.formatDateTime(new Date(backup.data.lastAt), "d MMM, HH:mm") : "No backup yet") + (backup.data.count ? ", " + Format.plural(backup.data.count, "copy", "copies") : "") + (backup.data.daily ? ", daily" : "") + ", in " + backup.data.folder
+            help: !backup.data ? "" : (backup.data.lastAt ? "Last " + Qt.formatDateTime(new Date(backup.data.lastAt), "d MMM, HH:mm") : "No backup yet") + (backup.data.count ? ", " + Format.plural(backup.data.count, "copy", "copies") : "") + (backup.data.daily ? ", daily" : "")
             AppButton {
                 visible: (backup.data?.files ?? backup.data?.count ?? 0) > 0
                 text: "Open folder"
+                hint: backup.data?.folder ?? ""
                 quiet: true
                 onClicked: Desktop.openUrl("file://" + backup.data.folder)
             }
@@ -397,25 +285,50 @@ Page {
                 onClicked: Desktop.openUrl("https://github.com/maybeabhinav/personale#browser-extension")
             }
         }
+    }
+
+    Group {
         SettingRow {
-            visible: Desktop.installed
-            label: "Start at login"
-            help: "Starts the tracker and the server."
+            label: "Billing"
+            help: "Rates, invoices and billed periods. Off by default."
             Toggle {
-                checked: Desktop.autostart
-                enabled: !Desktop.busy
-                Accessible.name: "Start at login"
-                onToggled: Desktop.autostart = checked
+                checked: Settings.billing
+                Accessible.name: "Billing"
+                onToggled: Settings.billing = checked
             }
         }
+        Loader {
+            active: Settings.billing
+            visible: active
+            Layout.fillWidth: true
+            sourceComponent: BillingSettings {}
+        }
+    }
+
+    AppButton {
+        id: advanced
+        checkable: true
+        quiet: true
+        glyph: checked ? "chevron-down" : "chevron-right"
+        text: "Advanced"
+        hint: "The start of the day and the server"
+    }
+    Group {
+        visible: advanced.checked || server.editing
         SettingRow {
-            visible: Object.keys(Desktop.colors).length > 0
-            label: "Use desktop colors"
-            help: "Background, text and accent follow the Omarchy theme."
-            Toggle {
-                checked: Settings.desktopColors
-                Accessible.name: "Use desktop colors"
-                onToggled: Settings.desktopColors = checked
+            label: "Day starts at"
+            help: "Work after midnight counts for the day before, until this time."
+            Picker {
+                implicitWidth: 100
+                model: Array.from({
+                    length: 24
+                }, (_, hour) => ({
+                            label: String(hour).padStart(2, "0") + ":00",
+                            value: hour
+                        }))
+                currentIndex: Settings.dayStartHour
+                Accessible.name: "Day starts at"
+                onActivated: Settings.dayStartHour = currentValue
             }
         }
         SettingRow {
@@ -456,14 +369,6 @@ Page {
                     Settings.serverUrl = address.text
                     server.editing = false
                 }
-            }
-        }
-        SettingRow {
-            label: "Keyboard shortcuts"
-            AppButton {
-                text: "Show"
-                hint: "?"
-                onClicked: Session.show("shortcuts")
             }
         }
     }

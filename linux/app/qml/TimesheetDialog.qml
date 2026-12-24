@@ -24,8 +24,9 @@ Dialog {
     property var emptyOnly: null
     readonly property bool narrow: width < 620
     readonly property string currency: statement?.currency ?? Settings.currency
-    readonly property bool isMixed: rows.some(row => row.currency !== currency)
-    readonly property bool hasMoney: isMixed || (statement?.net ?? 0) > 0
+    readonly property bool isMixed: Settings.billing && rows.some(row => row.currency !== currency)
+    readonly property bool hasMoney: isMixed || Settings.billing && (statement?.net ?? 0) > 0
+    readonly property InvoiceForm form: formLoader.item as InvoiceForm
 
     readonly property var invoices: invoicesQuery.data ?? []
     readonly property var billed: statement?.billedId ? Session.billed.find(period => period.id === statement.billedId) : undefined
@@ -33,10 +34,10 @@ Dialog {
     readonly property var periods: Billing.billedPeriods(client, project, from, to)
     readonly property bool isExact: billed?.fromDate === from && billed?.toDate === to && (billed?.project ?? undefined) === project
     readonly property bool isOver: to < Session.today
-    readonly property bool canBill: !!statement && !statement.billedId && isOver && rows.length > 0 && periods.length === 0
-    readonly property bool canInvoice: canBill || rows.length > 0 && !!billed && isExact && !invoice
+    readonly property bool canBill: Settings.billing && !!statement && !statement.billedId && isOver && rows.length > 0 && periods.length === 0
+    readonly property bool canInvoice: canBill || Settings.billing && rows.length > 0 && !!billed && isExact && !invoice
     readonly property bool invoicing: wantsInvoice && (canInvoice || !!made)
-    readonly property var items: invoicing && !made ? form.items : []
+    readonly property var items: form && invoicing && !made ? form.items : []
 
     readonly property var rows: (statement?.lines ?? []).map(line => {
         const draft = edited[keyOf(line)]
@@ -65,11 +66,11 @@ Dialog {
     readonly property var problems: [...(problem ? [problem] : []), ...(refused.length ? ["The text of " + refused.map(row => Format.shortDate(row.date)).join(", ") + " is not saved, so nothing is exported. Press Enter in the line to try again, or use the saved text."] : [])]
     readonly property int missing: rows.filter(row => row.isMissing && !row.isFixed).length
     readonly property int printedTitles: Settings.windowTitles && !made && (!invoicing || statement?.layout === "day") ? rows.filter(row => row.isMissing && row.titles).length : 0
-    readonly property var warnings: [...(invoicing && !made ? form.problems : []), ...(invoicing && !made && statement && !hasMoney ? [statement.net < 0 ? "The discount is larger than the rest of the invoice." : "An invoice needs a rate or an extra line."] : []), ...(printedTitles ? ["Window titles are printed on " + Format.plural(printedTitles, "line", "lines") + ". They can show private names."] : [])]
-    readonly property string note: saved ? "Saved in Documents as " + saved.split("/").pop() : invoicing || !statement || rows.length === 0 ? "" : invoice ? "Invoice " + invoice.number + ", " + Format.money(invoice.gross, invoice.currency) + ", holds this time. Its text is fixed." : billed ? "This time is billed" + (isExact ? "" : " with " + Format.shortDate(billed.fromDate) + " – " + Format.shortDate(billed.toDate)) + ". Its text is fixed." : !isOver ? "You can make an invoice when this period is over." : !canBill ? "A part of this time is billed already, so it cannot enter an invoice." : ""
+    readonly property var warnings: [...(invoicing && !made ? form?.problems ?? [] : []), ...(invoicing && !made && statement && !hasMoney ? [statement.net < 0 ? "The discount is larger than the rest of the invoice." : "An invoice needs a rate or an extra line."] : []), ...(printedTitles ? [Format.plural(printedTitles, "line shows", "lines show") + " window titles. They can show private names."] : [])]
+    readonly property string note: saved ? "Saved in Documents as " + saved.split("/").pop() : invoicing || !statement || rows.length === 0 ? "" : !Settings.billing ? (rows.some(row => row.isFixed) ? Session.billedText : "") : invoice ? "Invoice " + invoice.number + ", " + Format.money(invoice.gross, invoice.currency) + ", holds this time. Its text is fixed." : billed ? "This time is billed" + (isExact ? "" : " with " + Format.shortDate(billed.fromDate) + " – " + Format.shortDate(billed.toDate)) + ". Its text is fixed." : !isOver ? "You can make an invoice when this period is over." : !canBill ? "A part of this time is billed already, so it cannot enter an invoice." : ""
 
     width: Math.min(840, parent.width - 32)
-    primary: invoicing ? null : canInvoice ? next : savePdf
+    primary: invoicing ? null : canInvoice ? next : Settings.billing ? savePdf : saveCsv
 
     onInvoicingChanged: cancel()
     onItemsChanged: {
@@ -104,7 +105,7 @@ Dialog {
         edited = {}
         emptyOnly = null
         statement = null
-        form.clear()
+        form?.clear()
         open()
         contentItem.forceActiveFocus()
         if (asInvoice)
@@ -112,11 +113,11 @@ Dialog {
     }
 
     function startInvoice() {
-        if (refused.length)
+        if (!form || refused.length)
             return
         wantsInvoice = true
         saved = ""
-        Qt.callLater(form.start)
+        Qt.callLater(() => form.start())
     }
 
     /** Asks for the statement on screen. Only a statement with items needs a body. */
@@ -173,7 +174,7 @@ Dialog {
 
     function table(isFile) {
         const amount = (value, unit) => isMixed ? [value, unit] : hasMoney ? [value] : []
-        return Format.table([["Date", "Project", "Description", "Hours", ...amount(isMixed ? "Amount" : "Amount " + currency, "Currency")], ...rows.map(row => [row.date, row.project, row.text, row.hours.toFixed(2), ...amount(row.amount.toFixed(2), row.currency)]), ...statement.items.map(item => ["", "", item.text, "", ...amount(item.amount.toFixed(2), currency)]), ["Total", "", "", statement.hours.toFixed(2), ...amount(isMixed ? "" : statement.net.toFixed(2), "Several currencies")]], isFile)
+        return Format.table([["Date", "Project", "Description", "Hours", ...amount(isMixed ? "Amount" : "Amount " + currency, "Currency")], ...rows.map(row => [row.date, row.project, row.text, row.hours.toFixed(2), ...amount(row.amount.toFixed(2), row.currency)]), ...(Settings.billing ? statement.items : []).map(item => ["", "", item.text, "", ...amount(item.amount.toFixed(2), currency)]), ["Total", "", "", statement.hours.toFixed(2), ...amount(isMixed ? "" : statement.net.toFixed(2), "Several currencies")]], isFile)
     }
 
     /** The invoice prints the lines of the server for its layout. In the layout per day they match the lines of the timesheet. */
@@ -279,7 +280,7 @@ Dialog {
         }
     }
     Connections {
-        target: form
+        target: root.form
         function onNumberChanged() {
             root.cancel()
         }
@@ -297,11 +298,11 @@ Dialog {
         id: invoicesQuery
         snapshot: false
         live: false
-        path: root.visible ? Billing.invoicesPath() : ""
+        path: root.visible && Settings.billing ? Billing.invoicesPath() : ""
     }
     Query {
         id: sheet
-        readonly property var request: Billing.statementOf(root.client, root.project, root.from, root.to, form.terms)
+        readonly property var request: Billing.statementOf(root.client, root.project, root.from, root.to, root.form?.terms ?? {})
         snapshot: false
         live: false
         path: root.visible ? Billing.pathOf(request) : ""
@@ -320,8 +321,8 @@ Dialog {
         Layout.fillWidth: true
         spacing: 10
         Label {
-            text: root.invoicing ? "Invoice" : "Timesheet"
-            font.pixelSize: 15
+            text: root.invoicing ? "Invoice" : Settings.billing ? "Timesheet" : "Hours"
+            font.pixelSize: Theme.heading
             font.weight: Font.DemiBold
         }
         Label {
@@ -333,15 +334,14 @@ Dialog {
             glyph: "x"
             quiet: true
             hint: "Close  Esc"
-            implicitHeight: 28
-            implicitWidth: 28
+            compact: true
             onClicked: root.close()
         }
     }
 
     GridLayout {
         id: options
-        visible: !root.invoicing
+        visible: Settings.billing && !root.invoicing
         Layout.fillWidth: true
         columns: root.narrow ? 1 : 2
         columnSpacing: 12
@@ -370,12 +370,12 @@ Dialog {
         Label {
             Layout.fillWidth: true
             wrapMode: Text.WordWrap
-            text: "Print window titles where nothing is written. They can show private names."
+            text: "Use window titles where nothing is written. They can show private names."
             color: Theme.soft
         }
         Toggle {
             checked: Settings.windowTitles
-            Accessible.name: "Print window titles"
+            Accessible.name: "Use window titles"
             onToggled: Settings.windowTitles = checked
         }
     }
@@ -405,7 +405,7 @@ Dialog {
     }
     TimesheetLines {
         id: lines
-        readonly property real rest: head.implicitHeight + options.implicitHeight + [titlesRow, emptyRow].filter(row => row.visible).reduce((sum, row) => sum + row.implicitHeight + 14, 0) + closing.implicitHeight + 110
+        readonly property real rest: head.implicitHeight + [options, titlesRow, emptyRow].filter(row => row.visible).reduce((sum, row) => sum + row.implicitHeight + 14, 0) + closing.implicitHeight + 96
         visible: !root.invoicing
         Layout.fillWidth: true
         Layout.preferredHeight: Math.min(contentHeight, Math.max(108, root.parent.height - rest))
@@ -423,51 +423,58 @@ Dialog {
         title: sheet.error || root.problem || (root.statement ? "No time in this period" : "Loading…")
     }
 
-    InvoiceForm {
-        id: form
+    Loader {
+        id: formLoader
+        active: Settings.billing
         visible: root.invoicing && !root.made
         enabled: !root.creating
         opacity: enabled ? 1 : 0.5
         Layout.fillWidth: true
-        client: root.client
-        currency: root.currency
-        statement: root.statement
-        numbers: [...root.invoices].sort((a, b) => b.id - a.id).map(invoice => invoice.number)
-        narrow: root.narrow
-    }
-    ColumnLayout {
-        visible: root.invoicing
-        Layout.fillWidth: true
-        spacing: 8
-        RowLayout {
-            spacing: 8
-            SectionTitle {
-                text: root.made ? "Saved" : "Draft"
-            }
-            Label {
-                Layout.fillWidth: true
-                text: root.made ? "Invoice " + root.made.number : "Not an invoice until you create it"
-                color: Theme.muted
-                font.pixelSize: Theme.small
-            }
+        sourceComponent: InvoiceForm {
+            client: root.client
+            currency: root.currency
+            statement: root.statement
+            numbers: [...root.invoices].sort((a, b) => b.id - a.id).map(invoice => invoice.number)
+            narrow: root.narrow
         }
-        Rectangle {
-            Layout.fillWidth: true
-            implicitHeight: preview.implicitHeight * preview.scale + 56
-            radius: Theme.controlRadius
-            color: "#fafafa"
-            Text {
-                id: preview
-                readonly property real space: parent.width - 56
-                x: 28
-                y: 28
-                width: Math.max(360, Math.min(Paper.width, space))
-                scale: space / width
-                transformOrigin: Item.TopLeft
-                textFormat: Text.RichText
-                wrapMode: Text.WordWrap
-                color: "#101014"
-                text: root.made ? root.madePage : root.invoicing && root.statement ? root.page(form.number) : ""
+        onLoaded: root.form.clear()
+    }
+    Loader {
+        active: root.invoicing
+        visible: active
+        Layout.fillWidth: true
+        sourceComponent: ColumnLayout {
+            spacing: 8
+            RowLayout {
+                spacing: 8
+                SectionTitle {
+                    text: root.made ? "Saved" : "Draft"
+                }
+                Label {
+                    Layout.fillWidth: true
+                    text: root.made ? "Invoice " + root.made.number : "Not an invoice until you create it"
+                    color: Theme.muted
+                    font.pixelSize: Theme.small
+                }
+            }
+            Rectangle {
+                Layout.fillWidth: true
+                implicitHeight: preview.implicitHeight * preview.scale + 56
+                radius: Theme.controlRadius
+                color: "#fafafa"
+                Text {
+                    id: preview
+                    readonly property real space: parent.width - 56
+                    x: 28
+                    y: 28
+                    width: Math.max(360, Math.min(Paper.width, space))
+                    scale: space / width
+                    transformOrigin: Item.TopLeft
+                    textFormat: Text.RichText
+                    wrapMode: Text.WordWrap
+                    color: "#101014"
+                    text: root.made ? root.madePage : root.form && root.invoicing && root.statement ? root.page(root.form.number) : ""
+                }
             }
         }
     }
@@ -484,7 +491,7 @@ Dialog {
                 wrapMode: Text.WordWrap
                 text: modelData
                 color: root.problems.includes(modelData) ? Theme.destructive : Theme.warning
-                font.pixelSize: 12
+                font.pixelSize: Theme.small
             }
         }
         RowLayout {
@@ -496,24 +503,24 @@ Dialog {
                 wrapMode: Text.WordWrap
                 text: root.note
                 color: Theme.muted
-                font.pixelSize: 12
+                font.pixelSize: Theme.small
             }
             AppButton {
                 visible: root.saved !== ""
                 text: "Open"
-                implicitHeight: 28
+                compact: true
                 onClicked: Desktop.openUrl("file://" + root.saved)
             }
             AppButton {
-                visible: root.saved === "" && !root.invoicing && !!root.billed && !root.invoice
+                visible: root.saved === "" && !root.invoicing && !!root.billed && !root.invoice && Settings.billing
                 text: "Reopen"
                 hint: "Makes this time open again, so you can change it"
-                implicitHeight: 28
+                compact: true
                 onClicked: Billing.reopen(root.billed)
             }
         }
         GridLayout {
-            visible: root.rows.length > 0
+            visible: Settings.billing && root.rows.length > 0
             Layout.fillWidth: true
             columns: root.narrow ? 1 : 2
             rowSpacing: 2
@@ -525,7 +532,7 @@ Dialog {
             Label {
                 visible: root.hasMoney
                 Layout.fillWidth: root.narrow
-                text: !root.hasMoney ? "" : root.isMixed ? "Several currencies" : Format.money(root.statement.net, root.currency) + (root.statement.taxPercent ? "  +  " + Format.money(root.statement.tax, root.currency) + " tax  =  " + Format.money(root.statement.gross, root.currency) : "")
+                text: !root.statement || !root.hasMoney ? "" : root.isMixed ? "Several currencies" : Format.money(root.statement.net, root.currency) + (root.statement.taxPercent ? "  +  " + Format.money(root.statement.tax, root.currency) + " tax  =  " + Format.money(root.statement.gross, root.currency) : "")
                 font.weight: Font.DemiBold
                 font.features: Theme.figures
             }
@@ -534,6 +541,12 @@ Dialog {
             visible: !root.invoicing
             Layout.fillWidth: true
             spacing: 8
+            Label {
+                visible: !Settings.billing
+                Layout.fillWidth: true
+                text: root.statement && root.rows.length ? Format.decimal(root.statement.hours) + " hours" : ""
+                font.weight: Font.DemiBold
+            }
             AppButton {
                 text: "Copy"
                 quiet: true
@@ -544,12 +557,15 @@ Dialog {
                 })
             }
             AppButton {
+                id: saveCsv
                 text: "Save CSV"
+                primary: !Settings.billing
                 enabled: root.rows.length > 0
                 onClicked: root.whenReady(() => root.save("csv"))
             }
             AppButton {
                 id: savePdf
+                visible: Settings.billing
                 text: "Save PDF"
                 hint: "The timesheet without an invoice number"
                 primary: !root.canInvoice
@@ -557,6 +573,7 @@ Dialog {
                 onClicked: root.whenReady(() => root.save("pdf"))
             }
             Item {
+                visible: Settings.billing
                 Layout.fillWidth: true
             }
             AppButton {
@@ -586,7 +603,7 @@ Dialog {
                 visible: !root.made && root.canBill
                 text: "Mark as billed"
                 hint: "For an invoice you write elsewhere. Fixes the hours, the rate and the rounding"
-                enabled: Api.online && !form.isRateWrong && !root.creating
+                enabled: Api.online && !root.form?.isRateWrong && !root.creating
                 onClicked: root.whenReady(() => {
                     if (root.canBill)
                         Billing.bill(root.client, root.project, root.from, root.to, root.period, root.currency, form.rate)
@@ -595,9 +612,9 @@ Dialog {
             AppButton {
                 visible: !root.made
                 text: root.creating ? "Saving…" : "Create invoice"
-                hint: form.business ? "Keeps the invoice, fixes its hours and saves the PDF" : "Write your business first"
+                hint: root.form?.business ? "Keeps the invoice, fixes its hours and saves the PDF" : "Write your business first"
                 primary: true
-                enabled: Api.online && !root.creating && invoicesQuery.ready && root.hasMoney && !form.isWrong
+                enabled: Api.online && !root.creating && invoicesQuery.ready && root.hasMoney && !root.form?.isWrong
                 onClicked: root.whenReady(root.createInvoice)
             }
             AppButton {

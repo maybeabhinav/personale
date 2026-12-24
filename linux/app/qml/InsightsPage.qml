@@ -5,6 +5,7 @@ import QtQuick.Templates as T
 Page {
     id: root
     property int days: 30
+    property string by: "focus"
     readonly property var narrative: Session.summaries[from + to]
     readonly property bool writing: Session.summarizing !== ""
     readonly property bool wide: width > 860
@@ -18,7 +19,7 @@ Page {
         anchor = next >= Session.today ? "" : next
     }
     readonly property var overview: query.data
-    readonly property bool isBlank: !query.ready
+    isBlank: !query.ready
     readonly property string problem: query.error
     readonly property var weekdays: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
     readonly property var best: [...(overview?.dayOfWeek ?? [])].sort((a, b) => b.avgProductiveSeconds - a.avgProductiveSeconds)[0]
@@ -41,9 +42,13 @@ Page {
         path: Session.range("/api/insights/overview", root.from, root.to)
     }
 
-    PageHeader {
+    header: PageHeader {
         title: "Insights"
         detail: Format.shortDate(root.from) + " – " + Format.shortDate(root.to)
+        isTimed: true
+        isNow: root.isNow
+        nowLabel: "Now"
+        onStepped: direction => root.step(direction)
         Segmented {
             options: [7, 30, 90].map(days => ({
                         label: days + " days",
@@ -52,48 +57,45 @@ Page {
             value: String(root.days)
             onPicked: value => root.days = Number(value)
         }
-        DateNavigator {
-            isNow: root.isNow
-            nowLabel: "Now"
-            onStepped: direction => root.step(direction)
-        }
     }
 
     Card {
-        visible: root.isEmpty || !query.ready
+        visible: root.isEmpty
         Layout.fillWidth: true
         EmptyState {
             minimumHeight: 240
-            title: root.isEmpty ? "Nothing recorded in this period" : query.error || "Loading…"
-            detail: root.isEmpty ? "Insights need at least one day of tracked time." : ""
+            glyph: "sparkles"
+            title: "Nothing recorded in this period"
+            detail: "Insights need at least one day of tracked time."
         }
     }
 
     Card {
-        visible: !root.isEmpty && query.ready
+        visible: !root.isEmpty
         Layout.fillWidth: true
+        spacing: 20
         GridLayout {
             Layout.fillWidth: true
             columns: root.wide ? 4 : 2
-            rowSpacing: 20
+            rowSpacing: 16
             uniformCellWidths: true
             Repeater {
                 model: root.overview ? [
+                    {
+                        value: Format.duration(root.perDay(root.overview.totalTrackedSeconds)),
+                        label: "recorded per day"
+                    },
                     {
                         value: Format.duration(root.perDay(root.overview.totalProductiveSeconds)),
                         label: "in focus categories per day"
                     },
                     {
-                        value: Format.duration(root.perDay(root.overview.totalTrackedSeconds)),
-                        label: "tracked per day"
+                        value: root.best && root.best.avgProductiveSeconds ? root.weekdays[root.best.weekday - 1] : "–",
+                        label: "best day for focus categories"
                     },
                     {
                         value: Math.round(root.perDay(root.overview.totalContextSwitches)),
                         label: "app switches per day"
-                    },
-                    {
-                        value: root.best && root.best.avgProductiveSeconds ? root.weekdays[root.best.weekday - 1] : "–",
-                        label: "best day for focus categories"
                     }
                 ] : []
                 ColumnLayout {
@@ -106,7 +108,7 @@ Page {
                     Label {
                         Layout.fillWidth: true
                         text: stat.modelData.value
-                        font.pixelSize: 24
+                        font.pixelSize: Theme.title
                         font.weight: Font.DemiBold
                     }
                     Label {
@@ -121,148 +123,42 @@ Page {
         RowLayout {
             Layout.fillWidth: true
             spacing: 12
+            Segmented {
+                compact: true
+                options: [["focus", "Focus"], ["clients", "Clients"], ["categories", "Categories"]].filter(([value]) => value !== "clients" || !Session.hasNoRules).map(([value, label]) => ({
+                            value,
+                            label
+                        }))
+                value: root.by
+                onPicked: value => root.by = value
+            }
             Label {
                 Layout.fillWidth: true
-                wrapMode: Text.WordWrap
-                text: (Session.focusCategories.length ? "Focus categories: " + Session.focusCategories.join(", ") : "No category counts as focus") + ". Averages use the " + Format.plural(root.overview?.daysWithData ?? 0, "day", "days") + " with recorded time" + (root.overview?.dailyTrend.some(day => day.date === Session.today && day.totalSeconds > 0) ? ", today included." : ".")
+                visible: root.wide
+                horizontalAlignment: Text.AlignRight
+                text: "Averages use the " + Format.plural(root.overview?.daysWithData ?? 0, "day", "days") + " with recorded time"
                 color: Theme.muted
                 font.pixelSize: Theme.small
             }
-            AppButton {
-                text: "Change"
-                hint: "Choose the focus categories"
-                quiet: true
-                implicitHeight: 28
-                onClicked: Session.show("categories")
-            }
         }
-    }
-
-    Card {
-        visible: !root.isEmpty && query.ready
-        Layout.fillWidth: true
-        title: "Per day"
-        hint: "Purple is time in focus categories"
-        Item {
-            id: trend
-            readonly property int gutter: 30
-            property int current: points.length - 1
-            readonly property var points: root.overview?.dailyTrend ?? []
-            readonly property real most: Math.max(3600, ...points.map(point => point.totalSeconds)) / 3600
-            readonly property int hourStep: most > 8 ? 4 : most > 4 ? 2 : 1
-            readonly property real longest: Math.ceil(most / hourStep) * hourStep * 3600
+        DayChart {
             Layout.fillWidth: true
-            Layout.preferredHeight: 150
-
-            function move(step) {
-                const next = Math.max(0, Math.min(points.length - 1, current + step))
-                bars.itemAt(next).forceActiveFocus(Qt.TabFocusReason)
-                current = next
-            }
-
-            Repeater {
-                model: Math.floor(trend.longest / 3600 / trend.hourStep) + 1
-                Item {
-                    id: hourLine
-                    required property int index
-                    width: trend.width
-                    y: trend.height * (1 - index * trend.hourStep * 3600 / trend.longest)
-                    Rectangle {
-                        x: trend.gutter
-                        width: parent.width - x
-                        height: 1
-                        color: Theme.border
-                    }
-                    Label {
-                        anchors.verticalCenter: parent.top
-                        text: hourLine.index * trend.hourStep + "h"
-                        color: Theme.muted
-                        font.pixelSize: Theme.small
-                    }
-                }
-            }
-            Repeater {
-                id: bars
-                model: Rows {
-                    keys: ["date"]
-                    items: trend.points
-                }
-                T.AbstractButton {
-                    id: point
-                    required property var modelData
-                    required property int index
-                    x: trend.gutter + index * width
-                    width: (trend.width - trend.gutter) / trend.points.length
-                    height: trend.height
-                    readonly property string summary: Qt.formatDate(Format.parse(modelData.date), "ddd d MMM") + "   " + Format.duration(modelData.productiveSeconds) + " in focus categories, " + Format.duration(modelData.totalSeconds) + " tracked"
-                    focusPolicy: index === Math.min(trend.current, trend.points.length - 1) ? Qt.TabFocus : Qt.NoFocus
-                    Accessible.name: summary
-                    Keys.onShortcutOverride: event => event.accepted = event.key === Qt.Key_Left || event.key === Qt.Key_Right
-                    Keys.onLeftPressed: trend.move(-1)
-                    Keys.onRightPressed: trend.move(1)
-                    onClicked: {
-                        Session.date = modelData.date
-                        Session.show("today")
-                    }
-                    HoverHandler {
-                        cursorShape: Qt.PointingHandCursor
-                    }
-                    FocusRing {
-                        control: point
-                        anchors.margins: 0
-                    }
-                    Rectangle {
-                        anchors.bottom: parent.bottom
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        width: Math.max(2, Math.min(28, parent.width - 3))
-                        height: point.modelData.totalSeconds / trend.longest * parent.height
-                        visible: height >= 1
-                        radius: 2
-                        color: point.hovered ? Theme.strongBorder : Theme.hover
-                        Rectangle {
-                            anchors.bottom: parent.bottom
-                            width: parent.width
-                            height: point.modelData.productiveSeconds / trend.longest * trend.height
-                            radius: 2
-                            color: Theme.category("Code")
-                        }
-                    }
-                    Hint {
-                        visible: point.hovered || point.visualFocus
-                        delay: 100
-                        text: point.summary
-                    }
-                }
+            Layout.preferredHeight: 200 + (visibleChildren.length > 1 ? 34 : 0)
+            by: root.by
+            from: root.from
+            to: root.to
+            live: root.isNow
+            hasLegend: true
+            trend: root.overview?.dailyTrend ?? []
+            onPicked: date => {
+                Session.date = date
+                Session.show("today")
             }
         }
-        RowLayout {
-            Layout.fillWidth: true
-            Label {
-                Layout.leftMargin: trend.gutter
-                Layout.fillWidth: true
-                text: Format.shortDate(root.from)
-                color: Theme.muted
-                font.pixelSize: Theme.small
-            }
-            Label {
-                text: root.isNow ? "Today" : Format.shortDate(root.to)
-                color: Theme.muted
-                font.pixelSize: Theme.small
-            }
-        }
-    }
-
-    ClientDays {
-        visible: !root.isEmpty && query.ready && !Session.hasNoRules
-        Layout.fillWidth: true
-        from: root.from
-        to: root.to
-        live: root.isNow
-        tracked: root.overview?.totalTrackedSeconds ?? 0
     }
 
     GridLayout {
-        visible: !root.isEmpty && query.ready
+        visible: !root.isEmpty
         Layout.fillWidth: true
         columns: root.wide ? 2 : 1
         columnSpacing: Theme.gap
@@ -336,7 +232,7 @@ Page {
                                 Rectangle {
                                     anchors.fill: parent
                                     radius: 2
-                                    color: Theme.category("Code")
+                                    color: Theme.focus
                                     opacity: cell.modelData.productiveSeconds / heat.strongest
                                 }
                                 HoverHandler {
@@ -438,28 +334,13 @@ Page {
             spacing: 2
             Repeater {
                 model: (root.overview?.longestFocusSessions ?? []).slice(0, 6)
-                T.AbstractButton {
+                RowButton {
                     id: longest
                     required property var modelData
-                    Layout.fillWidth: true
-                    implicitHeight: 34
-                    leftPadding: 8
-                    rightPadding: 8
-                    focusPolicy: Qt.TabFocus
                     Accessible.name: (modelData.label || modelData.category) + ", " + Format.longDate(modelData.date) + ", " + Format.duration(modelData.durationSeconds)
                     onClicked: {
                         Session.date = modelData.date
                         Session.activityRequested(modelData.startTime)
-                    }
-                    HoverHandler {
-                        cursorShape: Qt.PointingHandCursor
-                    }
-                    background: Rectangle {
-                        radius: Theme.controlRadius
-                        color: longest.hovered ? Theme.raised : "transparent"
-                        FocusRing {
-                            control: longest
-                        }
                     }
                     contentItem: RowLayout {
                         spacing: 10
@@ -534,21 +415,22 @@ Page {
     }
 
     Card {
-        visible: !root.isEmpty && query.ready
+        visible: !root.isEmpty
         Layout.fillWidth: true
         title: "Summary"
+        actions: AppButton {
+            text: root.writing ? "Writing…" : root.narrative ? "Write again" : "Write summary"
+            compact: true
+            enabled: !root.writing && Api.online
+            onClicked: Session.summarize(root.from, root.to)
+        }
         Label {
             Layout.fillWidth: true
             Layout.maximumWidth: 720
             wrapMode: Text.WordWrap
             lineHeight: 1.4
             color: root.narrative ? Theme.text : Theme.muted
-            text: root.narrative ? [root.narrative.summary, ...[].concat(...["patterns", "wins", "watchouts"].map(key => root.narrative[key] ?? [])).map(line => "•  " + line)].join("\n\n") : "Write a short summary of this period. It sends app names, window titles and totals to Anthropic, and needs an API key on the server."
-        }
-        AppButton {
-            text: root.writing ? "Writing…" : root.narrative ? "Write again" : "Write summary"
-            enabled: !root.writing && Api.online
-            onClicked: Session.summarize(root.from, root.to)
+            text: root.narrative ? [root.narrative.summary, ...[].concat(...["patterns", "wins", "watchouts"].map(key => root.narrative[key] ?? [])).map(line => "•  " + line)].join("\n\n") : "Sends app names, window titles and totals to Anthropic. Needs an API key on the server."
         }
     }
 }

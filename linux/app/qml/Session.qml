@@ -15,6 +15,8 @@ Item {
     property string writingSession
     readonly property string internalClient: "Internal"
 
+    readonly property string billedText: "This time is billed. " + (Settings.billing ? "Reopen its period in Clients, Billing to change it." : "Turn on Billing in Settings to reopen it.")
+
     readonly property bool rulesReady: rulesQuery.ready
     readonly property var untitled: (trackingQuery.data ?? []).filter(rule => !rule.trackTitles)
     readonly property bool hasNoRules: rulesQuery.ready && clientRules.length === 0
@@ -198,7 +200,12 @@ Item {
     }
 
     function show(name) {
-        page = name
+        page = name === "billing" && !Settings.billing ? "clients" : name
+    }
+
+    /** Without Billing the reason of the server names pages and invoices that are not there. */
+    function reasonOf(message) {
+        return !Settings.billing && /\bbilled\b|invoice/i.test(message) ? billedText : message
     }
 
     function label(client) {
@@ -257,7 +264,7 @@ Item {
     }
 
     function reply(done, ok, data) {
-        done?.(ok, data?.message ?? "The server did not answer. Nothing was saved.", data)
+        done?.(ok, reasonOf(data?.message ?? "The server did not answer. Nothing was saved."), data)
     }
 
     function renameClient(from, to, done) {

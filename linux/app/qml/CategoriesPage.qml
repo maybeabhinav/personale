@@ -3,10 +3,10 @@ import QtQuick.Layouts
 
 Page {
     id: root
-    maximumWidth: 860
+    maximumWidth: Theme.narrowPage
     property bool showsAll: false
     readonly property var apps: query.data ?? []
-    readonly property bool isBlank: !query.ready
+    isBlank: !query.ready
     readonly property string problem: query.error
     readonly property var options: Session.categoryNames.map(name => ({
                 label: name,
@@ -26,7 +26,10 @@ Page {
     }
 
     function back() {
-        filter.text = ""
+        if (filter.text)
+            filter.text = ""
+        else
+            Session.show("settings")
     }
     function focusFilter() {
         filter.forceActiveFocus()
@@ -47,15 +50,11 @@ Page {
         path: Session.range("/api/clients/apps", Session.lastMonth().from, Session.today)
     }
 
-    PageHeader {
+    header: PageHeader {
         title: "Categories"
         detail: "Apps and websites, last 30 days"
-        AppButton {
-            glyph: "chevron-left"
-            text: "Settings"
-            quiet: true
-            onClicked: Session.show("settings")
-        }
+        origin: "Settings"
+        onReturned: Session.show("settings")
     }
 
     Card {
@@ -87,7 +86,7 @@ Page {
             glyph: "search"
             placeholderText: "Filter"
             implicitWidth: Math.min(200, root.width * 0.35)
-            implicitHeight: 28
+            compact: true
             Accessible.name: "Filter"
         }
         Repeater {
@@ -166,6 +165,7 @@ Page {
     }
 
     Card {
+        visible: Session.categoryNames.length > 0
         Layout.fillWidth: true
         title: "Focus categories"
         hint: root.width > 480 ? "Insights adds up the time in these" : ""
@@ -182,10 +182,7 @@ Page {
                     required property string modelData
                     Layout.fillWidth: true
                     spacing: 8
-                    Rectangle {
-                        implicitWidth: 8
-                        implicitHeight: 8
-                        radius: 4
+                    Swatch {
                         color: Theme.category(kind.modelData)
                     }
                     Label {

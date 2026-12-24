@@ -4,7 +4,6 @@ import QtQuick.Templates as T
 
 Page {
     id: root
-    maximumWidth: 1160
     property string month
     readonly property string from: month || Format.month(Session.today, -1)
     readonly property string to: Session.monthSpan(from).to
@@ -12,7 +11,7 @@ Page {
     readonly property bool isOver: to < Session.today
     readonly property bool wide: width > 860
     readonly property var billing: billingQuery.data
-    readonly property bool isBlank: !billingQuery.ready
+    isBlank: !billingQuery.ready
     readonly property string problem: billingQuery.error || invoicesQuery.error
     readonly property var invoices: invoicesQuery.data ?? []
     readonly property var lines: {
@@ -162,21 +161,20 @@ Page {
         path: Billing.invoicesPath()
     }
 
-    PageHeader {
+    header: PageHeader {
         title: "Clients"
         detail: root.period + (root.isOver ? "" : ", so far")
+        isTimed: true
+        isNow: !root.isOver || root.from === Format.month(Session.today, 0)
+        isHome: root.month === ""
+        nowLabel: "Last month"
+        onStepped: direction => root.step(direction)
         ViewSwitch {}
         ExportButton {
-            visible: root.lines.length > 0
+            enabled: root.lines.length > 0
             from: root.from
             to: root.to
             period: root.period
-        }
-        DateNavigator {
-            isNow: !root.isOver || root.from === Format.month(Session.today, 0)
-            isHome: root.month === ""
-            nowLabel: "Last month"
-            onStepped: direction => root.step(direction)
         }
     }
 
@@ -197,7 +195,7 @@ Page {
             AppButton {
                 text: "Show it"
                 hint: "Opens “Needs a client” of " + root.period
-                implicitHeight: 28
+                compact: true
                 onClicked: Session.monthRequested(root.from)
             }
         }

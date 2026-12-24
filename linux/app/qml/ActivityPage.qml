@@ -4,7 +4,6 @@ import QtQuick.Templates as T
 
 Item {
     id: root
-    property string mode: "day"
     property string pane: "log"
     property string selected
     readonly property bool wide: width > 900
@@ -31,15 +30,15 @@ Item {
         return shown.reverse()
     }
     property bool onlyOpen: false
-    readonly property var list: logCard.visible && mode === "day" ? logList : null
+    readonly property var list: logCard.visible ? logList : null
     readonly property var row: list?.currentItem?.modelData ?? null
-    readonly property bool isBlank: mode === "week" ? !week.ready : !logQuery.ready
-    readonly property string problem: mode === "week" ? week.error : logQuery.error || sessionsQuery.error || reviewsQuery.error
+    readonly property bool isBlank: !logQuery.ready
+    readonly property string problem: logQuery.error || sessionsQuery.error || reviewsQuery.error
 
     onVisibleChanged: logList.marks.clear()
 
     function step(direction) {
-        Session.stepDate(direction, mode === "day" ? 1 : 7)
+        Session.stepDate(direction, 1)
     }
     function back() {
         if (filter.text)
@@ -52,8 +51,6 @@ Item {
             logList.leave()
     }
     function zoom(factor) {
-        if (mode !== "day")
-            return
         if (factor)
             timeline.zoomStep(factor)
         else
@@ -164,7 +161,6 @@ Item {
         return reviews.find(review => review.startTime === session.startTime && review.endTime === session.endTime)
     }
     function select(start) {
-        mode = "day"
         selected = selected === start ? "" : start
     }
     function editTitle() {
@@ -203,7 +199,6 @@ Item {
     property string wantedTime
 
     function showAll() {
-        mode = "day"
         pane = "log"
         selected = ""
         onlyOpen = false
@@ -269,53 +264,24 @@ Item {
         }
     }
 
+    readonly property int margin: width < 560 ? 16 : Theme.margin
+
     ColumnLayout {
         x: Math.round((root.width - width) / 2)
-        y: 20
-        width: Math.min(root.width - 40, 1640)
-        height: root.height - 40
+        y: root.margin
+        width: Math.min(root.width - 2 * root.margin, 1560)
+        height: root.height - 2 * root.margin
         spacing: Theme.gap
 
         PageHeader {
             title: "Activity"
-            detail: root.mode === "day" ? (root.isCompact ? Qt.formatDate(Format.parse(Session.date), "ddd, d MMM") : Format.longDate(Session.date)) : Format.shortDate(Format.addDays(Session.date, -6)) + " – " + Format.shortDate(Session.date)
-            corner: DateNavigator {
-                visible: root.isCompact
-                isNow: Session.date === Session.today
-                onStepped: direction => root.step(direction)
-            }
+            detail: Format.longDate(Session.date)
+            shortDetail: Qt.formatDate(Format.parse(Session.date), "ddd, d MMM")
+            isTimed: true
+            isNow: Session.date === Session.today
+            onStepped: direction => root.step(direction)
             Segmented {
-                visible: root.isCompact
-                options: [["log", "Log"], ["sessions", "Sessions"], ["week", "7 days"]].map(([value, label]) => ({
-                            value,
-                            label
-                        }))
-                value: root.mode === "week" ? "week" : root.session ? "sessions" : root.pane
-                onPicked: value => {
-                    root.mode = value === "week" ? "week" : "day"
-                    if (value === "week")
-                        return
-                    root.selected = ""
-                    root.pane = value
-                }
-            }
-            Segmented {
-                visible: !root.isCompact
-                options: [
-                    {
-                        label: "Day",
-                        value: "day"
-                    },
-                    {
-                        label: "7 days",
-                        value: "week"
-                    }
-                ]
-                value: root.mode
-                onPicked: value => root.mode = value
-            }
-            Segmented {
-                visible: !root.isCompact && !root.wide && root.mode === "day" && !root.session
+                visible: !root.wide && !root.session
                 options: [
                     {
                         label: "Log",
@@ -331,58 +297,64 @@ Item {
             }
             AppButton {
                 glyph: "plus"
-                quiet: true
-                hint: "Add time  N"
+                text: "Add time"
+                hint: "Time that no device recorded  N"
                 enabled: Api.online
                 onClicked: Session.timeRequested()
-            }
-            DateNavigator {
-                visible: !root.isCompact
-                isNow: Session.date === Session.today
-                onStepped: direction => root.step(direction)
-            }
-        }
-
-        WeekChart {
-            id: week
-            shown: root.mode === "week"
-            visible: root.mode === "week"
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            onPicked: date => {
-                Session.date = date
-                root.mode = "day"
             }
         }
 
         Card {
-            visible: root.mode === "day"
             Layout.fillWidth: true
-            title: "Timeline"
-            hint: timeline.isZoomed && root.width > 480 ? timeline.timeAt(timeline.from) + " – " + timeline.timeAt(timeline.to) : ""
-            actions: [
-                AppButton {
-                    glyph: "minus"
-                    hint: "Show more of the day  –"
-                    quiet: true
-                    implicitHeight: 28
-                    enabled: timeline.isZoomed
-                    onClicked: root.zoom(0.5)
-                },
-                AppButton {
-                    glyph: "plus"
-                    hint: "Zoom in  +"
-                    quiet: true
-                    implicitHeight: 28
-                    enabled: timeline.hours > 1
-                    onClicked: root.zoom(2)
-                },
-                ByClientSwitch {}
-            ]
+            opacity: root.isBlank ? 0 : 1
+            GridLayout {
+                Layout.fillWidth: true
+                columns: root.width > 620 ? 2 : 1
+                rowSpacing: 10
+                Legend {
+                    visible: root.width > 620
+                    entries: timeline.legend
+                }
+                RowLayout {
+                    spacing: 6
+                    Item {
+                        Layout.fillWidth: true
+                    }
+                    Label {
+                        visible: timeline.isZoomed
+                        text: timeline.timeAt(timeline.from) + " – " + timeline.timeAt(timeline.to)
+                        color: Theme.soft
+                    }
+                    AppButton {
+                        visible: timeline.isZoomed
+                        text: "Whole day"
+                        keys: "W"
+                        compact: true
+                        onClicked: timeline.reset()
+                    }
+                    AppButton {
+                        glyph: "minus"
+                        hint: "Show more of the day  –"
+                        quiet: true
+                        compact: true
+                        enabled: timeline.isZoomed
+                        onClicked: root.zoom(0.5)
+                    }
+                    AppButton {
+                        glyph: "plus"
+                        hint: "Zoom in  +"
+                        quiet: true
+                        compact: true
+                        enabled: timeline.hours > 1
+                        onClicked: root.zoom(2)
+                    }
+                    ByClientSwitch {}
+                }
+            }
             DayTimeline {
                 id: timeline
                 Layout.fillWidth: true
-                Layout.topMargin: 4
+                barHeight: root.height > 560 ? 60 : 44
                 sessions: root.sessions
                 log: logQuery.data ?? []
                 selected: root.selected
@@ -393,13 +365,10 @@ Item {
                 onDragged: (from, to) => root.assignRange(from, to)
                 onPicked: (block, time) => block.from ? root.goTo(time) : root.select(block.startTime)
             }
-            Legend {
-                entries: timeline.legend
-            }
         }
 
         RowLayout {
-            visible: root.mode === "day"
+            opacity: root.isBlank ? 0 : 1
             Layout.fillWidth: true
             Layout.fillHeight: true
             spacing: Theme.gap
@@ -409,14 +378,14 @@ Item {
                 visible: root.wide || !root.session && root.pane === "log"
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                title: root.session ? root.session.startTime + " – " + root.session.endTime : root.width > 480 ? "Everything recorded" : "Log"
-                hint: logQuery.ready && root.width > 480 ? Format.plural(root.log.filter(entry => !entry.excluded).length, "entry", "entries") : ""
+                title: root.session ? root.session.startTime + " – " + root.session.endTime : "Log"
+                hint: root.entries.length > 0 && root.width > 480 ? Format.plural(root.log.filter(entry => !entry.excluded).length, "entry", "entries") : ""
                 actions: [
                     AppButton {
                         visible: !root.session
-                        text: "No client"
+                        text: "Without client"
                         hint: "Show only time without a client"
-                        implicitHeight: 28
+                        compact: true
                         quiet: !root.onlyOpen
                         checkable: true
                         checked: root.onlyOpen
@@ -427,7 +396,7 @@ Item {
                         glyph: "search"
                         placeholderText: "Filter"
                         implicitWidth: Math.min(200, root.width * 0.3)
-                        implicitHeight: 28
+                        compact: true
                         Accessible.name: "Filter"
                         Keys.onDownPressed: root.enterList()
                         onAccepted: root.enterList()
@@ -503,9 +472,9 @@ Item {
                         readonly property string kind: isAway ? "Away" : isExcluded ? "Excluded" : isGroup ? modelData.count + " short visits" : Session.appName(modelData)
                         readonly property var item: isQuiet || isGroup ? null : modelData
                         width: ListView.view.width
-                        height: root.width > 480 || isQuiet ? 34 : 46
+                        height: root.width > 480 || isQuiet ? Theme.rowHeight : Theme.tallRowHeight
                         radius: Theme.controlRadius
-                        color: logList.marks.has(modelData) ? Theme.fade(Theme.primary, ListView.isCurrentItem ? 0.42 : 0.28) : ListView.isCurrentItem ? Theme.raised : hover.hovered ? Theme.fade(Theme.raised, 0.6) : "transparent"
+                        color: logList.marks.has(modelData) ? Theme.fade(Theme.primary, ListView.isCurrentItem ? 0.42 : 0.28) : ListView.isCurrentItem ? Theme.secondary : hover.hovered ? Theme.fade(Theme.raised, 0.6) : "transparent"
                         Accessible.role: Accessible.ListItem
                         Accessible.name: [modelData.time.slice(0, 5), kind, modelData.detail, (modelData.clients ?? [modelData.client]).map(client => Session.label(client) || (isGroup ? "no client" : "")).filter(name => name).join(" and "), Format.duration(modelData.seconds)].filter(text => text).join(", ")
                         HoverHandler {
@@ -543,10 +512,7 @@ Item {
                                 text: entry.modelData.time.slice(0, 5)
                                 color: Theme.muted
                             }
-                            Rectangle {
-                                implicitWidth: 8
-                                implicitHeight: 8
-                                radius: 4
+                            Swatch {
                                 color: entry.isQuiet || entry.isGroup ? "transparent" : Theme.category(entry.modelData.category)
                                 border.width: entry.isQuiet || entry.isGroup ? 1 : 0
                                 border.color: Theme.strongBorder
@@ -589,14 +555,14 @@ Item {
                                 visible: entry.isAway && (hover.hovered || entry.ListView.isCurrentItem)
                                 text: "Add work"
                                 hint: "Say what you did, for example a call"
-                                implicitHeight: 24
+                                compact: true
                                 onClicked: Session.breakRequested(entry.modelData)
                             }
                             AppButton {
                                 visible: entry.isExcluded && (hover.hovered || entry.ListView.isCurrentItem)
                                 text: "Restore"
                                 hint: "This time counts again"
-                                implicitHeight: 24
+                                compact: true
                                 enabled: Api.online
                                 onClicked: Entries.restoreTime(entry.modelData)
                             }
@@ -606,20 +572,14 @@ Item {
                                 spacing: 4
                                 Repeater {
                                     model: entry.modelData.clients ?? []
-                                    Rectangle {
+                                    Swatch {
                                         required property string modelData
-                                        width: 6
-                                        height: 6
-                                        radius: 3
                                         color: modelData ? Session.clientColor(modelData) : Theme.strongBorder
                                     }
                                 }
                             }
-                            Rectangle {
+                            Swatch {
                                 visible: root.width > 480 && !!entry.modelData.client
-                                implicitWidth: 6
-                                implicitHeight: 6
-                                radius: 3
                                 color: Session.clientColor(entry.modelData.client)
                             }
                             Label {
@@ -639,6 +599,7 @@ Item {
                     EmptyState {
                         anchors.centerIn: parent
                         visible: logQuery.ready && logList.count === 0
+                        glyph: root.onlyOpen ? "circle-check" : filter.text ? "search" : "calendar"
                         title: root.onlyOpen ? "All time has a client" : filter.text ? "No match" : "Nothing recorded"
                     }
                 }
@@ -647,10 +608,19 @@ Item {
                     onHeightChanged: if (visible)
                         Qt.callLater(root.showRow)
                 }
+                GiveBar {
+                    readonly property var item: logList.current ?? null
+                    visible: logList.marks.items.length === 0 && root.width > 640 && logList.count > 0
+                    isOpen: !!item && !item.billed
+                    text: item ? (item.billed ? Session.billedText : "Give " + Format.duration(item.seconds) + " to") : root.row?.away ? "Enter: say what you did in this time" : root.row?.excluded ? "Enter: this time counts again" : root.row?.group ? "Enter: show these visits" : "Select a row to correct it"
+                    except: item?.client ?? ""
+                    onGiven: client => Rules.assignClient(item, client)
+                    onChosen: Session.clientRequested(item)
+                }
             }
 
             Card {
-                visible: root.session === undefined && (root.wide || root.pane === "sessions")
+                visible: root.session === undefined && (root.wide ? root.sessions.length > 0 : root.pane === "sessions")
                 Layout.fillHeight: true
                 Layout.fillWidth: !root.wide
                 Layout.preferredWidth: root.width > 1090 ? 380 : 330
@@ -716,8 +686,8 @@ Item {
                             id: appear
                             from: 0
                             to: 1
-                            duration: 140
-                            easing.type: Easing.OutCubic
+                            duration: Theme.calm
+                            easing.type: Theme.easing
                         }
                         review: root.review
                         onClosed: root.selected = ""

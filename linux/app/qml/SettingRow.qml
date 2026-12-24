@@ -24,7 +24,7 @@ GridLayout {
             visible: text !== ""
             text: row.help
             color: Theme.muted
-            font.pixelSize: 12
+            font.pixelSize: Theme.small
             wrapMode: Text.WordWrap
         }
     }

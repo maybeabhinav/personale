@@ -386,7 +386,7 @@ private slots:
             selectInLog(row);
             const QStringList labels = rowMenu();
             QVERIFY2(!labels.contains(QString::fromUtf8("Edit…")) && !labels.contains("Delete") && !labels.contains(QString::fromUtf8("Exclude this time…")), qPrintable(labels.join(", ")));
-            QVERIFY(labels.contains("Billed. Reopen it in Billing to change it"));
+            QVERIFY(labels.contains("Billed. Turn on Billing in Settings to reopen it"));
             QCOMPARE(labels.filter(QRegularExpression("^Assign|^Not client work|^Follow")), QStringList());
             press(Qt::Key_Escape);
             QTRY_VERIFY(!evaluate("menu.visible").toBool());
@@ -394,7 +394,7 @@ private slots:
         for (const Qt::Key key : {Qt::Key_0, Qt::Key_A, Qt::Key_C, Qt::Key_Return}) {
             evaluate("toast.hide(); toast.message = ''");
             press(key);
-            QVERIFY(evaluate("toast.message").toString().startsWith("This time is billed"));
+            QCOMPARE(evaluate("toast.message").toString(), "This time is billed. Turn on Billing in Settings to reopen it.");
         }
         QVERIFY(m_server.writes.isEmpty() && !evaluate("hasPopup").toBool());
         press(Qt::Key_X);
@@ -504,7 +504,7 @@ private slots:
         press(Qt::Key_X);
         QCOMPARE(evaluate("activeFocusItem.text").toString(), "Cart fixx");
         press(Qt::Key_Return);
-        QTRY_COMPARE(evaluate("toast.message").toString(), "Globex is billed");
+        QTRY_COMPARE(evaluate("toast.message").toString(), "Globex is locked");
         QCOMPARE(evaluate("activeFocusItem.text").toString(), "Cart fix");
         m_server.refusedPath.clear();
         evaluate("view.selected = ''; Session.date = Session.today");

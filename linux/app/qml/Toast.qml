@@ -16,9 +16,9 @@ T.Popup {
     parent: T.Overlay.overlay
     z: isRaised ? 2 : -1
     x: Math.round((parent.width + start - width) / 2)
-    y: isRaised ? 12 : parent.height - height - 66
+    y: isRaised ? 12 : parent.height - height - 4
     width: Math.min(row.implicitWidth + 28, parent.width - start - 40)
-    height: 44
+    height: 40
     leftPadding: 14
     rightPadding: 14
     closePolicy: T.Popup.NoAutoClose
@@ -32,14 +32,14 @@ T.Popup {
             property: "opacity"
             from: 0
             to: 1
-            duration: 150
+            duration: Theme.calm
         }
     }
     exit: Transition {
         NumberAnimation {
             property: "opacity"
             to: 0
-            duration: 150
+            duration: Theme.calm
         }
     }
 
@@ -74,7 +74,7 @@ T.Popup {
             if (!ok && !isFinal)
                 return
             history = history.filter(entry => entry !== last)
-            show(ok ? "Undone: " + last.message : "Not undone. " + (data.message || last.message), undefined, !ok)
+            show(ok ? "Undone: " + last.message : "Not undone. " + Session.reasonOf(data.message || last.message), undefined, !ok)
         })
     }
 
@@ -114,7 +114,7 @@ T.Popup {
             text: "Undo"
             quiet: true
             hint: "Ctrl+Z"
-            implicitHeight: 28
+            compact: true
             onClicked: toast.undoLast()
         }
         AppButton {
@@ -122,8 +122,7 @@ T.Popup {
             quiet: true
             hint: "Close"
             focusPolicy: Qt.NoFocus
-            implicitHeight: 28
-            implicitWidth: 28
+            compact: true
             onClicked: toast.hide()
         }
     }

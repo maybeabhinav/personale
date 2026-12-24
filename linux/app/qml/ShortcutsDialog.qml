@@ -3,6 +3,7 @@ import QtQuick.Layouts
 
 Dialog {
     id: root
+    heading: "Keyboard shortcuts"
     width: Math.min(720, parent.width - 32)
     readonly property var groups: [
         {
@@ -11,7 +12,7 @@ Dialog {
         },
         {
             title: "Assign",
-            keys: [["J K", "Move in the list"], ["Enter", "Assign the selected row"], ["1 – 9", "To client 1 to 9"], ["0", "Not client work"], ["A", "Always, with a rule"], ["C", "Choose a client"], ["G", "Change the category"], ["M", "Menu of the row, also in Billing"], ["X", "Select several rows"], ["Shift J K", "Select the next rows"]]
+            keys: [["J K", "Move in the list"], ["Enter", "Assign the selected row"], ["1 – 9", "To client 1 to 9"], ["0", "Not client work"], ["A", "Always, with a rule"], ["C", "Choose a client"], ["G", "Change the category"], ["M", Settings.billing ? "Menu of the row, also in Billing" : "Menu of the row"], ["X", "Select several rows"], ["Shift J K", "Select the next rows"]]
         },
         {
             title: "Time",
@@ -22,7 +23,7 @@ Dialog {
             keys: [["+ –", "Zoom, also Ctrl and wheel"], ["W", "Whole day"], ["Wheel", "Move when zoomed"], ["Drag", "Choose a time"]]
         },
         {
-            title: "Timesheet",
+            title: Settings.billing ? "Timesheet" : "Hours of a client",
             keys: [["↓", "Write the first line without a text"], ["Enter", "Save, next line without a text"], ["Shift Enter", "Next line, also ↓ and ↑"], ["Ctrl D", "Repeat the line above"]]
         },
         {
@@ -30,11 +31,6 @@ Dialog {
             keys: [["Ctrl Z", "Undo, up to 30 changes"]]
         }
     ]
-    Label {
-        text: "Keyboard shortcuts"
-        font.pixelSize: 15
-        font.weight: Font.DemiBold
-    }
     GridLayout {
         Layout.fillWidth: true
         columns: root.width > 560 ? 2 : 1

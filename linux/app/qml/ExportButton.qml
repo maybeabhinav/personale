@@ -7,18 +7,51 @@ AppButton {
     required property string period
     property string client
     property var project
+    property var clients: []
     readonly property string scope: period + ", " + (client ? client + (project === undefined ? "" : " · " + (project || "No project")) : "all clients")
     readonly property string rounding: Settings.rounding ? "Each line up to " + Settings.rounding + " min" : "Exact hours"
 
-    text: "Export"
-    quiet: true
-    hint: scope + ". " + rounding
-    onClicked: Session.choiceRequested("Export " + scope, [["Copy totals", loadTotals, copy], ["Copy hours per day", loadDays, copy], ["Save totals as CSV", loadTotals, save], ["Save hours per day as CSV", loadDays, save]].map(([label, load, deliver]) => ({
-                label: label,
-                detail: rounding,
+    text: Settings.billing ? "Export" : "Export hours"
+    quiet: Settings.billing
+    hint: Settings.billing ? scope + ". " + rounding : "Hours and descriptions, " + scope
+    onClicked: Settings.billing ? chooseTable() : client ? openHours(client, project) : chooseHours()
+
+    function openHours(client, project) {
+        Session.timesheetRequested(client, project, from, to, period, false)
+    }
+
+    function chooseHours() {
+        const names = [...new Set(clients)]
+        const load = deliver => loadLines(names.map(name => ({
+                        client: name
+                    })), line => [line.hours.toFixed(2)], lines => deliver("hours", [["Date", "Client", "Project", "Description", "Hours"], ...lines]))
+        Session.choiceRequested("Hours, " + period, [...names.map(name => ({
+                        label: name,
+                        detail: "Write descriptions, copy, CSV",
+                        color: Session.clientColor(name),
+                        value: () => openHours(name, undefined)
+                    })),
+            {
+                label: "Copy the hours of all clients",
                 glyph: "briefcase",
-                value: () => load(deliver)
-            })))
+                value: () => load(copy)
+            },
+            {
+                label: "Save the hours of all clients as CSV",
+                glyph: "briefcase",
+                value: () => load(save)
+            }
+        ])
+    }
+
+    function chooseTable() {
+        Session.choiceRequested("Export " + scope, [["Copy totals", loadTotals, copy], ["Copy hours per day", loadDays, copy], ["Save totals as CSV", loadTotals, save], ["Save hours per day as CSV", loadDays, save]].map(([label, load, deliver]) => ({
+                    label: label,
+                    detail: rounding,
+                    glyph: "briefcase",
+                    value: () => load(deliver)
+                })))
+    }
 
     function loadBilling(done) {
         Api.ask("GET", Billing.billingPath(from, to), undefined, (ok, billing) => {
@@ -47,25 +80,26 @@ AppButton {
     }
 
     function loadDays(deliver) {
-        loadBilling((rows, clients) => {
-            const statements = statementsOf(rows, clients)
-            const lines = []
-            const next = at => {
-                if (at === statements.length) {
-                    lines.sort((a, b) => a[0].localeCompare(b[0]))
-                    deliver("days", [["Date", "Client", "Project", "Description", "Recorded seconds", "Hours", "Rate", "Amount", "Currency"], ...lines])
-                    return
-                }
-                const wanted = statements[at]
-                Api.ask("GET", Billing.statementPath(wanted.client, wanted.project, from, to), undefined, (ok, statement) => {
-                    if (!ok)
-                        return
-                    lines.push(...statement.lines.map(line => [line.date, wanted.client, line.project ?? "", Billing.printed(line), ...amounts(line, line.currency ?? statement.currency)]))
-                    next(at + 1)
-                })
+        loadBilling((rows, clients) => loadLines(statementsOf(rows, clients), (line, statement) => amounts(line, line.currency ?? statement.currency), lines => deliver("days", [["Date", "Client", "Project", "Description", "Recorded seconds", "Hours", "Rate", "Amount", "Currency"], ...lines])))
+    }
+
+    /** The lines of all statements, one request after the other. */
+    function loadLines(statements, figures, done) {
+        const lines = []
+        const next = at => {
+            if (at === statements.length) {
+                done(lines.sort((a, b) => a[0].localeCompare(b[0])))
+                return
             }
-            next(0)
-        })
+            const wanted = statements[at]
+            Api.ask("GET", Billing.statementPath(wanted.client, wanted.project, from, to), undefined, (ok, statement) => {
+                if (!ok)
+                    return
+                lines.push(...statement.lines.map(line => [line.date, wanted.client, line.project ?? "", Billing.printed(line), ...figures(line, statement)]))
+                next(at + 1)
+            })
+        }
+        next(0)
     }
 
     function copy(kind, table) {

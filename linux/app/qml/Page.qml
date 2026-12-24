@@ -4,10 +4,13 @@ import QtQuick.Templates as T
 
 Flickable {
     id: page
-    default property alias content: column.data
-    property int maximumWidth: 1640
+    default property alias content: body.data
+    property alias header: head.data
+    property int maximumWidth: Theme.widePage
+    property bool isBlank: false
+    readonly property int margin: width < 560 ? 16 : Theme.margin
     contentWidth: width
-    contentHeight: column.implicitHeight + 40
+    contentHeight: column.implicitHeight + 2 * margin
     boundsBehavior: Flickable.StopAtBounds
     clip: true
     T.ScrollBar.vertical: ScrollThumb {}
@@ -38,8 +41,25 @@ Flickable {
     ColumnLayout {
         id: column
         x: Math.round((page.width - width) / 2)
-        y: 20
-        width: Math.min(page.width - 40, page.maximumWidth)
+        y: page.margin
+        width: Math.min(page.width - 2 * page.margin, page.maximumWidth)
         spacing: Theme.gap
+        ColumnLayout {
+            id: head
+            Layout.fillWidth: true
+        }
+        ColumnLayout {
+            id: body
+            Layout.fillWidth: true
+            spacing: Theme.gap
+            opacity: page.isBlank ? 0 : 1
+            Behavior on opacity {
+                enabled: !page.isBlank
+                NumberAnimation {
+                    duration: Theme.calm
+                    easing.type: Theme.easing
+                }
+            }
+        }
     }
 }

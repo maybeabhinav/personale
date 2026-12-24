@@ -18,7 +18,8 @@ Dialog {
     readonly property bool isDay: (item.times ?? []).length > 0
     property bool saving: false
     readonly property bool isNewClient: clientField.isNew
-    readonly property string heading: editing ? "Edit rule" : item.heading || (isGeneral ? "New client rule" : Session.title(item) || Session.appName(item))
+    heading: editing ? "Edit rule" : item.heading || (isGeneral ? "New client rule" : Session.title(item) || Session.appName(item))
+    detail: isGeneral ? "" : Session.appName(item) + (item.seconds ? "  ·  " + Format.duration(item.seconds) : "") + (item.client ? "  ·  Now " + Session.label(item.client) : "")
     readonly property string appLimit: item.domain || item.bundleId || item.app || ""
 
     function show(item) {
@@ -184,23 +185,6 @@ Dialog {
         id: later
         interval: 250
         onTriggered: root.loadPreview()
-    }
-
-    ColumnLayout {
-        spacing: 2
-        Layout.fillWidth: true
-        Label {
-            Layout.fillWidth: true
-            text: root.heading
-            font.pixelSize: 15
-            font.weight: Font.DemiBold
-        }
-        Label {
-            Layout.fillWidth: true
-            visible: !root.isGeneral && !root.editing
-            text: Session.appName(root.item) + (root.item.seconds ? "  ·  " + Format.duration(root.item.seconds) : "") + (root.item.client ? "  ·  Now " + Session.label(root.item.client) : "")
-            color: Theme.muted
-        }
     }
 
     ClientField {

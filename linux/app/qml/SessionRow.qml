@@ -1,30 +1,15 @@
 import QtQuick
 import QtQuick.Layouts
-import QtQuick.Templates as T
 
-T.AbstractButton {
+RowButton {
     id: row
     required property var session
     property string heading
     signal activated
 
-    Layout.fillWidth: true
-    implicitHeight: 46
-    leftPadding: 8
-    rightPadding: 8
-    focusPolicy: Qt.TabFocus
+    implicitHeight: Theme.tallRowHeight
     Accessible.name: (heading || session.name) + ", " + session.startTime + " to " + session.endTime
     onClicked: activated()
-    HoverHandler {
-        cursorShape: Qt.PointingHandCursor
-    }
-    background: Rectangle {
-        radius: Theme.controlRadius
-        color: row.hovered ? Theme.raised : "transparent"
-        FocusRing {
-            control: row
-        }
-    }
 
     contentItem: RowLayout {
         spacing: 12

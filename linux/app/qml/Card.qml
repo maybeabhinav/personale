@@ -11,20 +11,21 @@ Rectangle {
 
     color: Theme.card
     radius: Theme.radius
-    border.color: Theme.fade(Theme.border, 0.6)
-    implicitHeight: column.implicitHeight + 2 * Theme.pad
+    border.color: Theme.isLight ? Theme.border : Theme.fade(Theme.border, 0.6)
+    implicitHeight: column.implicitHeight + column.anchors.topMargin + Theme.pad
     implicitWidth: column.implicitWidth + 2 * Theme.pad
 
     ColumnLayout {
         id: column
         anchors.fill: parent
         anchors.margins: Theme.pad
-        spacing: Theme.gap
+        anchors.topMargin: card.title ? 10 : Theme.pad
+        spacing: 10
 
         RowLayout {
             visible: card.title !== ""
             Layout.fillWidth: true
-            Layout.minimumHeight: 20
+            Layout.minimumHeight: Theme.compactHeight
             spacing: 8
             SectionTitle {
                 text: card.title
@@ -37,7 +38,7 @@ Rectangle {
             }
             RowLayout {
                 id: actionRow
-                spacing: 8
+                spacing: 6
             }
         }
         ColumnLayout {

@@ -47,12 +47,20 @@ T.Popup {
     modal: true
     focus: true
     T.Overlay.modal: Rectangle {
-        color: "#99000000"
+        color: Theme.scrim
+    }
+    enter: Transition {
+        NumberAnimation {
+            property: "opacity"
+            from: 0
+            to: 1
+            duration: Theme.quick
+        }
     }
     background: Rectangle {
         color: Theme.card
         border.color: Theme.strongBorder
-        radius: 12
+        radius: Theme.dialogRadius
     }
 
     function choose(settings) {
@@ -109,7 +117,7 @@ T.Popup {
             rightPadding: 16
             verticalAlignment: Text.AlignVCenter
             text: root.heading
-            font.pixelSize: 15
+            font.pixelSize: Theme.heading
             font.weight: Font.DemiBold
         }
         T.TextField {
@@ -122,7 +130,7 @@ T.Popup {
             verticalAlignment: TextInput.AlignVCenter
             color: Theme.text
             font.family: Theme.family
-            font.pixelSize: 15
+            font.pixelSize: Theme.heading
             selectionColor: Theme.primary
             Accessible.name: root.placeholder
             onTextChanged: {
@@ -149,7 +157,7 @@ T.Popup {
                 visible: field.text === ""
                 text: root.placeholder
                 color: Theme.muted
-                font.pixelSize: 15
+                font.pixelSize: Theme.heading
             }
         }
         Rectangle {
@@ -196,11 +204,8 @@ T.Popup {
                         visible: name !== ""
                         name: option.modelData.glyph ?? ""
                     }
-                    Rectangle {
+                    Swatch {
                         visible: option.modelData.color !== undefined
-                        implicitWidth: 8
-                        implicitHeight: 8
-                        radius: 4
                         color: option.modelData.color ?? "transparent"
                     }
                     Label {

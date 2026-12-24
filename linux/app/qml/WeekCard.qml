@@ -1,0 +1,111 @@
+import QtQuick
+import QtQuick.Layouts
+
+Card {
+    id: root
+    property bool isShown: false
+    readonly property string from: Format.week(Session.date)
+    readonly property string to: Format.addDays(from, 6)
+    readonly property bool isNow: to >= Session.today
+    readonly property var days: Array.from({
+        length: 7
+    }, (_, at) => dayOn(Format.addDays(from, at)))
+    readonly property real most: Math.max(3600, ...days.map(day => day.clientSeconds + day.openSeconds))
+
+    visible: isShown
+    title: isNow ? "This week" : "Week of " + Format.shortDate(from)
+    hint: Format.duration(days.reduce((sum, day) => sum + day.clientSeconds, 0)) + " client time"
+    spacing: 2
+
+    function pathOf(date) {
+        const from = Format.week(date)
+        const to = Format.addDays(from, 6)
+        return Session.range("/api/clients/days", from, to > Session.today ? Session.today : to)
+    }
+
+    function dayOn(date) {
+        const parts = (query.data ?? []).filter(part => part.date === date && part.client !== Session.internalClient)
+        const sum = parts => parts.reduce((sum, part) => sum + part.seconds, 0)
+        const work = parts.filter(part => part.client)
+        return {
+            date: date,
+            parts: work.map(part => ({
+                        color: Session.clientColor(part.client),
+                        seconds: part.seconds
+                    })),
+            clientSeconds: sum(work),
+            openSeconds: sum(parts.filter(part => !part.client))
+        }
+    }
+
+    Query {
+        id: query
+        live: Session.date === Session.today
+        path: root.isShown ? root.pathOf(Session.date) : ""
+    }
+
+    Repeater {
+        model: Rows {
+            keys: ["date"]
+            items: root.days
+        }
+        RowButton {
+            id: day
+            required property var modelData
+            readonly property bool isOpen: modelData.openSeconds >= 60
+            readonly property string summary: [Format.longDate(modelData.date), Format.duration(modelData.clientSeconds) + " client time", isOpen ? Format.duration(modelData.openSeconds) + " open" : "nothing open"].join(", ")
+            Layout.leftMargin: -8
+            Layout.rightMargin: -8
+            implicitHeight: 28
+            enabled: modelData.date <= Session.today
+            opacity: enabled ? 1 : 0.5
+            checked: modelData.date === Session.date
+            Accessible.name: summary
+            onClicked: Session.date = modelData.date
+            contentItem: RowLayout {
+                spacing: 12
+                Label {
+                    Layout.preferredWidth: 48
+                    text: Qt.formatDate(Format.parse(day.modelData.date), "ddd d")
+                    color: day.checked ? Theme.text : Theme.muted
+                }
+                Rectangle {
+                    id: track
+                    Layout.fillWidth: true
+                    implicitHeight: 6
+                    radius: 3
+                    color: day.checked ? Theme.hover : Theme.secondary
+                    Row {
+                        Repeater {
+                            model: [...day.modelData.parts,
+                                {
+                                    color: Theme.strongBorder,
+                                    seconds: day.modelData.openSeconds
+                                }
+                            ]
+                            Rectangle {
+                                required property var modelData
+                                width: track.width * modelData.seconds / root.most
+                                height: 6
+                                radius: 3
+                                color: modelData.color
+                            }
+                        }
+                    }
+                }
+                Label {
+                    Layout.preferredWidth: 60
+                    horizontalAlignment: Text.AlignRight
+                    text: !day.enabled ? "" : day.modelData.clientSeconds ? Format.duration(day.modelData.clientSeconds) : "–"
+                    color: Theme.soft
+                }
+                Label {
+                    Layout.preferredWidth: 88
+                    horizontalAlignment: Text.AlignRight
+                    text: day.isOpen ? Format.duration(day.modelData.openSeconds) + " open" : ""
+                    color: Theme.muted
+                }
+            }
+        }
+    }
+}

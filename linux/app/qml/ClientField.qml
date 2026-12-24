@@ -81,8 +81,7 @@ ColumnLayout {
             AppButton {
                 required property var modelData
                 text: Session.fullName(modelData.client, modelData.project)
-                implicitHeight: 26
-                font.pixelSize: Theme.small
+                compact: true
                 onClicked: root.pick(modelData.client, modelData.project)
             }
         }
@@ -90,8 +89,7 @@ ColumnLayout {
             id: internal
             visible: root.offersInternal && root.wanted === ""
             text: Session.label(Session.internalClient)
-            implicitHeight: 26
-            font.pixelSize: Theme.small
+            compact: true
             onClicked: root.pick(Session.internalClient, "")
         }
     }

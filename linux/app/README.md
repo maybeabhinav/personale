@@ -18,7 +18,7 @@ qmlformat -i qml/*.qml    # format, settings are in .qmlformat.ini
 | Ctrl+K | Search clients, pages, dates, actions and the recorded time of 12 months |
 | Ctrl+1 to Ctrl+5 | Today, Activity, Clients, Focus, Insights |
 | Ctrl+, | Settings |
-| ← → | Earlier, later: a day, or the week, month or year on screen |
+| ← → | Earlier, later: a day, or the period on screen |
 | T | Today |
 | J K | Move in the list |
 | Enter | Assign the selected row to a client, say what you did while away, or restore excluded time |
@@ -29,14 +29,14 @@ qmlformat -i qml/*.qml    # format, settings are in .qmlformat.ini
 | C, G | Choose a client, choose a category |
 | N | Add time that no device recorded |
 | R, S | Review the day, skip an item. At the end, Enter opens the next open day and ↓ writes what you delivered |
-| M | Menu of the selected row, also to exclude time and to edit or delete added time. In Billing: timesheet, invoice, billed, paid, reopen |
+| M | Menu of the selected row, also to exclude time and to edit or delete added time |
 | Esc | Close an open session or client, or deselect the row in Activity |
 | Tab, Enter | Move to a control, press it. In the timeline and the charts, ← → move between items |
 | + − | Zoom the timeline in Activity around the selected row, the focused block or the pointer. Ctrl+wheel zooms at the pointer |
 | W | Show the whole day again. A double click does the same |
 | Wheel | Move the zoomed timeline. You can also drag the bar below it |
 | / | Filter |
-| ↓, Enter, Ctrl+D | In a timesheet: write the first line without a text, save and go to the next one, repeat the line above. Shift+Enter, ↓ and ↑ move one line |
+| ↓, Enter, Ctrl+D | In the hours of a client: write the first line without a text, save and go to the next one, repeat the line above. Shift+Enter, ↓ and ↑ move one line |
 | Ctrl+Z | Undo the last change |
 | Ctrl+Enter | Start or end a focus session |
 | Ctrl+Shift+Enter | Work for a client from now on, or stop |
@@ -46,9 +46,17 @@ qmlformat -i qml/*.qml    # format, settings are in .qmlformat.ini
 
 The colors, spacing and icons follow `design-system/`. These points differ from the macOS app on purpose:
 
+- **Billing is a switch, off by default.** The app is a time tracker. `billing` in the settings file (Settings, last row) brings back rates, invoices, billed periods and the Billing view, without a restart. Everything below about money counts only when it is on.
+- **Without Billing no money is created, shown or asked for.** One property, `Settings.billing`, is checked where a money part is made. The Billing page, the invoice form and draft, the rates of a client and the money settings are in a `Loader`. No request goes to `/api/invoices` or `/api/clients/billing`, and a statement is asked for without rate, tax, rounding or currency. Two answers can still hold money fields that the app does not show: the statement and the client profile. Saving a profile keeps its rates.
+- **A billed period stays protected without Billing.** Its rows say "billed", and each refused edit says how to open it: "Turn on Billing in Settings to reopen it." `Session.reasonOf` puts this sentence in place of the reason of the server. `/api/clients/billed` is read in both cases, because it says which hours are fixed.
+- **Each page has one job and one main action.** Today: review what is open. Activity: correct one day. Clients: export hours. Insights: look back. All pages have the same header: title, period, then the controls, then the way through time. A window of 470 px has the controls in a second row.
+- **One chart of days.** `DayChart` shows time per day by focus, client or category. Clients and Insights use it, so Activity has no view of 7 days and Insights has no second chart.
+- **The key is on the button.** A button that has a key shows it, also in the bar under the log in Activity.
+- **Three looks.** "Colors" in Settings is Dark, Light or Follow desktop. `design-system/` has no light theme, so the light values in `Theme.qml` are our own, with the same roles. Follow desktop takes background, text and accent from the Omarchy theme, dark or light. Client and category colors are made darker or lighter until they stand out from the card.
+- **Motion is short.** `Theme.quick` and `Theme.calm` are the only durations. They are 0 when the desktop asks for less motion.
 - **Today leads with what is open.** One card holds the recorded time, the client time, the time that is not client work, the open time and the review button. The timeline is below it. Then come the clients and the work without a client.
-- **Today does not repeat other pages.** The sessions are in Activity. The apps and websites of the day appear in place of the clients when you switch the timeline to Categories. No other page has them per day.
-- **Today shows the week when there is room.** The strip below the cards has the client time and the open time of each day. A click or Enter opens the day. A small window does not show it and does not ask for it.
+- **Today does not repeat other pages.** The sessions are in Activity. The apps and websites of the day take the place of the clients when you switch that card to Categories.
+- **Today shows the week when there is room.** The card below the clients has the client time and the open time of each day. A click or Enter opens the day. A narrow window does not show it and does not ask for it.
 - **The review goes on to the next open day.** It looks at the last 14 days, first at earlier days and then at later ones. It offers a day once, also if you skipped items there. Less than a minute is not an open day. "Review open days" in Ctrl+K starts with the newest one before today.
 - **Today and the review count the same.** `DayWork.qml` is the one model of open work. Open time is all time without a client: items of 2 minutes or more plus the short visits. Breaks of 10 minutes or more are counted as items, but their time is not recorded time.
 - **Corrections happen where the wrong time shows.** Rows have one menu for client, category and privacy. Each change has an undo.
@@ -57,7 +65,7 @@ The colors, spacing and icons follow `design-system/`. These points differ from 
 - **The review ends with the truth.** It says "Finished" only when nothing is open. Skipped items stay open and can be shown again. The skipped items are kept until you change the date or close the app. A review that opens with the last known data goes to the first item of the server when it answers, unless you have skipped one already.
 - **"What did you deliver?" is optional.** The text goes to the timesheet line of that day and project. Window titles are never suggested as this text. "Show activity" shows them for you only.
 - **A client opens to its time.** Select a client to see each activity and the rule that matched it.
-- **Clients has two views.** Time shows who got the time. Billing closes a month: one table with the hours, the amount and the state of each client and project. It opens on the last completed month.
+- **With Billing, Clients has two views.** Time shows who got the time. Billing closes a month: one table with the hours, the amount and the state of each client and project. It opens on the last completed month.
 - **The server calculates all hours and money.** The app shows, prints and exports the numbers of `/api/clients/billing` and `/api/clients/statement`. It adds up recorded seconds only.
 - **Money is in Billing.** Time shows one kind of amount: the open sum of each month in "Not billed yet". That card is a pointer to Billing. It makes one request for the last 3 completed months, or for 12 after "Earlier months".
 - **A client row holds the numbers of one invoice for the whole client.** Project rows hold the numbers of one invoice for the project. The total is the sum of what is or will be invoiced. All of them come from the server.
@@ -112,8 +120,7 @@ The colors, spacing and icons follow `design-system/`. These points differ from 
 - **A settings file with an error is never overwritten.**
 - **Review is part of Activity.** Select a session to name it or to give all of it to one client.
 - **Exact time wins over the rules.** "Only this time" gives an exact time range to a client, and "Follow the rules again" removes it.
-- **Settings has one page.** It has no fields that no code reads.
-- **The desktop theme is a choice.** The colors follow `design-system/`. "Use desktop colors" in Settings takes background, text and accent from the Omarchy theme. Category colors stay, because they carry meaning.
+- **Settings has one page.** It has no fields that no code reads. What nobody changes often (start of the day, server) is under "Advanced". `remoteGapMinutes` of the tracker is only in the settings file.
 - **Lists update in place.** `Rows` in `src/rows.h` matches rows by key, so a refresh never closes an open menu or moves the focus.
 - **Media is green here.** In `design-system/` it is a second purple, which looks like Code in the timeline.
 - **"Not client work" is not a client.** It has its own row and stays out of the client total and the copied tables.

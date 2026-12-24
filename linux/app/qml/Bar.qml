@@ -14,8 +14,8 @@ Rectangle {
         color: bar.fill
         Behavior on width {
             NumberAnimation {
-                duration: 200
-                easing.type: Easing.OutCubic
+                duration: Theme.calm
+                easing.type: Theme.easing
             }
         }
     }

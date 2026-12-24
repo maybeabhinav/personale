@@ -48,7 +48,7 @@ enable_testing()
 qt_add_executable(personale-app-tests
   tests/main.cpp tests/app_test.h
   tests/start_tests.cpp tests/today_tests.cpp tests/rules_tests.cpp
-  tests/billing_tests.cpp tests/activity_tests.cpp tests/shell_tests.cpp)
+  tests/billing_tests.cpp tests/switch_tests.cpp tests/activity_tests.cpp tests/shell_tests.cpp)
 target_link_libraries(personale-app-tests PRIVATE personale_core personale_coreplugin Qt6::Test)
 add_test(NAME personale-app-tests COMMAND personale-app-tests)
 set_tests_properties(personale-app-tests PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)

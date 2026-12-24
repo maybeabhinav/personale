@@ -12,7 +12,7 @@ Card {
     actions: AppButton {
         text: root.count > 3 ? "Show less" : "Earlier months"
         quiet: true
-        implicitHeight: 24
+        compact: true
         onClicked: root.count = root.count > 3 ? 3 : 12
     }
 
@@ -27,31 +27,16 @@ Card {
             keys: ["month"]
             items: root.rows
         }
-        T.AbstractButton {
+        RowButton {
             id: row
             required property var modelData
             readonly property string name: Qt.formatDate(Format.parse(modelData.from), modelData.from.slice(0, 4) === Session.today.slice(0, 4) ? "MMMM" : "MMMM yyyy")
             readonly property string clients: modelData.clients.join(", ")
             readonly property string amounts: modelData.open.map(open => Format.money(open.amount, open.currency)).join(", ")
-            Layout.fillWidth: true
             Layout.leftMargin: -8
             Layout.rightMargin: -8
-            implicitHeight: 34
-            leftPadding: 8
-            rightPadding: 8
-            focusPolicy: Qt.TabFocus
             Accessible.name: ["Billing of " + name, clients, amounts].filter(text => text).join(", ")
             onClicked: Session.billingRequested(modelData.from)
-            HoverHandler {
-                cursorShape: Qt.PointingHandCursor
-            }
-            background: Rectangle {
-                radius: Theme.controlRadius
-                color: row.hovered ? Theme.raised : "transparent"
-                FocusRing {
-                    control: row
-                }
-            }
             contentItem: RowLayout {
                 spacing: 10
                 Label {

@@ -30,11 +30,8 @@ GridLayout {
     columns: wide ? 8 : 3
     columnSpacing: 12
     rowSpacing: 2
-    Rectangle {
+    Swatch {
         Layout.leftMargin: line.indent
-        implicitWidth: 8
-        implicitHeight: 8
-        radius: 4
         color: line.swatch
     }
     Label {

@@ -142,12 +142,15 @@ private slots:
         press(Qt::Key_J);
         press(Qt::Key_J);
         QTRY_VERIFY(evaluate("!!item").toBool());
-        evaluate("view.mode = 'week'");
+        m_window->resize(700, 700);
+        evaluate("view.pane = 'sessions'");
+        QTest::qWait(60);
         QVERIFY(evaluate("item === null").toBool());
         press(Qt::Key_1);
         QTest::qWait(50);
         QVERIFY(m_server.writes.isEmpty());
-        evaluate("view.mode = 'day'");
+        evaluate("view.pane = 'log'");
+        m_window->resize(1280, 860);
     }
 
     void tabAfterEscapeStaysOnThePage() {
@@ -159,11 +162,11 @@ private slots:
         press(Qt::Key_Escape);
         QTest::qWait(50);
         press(Qt::Key_Tab);
-        QCOMPARE(evaluate("focused?.text").toString(), "Time");
+        QCOMPARE(evaluate("focused?.text").toString(), "Month");
     }
 
     void buttonsShowTheirWholeText() {
-        for (const char *page : {"today", "clients", "billing", "focus", "settings"}) {
+        for (const char *page : {"today", "clients", "focus", "settings"}) {
             QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, page));
             QTRY_COMPARE(m_window->property("page").toString(), page);
             QTest::qWait(100);
@@ -238,14 +241,43 @@ private slots:
         QTRY_VERIFY(!evaluate("profile.visible").toBool());
     }
 
-    void bothChartsOfInsightsEndWithToday() {
+    void theChartOfInsightsAsksOnlyForWhatItShows() {
         QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "insights"));
-        QTRY_COMPARE(shownTexts().count("Today"), 2);
+        QTRY_COMPARE(shownTexts().count("Today"), 1);
+        QTest::qWait(60);
+        m_server.reads.clear();
+        evaluate("Api.refresh()");
+        QTest::qWait(60);
+        QCOMPARE(m_server.reads.filter(QRegularExpression("/api/(clients/days|stats/range)")), QStringList());
+        evaluate("view.by = 'clients'");
+        QTRY_COMPARE(m_server.reads.filter("/api/clients/days").size(), 1);
+        evaluate("view.by = 'categories'");
+        QTRY_COMPARE(m_server.reads.filter("/api/stats/range").size(), 1);
+        evaluate("view.by = 'focus'");
     }
 
     void aDayWithAlmostNoTimeHasNoBar() {
         QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "insights"));
-        QTRY_COMPARE(evaluate("(() => { const found = []; const walk = item => { if (item.summary?.endsWith(' tracked')) found.push([...item.children].find(child => child.radius === 2).visible); for (const child of item.children) walk(child) }; walk(view); return found.join() })()").toString(), "true,false");
+        evaluate("view.anchor = '2026-01-06'");
+        QTRY_VERIFY(!evaluate("view.isBlank").toBool());
+        QTest::qWait(60);
+        const QStringList bars = evaluate("(() => { const found = []; const walk = item => { if (item.barWidth !== undefined) found.push([...item.children].some(child => child.visible && child.width === item.barWidth && child.radius === 3)); for (const child of item.children) walk(child) }; walk(view); return found.map(String) })()").toStringList();
+        QCOMPARE(bars.size(), 30);
+        QCOMPARE(bars.mid(28), (QStringList{"true", "false"}));
+        evaluate("view.anchor = ''");
+    }
+
+    void eachThemeIsReadable() {
+        for (const char *theme : {"dark", "light"}) {
+            evaluate(QString("Settings.appearance = '%1'").arg(theme));
+            QCOMPARE(evaluate("Theme.isLight").toBool(), QLatin1String(theme) == "light");
+            for (const char *ink : {"text", "soft", "muted", "primaryText", "warning", "destructive", "success"})
+                for (const char *surface : {"card", "background", "raised"})
+                    QVERIFY2(evaluate(QString("Theme.contrast(Theme.%1, Theme.%2)").arg(ink, surface)).toReal() >= 4.5, qPrintable(QString("%1: %2 on %3").arg(theme, ink, surface)));
+            QCOMPARE(evaluate("[...Theme.clients, ...Object.values(Theme.categories), Theme.strongBorder].filter(color => Theme.contrast(color, Theme.card) < 2.6).join()").toString(), "");
+            QCOMPARE(evaluate("[...Theme.clients, ...Object.values(Theme.categories), Theme.strongBorder, Theme.primary].filter(color => Theme.contrast(color, Theme.inkOn(color)) < 4.2).join()").toString(), "");
+        }
+        evaluate("Settings.appearance = 'dark'");
     }
 
     void allControlsShareOneTooltip() {
@@ -302,7 +334,7 @@ private slots:
         QTRY_COMPARE(evaluate("toast.history.length").toInt(), before + 1);
         m_server.refusedPath = "/api/clients/blocks";
         press(Qt::Key_Z, Qt::ControlModifier);
-        QTRY_COMPARE(evaluate("toast.message").toString(), "Not undone. Globex is billed");
+        QTRY_COMPARE(evaluate("toast.message").toString(), "Not undone. Globex is locked");
         QCOMPARE(evaluate("toast.history.length").toInt(), before);
         m_server.refusedPath.clear();
     }

@@ -5,6 +5,8 @@ import QtQuick.Templates as T
 T.Dialog {
     id: dialog
     default property alias body: column.data
+    property string heading
+    property string detail
     property alias buttons: foot.data
     property T.AbstractButton primary: null
     readonly property alias isTyping: pane.isTyping
@@ -27,14 +29,32 @@ T.Dialog {
         Flickable {
             Layout.fillWidth: true
             Layout.fillHeight: true
+            Layout.rightMargin: -12
             contentHeight: column.implicitHeight
             boundsBehavior: Flickable.StopAtBounds
             clip: contentHeight > height
             T.ScrollBar.vertical: ScrollThumb {}
             ColumnLayout {
                 id: column
-                width: parent.width - (parent.parent.clip ? 12 : 0)
-                spacing: 14
+                width: parent.width - 12
+                spacing: Theme.gap
+                ColumnLayout {
+                    visible: dialog.heading !== ""
+                    Layout.fillWidth: true
+                    spacing: 2
+                    Label {
+                        Layout.fillWidth: true
+                        text: dialog.heading
+                        font.pixelSize: Theme.heading
+                        font.weight: Font.DemiBold
+                    }
+                    Label {
+                        visible: text !== ""
+                        Layout.fillWidth: true
+                        text: dialog.detail
+                        color: Theme.muted
+                    }
+                }
             }
         }
         RowLayout {
@@ -44,10 +64,18 @@ T.Dialog {
             spacing: 8
         }
     }
+    enter: Transition {
+        NumberAnimation {
+            property: "opacity"
+            from: 0
+            to: 1
+            duration: Theme.quick
+        }
+    }
     background: Rectangle {
         color: Theme.card
         border.color: Theme.strongBorder
-        radius: 12
+        radius: Theme.dialogRadius
     }
     function press() {
         const button = pane.focused?.visualFocus ? pane.focused : pane.isTyping ? null : primary
@@ -55,6 +83,6 @@ T.Dialog {
             button.click()
     }
     T.Overlay.modal: Rectangle {
-        color: "#99000000"
+        color: Theme.scrim
     }
 }

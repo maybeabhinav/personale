@@ -6,6 +6,7 @@ ColumnLayout {
     property string title
     property string detail
     property string action
+    property string glyph
     property int minimumHeight: 120
     signal triggered
 
@@ -15,6 +16,14 @@ ColumnLayout {
     spacing: 6
     Item {
         Layout.fillHeight: true
+    }
+    Icon {
+        Layout.alignment: Qt.AlignHCenter
+        Layout.bottomMargin: 4
+        visible: root.glyph !== ""
+        name: root.glyph
+        size: 20
+        color: Theme.strongBorder
     }
     Label {
         Layout.fillWidth: true

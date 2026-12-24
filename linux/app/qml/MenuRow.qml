@@ -12,7 +12,7 @@ T.AbstractButton {
         cursorShape: Qt.PointingHandCursor
     }
     background: Rectangle {
-        radius: 5
+        radius: Theme.innerRadius
         color: row.hovered || row.visualFocus ? Theme.hover : "transparent"
     }
     contentItem: Item {
@@ -23,11 +23,8 @@ T.AbstractButton {
             name: row.glyph
             size: 15
         }
-        Rectangle {
+        Swatch {
             x: 13
-            width: 8
-            height: 8
-            radius: 4
             anchors.verticalCenter: parent.verticalCenter
             visible: row.glyph === ""
             color: row.swatch

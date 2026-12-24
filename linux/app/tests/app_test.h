@@ -54,6 +54,7 @@ public:
     bool isAssigned = false;
     bool broken = false;
     QString refusedPath;
+    QString refusal = "Globex is locked";
     QString takenWord = "notes";
     QJsonObject notes;
     QString lineCurrency;
@@ -121,7 +122,7 @@ private:
         if (request.method != "GET" && path != "/api/clients/rules/preview" && path != "/api/clients/statement")
             writes << request;
         if (request.method != "GET" && !refusedPath.isEmpty() && request.path.startsWith(refusedPath))
-            return R"({"status":409,"message":"Globex is billed"})";
+            return QJsonDocument(QJsonObject{{"status", 409}, {"message", refusal}}).toJson();
         if (path == "/api/clients/timesheet/note") {
             const QJsonObject note = QJsonDocument::fromJson(request.body).object();
             notes[note["date"].toString()] = note["note"].toString().isEmpty() ? QJsonValue() : note["note"];
@@ -352,6 +353,7 @@ protected:
     FakeServer m_server;
     std::unique_ptr<QQmlApplicationEngine> m_engine;
     QQuickWindow *m_window = nullptr;
+    bool m_hasBilling = false;
 
     void press(Qt::Key key, Qt::KeyboardModifiers modifiers = Qt::NoModifier) { QTest::keyClick(m_window, key, modifiers); }
 
@@ -506,6 +508,11 @@ private slots:
             program.setPermissions(QFile::ReadOwner | QFile::ExeOwner);
         }
         qputenv("PATH", m_config.path().toUtf8() + ":" + qgetenv("PATH"));
+        if (m_hasBilling) {
+            QDir(m_config.path()).mkpath("personale");
+            QFile settings(m_config.filePath("personale/settings.json"));
+            QVERIFY(settings.open(QIODevice::WriteOnly) && settings.write(R"({"billing":true})") > 0);
+        }
         QQuickStyle::setStyle("Basic");
         qInstallMessageHandler(collectWarnings);
         m_engine = std::make_unique<QQmlApplicationEngine>();

@@ -9,15 +9,15 @@ T.AbstractButton {
     property string glyph
     property string keys
     Layout.fillWidth: true
-    implicitHeight: 34
+    implicitHeight: Theme.rowHeight
     focusPolicy: Qt.TabFocus
     Accessible.name: label
     HoverHandler {
         cursorShape: Qt.PointingHandCursor
     }
     background: Rectangle {
-        radius: Theme.radius
-        color: item.checked ? Theme.fade(Theme.primary, 0.2) : item.hovered ? Theme.raised : "transparent"
+        radius: Theme.controlRadius
+        color: item.checked ? Theme.fade(Theme.primary, Theme.isLight ? 0.12 : 0.2) : item.hovered ? Theme.raised : "transparent"
         FocusRing {
             control: item
         }

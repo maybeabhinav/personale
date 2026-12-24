@@ -258,7 +258,7 @@ T.ApplicationWindow {
                 name: name
             }, Session.monthSpan(Format.month(Session.today, shift))))
         const timesheets = [].concat(...Session.sortedClients.filter(name => Session.activeClients.includes(name)).map(client => months.map(month => ({
-                        label: "Timesheet: " + client + ", " + month.name,
+                        label: (Settings.billing ? "Timesheet: " : "Hours: ") + client + ", " + month.name,
                         detail: month.period,
                         glyph: "calendar",
                         value: () => Session.timesheetRequested(client, undefined, month.from, month.to, month.period, false)
@@ -317,13 +317,14 @@ T.ApplicationWindow {
                             detail: "Client",
                             color: Session.clientColor(name),
                             value: () => win.openClient(name)
-                        })), ...work, ...timesheets,
-                {
-                    label: "Close " + Qt.formatDate(Format.parse(months[0].from), "MMMM"),
-                    detail: "Billing",
-                    glyph: "circle-check",
-                    value: () => Session.billingRequested(months[0].from)
-                },
+                        })), ...work, ...timesheets, ...(Settings.billing ? [
+                        {
+                            label: "Close " + Qt.formatDate(Format.parse(months[0].from), "MMMM"),
+                            detail: "Billing",
+                            glyph: "circle-check",
+                            value: () => Session.billingRequested(months[0].from)
+                        }
+                    ] : []),
                 {
                     label: "Add client",
                     glyph: "plus",
@@ -358,7 +359,7 @@ T.ApplicationWindow {
     Component.onCompleted: {
         Api.baseUrl = Qt.binding(() => Settings.serverUrl)
         const wanted = page
-        Session.page = pages.includes(page) ? page : "today"
+        Session.show(pages.includes(page) ? page : "today")
         page = Session.page
         if (wanted.startsWith("break:"))
             open(wanted)
@@ -522,7 +523,7 @@ T.ApplicationWindow {
     Connections {
         target: Api
         function onFailed(message) {
-            toast.show(message, undefined, true)
+            toast.show(Session.reasonOf(message), undefined, true)
         }
         function onBaseUrlChanged() {
             toast.forget()
@@ -801,15 +802,21 @@ T.ApplicationWindow {
                         required property string modelData
                         readonly property bool isCurrent: win.page === modelData
                         visible: isCurrent
-                        active: false
+                        property bool isVisited: false
+                        active: isVisited && (modelData !== "billing" || Settings.billing)
                         focus: isCurrent
                         anchors.fill: isCurrent ? parent : undefined
-                        opacity: Api.online && !Api.snapshotTime || modelData === "settings" ? 1 : 0.55
+                        opacity: Api.online && !Api.snapshotTime || modelData === "settings" ? 1 : 0.6
+                        Behavior on opacity {
+                            NumberAnimation {
+                                duration: Theme.calm
+                            }
+                        }
                         source: modelData.charAt(0).toUpperCase() + modelData.slice(1) + "Page.qml"
                         onLoaded: item.visible = Qt.binding(() => !unreachable.visible)
                         onIsCurrentChanged: if (isCurrent)
-                            active = true
-                        Component.onCompleted: active = isCurrent
+                            isVisited = true
+                        Component.onCompleted: isVisited = isCurrent
                         Keys.onTabPressed: event => {
                             const control = win.activeFocusItem === win.view ? win.firstControl(win.view) : null
                             event.accepted = !!control
@@ -818,8 +825,23 @@ T.ApplicationWindow {
                         }
                     }
                 }
+                Label {
+                    readonly property bool isWaiting: !!win.view?.isBlank && !unreachable.visible
+                    anchors.centerIn: parent
+                    visible: false
+                    text: "Loading…"
+                    color: Theme.muted
+                    onIsWaitingChanged: if (!isWaiting)
+                        visible = false
+                    Timer {
+                        running: parent.isWaiting
+                        interval: 600
+                        onTriggered: parent.visible = true
+                    }
+                }
                 EmptyState {
                     id: unreachable
+                    glyph: "triangle-alert"
                     anchors.fill: parent
                     visible: !!win.view?.isBlank && (!Api.online || !!win.view.problem)
                     title: Api.online ? "The server could not load this page" : "Your time cannot be shown yet"

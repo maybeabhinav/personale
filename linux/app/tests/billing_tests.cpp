@@ -3,7 +3,28 @@
 class BillingTests : public AppTest {
     Q_OBJECT
 
+public:
+    BillingTests() { m_hasBilling = true; }
+
 private slots:
+    void theBillingPageFitsEachWindow() {
+        for (const QSize size : {QSize(1920, 1080), QSize(1280, 860), QSize(420, 700)}) {
+            m_window->resize(size);
+            openBilling({billingRow("Acme", QJsonValue(), 9.99, 12.34, "CHF"), billingRow("Globex", "Shop", 1.23, 45.67, "$")}, {});
+            QVERIFY(evaluate("view.contentItem.children[0].width <= view.width").toBool());
+        }
+        m_window->resize(1280, 860);
+        openBilling({}, {});
+    }
+
+    void theClientsHeaderHasTwoRowsInANarrowWindow() {
+        m_window->resize(470, 700);
+        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "clients"));
+        QTest::qWait(100);
+        QVERIFY(evaluate("(() => { const find = item => { if (item.isStacked !== undefined) return item; for (const child of item.children) { const found = find(child); if (found) return found } return null }; return find(view) })().height <= 76").toBool());
+        m_window->resize(1280, 860);
+    }
+
     void theClientsPageKeepsItsPeriod() {
         QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "clients"));
         QTRY_VERIFY(evaluate("!!view?.openClient").toBool());
@@ -369,7 +390,7 @@ private slots:
         press(Qt::Key_Down);
         type("Built it");
         press(Qt::Key_Return);
-        QTRY_VERIFY(shows("Not saved. Globex is billed"));
+        QTRY_VERIFY(shows("Not saved. Globex is locked"));
         QTRY_VERIFY(evaluate("toast.opened && toast.isRaised && toast.z > timesheet.get().z").toBool());
         QTest::qWait(200);
         const QPointF at = evaluate("toast.contentItem.mapToItem(null, toast.contentItem.width - 14, 22)").toPointF();
@@ -390,9 +411,9 @@ private slots:
         const QString list = "(() => { const find = item => { if (item.positionViewAtEnd) return item; for (const child of item.children) { const found = find(child); if (found) return found } return null }; return find(timesheet.get().contentItem) })()";
         evaluate(list + ".positionViewAtEnd()");
         QTest::qWait(100);
-        QVERIFY(!shows("Not saved. Globex is billed"));
+        QVERIFY(!shows("Not saved. Globex is locked"));
         evaluate(list + ".positionViewAtBeginning()");
-        QTRY_VERIFY(shows("Built it") && shows("Not saved. Globex is billed"));
+        QTRY_VERIFY(shows("Built it") && shows("Not saved. Globex is locked"));
         click("Use the saved text");
         QTRY_VERIFY(!shows("Built it") && evaluate("timesheet.get().problems.length === 0").toBool());
         QCOMPARE(m_server.writes.size(), writes);
@@ -413,7 +434,7 @@ private slots:
         openInvoice();
         m_server.refusedPath = "/api/invoices";
         evaluate("(() => { const sheet = timesheet.get(); sheet.createInvoice(); sheet.close() })()");
-        QTRY_COMPARE(evaluate("toast.message").toString(), "Invoice 2026-08 is not saved. Globex is billed");
+        QTRY_COMPARE(evaluate("toast.message").toString(), "Invoice 2026-08 is not saved. Globex is locked");
         m_server.refusedPath.clear();
     }
 
@@ -422,7 +443,7 @@ private slots:
         const int history = evaluate("toast.history.length").toInt();
         evaluate("Billing.invoiceOptions({ id: 3, number: '2026-07', client: 'Globex', canceled: true, restorable: true })[1].value()");
         QTRY_COMPARE(m_server.writes.size(), 1);
-        QTRY_COMPARE(evaluate("toast.message").toString(), "Globex is billed");
+        QTRY_COMPARE(evaluate("toast.message").toString(), "Globex is locked");
         QCOMPARE(evaluate("toast.history.length").toInt(), history);
         m_server.refusedPath.clear();
     }

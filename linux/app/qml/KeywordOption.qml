@@ -5,6 +5,7 @@ import QtQuick.Templates as T
 T.AbstractButton {
     id: option
     property string effect
+    property string keys
     Layout.fillWidth: true
     implicitHeight: Math.max(32, implicitContentHeight)
     focusPolicy: Qt.TabFocus
@@ -31,9 +32,12 @@ T.AbstractButton {
             border.width: option.checked ? 4 : 1
             border.color: option.checked ? Theme.primaryText : Theme.strongBorder
         }
+        KeyCap {
+            text: option.keys
+        }
         GridLayout {
             id: texts
-            readonly property bool isStacked: words.implicitWidth + effectLabel.implicitWidth + 60 > option.width
+            readonly property bool isStacked: words.implicitWidth + effectLabel.implicitWidth + (option.keys ? 86 : 60) > option.width
             Layout.fillWidth: true
             Layout.rightMargin: 8
             Layout.topMargin: 7

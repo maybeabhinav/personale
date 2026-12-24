@@ -14,14 +14,14 @@ Card {
     readonly property bool canWrite: visible && rows.some(row => !row.billed)
     visible: isShown && rows.length > 0
     title: "What did you deliver?"
-    hint: width > 480 ? "Optional, for the timesheet. " + startKey + " to write." : "Optional"
+    hint: width > 480 ? "Optional, kept with the hours of the day. " + startKey + " to write." : "Optional"
     spacing: 14
     actions: AppButton {
         visible: root.rows.some(row => row.raw)
         text: root.showsActivity ? "Hide activity" : "Show activity"
         hint: "What was recorded. Only you see it"
         quiet: true
-        implicitHeight: 24
+        compact: true
         onClicked: root.showsActivity = !root.showsActivity
     }
 
@@ -96,10 +96,7 @@ Card {
                 Layout.preferredWidth: line.isWide ? 170 : -1
                 Layout.maximumWidth: line.isWide ? 170 : Infinity
                 spacing: 10
-                Rectangle {
-                    implicitWidth: 8
-                    implicitHeight: 8
-                    radius: 4
+                Swatch {
                     color: Session.clientColor(line.modelData.client)
                 }
                 Label {
@@ -149,7 +146,7 @@ Card {
                 visible: line.modelData.billed
                 Layout.fillWidth: true
                 Layout.columnSpan: line.isWide ? 1 : 2
-                text: "Billed, so it is fixed" + (line.modelData.note || !line.modelData.raw ? ":  " + (line.modelData.note || line.modelData.descriptions.join(", ")) : "")
+                text: (Settings.billing ? "Billed, so it is fixed" : Session.billedText) + (line.modelData.note || !line.modelData.raw ? ":  " + (line.modelData.note || line.modelData.descriptions.join(", ")) : "")
                 color: Theme.muted
             }
             Label {

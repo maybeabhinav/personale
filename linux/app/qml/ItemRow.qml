@@ -20,7 +20,7 @@ T.AbstractButton {
     signal markToggled
 
     Layout.fillWidth: true
-    implicitHeight: subheading ? 46 : 34
+    implicitHeight: subheading ? Theme.tallRowHeight : Theme.rowHeight
     leftPadding: 8
     rightPadding: 8
     focusPolicy: Qt.TabFocus
@@ -32,7 +32,7 @@ T.AbstractButton {
         picked()
     background: Rectangle {
         radius: Theme.controlRadius
-        color: row.marked ? Theme.fade(Theme.primary, 0.28) : row.current ? Theme.raised : row.hovered ? Theme.fade(Theme.raised, 0.6) : "transparent"
+        color: row.marked ? Theme.fade(Theme.primary, 0.28) : row.current ? Theme.secondary : row.hovered ? Theme.fade(Theme.raised, 0.6) : "transparent"
         Rectangle {
             visible: row.marked && row.current
             anchors.fill: parent
@@ -82,18 +82,15 @@ T.AbstractButton {
             }
         }
         AppButton {
-            visible: row.assignable && (row.hovered || row.current)
+            visible: row.assignable && row.hovered
             text: row.verb
-            implicitHeight: 26
+            compact: true
             onClicked: row.activated()
         }
         Row {
             visible: row.showsCategory
             spacing: 6
-            Rectangle {
-                width: 8
-                height: 8
-                radius: 4
+            Swatch {
                 color: row.tint
                 anchors.verticalCenter: parent.verticalCenter
             }

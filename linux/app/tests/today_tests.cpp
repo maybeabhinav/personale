@@ -222,7 +222,7 @@ private slots:
         };
         skipAll();
         QTRY_VERIFY(shownTexts().contains(evaluate("view.nextText").toString()));
-        QCOMPARE(evaluate("view.nextText").toString(), "Enter  Next open day: " + QLocale().toString(today.addDays(-9), "ddd d MMM") + ", 1h 00m");
+        QCOMPARE(evaluate("view.nextText").toString(), "Next open day: " + QLocale().toString(today.addDays(-9), "ddd d MMM") + ", 1h 00m");
         QTRY_VERIFY(shownTexts().contains(QString::fromUtf8("Globex · Shop")));
         press(Qt::Key_J);
         QTRY_VERIFY(m_window->property("typing").toBool());
@@ -325,14 +325,15 @@ private slots:
         QCOMPARE(blocks[0]["client"].toString(), "Internal");
         QCOMPARE(blocks[1]["from"].toString(), "2026-01-05T08:10:00Z");
         QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "today"));
-        QTRY_VERIFY(shownTexts().contains(QString::fromUtf8("R  Review 1h 01m  ·  4 items")));
+        QTRY_VERIFY(shownTexts().contains(QString::fromUtf8("Review 1h 01m  ·  4 items")));
         QVERIFY(shownTexts().contains(QString::fromUtf8("2 short visits  ·  1m")));
         m_server.hasShortVisits = false;
         serverChanged();
-        QTRY_VERIFY(shownTexts().contains(QString::fromUtf8("R  Review 1h 00m  ·  3 items")));
+        QTRY_VERIFY(shownTexts().contains(QString::fromUtf8("Review 1h 00m  ·  3 items")));
     }
 
     void firstClientsShowTheTimeTheyMatchBeforeTheyAreSaved() {
+        evaluate("Settings.billing = true");
         const QJsonArray rules = std::exchange(m_server.rules, {});
         QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "today"));
         serverChanged();
@@ -356,7 +357,7 @@ private slots:
         QCOMPARE(bodyOf(m_server.writes[1])["client"].toString() + ' ' + QString::number(bodyOf(m_server.writes[1])["rate"].toDouble()), "acme 95");
         QCOMPARE(evaluate("Settings.business").toString(), "Jane Doe");
         QTRY_VERIFY(!shownTexts().contains("GET STARTED") && !shownTexts().contains("Get started"));
-        evaluate("Settings.business = ''");
+        evaluate("Settings.business = ''; Settings.billing = false");
         m_server.rules = rules;
         serverChanged();
         evaluate("Settings.clientOrder = []");
@@ -432,11 +433,10 @@ private slots:
         show("10:15");
         QTRY_COMPARE(evaluate("view.suggested").toString(), "Globex");
         QTest::qWait(60);
-        QVERIFY(!shownTexts().filter("Enter or 1  Globex").isEmpty());
-        QVERIFY(!shownTexts().contains("1  Globex"));
+        QVERIFY(shownTexts().contains("Enter or 1") && !shownTexts().contains("1"));
         show("10:40");
         QTRY_COMPARE(evaluate("view.suggested").toString(), "");
-        QTRY_VERIFY(shownTexts().contains("1  Globex"));
+        QTRY_VERIFY(shownTexts().contains("1") && !shownTexts().contains("Enter or 1"));
         m_server.newItem.clear();
         m_server.addedTime = {};
         serverChanged();
@@ -454,6 +454,7 @@ private slots:
     }
 
     void todayShowsAnOverdueInvoiceAndAsksOnce() {
+        evaluate("Settings.billing = true");
         const auto overdue = [this] { return shownTexts().filter("overdue"); };
         QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "today"));
         QTRY_VERIFY(!evaluate("view.isBlank").toBool());
@@ -469,6 +470,7 @@ private slots:
         m_server.invoiceSums = {};
         evaluate("Api.refresh()");
         QTRY_COMPARE(overdue(), QStringList());
+        evaluate("Settings.billing = false");
     }
 
     void aKeyFirstShowsARowOutsideTheWindow() {

@@ -27,13 +27,15 @@ bool isUnreachable(QNetworkReply *reply) {
     return !reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).isValid();
 }
 
+/** The outermost loader. A page can hold cards that have a loader of their own. */
 QQuickItem *pageOf(QObject *object) {
     while (object && !qobject_cast<QQuickItem *>(object))
         object = object->parent();
-    auto *item = static_cast<QQuickItem *>(object);
-    while (item && item->parentItem() && !item->inherits("QQuickLoader"))
-        item = item->parentItem();
-    return item;
+    QQuickItem *page = nullptr;
+    for (auto *item = static_cast<QQuickItem *>(object); item; item = item->parentItem())
+        if ((!item->parentItem() && !page) || item->inherits("QQuickLoader"))
+            page = item;
+    return page;
 }
 
 } // namespace

@@ -3,7 +3,7 @@ import QtQuick.Layouts
 
 Page {
     id: root
-    maximumWidth: 760
+    maximumWidth: Theme.narrowPage
     property var passed: []
     property var visited: []
     property string shown
@@ -12,7 +12,7 @@ Page {
     property bool always: false
     property var rule: null
     property int asked: 0
-    readonly property bool isBlank: !day.ready
+    isBlank: !day.ready
     readonly property string problem: day.error
     readonly property var queue: !day.ready ? [] : day.open.filter(entry => !passed.includes(day.keyOf(entry)))
     readonly property var entry: queue.find(entry => day.keyOf(entry) === shown)
@@ -46,7 +46,7 @@ Page {
             return ""
         const isNear = nextDay.date > Format.addDays(Session.today, -7)
         const name = nextDay.date === Session.today ? "today" : Qt.formatDate(Format.parse(nextDay.date), isNear ? "dddd" : "ddd d MMM")
-        return "Enter  Next open day: " + name + ", " + Format.duration(nextDay.seconds)
+        return "Next open day: " + name + ", " + Format.duration(nextDay.seconds)
     }
 
     onQueueChanged: Qt.callLater(keepShown)
@@ -222,20 +222,15 @@ Page {
         path: root.isDone ? Session.recentDaysPath() : ""
     }
 
-    PageHeader {
+    header: PageHeader {
         title: "Review"
         detail: Format.longDate(Session.date)
-        AppButton {
-            text: "Back"
-            glyph: "chevron-left"
-            quiet: true
-            hint: "Esc"
-            onClicked: root.back()
-        }
-        DateNavigator {
-            isNow: Session.date === Session.today
-            onStepped: direction => root.step(direction)
-        }
+        shortDetail: Qt.formatDate(Format.parse(Session.date), "ddd, d MMM")
+        isTimed: true
+        isNow: Session.date === Session.today
+        onStepped: direction => root.step(direction)
+        origin: "Today"
+        onReturned: root.back()
     }
 
     Card {
@@ -263,10 +258,11 @@ Page {
                 color: Theme.muted
             }
             AppButton {
-                text: root.entry?.visits ? "S  Leave open" : "S  Skip"
+                keys: "S"
+                text: root.entry?.visits ? "Leave open" : "Skip"
                 hint: "It stays open. K shows the last one again"
                 quiet: true
-                implicitHeight: 26
+                compact: true
                 onClicked: root.skip()
             }
         }
@@ -306,7 +302,8 @@ Page {
                 onClicked: root.always = false
             }
             KeywordOption {
-                text: "A  " + (root.rule ? (root.width > 520 ? "Always match “" : "Always “") + root.rule.keyword + "”" : "Always, with words you choose")
+                keys: "A"
+                text: root.rule ? (root.width > 520 ? "Always match “" : "Always “") + root.rule.keyword + "”" : "Always, with words you choose"
                 effect: root.rule ? Rules.figures(root.rule) : ""
                 checked: root.always
                 onClicked: root.always = true
@@ -328,7 +325,8 @@ Page {
             AppButton {
                 visible: root.suggested !== ""
                 readonly property int key: Session.quickClients.indexOf(root.suggested) + 1
-                text: "Enter" + (key ? " or " + key : "") + "  " + root.suggested + "  ·  " + root.scope
+                keys: key ? "Enter or " + key : "Enter"
+                text: root.suggested + "  ·  " + root.scope
                 primary: true
                 onClicked: root.pick(root.suggested)
             }
@@ -338,18 +336,21 @@ Page {
                     required property string modelData
                     required property int index
                     visible: modelData !== root.suggested
-                    text: (index + 1) + "  " + modelData
+                    keys: String(index + 1)
+                    text: modelData
                     hint: root.scope
                     onClicked: root.pick(modelData)
                 }
             }
             AppButton {
-                text: "0  " + Session.label(Session.internalClient)
+                keys: "0"
+                text: Session.label(Session.internalClient)
                 hint: root.scope
                 onClicked: root.pick(Session.internalClient)
             }
             AppButton {
-                text: "C  Other…"
+                keys: "C"
+                text: "Other…"
                 onClicked: Session.clientRequested(root.entry)
             }
         }
@@ -359,24 +360,28 @@ Page {
             spacing: 8
             AppButton {
                 visible: !!root.entry?.away
-                text: "Enter  Say what you did"
+                keys: "Enter"
+                text: "Say what you did"
                 primary: true
                 onClicked: Session.breakRequested(root.entry)
             }
             AppButton {
                 visible: !!root.entry?.away
-                text: "0  It was a break"
+                keys: "0"
+                text: "It was a break"
                 onClicked: root.finish()
             }
             AppButton {
                 visible: !!root.entry?.visits
-                text: "0  Not client work  ·  " + Format.duration(root.entry?.seconds ?? 0)
+                keys: "0"
+                text: "Not client work  ·  " + Format.duration(root.entry?.seconds ?? 0)
                 primary: true
                 onClicked: root.finish()
             }
             AppButton {
                 visible: !!root.entry?.visits
-                text: "Enter  " + (visitRows.visible ? "Hide them" : "Show them")
+                keys: "Enter"
+                text: visitRows.visible ? "Hide them" : "Show them"
                 onClicked: root.openGroup("visits")
             }
         }
@@ -439,6 +444,7 @@ Page {
             spacing: 8
             AppButton {
                 visible: root.nextText !== ""
+                keys: "Enter"
                 text: root.nextText
                 primary: true
                 onClicked: root.openNext()
@@ -478,6 +484,7 @@ Page {
         Layout.fillWidth: true
         EmptyState {
             minimumHeight: 200
+            glyph: "calendar"
             title: "Nothing recorded"
             action: root.nextText
             onTriggered: root.openNext()

@@ -3,6 +3,7 @@ import QtQuick.Layouts
 
 Dialog {
     id: root
+    heading: range.from ? "Exclude " + Entries.timesOf(range) : ""
     property var range: ({})
     property real seconds: 0
     property bool saving: false
@@ -24,7 +25,7 @@ Dialog {
                 return
             if (ok && !answer.billed)
                 seconds = answer.seconds
-            problem.text = !ok ? answer?.message ?? "The server did not answer" : answer.billed ? "A part of this time is billed. Reopen its period in Billing first." : answer.seconds > 0 ? "" : "No time is recorded here"
+            problem.text = !ok ? Session.reasonOf(answer?.message ?? "The server did not answer") : answer.billed ? Session.billedText : answer.seconds > 0 ? "" : "No time is recorded here"
         }, true)
     }
 
@@ -47,14 +48,8 @@ Dialog {
 
     Label {
         Layout.fillWidth: true
-        text: root.range.from ? "Exclude " + Entries.timesOf(root.range) : ""
-        font.pixelSize: 15
-        font.weight: Font.DemiBold
-    }
-    Label {
-        Layout.fillWidth: true
         wrapMode: Text.WordWrap
-        text: (root.seconds ? Format.duration(root.seconds) : "This time") + " will count nowhere: not in the day, for a client, on an invoice or in Insights. It stays stored, and you can restore it in Activity."
+        text: (root.seconds ? Format.duration(root.seconds) : "This time") + " will count nowhere: not in the day, for a client or in Insights. It stays stored, and you can restore it in Activity."
         color: Theme.soft
     }
     ColumnLayout {

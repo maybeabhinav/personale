@@ -13,9 +13,9 @@ class Settings : public QObject {
     Q_PROPERTY(int focusMinutes READ focusMinutes WRITE setFocusMinutes NOTIFY changed)
     Q_PROPERTY(int idleMinutes READ idleMinutes WRITE setIdleMinutes NOTIFY trackerSettingsChanged)
     Q_PROPERTY(bool remoteWork READ remoteWork WRITE setRemoteWork NOTIFY trackerSettingsChanged)
-    Q_PROPERTY(int remoteGapMinutes READ remoteGapMinutes WRITE setRemoteGapMinutes NOTIFY trackerSettingsChanged)
     Q_PROPERTY(QStringList ignoredApps READ ignoredApps WRITE setIgnoredApps NOTIFY trackerSettingsChanged)
     Q_PROPERTY(QStringList clientOrder READ clientOrder WRITE setClientOrder NOTIFY changed)
+    Q_PROPERTY(bool billing READ billing WRITE setBilling NOTIFY changed)
     Q_PROPERTY(int rounding READ rounding WRITE setRounding NOTIFY changed)
     Q_PROPERTY(QString currency READ currency WRITE setCurrency NOTIFY changed)
     Q_PROPERTY(double taxPercent READ taxPercent WRITE setTaxPercent NOTIFY changed)
@@ -31,7 +31,7 @@ class Settings : public QObject {
     Q_PROPERTY(bool setupDone READ setupDone WRITE setSetupDone NOTIFY changed)
     Q_PROPERTY(bool byClient READ byClient WRITE setByClient NOTIFY changed)
     Q_PROPERTY(int askAfterMinutes READ askAfterMinutes WRITE setAskAfterMinutes NOTIFY trackerSettingsChanged)
-    Q_PROPERTY(bool desktopColors READ desktopColors WRITE setDesktopColors NOTIFY changed)
+    Q_PROPERTY(QString appearance READ appearance WRITE setAppearance NOTIFY changed)
     Q_PROPERTY(QString problem READ problem NOTIFY problemChanged)
     Q_PROPERTY(QString path READ path CONSTANT)
     Q_PROPERTY(QString localUrl READ localUrl CONSTANT)
@@ -45,9 +45,9 @@ public:
     int focusMinutes() const { return number("focusMinutes", 25, 5, 180); }
     int idleMinutes() const { return number("idleMinutes", 3, 1, 60); }
     bool remoteWork() const { return m_values.value("remoteWork", true).toBool(); }
-    int remoteGapMinutes() const { return number("remoteGapMinutes", 10, 1, 60); }
     QStringList ignoredApps() const { return m_values.value("ignoredApps").toStringList(); }
     QStringList clientOrder() const { return m_values.value("clientOrder").toStringList(); }
+    bool billing() const { return m_values.value("billing").toBool(); }
     int rounding() const { return number("rounding", 0, 0, 60); }
     QString currency() const { return m_values.value("currency", "€").toString(); }
     double taxPercent() const { return m_values.value("taxPercent").toDouble(); }
@@ -63,7 +63,8 @@ public:
     bool setupDone() const { return m_values.value("setupDone").toBool(); }
     bool byClient() const { return m_values.value("byClient", true).toBool(); }
     int askAfterMinutes() const { return number("askAfterMinutes", 0, 0, 60); }
-    bool desktopColors() const { return m_values.value("desktopColors").toBool(); }
+    /** "dark", "light" or "desktop". An older file has only the switch for desktop colors. */
+    QString appearance() const { return m_values.value("appearance", m_values.value("desktopColors").toBool() ? "desktop" : "dark").toString(); }
     QString serverUrl() const;
     QString problem() const { return m_problem; }
     QString path() const { return m_path; }
@@ -76,9 +77,9 @@ public:
     void setFocusMinutes(int value) { set("focusMinutes", value); }
     void setIdleMinutes(int value) { set("idleMinutes", value); }
     void setRemoteWork(bool value) { set("remoteWork", value); }
-    void setRemoteGapMinutes(int value) { set("remoteGapMinutes", value); }
     void setIgnoredApps(const QStringList &value) { set("ignoredApps", value); }
     void setClientOrder(const QStringList &value) { set("clientOrder", value); }
+    void setBilling(bool value) { set("billing", value); }
     void setRounding(int value) { set("rounding", value); }
     void setCurrency(const QString &value) { set("currency", value.trimmed()); }
     void setTaxPercent(double value) { set("taxPercent", value); }
@@ -94,7 +95,7 @@ public:
     void setSetupDone(bool value) { set("setupDone", value); }
     void setByClient(bool value) { set("byClient", value); }
     void setAskAfterMinutes(int value) { set("askAfterMinutes", value); }
-    void setDesktopColors(bool value) { set("desktopColors", value); }
+    void setAppearance(const QString &value) { set("appearance", value); }
     void setServerUrl(const QString &value) { set("serverUrl", withScheme(value.trimmed())); }
 
 signals:

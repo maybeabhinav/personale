@@ -3,8 +3,8 @@ import QtQuick.Layouts
 
 Page {
     id: root
-    maximumWidth: 720
-    readonly property bool isBlank: !sessionsQuery.ready
+    maximumWidth: Theme.narrowPage
+    isBlank: !sessionsQuery.ready
     readonly property string problem: sessionsQuery.error
     readonly property int ringSize: Math.max(120, Math.min(232, height - 420))
     readonly property var past: (sessionsQuery.data ?? []).filter(session => session.status !== "running")
@@ -24,7 +24,7 @@ Page {
         })
     }
 
-    PageHeader {
+    header: PageHeader {
         title: "Focus"
         detail: root.done.length ? Format.duration(root.done.reduce((sum, session) => sum + session.durationSeconds, 0)) + " in " + Format.plural(root.done.length, "focus session", "focus sessions") + " today" : ""
     }
@@ -155,7 +155,7 @@ Page {
 
     Card {
         Layout.fillWidth: true
-        title: "Focus sessions today"
+        title: "Today"
         spacing: 2
         Repeater {
             model: root.past
@@ -164,7 +164,7 @@ Page {
                 required property var modelData
                 readonly property bool isDone: modelData.status === "completed"
                 Layout.fillWidth: true
-                Layout.preferredHeight: 34
+                Layout.preferredHeight: Theme.rowHeight
                 spacing: 12
                 Icon {
                     name: entry.isDone ? "circle-check" : "x"
@@ -188,7 +188,7 @@ Page {
             }
         }
         EmptyState {
-            visible: sessionsQuery.ready && root.past.length === 0
+            visible: root.past.length === 0
             title: "No focus sessions yet"
             minimumHeight: 80
         }

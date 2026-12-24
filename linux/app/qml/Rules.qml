@@ -211,7 +211,7 @@ QtObject {
 
     function refuseBilled(item) {
         if (item?.billed)
-            Session.toast("This time is billed. Reopen its period in Clients, Billing to change it", undefined)
+            Session.toast(Session.billedText, undefined)
         return !!item?.billed
     }
 

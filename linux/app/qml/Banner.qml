@@ -24,7 +24,7 @@ Rectangle {
 
     RowLayout {
         anchors.fill: parent
-        anchors.leftMargin: 20
+        anchors.leftMargin: Theme.margin
         anchors.rightMargin: 12
         spacing: 12
         Icon {

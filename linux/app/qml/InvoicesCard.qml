@@ -27,7 +27,7 @@ Card {
             visible: root.invoices.length > 6
             text: root.showsAll ? "Show less" : "Show all"
             quiet: true
-            implicitHeight: 24
+            compact: true
             onClicked: root.showsAll = !root.showsAll
         }
     ]
@@ -40,35 +40,18 @@ Card {
 
     Repeater {
         model: root.showsAll ? root.invoices : root.invoices.slice(0, 6)
-        T.AbstractButton {
+        RowButton {
             id: row
             required property var modelData
             readonly property string status: Billing.invoiceState(modelData)
-            Layout.fillWidth: true
             Layout.leftMargin: -8
             Layout.rightMargin: -8
             implicitHeight: 46
-            leftPadding: 8
-            rightPadding: 8
-            focusPolicy: Qt.TabFocus
             Accessible.name: "Invoice " + modelData.number + ", " + modelData.client + ", " + status
             onClicked: Billing.chooseForInvoice(modelData)
-            HoverHandler {
-                cursorShape: Qt.PointingHandCursor
-            }
-            background: Rectangle {
-                radius: Theme.controlRadius
-                color: row.hovered ? Theme.raised : "transparent"
-                FocusRing {
-                    control: row
-                }
-            }
             contentItem: RowLayout {
                 spacing: 10
-                Rectangle {
-                    implicitWidth: 8
-                    implicitHeight: 8
-                    radius: 4
+                Swatch {
                     color: Session.clientColor(row.modelData.client)
                 }
                 ColumnLayout {

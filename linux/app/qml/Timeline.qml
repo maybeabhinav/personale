@@ -6,6 +6,9 @@ Item {
     property var blocks: []
     property string selected
     property var marked: []
+    property int barHeight: 44
+    /** The color of a marked range. */
+    property var tintOf: () => Theme.strongBorder
     property bool isToday: false
     property int current: 0
     signal picked(var block, string time)
@@ -34,7 +37,7 @@ Item {
         return at >= 0 && isInView(spans[at]) ? at : spans.findIndex(isInView)
     }
 
-    implicitHeight: 60
+    implicitHeight: barHeight + 24
     onChosenStartChanged: Qt.callLater(showChosen)
 
     function offset(time) {
@@ -52,6 +55,9 @@ Item {
     }
     function at(hour) {
         return (hour - from) / hours * width
+    }
+    function lengthOf(from, to) {
+        return Format.duration(Math.round((to - from) * 60) * 60)
     }
     function edge(hour) {
         return Math.max(0, Math.min(width, at(hour)))
@@ -126,8 +132,8 @@ Item {
 
     Rectangle {
         width: parent.width
-        height: 36
-        radius: 4
+        height: root.barHeight
+        radius: Theme.innerRadius
         color: Theme.raised
     }
     Repeater {
@@ -138,16 +144,16 @@ Item {
             x: root.at(hour)
             Rectangle {
                 width: 1
-                height: 36
+                height: root.barHeight
                 color: Theme.border
                 visible: parent.x > 0 && parent.x < root.width
             }
             Label {
                 x: Math.max(-parent.x, Math.min(root.width - parent.x - width, -width / 2))
-                y: 42
+                y: root.barHeight + 7
                 text: root.timeAt(parent.hour)
                 color: Theme.muted
-                font.pixelSize: Theme.small
+                font.pixelSize: Theme.label
             }
         }
     }
@@ -169,9 +175,11 @@ Item {
             x: Math.min(root.width - 3, root.edge(modelData.start))
             width: Math.max(3, root.edge(modelData.end) - x - 1)
             visible: root.isInView(modelData)
-            height: 36
+            height: root.barHeight
+            readonly property color tint: excluded || away ? "transparent" : modelData.block.color ?? Theme.category(modelData.block.name)
+            readonly property color ink: excluded || away ? Theme.muted : Theme.inkOn(tint)
             focusPolicy: activeFocus || index === root.tabStop ? Qt.TabFocus : Qt.NoFocus
-            opacity: excluded ? 1 : root.marked.length || root.selected && !isSelected ? 0.35 : hovered || visualFocus ? 1 : 0.88
+            opacity: root.marked.length || root.selected && !isSelected ? 0.3 : 1
             Accessible.name: summary
             onClicked: away ? Session.breakRequested(away) : root.picked(modelData.block, visualFocus && modelData.block.lastTime ? modelData.block.lastTime : root.clock(Math.max(modelData.start, Math.min(modelData.end - 1 / 3600, root.hourAt(x + pressX)))))
             onDoubleClicked: root.reset()
@@ -182,16 +190,41 @@ Item {
                 cursorShape: Qt.PointingHandCursor
             }
             background: Rectangle {
-                radius: 3
-                color: span.excluded ? (span.hovered ? Theme.secondary : Theme.raised) : span.away ? (span.hovered ? Theme.secondary : Theme.card) : span.modelData.block.color ?? Theme.category(span.modelData.block.name)
+                radius: Math.min(3, width / 2)
+                color: !span.excluded && !span.away ? (span.hovered ? Qt.tint(span.tint, Theme.fade(span.ink, 0.12)) : span.tint) : span.hovered ? Theme.secondary : Theme.raised
                 border.width: span.isSelected ? 2 : span.away ? 1 : 0
-                border.color: span.away ? Theme.strongBorder : Theme.text
+                border.color: span.isSelected ? Theme.text : Theme.border
                 Rectangle {
                     visible: !!span.excluded
-                    y: 17
+                    y: Math.round(parent.height / 2) - 1
                     width: parent.width
                     height: 2
-                    color: Theme.muted
+                    color: Theme.strongBorder
+                }
+                Loader {
+                    active: span.width >= 44 && !span.excluded && span.opacity === 1
+                    x: 8
+                    width: parent.width - 14
+                    anchors.verticalCenter: parent.verticalCenter
+                    sourceComponent: Column {
+                        visible: nameLabel.implicitWidth <= width
+                        spacing: 1
+                        Label {
+                            id: nameLabel
+                            width: parent.width
+                            text: span.name || span.modelData.block.name
+                            color: span.ink
+                            font.pixelSize: Theme.small
+                            font.weight: Font.Medium
+                        }
+                        Label {
+                            visible: root.barHeight >= 52
+                            width: parent.width
+                            text: Format.duration(span.modelData.block.durationSeconds)
+                            color: Theme.fade(span.ink, 0.75)
+                            font.pixelSize: Theme.label
+                        }
+                    }
                 }
                 FocusRing {
                     control: span
@@ -212,10 +245,10 @@ Item {
             visible: root.isInView(span)
             x: Math.min(root.width - 3, root.edge(span.start))
             width: Math.max(3, root.edge(span.end) - x)
-            height: 36
+            height: root.barHeight
             radius: Math.min(3, width / 2)
-            color: modelData.excluded ? "transparent" : Theme.fade(Theme.text, 0.9)
-            border.width: modelData.excluded ? 1 : 0
+            color: width < 7 ? Theme.text : modelData.away || modelData.excluded ? "transparent" : root.tintOf(modelData)
+            border.width: 2
             border.color: Theme.text
         }
     }
@@ -240,14 +273,14 @@ Item {
         visible: drag.active
         x: root.edge(Math.min(drag.from, drag.to))
         width: root.edge(Math.max(drag.from, drag.to)) - x
-        height: 36
+        height: root.barHeight
         radius: 3
         color: Theme.fade(Theme.text, 0.25)
         border.color: Theme.text
         Hint {
             visible: drag.active
             delay: 0
-            text: root.timeAt(Math.min(drag.from, drag.to)) + " – " + root.timeAt(Math.max(drag.from, drag.to))
+            text: root.timeAt(Math.min(drag.from, drag.to)) + " – " + root.timeAt(Math.max(drag.from, drag.to)) + "   " + root.lengthOf(Math.min(drag.from, drag.to), Math.max(drag.from, drag.to))
         }
     }
     Rectangle {
@@ -255,13 +288,13 @@ Item {
         x: root.at(root.now)
         y: -3
         width: 2
-        height: 42
+        height: root.barHeight + 6
         radius: 1
         color: Theme.accent
     }
     ScrollThumb {
         orientation: Qt.Horizontal
-        y: 36
+        y: root.barHeight
         width: parent.width
         height: 7
         size: root.hours / (root.last - root.first)
@@ -276,16 +309,16 @@ Item {
         x: root.edge(hour)
         Rectangle {
             width: 1
-            height: 36
+            height: root.barHeight
             color: Theme.fade(Theme.text, 0.6)
         }
         Rectangle {
             x: Math.max(-parent.x, Math.min(root.width - parent.x - width, -width / 2))
-            y: 41
+            y: root.barHeight + 5
             width: time.width + 12
             height: 18
-            radius: 4
-            color: Theme.secondary
+            radius: Theme.innerRadius
+            color: Theme.hover
             Label {
                 id: time
                 anchors.centerIn: parent

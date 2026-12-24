@@ -30,11 +30,8 @@ T.ComboBox {
 
     contentItem: Row {
         spacing: 8
-        Rectangle {
+        Swatch {
             visible: picker.swatches && picker.currentText !== ""
-            width: 8
-            height: 8
-            radius: 4
             anchors.verticalCenter: parent.verticalCenter
             color: Theme.category(picker.currentText)
         }
@@ -69,11 +66,8 @@ T.ComboBox {
         contentItem: Row {
             leftPadding: 8
             spacing: 8
-            Rectangle {
+            Swatch {
                 visible: picker.swatches
-                width: 8
-                height: 8
-                radius: 4
                 anchors.verticalCenter: parent.verticalCenter
                 color: Theme.category(option.modelData.label)
             }

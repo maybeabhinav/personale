@@ -3,6 +3,7 @@ import QtQuick.Layouts
 
 Dialog {
     id: root
+    heading: editing ? "Edit added time" : isFree ? "Add time" : "What did you do?"
     property var entry: ({})
     property bool saving: false
     property bool isPartlyTaken: false
@@ -159,12 +160,6 @@ Dialog {
         }
     }
 
-    Label {
-        Layout.fillWidth: true
-        text: root.editing ? "Edit added time" : root.isFree ? "Add time" : "What did you do?"
-        font.pixelSize: 15
-        font.weight: Font.DemiBold
-    }
     Field {
         id: what
         Layout.fillWidth: true

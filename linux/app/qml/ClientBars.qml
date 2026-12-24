@@ -100,7 +100,7 @@ Card {
                     Layout.rightMargin: 8
                     spacing: 12
                     Icon {
-                        visible: root.from !== "" && !!Billing.coveringPeriod(entry.modelData.client, entry.modelData.isPart ? entry.modelData.project : undefined, root.from, root.to)
+                        visible: Settings.billing && root.from !== "" && !!Billing.coveringPeriod(entry.modelData.client, entry.modelData.isPart ? entry.modelData.project : undefined, root.from, root.to)
                         name: "circle-check"
                         size: 14
                         color: Theme.success

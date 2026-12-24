@@ -110,7 +110,8 @@ class RealServerTest(unittest.TestCase):
     def press(self, page, keys):
         config = pathlib.Path(self.folder.name, "personale")
         config.mkdir(exist_ok=True)
-        (config / "settings.json").write_text('{"dayStartHour": 0, "clientOrder": ["Acme", "Globex"]}', encoding="utf-8")
+        settings = {"dayStartHour": 0, "clientOrder": ["Acme", "Globex"], "billing": page == "billing"}
+        (config / "settings.json").write_text(json.dumps(settings), encoding="utf-8")
         blocked = pathlib.Path(self.folder.name, "systemctl")
         blocked.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
         blocked.chmod(0o755)

@@ -195,7 +195,7 @@ ColumnLayout {
                 text: "Terms of " + root.client
                 hint: "The rates, tax, days to pay and text for each invoice"
                 quiet: true
-                implicitHeight: 28
+                compact: true
                 onClicked: Session.profileRequested(root.client)
             }
         }
@@ -263,8 +263,7 @@ ColumnLayout {
                     glyph: "x"
                     quiet: true
                     hint: "Remove this line"
-                    implicitWidth: 28
-                    implicitHeight: 28
+                    compact: true
                     onClicked: root.extras = root.extras.filter((_, at) => at !== extra.index)
                 }
             }
@@ -277,7 +276,7 @@ ColumnLayout {
                 glyph: "plus"
                 hint: "A fixed price or an expense"
                 quiet: true
-                implicitHeight: 28
+                compact: true
                 enabled: root.extras.length < 50
                 onClicked: root.extras = [...root.extras,
                     {

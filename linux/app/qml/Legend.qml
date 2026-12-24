@@ -6,17 +6,14 @@ Flow {
     property var entries: []
     visible: entries.length > 0
     Layout.fillWidth: true
-    spacing: 18
+    spacing: 16
     Repeater {
         model: root.entries
         Row {
             id: entry
             required property var modelData
             spacing: 7
-            Rectangle {
-                width: 8
-                height: 8
-                radius: 4
+            Swatch {
                 color: entry.modelData.color
                 anchors.verticalCenter: parent.verticalCenter
             }

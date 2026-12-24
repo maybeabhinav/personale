@@ -112,8 +112,8 @@ T.Popup {
         MenuRow {
             visible: root.isBilled
             glyph: "circle-check"
-            text: "Billed. Reopen it in Billing to change it"
-            onClicked: root.run(() => Session.billingRequested(Format.month(root.item.lastDate ?? Session.date, 0)))
+            text: Settings.billing ? "Billed. Reopen it in Billing to change it" : "Billed. Turn on Billing in Settings to reopen it"
+            onClicked: root.run(() => Settings.billing ? Session.billingRequested(Format.month(root.item.lastDate ?? Session.date, 0)) : Session.show("settings"))
         }
         MenuRow {
             visible: !!root.item.entryId && !root.isBilled

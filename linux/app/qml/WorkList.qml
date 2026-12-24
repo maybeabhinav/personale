@@ -34,7 +34,7 @@ Card {
     readonly property var current: rows[Math.min(index, rows.length - 1)]
 
     title: client ? Session.label(client) + (project === undefined ? "" : " · " + (project || "No project")) : "Needs a client"
-    hint: total ? Format.duration(total) + (showsSmall && rest >= 60 ? "  ·  " + Format.duration(rest) + " in smaller items not shown" : "") : ""
+    hint: total ? Format.duration(total) + (showsSmall && rest >= 60 ? "  ·  " + Format.duration(rest) + " not shown" : "") : ""
 
     Query {
         id: matched
@@ -90,30 +90,29 @@ Card {
     }
 
     property string period
-    readonly property bool canBill: period !== "" && client !== "" && client !== Session.internalClient
+    readonly property bool canEdit: period !== "" && client !== "" && client !== Session.internalClient
 
     actions: [
         AppButton {
-            visible: root.canBill
+            visible: Settings.billing && root.canEdit
             text: "Timesheet"
             hint: "Hours per day with descriptions, for a CSV, a PDF or an invoice"
-            implicitHeight: 24
+            compact: true
             onClicked: Session.timesheetRequested(root.client, root.project, root.from, root.to, root.period, false)
         },
         AppButton {
             visible: root.showsSmall
             text: "Show less"
             quiet: true
-            implicitHeight: 24
+            compact: true
             onClicked: root.showsSmall = false
         },
         AppButton {
-            visible: root.canBill
+            visible: root.canEdit
             glyph: "pencil"
             quiet: true
-            hint: "Rates, hours per month, address"
-            implicitHeight: 24
-            implicitWidth: 24
+            hint: Settings.billing ? "Rates, hours per month, address" : "Name, hours per month, archive"
+            compact: true
             onClicked: Session.profileRequested(root.client)
         },
         AppButton {
@@ -121,8 +120,7 @@ Card {
             glyph: "x"
             quiet: true
             hint: "Close  Esc"
-            implicitHeight: 24
-            implicitWidth: 24
+            compact: true
             onClicked: root.client = ""
         }
     ]
@@ -165,57 +163,34 @@ Card {
     }
     EmptyState {
         visible: title !== "" && root.rows.length === 0 && root.hidden.length === 0
+        glyph: root.client || !root.report?.totalSeconds ? "" : "circle-check"
         title: root.client ? (matched.ready ? "Nothing recorded" : "") : !root.report ? "" : root.report.totalSeconds ? "All time has a client" : "Nothing recorded"
     }
     MarkBar {
+        Layout.topMargin: 8
         marks: root.marks
     }
     Label {
-        visible: text !== ""
+        visible: root.canAssign && text !== ""
         Layout.fillWidth: true
-        Layout.topMargin: 8
-        text: !root.current || !root.canAssign || root.isByHand(root.current) ? "" : root.isDay ? "Give " + Format.duration(root.current.seconds) + " " + Session.dayName() + " to" : "Make a rule that gives “" + (Session.title(root.current) || Session.appName(root.current)) + "” to"
+        Layout.topMargin: 10
         color: Theme.muted
         font.pixelSize: Theme.small
+        text: !root.current || root.isByHand(root.current) ? "" : root.isDay ? "Give " + Format.duration(root.current.seconds) + " " + Session.dayName() + " to" : "Make a rule that gives “" + (Session.title(root.current) || Session.appName(root.current)) + "” to"
     }
-    Flow {
+    GiveBar {
         visible: root.canAssign
-        Layout.fillWidth: true
-        Layout.topMargin: 4
-        spacing: 6
-        Repeater {
-            model: Session.quickClients.slice(0, root.width > 420 ? 6 : 3)
-            AppButton {
-                required property string modelData
-                required property int index
-                visible: modelData !== root.client
-                implicitHeight: 26
-                font.pixelSize: Theme.small
-                text: (index + 1) + "  " + modelData
-                hint: root.scopeHint
-                onClicked: Rules.assignClient(root.current, modelData)
-            }
-        }
-        AppButton {
-            visible: root.client !== Session.internalClient
-            implicitHeight: 26
-            font.pixelSize: Theme.small
-            text: "0  " + Session.label(Session.internalClient)
-            hint: root.scopeHint
-            onClicked: Rules.assignClient(root.current, Session.internalClient)
-        }
-        AppButton {
-            implicitHeight: 26
-            font.pixelSize: Theme.small
-            text: "C  Other…"
-            onClicked: Session.clientRequested(root.current)
-        }
+        Layout.topMargin: 6
+        hint: root.scopeHint
+        except: root.client
+        onGiven: client => Rules.assignClient(root.current, client)
+        onChosen: Session.clientRequested(root.current)
         AppButton {
             visible: root.isDay
-            implicitHeight: 26
-            font.pixelSize: Theme.small
+            compact: true
             quiet: true
-            text: "A  Always…"
+            keys: "A"
+            text: "Always…"
             hint: "Makes a rule. Shows what it covers first"
             onClicked: Session.assignRequested(Object.assign({}, root.current, {
                 once: false

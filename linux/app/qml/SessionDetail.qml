@@ -84,7 +84,7 @@ Card {
         Label {
             Layout.fillWidth: true
             text: root.session ? Session.headingOf(root.session, [root.review].filter(review => review)) || root.session.name : ""
-            font.pixelSize: 15
+            font.pixelSize: Theme.heading
             font.weight: Font.DemiBold
         }
         AppButton {

@@ -12,11 +12,8 @@ RowLayout {
     Layout.preferredHeight: 32
     spacing: 10
 
-    Rectangle {
+    Swatch {
         visible: root.swatch.a > 0
-        implicitWidth: 8
-        implicitHeight: 8
-        radius: 4
         color: root.swatch
     }
     Label {

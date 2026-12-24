@@ -5,12 +5,13 @@ Rectangle {
     id: root
     property var options: []
     property string value
+    property bool compact: false
     signal picked(string value)
 
     implicitWidth: row.implicitWidth + 6
-    implicitHeight: Theme.controlHeight
-    radius: Theme.controlRadius + 1
-    color: Theme.raised
+    implicitHeight: compact ? Theme.compactHeight : Theme.controlHeight
+    radius: Theme.controlRadius
+    color: Theme.secondary
 
     function move(step) {
         const next = Math.max(0, Math.min(options.length - 1, options.findIndex(option => option.value === value) + step))
@@ -30,8 +31,8 @@ Rectangle {
                 required property int index
                 text: modelData.label
                 checked: root.value === modelData.value
-                implicitWidth: label.implicitWidth + 24
-                implicitHeight: Theme.controlHeight - 6
+                implicitWidth: label.implicitWidth + (root.compact ? 18 : 22)
+                implicitHeight: root.height - 6
                 focusPolicy: checked || index === 0 && !root.options.some(option => option.value === root.value) ? Qt.TabFocus : Qt.NoFocus
                 Keys.onShortcutOverride: event => event.accepted = event.key === Qt.Key_Left || event.key === Qt.Key_Right
                 Keys.onLeftPressed: root.move(-1)
@@ -45,12 +46,13 @@ Rectangle {
                     text: option.text
                     color: option.checked || option.hovered ? Theme.text : Theme.muted
                     font.weight: Font.Medium
+                    font.pixelSize: root.compact ? Theme.small : Theme.body
                     horizontalAlignment: Text.AlignHCenter
                     verticalAlignment: Text.AlignVCenter
                 }
                 background: Rectangle {
-                    radius: Theme.controlRadius - 2
-                    color: option.checked ? Theme.hover : "transparent"
+                    radius: Theme.innerRadius
+                    color: option.checked ? Theme.chosen : "transparent"
                     FocusRing {
                         control: option
                     }

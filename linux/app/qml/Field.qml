@@ -5,7 +5,8 @@ T.TextField {
     id: field
     property string glyph
     property bool leavesOnEscape: glyph === "search"
-    implicitHeight: Theme.controlHeight
+    property bool compact: false
+    implicitHeight: compact ? Theme.compactHeight : Theme.controlHeight
     implicitWidth: 200
     leftPadding: glyph ? 32 : 10
     rightPadding: 10

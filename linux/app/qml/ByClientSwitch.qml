@@ -1,15 +1,15 @@
 import QtQuick
 
 Segmented {
-    implicitHeight: 28
+    compact: true
     options: [
-        {
-            label: "Categories",
-            value: "category"
-        },
         {
             label: "Clients",
             value: "client"
+        },
+        {
+            label: "Categories",
+            value: "category"
         }
     ]
     value: Settings.byClient ? "client" : "category"

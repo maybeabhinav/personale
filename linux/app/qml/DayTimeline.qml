@@ -5,19 +5,19 @@ Timeline {
     property var sessions: []
     property bool byClient: Settings.byClient && !Session.hasNoRules
     readonly property int shortestBreak: 300
+    tintOf: item => !byClient ? Theme.category(item.category) : item.client ? Session.clientColor(item.client) : Theme.strongBorder
     property var log: []
     isToday: Session.date === Session.today
     blocks: [...(byClient ? clientBlocks() : sessions), ...awayBlocks(), ...excludedBlocks()].sort((a, b) => offset(a.startTime) - offset(b.startTime))
     readonly property var legend: {
-        if (!byClient)
-            return []
         const sums = {}
-        for (const entry of log)
-            if (!entry.away && !entry.excluded)
-                sums[entry.client ?? ""] = (sums[entry.client ?? ""] ?? 0) + entry.seconds
-        return Object.entries(sums).sort((a, b) => b[1] - a[1]).map(([client, seconds]) => ({
-                    name: Session.label(client) || "No client",
-                    color: client ? Session.clientColor(client) : Theme.strongBorder,
+        for (const entry of log.filter(entry => !entry.away && !entry.excluded)) {
+            const name = byClient ? entry.client ?? "" : entry.category || "Other"
+            sums[name] = (sums[name] ?? 0) + entry.seconds
+        }
+        return Object.entries(sums).sort((a, b) => b[1] - a[1]).map(([name, seconds]) => ({
+                    name: byClient ? Session.label(name) || "No client" : name,
+                    color: !byClient ? Theme.category(name) : name ? Session.clientColor(name) : Theme.strongBorder,
                     seconds: seconds
                 }))
     }

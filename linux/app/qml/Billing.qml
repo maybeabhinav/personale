@@ -30,9 +30,9 @@ Item {
             client: client
         }, project === undefined ? {} : {
             project: project
-        }, terms(), {
+        }, terms(), Settings.billing ? {
             dueDays: Settings.dueDays
-        }, extra)
+        } : {}, extra)
     }
 
     function pathOf(statement) {
@@ -68,8 +68,9 @@ Item {
         return (typed ?? line.note) || (line.raw && !Settings.windowTitles ? line.project ?? "Work" : line.descriptions.join(", "))
     }
 
+    /** Without Billing the statement is asked for plain hours. */
     function terms() {
-        return {
+        return !Settings.billing ? {} : {
             rounding: Settings.rounding,
             taxPercent: Settings.taxPercent,
             currency: Settings.currency

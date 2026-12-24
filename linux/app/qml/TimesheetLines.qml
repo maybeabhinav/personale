@@ -150,8 +150,7 @@ ListView {
                 text: "Use the saved text"
                 quiet: true
                 focusPolicy: Qt.NoFocus
-                implicitHeight: 24
-                font.pixelSize: Theme.small
+                compact: true
                 onClicked: root.dropped(line.modelData)
             }
         }
@@ -162,7 +161,7 @@ ListView {
             Layout.bottomMargin: 6
             wrapMode: Text.WordWrap
             maximumLineCount: 3
-            text: (Settings.windowTitles && line.modelData.isMissing ? "Printed:  " : "Only for you:  ") + line.modelData.titles
+            text: (Settings.windowTitles && line.modelData.isMissing ? "Used:  " : "Only for you:  ") + line.modelData.titles
             color: Theme.muted
             font.pixelSize: Theme.small
         }
