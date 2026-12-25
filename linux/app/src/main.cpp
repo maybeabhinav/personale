@@ -201,7 +201,6 @@ int main(int argc, char *argv[]) {
     app.setFont(font);
     std::thread warmUp([font] {
         QFontMetricsF(font).horizontalAdvance("Personale");
-        QIcon::hasThemeIcon("personale");
     });
     QQuickStyle::setStyle("Basic");
     QQuickWindow::setTextRenderType(QQuickWindow::NativeTextRendering);
