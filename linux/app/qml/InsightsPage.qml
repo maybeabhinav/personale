@@ -28,8 +28,11 @@ Page {
     function openSlot(cell) {
         const days = [...(overview?.dailyTrend ?? [])].reverse()
         const last = days.find(day => day.totalSeconds > 0 && (Format.parse(day.date).getDay() + 6) % 7 === cell.weekday - 1)
-        if (last)
-            Session.momentRequested(last.date, String(cell.hour).padStart(2, "0") + ":00")
+        if (!last)
+            return
+        const start = Format.parse(cell.hour < Settings.dayStartHour ? Format.addDays(last.date, 1) : last.date)
+        start.setHours(cell.hour)
+        Session.momentRequested(last.date, start.toISOString())
     }
 
     function perDay(value) {

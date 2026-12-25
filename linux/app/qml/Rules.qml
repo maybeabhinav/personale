@@ -66,9 +66,16 @@ QtObject {
         return (rule.scope === "project" ? "everything in " + (item?.threadId ? "project " : "") : "") + "“" + rule.keyword + "”"
     }
 
-    function reasonText(reason) {
+    /** The text of an entry that has these words. Empty when only its address or its path has them. */
+    function placeOfWords(item, words) {
+        const pattern = new RegExp("(^|[^a-z0-9\u00c0-\uffff])" + words.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "($|[^a-z0-9\u00c0-\uffff])")
+        const found = [[item.detail, " in the title"], [item.folder, " in the folder"], [item.domain, " in the address"], [item.app, " in the app name"]].find(([text]) => pattern.test((text ?? "").toLowerCase()))
+        return found?.[1] ?? ""
+    }
+
+    function reasonText(reason, item) {
         return ({
-                rule: "rule “" + reason?.keyword + "”",
+                rule: "rule “" + reason?.keyword + "”" + (item && reason?.keyword ? placeOfWords(item, reason.keyword) : ""),
                 project: "project “" + reason?.keyword + "”",
                 thread: "same thread",
                 block: "assigned by hand"
@@ -378,7 +385,7 @@ QtObject {
         const message = partsText(items[0]) || covered(items) + (isWork ? " counts for " + Session.fullName(client, project) : " is not client work") + (left ? ". " + Format.plural(left, "billed row was", "billed rows were") + " left out" : "")
         const change = give([].concat(...items.map(item => movesOf(item, client, project))), message, covered(items) + (isWork ? " for " + Session.fullName(client, project) : " as not client work"), (ok, reason, answer) => {
             done?.(ok, reason, answer)
-            if (ok)
+            if (ok && !bundle)
                 askOffer(change, items)
         }, bundle)
     }
@@ -566,9 +573,14 @@ QtObject {
             assignRules(items, client, done, project)
     }
 
-    /** Saves the rule whose figures are on screen. Asks if it takes time from another client. */
+    /** Time of this client can have another project only if one of its rules names one. */
+    function canMoveProjects(client, project, shown) {
+        return shown.movedFrom.includes(client) && Session.clientRules.some(rule => rule.client === client && (rule.project ?? "") !== (project || ""))
+    }
+
+    /** Saves the rule whose figures are on screen. Asks if it takes time from another client or project. */
     function assignAlways(item, client, shown, project) {
-        if (shown?.movedFrom.every(name => name === client) && !shown.tie)
+        if (shown?.movedFrom.every(name => name === client) && !shown.tie && !canMoveProjects(client, project, shown))
             saveRule({
                 client: client,
                 project: project || null,

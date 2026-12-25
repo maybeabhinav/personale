@@ -255,7 +255,7 @@ private slots:
     }
 
     void aHeatmapCellOpensItsHour() {
-        evaluate("Session.momentRequested('2026-01-05', '09:00')");
+        evaluate("Session.momentRequested('2026-01-05', '2026-01-05T09:05:00Z')");
         QTRY_COMPARE(evaluate("item?.detail").toString(), "notes");
     }
 
@@ -525,7 +525,7 @@ private slots:
     void anEmptyClientFieldIsRefusedWithAReason() {
         evaluate("assignDialog.get().show({ app: '', detail: '' })");
         QTRY_VERIFY(evaluate("assignDialog.get().opened").toBool());
-        click("Assign", "assignDialog.get().contentItem");
+        click("Add rule", "assignDialog.get().contentItem");
         QTRY_COMPARE(evaluate("assignDialog.get().problem").toString(), "Enter a client");
         QVERIFY(m_server.writes.isEmpty());
     }

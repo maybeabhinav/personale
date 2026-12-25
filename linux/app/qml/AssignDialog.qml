@@ -141,6 +141,13 @@ Dialog {
         })
     }
 
+    /** The figures for nobody count all time that has an owner now. What the client itself had and still gains goes to another project. */
+    function changesProject(choice, answer) {
+        const all = item.choice
+        const seconds = all?.movedFrom?.includes(clientName()) && !all.tie && idOf(all) === idOf(choice) ? answer.seconds - answer.movedSeconds - all.seconds + all.movedSeconds : 0
+        return seconds > 0 ? Format.duration(seconds) + " changes its project" : ""
+    }
+
     function effect(choice) {
         const answer = preview[idOf(choice)]
         if (isShared(choice))
@@ -155,7 +162,7 @@ Dialog {
         return [Rules.figures({
                 seconds: editing ? answer.matchedSeconds : answer.seconds,
                 days: answer.days
-            }), Rules.takes(answer), lost].filter(part => part).join(", ")
+            }), Rules.takes(answer), changesProject(choice, answer), lost].filter(part => part).join(", ")
     }
 
     function chosenRange() {
@@ -543,7 +550,7 @@ Dialog {
         },
         AppButton {
             visible: !root.split
-            text: root.editing ? "Save" : root.isNewClient ? "Create and assign" : "Assign"
+            text: root.editing ? "Save" : root.once ? (root.isNewClient ? "Create and assign" : "Assign") : root.isNewClient ? "Add client and rule" : "Add rule"
             variant: "primary"
             enabled: Api.online && !root.saving && (root.once || !root.isRefused(root.choice))
             busy: root.saving

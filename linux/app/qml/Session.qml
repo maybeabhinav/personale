@@ -40,7 +40,9 @@ Item {
                     client: name,
                     project: project
                 }))))
-    readonly property var quickClients: Settings.clientOrder.filter(name => activeClients.includes(name)).slice(0, 9)
+    /** The order of the number keys. A new client comes last. */
+    readonly property var keyedClients: [...new Set([...Settings.keyOrder, ...Settings.clientOrder])]
+    readonly property var quickClients: keyedClients.filter(name => activeClients.includes(name)).slice(0, 9)
     readonly property bool clientsReady: rulesQuery.ready && namesQuery.ready
 
     signal toast(string message, var undo)
@@ -65,7 +67,7 @@ Item {
     signal dateRequested(string question, string label, var options, var handler)
     signal clientRenamed(string from, string to)
     signal activityRequested(string start)
-    signal momentRequested(string date, string time)
+    signal momentRequested(string date, string instant)
     /** The part of a day between two hours, counted from the start of the day. */
     signal stretchRequested(string date, real from, real to)
     signal timeRequested
@@ -181,9 +183,18 @@ Item {
     function dayOf(instant) {
         const time = new Date(instant)
         const date = Format.iso(time)
+        return time < startOf(date) ? Format.addDays(date, -1) : date
+    }
+
+    function startOf(date) {
         const start = Format.parse(date)
         start.setHours(Settings.dayStartHour)
-        return time < start ? Format.addDays(date, -1) : date
+        return start
+    }
+
+    /** A day of the last week by its weekday, and an earlier one by its date. */
+    function nameOfDay(date) {
+        return date === today ? "today" : Qt.formatDate(Format.parse(date), date > Format.addDays(today, -7) ? "dddd" : "ddd d MMM")
     }
 
     function recentPath(path) {
@@ -282,7 +293,7 @@ Item {
     }
     /** The clients in the order of their number keys, then not client work, then unassigned time. */
     function inOrder(names) {
-        const rank = name => name === "" ? 2000 : name === internalClient ? 1000 : (Settings.clientOrder.indexOf(name) + 1000) % 1000
+        const rank = name => name === "" ? 2000 : name === internalClient ? 1000 : (keyedClients.indexOf(name) + 1000) % 1000
         return [...names].sort((a, b) => rank(a) - rank(b))
     }
     function projectsOf(client) {
@@ -392,21 +403,34 @@ Item {
 
     function renameClient(from, to, done) {
         const path = "/api/clients/name";
-        const before = [...Settings.clientOrder]
-        const put = (old, name, order, done) => Api.send("PUT", path, {
+        const before = [[...Settings.clientOrder], [...Settings.keyOrder]]
+        const put = (old, name, orders, done) => Api.send("PUT", path, {
                 from: old,
                 to: name
             }, (ok, data) => {
                 if (ok) {
-                    Settings.clientOrder = order
+                    [Settings.clientOrder, Settings.keyOrder] = orders
                     clientRenamed(old, name)
                 }
                 reply(done, ok, data)
             })
-        put(from, to, [...new Set(before.map(name => name === from ? to : name))], (ok, message, data) => {
+        put(from, to, before.map(order => [...new Set(order.map(name => name === from ? to : name))]), (ok, message, data) => {
             if (ok)
                 session.toast(from + " is now " + to, done => put(to, from, before, done))
             done?.(ok, message)
+        })
+    }
+
+    /** The clients from this key on move one key. The colors stay. */
+    function giveKey(client, key) {
+        const before = [...Settings.keyOrder]
+        const others = keyedClients.filter(name => name !== client)
+        const next = others.filter(name => activeClients.includes(name))[key - 1]
+        others.splice(next ? others.indexOf(next) : others.length, 0, client)
+        Settings.keyOrder = others
+        toast(client + " has key " + key, done => {
+            Settings.keyOrder = before
+            done(true)
         })
     }
 

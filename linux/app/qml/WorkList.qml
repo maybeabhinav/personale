@@ -180,7 +180,7 @@ Card {
             visible: root.canEdit
             glyph: "pencil"
             variant: "quiet"
-            hint: Settings.billing ? "Rates, hours per month, address" : "Name, hours per month, archive"
+            hint: Settings.billing ? "Rates, hours per month, address, number key" : "Name, hours per month, number key"
             compact: true
             onClicked: Session.profileRequested(root.client)
         },
@@ -209,10 +209,16 @@ Card {
             items: root.entries
         }
         ItemRow {
+            id: item
             required property var modelData
             required property int index
             item: modelData
             readonly property bool isOther: root.isOther(modelData)
+            Line {
+                visible: item.isOther && item.index === root.rows.length && item.index > 0
+                x: Theme.snug
+                width: parent.width - 2 * Theme.snug
+            }
             heading: isOther ? root.dayWork?.nameOf(modelData) ?? "" : Session.nameOf(modelData)
             subheading: modelData.away ? "Not in recorded time" : modelData.untouched ? "Counts for " + (Session.label(modelData.client) || "nobody yet") + "  ·  " + Session.nameOf(modelData) : modelData.point ? "Activity at " + Format.timeOf(modelData.from) + ", time not measured" : Session.appName(modelData) + (modelData.ruleId ? "  ·  " + root.ruleText(modelData) + (modelData.project ? " → " + modelData.project : "") : Session.isBilled(modelData) ? "  ·  billed" : root.client ? "  ·  assigned by hand" : suggestion ? "  ·  " + suggestion : "")
             trailing: modelData.point ? "–" : Format.duration(modelData.seconds)

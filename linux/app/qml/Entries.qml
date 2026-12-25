@@ -128,6 +128,38 @@ Item {
         Session.toast(timesOf(time) + (answer === "break" ? " was a break  ·  " + Format.duration(time.seconds) + " does not count" : " stays in your recorded time"), undo)
     }
 
+    /** Visits of one window with less than a minute between them are one row. */
+    function joined(entries) {
+        const rows = []
+        for (const entry of entries) {
+            const last = rows[rows.length - 1]
+            const isSame = last && !last.away && !entry.away && !last.point && !entry.point && !last.excluded && !entry.excluded && last.client === entry.client && last.project === entry.project && last.app === entry.app && last.breakId === entry.breakId && last.bundleId === entry.bundleId && last.domain === entry.domain && last.assigned === entry.assigned && Session.isBilled(last) === Session.isBilled(entry) && last.folder === entry.folder && last.threadId === entry.threadId && Session.title(last) === Session.title(entry) && Date.parse(entry.from) - Date.parse(last.to) < 60000
+            if (isSame)
+                rows[rows.length - 1] = Object.assign({}, last, {
+                    to: entry.to,
+                    seconds: last.seconds + entry.seconds,
+                    noInput: [...(last.noInput ?? []), ...(entry.noInput ?? [])]
+                })
+            else
+                rows.push(entry)
+        }
+        return rows
+    }
+
+    /** The rows of a minute or more before and after the longest time of an item, with that time between them. */
+    function around(entry, log, count) {
+        const main = longestOf(entry)
+        const [start, end] = [Date.parse(main.from), Date.parse(main.to)]
+        const rows = joined(log.filter(row => !row.point)).filter(row => row.seconds >= 60)
+        const middle = Object.assign({}, entry, {
+            from: main.from,
+            to: main.to,
+            seconds: (end - start) / 1000,
+            isChosen: true
+        })
+        return [...rows.filter(row => Date.parse(row.to) <= start).slice(-count), middle, ...rows.filter(row => Date.parse(row.from) >= end).slice(0, count)]
+    }
+
     function longestOf(entry) {
         return entry.times?.length ? [...entry.times].sort((a, b) => Date.parse(b.to) - Date.parse(b.from) - Date.parse(a.to) + Date.parse(a.from))[0] : entry
     }

@@ -155,6 +155,59 @@ private slots:
         QVERIFY(m_server.writes.isEmpty());
     }
 
+    /** The time stays with its client, but its project would change. */
+    void aRuleThatChangesTheProjectOfAClientAsksFirst() {
+        m_server.rules << QJsonObject{{"id", 12}, {"client", "Globex"}, {"project", "Shop"}, {"keyword", "shop"}};
+        m_server.takenWord = "Q3 plan";
+        m_server.takenFrom = "Globex";
+        serverChanged();
+        openReview();
+        QTRY_COMPARE(evaluate("view.bar.rule?.movedFrom.join() ?? ''").toString(), "Globex");
+        press(Qt::Key_A);
+        press(Qt::Key_1);
+        QTRY_VERIFY(evaluate("assignDialog.visible").toBool());
+        QVERIFY(m_server.writes.isEmpty());
+        QCOMPARE(evaluate("['Globex', 'Acme'].map(client => Rules.canMoveProjects(client, '', { movedFrom: ['Globex'] })).join()").toString(), "true,false");
+        QTRY_VERIFY(evaluate("Object.keys(assignDialog.get().preview).length > 0").toBool());
+        QCOMPARE(evaluate("(dialog => dialog.changesProject(dialog.choice, { seconds: 2400, movedSeconds: 0 }))(assignDialog.get())").toString(), "20m changes its project");
+    }
+
+    void aConflictShowsEachClientOnce() {
+        for (const char *client : {"Acme", "Hooli", "Umbrella"})
+            m_server.rules << QJsonObject{{"id", m_server.rules.size() + 1}, {"client", client}, {"keyword", client}};
+        m_server.newItem = R"({"app":"zed","bundleId":"zed","domain":null,"detail":"hooli umbrella","category":"Code","seconds":9000,"choices":[{"client":"Hooli","project":null,"keyword":"hooli"},{"client":"Umbrella","project":null,"keyword":"umbrella"}]},)";
+        serverChanged();
+        openReview();
+        QTRY_COMPARE(evaluate("view.bar.choices.length").toInt(), 2);
+        settle();
+        const QStringList names = evaluate("(() => { const found = []; const walk = item => { if (!item.visible) return; if (item.iconSpace !== undefined) found.push(item.text.split(' ')[0]); for (const child of item.children) walk(child) }; walk(view.bar); return found })()").toStringList();
+        QCOMPARE(names.count("Hooli") + names.count("Umbrella"), 2);
+    }
+
+    void aMovedClientKeepsItsColor() {
+        for (const char *client : {"Acme", "Hooli"})
+            m_server.rules << QJsonObject{{"id", m_server.rules.size() + 1}, {"client", client}, {"keyword", client}};
+        serverChanged();
+        evaluate("Settings.clientOrder = ['Globex', 'Acme', 'Hooli']");
+        const auto state = [this] { return evaluate("Session.quickClients.join() + ' ' + ['Globex', 'Acme', 'Hooli'].map(name => Theme.clients.findIndex(color => String(color) === String(Session.clientColor(name)))).join()").toString(); };
+        QTRY_COMPARE(state(), "Globex,Acme,Hooli 0,1,2");
+        evaluate("Session.giveKey('Hooli', 1)");
+        QCOMPARE(state(), "Hooli,Globex,Acme 0,1,2");
+        evaluate("Session.giveKey('Globex', 3)");
+        QCOMPARE(state(), "Hooli,Acme,Globex 0,1,2");
+        QCOMPARE(evaluate("Session.inOrder(['Globex', '', 'Internal', 'Hooli', 'Acme']).join()").toString(), "Hooli,Acme,Globex,Internal,");
+        press(Qt::Key_Z, Qt::ControlModifier);
+        QTRY_COMPARE(state(), "Hooli,Globex,Acme 0,1,2");
+        press(Qt::Key_Z, Qt::ControlModifier);
+        QTRY_COMPARE(state(), "Globex,Acme,Hooli 0,1,2");
+        QCOMPARE(evaluate("Settings.keyOrder.length").toInt(), 0);
+    }
+
+    void theReasonSaysWhereTheWordsAre() {
+        QCOMPARE(evaluate("[{ detail: 'design - Acme' }, { detail: 'acmeshop', folder: 'acme-shop' }, { detail: 'Checkout', domain: 'acme.example' }, { detail: 'Checkout', domain: 'pages.example' }].map(item => Rules.placeOfWords(item, 'acme')).join('|')").toString(), " in the title| in the folder| in the address|");
+        QCOMPARE(evaluate("Rules.placeOfWords({ detail: 'Release (v1.2)' }, '(v1.2)')").toString(), " in the title");
+    }
+
     void aCategoryChangeIsUndoneToTheEarlierCategory() {
         QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "today"));
         QTRY_VERIFY(evaluate("list?.rows?.length > 1").toBool());

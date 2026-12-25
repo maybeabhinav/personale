@@ -4,7 +4,7 @@ import QtQuick.Layouts
 Page {
     id: root
     readonly property bool wide: width > 860
-    maximumWidth: 1720
+    maximumWidth: Theme.widestPage
     readonly property bool isRoomy: width > Theme.sized(760)
     readonly property bool isTight: width < Theme.sized(400)
     readonly property bool isToday: Session.date === Session.today
@@ -13,6 +13,8 @@ Page {
     readonly property var apps: appsQuery.data ?? []
     readonly property real total: day.totalSeconds
     readonly property bool isEmpty: report !== undefined && total === 0
+    /** Before the first work of the day, the latest day with something to review. */
+    readonly property var openDay: !isEmpty || !isToday || Session.hasNoRules ? null : Session.openDays(recentDays.data ?? [], untouchedDays.data ?? []).find(day => day.date < Session.today) ?? null
     readonly property alias list: work
     readonly property alias bar: assignBar
     dock: AssignBar {
@@ -35,16 +37,18 @@ Page {
         timeline.toggleWhole()
     }
     /** Unassigned time shows its item, and other time its row in Activity. */
-    function pick(time) {
-        const hour = timeline.offset(time)
-        const item = day.known.find(item => item.times.some(range => {
-                const span = timeline.spanOf(range.from, range.to)
-                return span.start <= hour && span.end > hour
-            }))
+    function pick(instant) {
+        const moment = Date.parse(instant)
+        const item = day.known.find(item => item.times.some(range => Date.parse(range.from) <= moment && Date.parse(range.to) > moment))
         if (item)
             work.showItem(item)
         else
-            Session.momentRequested(Session.date, time)
+            Session.momentRequested(Session.date, instant)
+    }
+    function review() {
+        if (openDay)
+            Session.date = openDay.date
+        Session.show("review")
     }
     function rangesOf(item) {
         return (item.times ?? (item.from ? [item] : [])).map(range => Object.assign({}, item, range))
@@ -63,19 +67,32 @@ Page {
         path: root.byClient ? "" : Session.range("/api/clients/apps", Session.date, Session.date)
     }
 
+    Query {
+        id: recentDays
+        live: false
+        waits: !Session.hasStarted
+        path: root.isEmpty && root.isToday ? Session.recentPath("/api/clients/days") : ""
+    }
+    Query {
+        id: untouchedDays
+        live: false
+        waits: !Session.hasStarted
+        path: root.isEmpty && root.isToday ? Session.recentPath("/api/clients/no-input") : ""
+    }
+
     header: PageHeader {
         readonly property int back: Math.round((Format.parse(Session.today) - Format.parse(Session.date)) / 86400000)
-        title: back === 0 ? "Today" : back === 1 ? "Yesterday" : back < 7 ? Qt.formatDate(Format.parse(Session.date), "dddd") : Format.shortDate(Session.date)
-        detail: Format.longDate(Session.date)
-        shortDetail: Qt.formatDate(Format.parse(Session.date), "ddd, d MMM")
+        readonly property bool isNamed: back < 2
+        title: back === 0 ? "Today" : back === 1 ? "Yesterday" : Qt.formatDate(Format.parse(Session.date), "dddd")
+        detail: isNamed ? Format.longDate(Session.date) : Format.dayAndMonth(Session.date)
+        shortDetail: Qt.formatDate(Format.parse(Session.date), isNamed ? "ddd, d MMM" : "d MMM")
         isTimed: true
         isNow: root.isToday
         onStepped: direction => root.step(direction)
         AppButton {
-            glyph: "plus"
+            keys: "N"
             text: "Add time"
             hint: "Time that no device recorded"
-            hintKeys: "N"
             enabled: Api.online
             onClicked: Session.timeRequested()
         }
@@ -128,7 +145,7 @@ Page {
                 variant: isOpen ? "primary" : "quiet"
                 hint: isOpen ? day.openText : "See the day and write what you delivered"
                 hintKeys: isOpen ? "" : "R"
-                onClicked: Session.show("review")
+                onClicked: root.review()
             }
         }
         DayTimeline {
@@ -137,7 +154,7 @@ Page {
             log: day.log
             pickedLane: work.client || undefined
             marked: [].concat(...(work.marks.items.length ? work.marks.items : [work.selected].filter(item => item)).map(root.rangesOf))
-            onPicked: time => root.pick(time)
+            onPicked: instant => root.pick(instant)
             onOpened: (from, to) => Session.stretchRequested(Session.date, from, to)
             onLanePicked: lane => {
                 if (!byClient || lane.isMore)
@@ -180,24 +197,11 @@ Page {
         }
     }
 
-    Card {
-        visible: root.isEmpty && !(setup.visible && Session.hasNoRules)
-        Layout.fillWidth: true
-        EmptyState {
-            minimumHeight: 240
-            glyph: root.isToday ? "timer" : "calendar"
-            title: root.isToday ? "No recorded time yet" : "Nothing recorded on " + Format.shortDate(Session.date)
-            detail: root.isToday ? "Keep working. Your time appears here within a minute." : ""
-            action: root.isToday ? "" : "Go to today"
-            onTriggered: Session.date = Session.today
-        }
-    }
-
     GridLayout {
         id: area
         readonly property real space: Math.min(root.width - 2 * root.margin, root.maximumWidth)
         readonly property real side: root.wide ? Math.round((space - Theme.gap) * 0.38) : space
-        visible: !root.isEmpty
+        visible: !(root.isEmpty && setup.visible && Session.hasNoRules)
         Layout.fillWidth: true
         columns: root.wide ? 2 : 1
         columnSpacing: Theme.gap
@@ -207,9 +211,25 @@ Page {
             Layout.fillWidth: true
             Layout.preferredWidth: root.wide ? area.space - area.side - Theme.gap : area.space
             Layout.alignment: Qt.AlignTop
+            Layout.fillHeight: root.isEmpty
             spacing: Theme.gap
+            Card {
+                visible: root.isEmpty
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                EmptyState {
+                    minimumHeight: 240
+                    glyph: root.isToday ? "timer" : "calendar"
+                    title: root.isToday ? "No recorded time yet" : "Nothing recorded on " + Format.shortDate(Session.date)
+                    detail: !root.isToday ? "" : Tracking.isRecording ? "Keep working. Your time appears here within a minute." : Tracking.kind === "away" ? "Recording starts with your first input." : ""
+                    action: root.openDay ? "Review " + Session.nameOfDay(root.openDay.date) + "  ·  " + root.openDay.text : root.isToday ? "" : "Go to today"
+                    keys: root.openDay ? "R" : ""
+                    onTriggered: root.openDay ? root.review() : Session.date = Session.today
+                }
+            }
             WorkList {
                 id: work
+                visible: !root.isEmpty
                 Layout.fillWidth: true
                 report: root.report
                 items: day.known
@@ -224,7 +244,7 @@ Page {
                 onClicked: assignBar.hold()
             }
             Loader {
-                active: !root.byClient
+                active: !root.byClient && !root.isEmpty
                 visible: active
                 Layout.fillWidth: true
                 sourceComponent: AppList {
@@ -241,7 +261,7 @@ Page {
             spacing: Theme.gap
             Card {
                 Layout.fillWidth: true
-                visible: !Session.hasNoRules && (!timeline.isLanes || !root.byClient)
+                visible: !root.isEmpty && !Session.hasNoRules && (!timeline.isLanes || !root.byClient)
                 title: "Recorded time"
                 DaySums {
                     dayWork: day

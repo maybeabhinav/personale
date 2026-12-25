@@ -62,10 +62,13 @@ struct Answers {
     QString dayNote;
     bool hasShortVisits = false;
     bool isAssigned = false;
+    /** A day without recorded time. */
+    bool isEmpty = false;
     bool broken = false;
     QString refusedPath;
     QString refusal = "Globex is locked";
     QString takenWord = "notes";
+    QString takenFrom = "Acme";
     QJsonObject notes;
     QString lineCurrency;
     QJsonArray storedItems;
@@ -313,7 +316,7 @@ private:
             for (const QJsonValue &rule : QJsonDocument::fromJson(request.body)["rules"].toArray()) {
                 const QString keyword = rule["keyword"].toString();
                 QJsonObject answer{{"keyword", keyword}, {"seconds", keyword == "Studio Northwind" ? 9000 : 3000},
-                    {"movedSeconds", keyword == takenWord ? 1800 : 0}, {"movedFrom", keyword == takenWord ? QJsonArray{"Acme"} : QJsonArray{}}, {"days", 31}};
+                    {"movedSeconds", keyword == takenWord ? 1800 : 0}, {"movedFrom", keyword == takenWord ? QJsonArray{takenFrom} : QJsonArray{}}, {"days", 31}};
                 if (rule["scope"].toString() == "project")
                     for (auto field = projectFigures.constBegin(); field != projectFigures.constEnd(); ++field)
                         answer[field.key()] = field.value();
@@ -339,6 +342,10 @@ private:
             return itemReport();
         if (itemCount && path == "/api/clients/log")
             return QJsonDocument(items(true)).toJson();
+        if (isEmpty && path == "/api/clients/log")
+            return "[]";
+        if (isEmpty && path == "/api/clients/report")
+            return R"({"totalSeconds":0,"clients":[],"unmatchedSeconds":0,"unmatched":[]})";
         if (path == "/api/clients/report" && isAssigned)
             return R"({"totalSeconds":7200,"clients":[{"client":"Globex","project":null,"seconds":7200,"percent":100}],"unmatchedSeconds":0,"unmatched":[]})";
         if (path == "/api/clients/report")
@@ -646,7 +653,7 @@ protected:
             for (const page of pages) {
                 page.showAll?.()
                 for (const name of Object.keys(start))
-                    if (page[name] !== undefined)
+                    if (typeof page[name] === typeof start[name])
                         page[name] = start[name]
                 if (page.opened !== undefined)
                     page.opened = page.pane === undefined ? null : {}

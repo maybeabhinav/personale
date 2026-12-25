@@ -17,6 +17,7 @@ class Settings : public QObject {
     Q_PROPERTY(bool remoteWork READ remoteWork WRITE setRemoteWork NOTIFY trackerSettingsChanged)
     Q_PROPERTY(QStringList ignoredApps READ ignoredApps WRITE setIgnoredApps NOTIFY trackerSettingsChanged)
     Q_PROPERTY(QStringList clientOrder READ clientOrder WRITE setClientOrder NOTIFY changed)
+    Q_PROPERTY(QStringList keyOrder READ keyOrder WRITE setKeyOrder NOTIFY changed)
     Q_PROPERTY(bool billing READ billing WRITE setBilling NOTIFY changed)
     Q_PROPERTY(int rounding READ rounding WRITE setRounding NOTIFY changed)
     Q_PROPERTY(QString currency READ currency WRITE setCurrency NOTIFY changed)
@@ -51,7 +52,10 @@ public:
     int remoteGapMinutes() const { return number("remoteGapMinutes", 10, 1, 60); }
     bool remoteWork() const { return m_values.value("remoteWork", true).toBool(); }
     QStringList ignoredApps() const { return m_values.value("ignoredApps").toStringList(); }
+    /** The clients in the order in which they came. It gives each its color. */
     QStringList clientOrder() const { return m_values.value("clientOrder").toStringList(); }
+    /** The clients in the order of their number keys, if the owner changed it. */
+    QStringList keyOrder() const { return m_values.value("keyOrder").toStringList(); }
     bool billing() const { return m_values.value("billing").toBool(); }
     int rounding() const { return number("rounding", 0, 0, 60); }
     QString currency() const { return m_values.value("currency", "€").toString(); }
@@ -88,6 +92,7 @@ public:
     void setRemoteWork(bool value) { set("remoteWork", value); }
     void setIgnoredApps(const QStringList &value) { set("ignoredApps", value); }
     void setClientOrder(const QStringList &value) { set("clientOrder", value); }
+    void setKeyOrder(const QStringList &value) { set("keyOrder", value); }
     void setBilling(bool value) { set("billing", value); }
     void setRounding(int value) { set("rounding", value); }
     void setCurrency(const QString &value) { set("currency", value.trimmed()); }

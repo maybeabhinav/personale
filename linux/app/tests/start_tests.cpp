@@ -33,6 +33,26 @@ private slots:
         evaluate("Date.timeZoneUpdated(); Session.tick()");
     }
 
+    /** The place of a moment is the time since the start of its day. Two hours of 25 October have the same name, and a day can have 23, 24 or 25. */
+    void eachMomentOfADayHasItsOwnPlace() {
+        const QByteArray zone = qgetenv("TZ");
+        qputenv("TZ", "Europe/Berlin");
+        tzset();
+        evaluate("Date.timeZoneUpdated(); Session.tick()");
+        const auto spans = [this](const char *from, const char *to) {
+            return evaluate(QString("(() => { const log = [{ from: '%1', to: '%2', away: true, seconds: 600 }]; const bar = Qt.createComponent('qrc:/Personale/DayTimeline.qml').createObject(contentItem, { log: log, isWhole: true });"
+                                    "const span = bar.spanOf(log[0].from, log[0].to); const found = [span.start.toFixed(2), span.end.toFixed(2), bar.hours, bar.timeAt(span.start), bar.timeAt(span.end)].join(' '); bar.destroy(); return found })()").arg(from, to)).toString();
+        };
+        QStringList found;
+        for (const auto &[from, to] : {std::pair{"2026-10-20T02:00:00Z", "2026-10-21T02:00:00Z"}, {"2026-10-25T00:30:00Z", "2026-10-25T00:45:00Z"}, {"2026-10-25T01:30:00Z", "2026-10-25T01:45:00Z"},
+                 {"2026-10-25T00:50:00Z", "2026-10-25T01:10:00Z"}, {"2026-03-28T03:00:00Z", "2026-03-29T02:00:00Z"}})
+            found << spans(from, to);
+        zone.isNull() ? qunsetenv("TZ") : qputenv("TZ", zone);
+        tzset();
+        evaluate("Date.timeZoneUpdated(); Session.tick()");
+        QCOMPARE(found, (QStringList{"0.00 24.00 24 04:00 04:00", "22.50 22.75 25 02:30 02:45", "23.50 23.75 25 02:30 02:45", "22.83 23.17 25 02:50 02:10", "0.00 23.00 23 04:00 04:00"}));
+    }
+
     void appsArriveFromALateIndexAndAreKnownAtTheNextStart() {
         const QString folder = QStandardPaths::writableLocation(QStandardPaths::ApplicationsLocation);
         QVERIFY(folder.startsWith(m_config.path()) && QDir().mkpath(folder));

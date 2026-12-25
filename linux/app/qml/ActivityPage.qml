@@ -17,7 +17,7 @@ Item {
     readonly property var review: session ? reviewOf(session) : undefined
     readonly property bool filtering: filter.text !== ""
     readonly property var recorded: Given.onLog(logQuery.data ?? [], logQuery.revision)
-    readonly property var entries: joined(recorded)
+    readonly property var entries: Entries.joined(recorded)
     readonly property var searchable: filtering ? entries.map(entry => ({
                 entry: entry,
                 text: [entry.away ? "Away" : entry.excluded ? "Excluded" : Session.appName(entry), entry.app, entry.detail, entry.folder, Session.label(entry.client)].join(" ").toLowerCase()
@@ -80,23 +80,6 @@ Item {
         return recorded.filter(entry => !entry.away && !entry.excluded && !entry.point && entry.app === row.app && entry.domain === row.domain && entry.folder === row.folder && Session.title(entry) === title)
     }
 
-    function joined(entries) {
-        const rows = []
-        for (const entry of entries) {
-            const last = rows[rows.length - 1]
-            const isSame = last && !last.away && !entry.away && !last.point && !entry.point && !last.excluded && !entry.excluded && last.client === entry.client && last.project === entry.project && last.app === entry.app && last.breakId === entry.breakId && last.bundleId === entry.bundleId && last.domain === entry.domain && last.assigned === entry.assigned && Session.isBilled(last) === Session.isBilled(entry) && last.folder === entry.folder && last.threadId === entry.threadId && Session.title(last) === Session.title(entry) && Date.parse(entry.from) - Date.parse(last.to) < 60000
-            if (isSame)
-                rows[rows.length - 1] = Object.assign({}, last, {
-                    to: entry.to,
-                    seconds: last.seconds + entry.seconds,
-                    noInput: [...(last.noInput ?? []), ...(entry.noInput ?? [])]
-                })
-            else
-                rows.push(entry)
-        }
-        return rows
-    }
-
     property var opened: ({})
 
     function grouped(entries) {
@@ -137,9 +120,7 @@ Item {
     }
 
     function assignRange(from, to) {
-        const day = Format.parse(Session.date)
-        const moment = hour => new Date(day.getFullYear(), day.getMonth(), day.getDate(), Settings.dayStartHour, Math.round(hour * 60)).toISOString()
-        const [start, end] = [moment(from), moment(to)]
+        const [start, end] = [from, to].map(hour => timeline.instantOf(hour).toISOString())
         const inside = recorded.filter(entry => !entry.away && !entry.excluded && !entry.point && Date.parse(entry.to) > Date.parse(start) && Date.parse(entry.from) < Date.parse(end))
         if (inside.length === 0)
             Session.rangeAdded(start, end)
@@ -204,7 +185,7 @@ Item {
         logList.returnToBounds()
     }
 
-    property string wantedTime
+    property string wantedMoment
 
     function showAll() {
         pane = "log"
@@ -222,22 +203,21 @@ Item {
         selected = start
     }
 
-    function goTo(time) {
-        wantedTime = time
+    function goTo(instant) {
+        wantedMoment = instant
         if (logQuery.ready)
             selectWanted()
     }
 
     function selectWanted() {
-        const offset = time => (Format.hours(time) - Settings.dayStartHour + 24) % 24
-        const at = log.findIndex(entry => offset(entry.time) <= offset(wantedTime))
-        wantedTime = ""
+        const at = log.findIndex(entry => Date.parse(entry.from) <= Date.parse(wantedMoment))
+        wantedMoment = ""
         logList.select(at < 0 ? log.length - 1 : at)
         logList.positionViewAtIndex(logList.currentIndex, ListView.Center)
     }
 
     onLogChanged: {
-        if (wantedTime && log.length)
+        if (wantedMoment && log.length)
             Qt.callLater(selectWanted)
         if (wantedStretch && log.length)
             Qt.callLater(showWantedStretch)
@@ -314,12 +294,13 @@ Item {
         }
     }
 
-    readonly property int margin: width < 560 ? Theme.pad : Theme.loose
+    readonly property int margin: Theme.pageMargin(width)
+    readonly property int maximumWidth: Theme.widestPage
 
     ColumnLayout {
-        x: Math.round((root.width - width) / 2)
+        x: Theme.pageLeft(root.width)
         y: root.margin
-        width: Math.min(root.width - 2 * root.margin, 1560)
+        width: Math.min(root.width - 2 * root.margin, root.maximumWidth)
         height: root.height - 2 * root.margin
         spacing: Theme.gap
 
@@ -353,10 +334,9 @@ Item {
                 onClicked: Session.show("review")
             }
             AppButton {
-                glyph: "plus"
+                keys: "N"
                 text: "Add time"
                 hint: "Time that no device recorded"
-                hintKeys: "N"
                 enabled: Api.online
                 onClicked: Session.timeRequested()
             }
@@ -417,7 +397,7 @@ Item {
                 draggable: true
                 pickedLane: root.onlyOpen ? "" : root.lane?.names[0]
                 onDragged: (from, to) => root.assignRange(from, to)
-                onPicked: time => root.goTo(time)
+                onPicked: instant => root.goTo(instant)
                 onOpened: (from, to) => hours > 1 ? zoomTo(from, to) : root.showParts(from, to)
                 onLanePicked: lane => {
                     if (!lane.isMore)
@@ -537,9 +517,9 @@ Item {
                         readonly property string conflict: isQuiet || isGroup ? "" : Rules.conflictText(modelData)
                         readonly property string owner: suggestion ? suggestion + "?" : conflict || Session.fullName(modelData.client, modelData.project) || "Unassigned"
                         readonly property var item: isQuiet || isGroup || isPoint ? null : modelData
-                        readonly property string why: isQuiet || isGroup ? "" : Rules.evidence(modelData) || [Session.fullName(modelData.client, modelData.project), Rules.reasonText(modelData.reason)].filter(part => part).join(", ")
+                        readonly property string why: isQuiet || isGroup ? "" : Rules.evidence(modelData) || [Session.fullName(modelData.client, modelData.project), Rules.reasonText(modelData.reason, modelData)].filter(part => part).join(", ")
                         readonly property string untouched: isQuiet ? "" : Entries.partsText(Entries.untouchedIn(modelData))
-                        readonly property string place: isPoint ? "activity, time not measured" : isQuiet ? "" : isGroup ? modelData.names : [Session.appName(modelData), timeline.byClient ? "" : modelData.category || "Other", owner, root.width > 640 ? Rules.reasonText(modelData.reason) : ""].filter(part => part).join("  ·  ")
+                        readonly property string place: isPoint ? "activity, time not measured" : isQuiet ? "" : isGroup ? modelData.names : [Session.appName(modelData), timeline.byClient ? "" : modelData.category || "Other", owner, root.width > 640 ? Rules.reasonText(modelData.reason, modelData) : ""].filter(part => part).join("  ·  ")
                         width: ListView.view.width
                         height: Theme.tallRowHeight
                         marked: logList.marks.has(modelData)

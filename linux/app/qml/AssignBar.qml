@@ -291,7 +291,7 @@ Item {
                     Choice {
                         required property string modelData
                         required property int index
-                        visible: index >= root.choices.length && modelData !== root.item?.client && !(root.suggested?.client === modelData && !root.suggested.project)
+                        visible: index >= root.choices.length && modelData !== root.item?.client && ![root.suggested, ...root.choices].some(choice => choice?.client === modelData && !choice.project)
                         keys: String(index + 1)
                         text: modelData
                         hint: root.scope
@@ -312,12 +312,11 @@ Item {
                     onClicked: root.choose()
                 }
                 Choice {
-                    visible: !root.isReview && root.isOpen && !root.isMany
+                    visible: !root.isReview && root.isOpen && !root.isMany && !root.always
                     variant: "quiet"
-                    keys: root.always ? "" : "A"
-                    text: root.always ? "Always" : "Always…"
+                    keys: "A"
+                    text: "Always…"
                     hint: "Makes a rule. Shows what it covers first"
-                    checked: root.always
                     onClicked: root.toggleScope()
                 }
                 Choice {

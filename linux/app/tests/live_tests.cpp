@@ -73,6 +73,20 @@ private slots:
         QTRY_COMPARE(evaluate("view.report.unmatchedSeconds").toInt(), 3600);
     }
 
+    /** A read during a write can hold it already, and then the app would count it twice. */
+    void aChangeWaitsUntilTheWritesAreDone() {
+        waitForPush();
+        m_server.isSlow = true;
+        evaluate("Api.send('POST', '/api/clients/rules', [{ client: 'Globex', keyword: 'late' }])");
+        QTRY_COMPARE(m_server.writes.size(), 1);
+        m_server.push();
+        QTest::qWait(1300);
+        QCOMPARE(m_server.reads, QStringList());
+        m_server.release();
+        QTRY_VERIFY(reads("/api/clients/current") > 0);
+        QTRY_COMPARE(evaluate("Session.clientRules.length").toInt(), 2);
+    }
+
     void aHiddenWindowHasNoConnection() {
         waitForPush();
         m_window->hide();

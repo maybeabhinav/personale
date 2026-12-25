@@ -56,7 +56,7 @@ private slots:
         press(Qt::Key_K, Qt::ControlModifier);
         QTRY_VERIFY(evaluate("chooser.get().opened").toBool());
         QVERIFY(menuLabels().contains("Hours: Globex, last month"));
-        QCOMPARE(moneyWords(menuLabels() + evaluate("chooser.get().options.map(option => option.detail ?? '')").toStringList()), QStringList());
+        QCOMPARE(moneyWords(menuLabels() + evaluate("chooser.get().options.map(option => option.detail ?? '')").toStringList()), QStringList("Settings: Billing"));
         closeMenu();
         QCOMPARE(moneyRequests(), QStringList());
     }

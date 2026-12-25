@@ -339,10 +339,11 @@ void Api::hearChange() {
         catchUp();
 }
 
-/** At most once per second. A read that is on its way can be from before the change, so it is followed by another look. */
+/** At most once per second, and not while a write waits: its answer would drop the read, or the read could count the write twice. A read that is on its way can be from before the change, so it is followed by another look. */
 void Api::catchUp() {
-    m_isBehind = !m_reads.isEmpty();
-    refreshLive();
+    m_isBehind = m_writes > 0 || !m_reads.isEmpty();
+    if (!m_writes)
+        refreshLive();
     m_pace.start();
 }
 

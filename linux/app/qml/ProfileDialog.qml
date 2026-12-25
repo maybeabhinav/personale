@@ -7,6 +7,8 @@ Dialog {
     property bool saving: false
     property string part: "client"
     readonly property ProfileTerms terms: termsLoader.item as ProfileTerms
+    /** The place of the client among the keys, or -1. */
+    readonly property int keyNow: Session.quickClients.indexOf(client)
     readonly property var projects: terms?.projects ?? Session.projectsOf(client)
 
     function show(name) {
@@ -15,6 +17,7 @@ Dialog {
         part = "client"
         nameField.text = name
         hoursField.text = Format.typed(profile.monthlyHours)
+        keyPicker.currentIndex = keyNow
         archived.checked = profile.archived
         terms?.load(profile)
         problem = ""
@@ -40,8 +43,11 @@ Dialog {
         if (wrong)
             return refuseIn(...wrong)
         saving = true
+        const key = keyPicker.currentIndex === keyNow || archived.checked ? 0 : keyPicker.currentIndex + 1
         const done = (ok, message) => {
             saving = false
+            if (ok && key > 0)
+                Session.giveKey(name, key)
             if (ok)
                 close()
             else
@@ -128,6 +134,22 @@ Dialog {
             Layout.fillWidth: true
             wrapMode: Text.WordWrap
             text: root.projects.join(", ")
+        }
+    }
+    SettingRow {
+        visible: root.client !== "" && root.part === "client" && !archived.checked && Session.activeClients.length > 1
+        label: "Number key"
+        help: "The others move on. The colors stay."
+        Picker {
+            id: keyPicker
+            implicitWidth: 124
+            model: Session.quickClients.map((name, at) => ({
+                        label: String(at + 1),
+                        detail: name,
+                        value: at
+                    }))
+            displayText: "None"
+            Accessible.name: "Number key"
         }
     }
     SettingRow {

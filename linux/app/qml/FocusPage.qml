@@ -122,7 +122,7 @@ Page {
             AppButton {
                 Layout.fillWidth: true
                 text: "Start focus"
-                glyph: "play"
+                keys: "Ctrl Enter"
                 variant: "primary"
                 enabled: Api.online && FocusTimer.isKnown
                 onClicked: root.start()

@@ -22,6 +22,8 @@ Page {
     readonly property int shownNext: wide ? 10 : 5
     readonly property bool isDone: isThrough && day.isSettled
     readonly property bool isItem: !!entry && !entry.away && !entry.visits && !entry.point && !entry.untouched
+    /** In a high window the log around the item is below it. */
+    readonly property bool hasRoom: wide && height >= Theme.sized(800) && !opened && !!entry && !entry.visits
     readonly property bool hasParts: isItem && entry.times?.length > 1
     /** The item with its parts from the moment they were opened. All that is given to them has one undo. */
     property var opened: null
@@ -57,11 +59,7 @@ Page {
         return open.find(day => day.date < Session.date) ?? open[0] ?? null
     }
     readonly property string nextText: {
-        if (!nextDay)
-            return ""
-        const isNear = nextDay.date > Format.addDays(Session.today, -7)
-        const name = nextDay.date === Session.today ? "today" : Qt.formatDate(Format.parse(nextDay.date), isNear ? "dddd" : "ddd d MMM")
-        return "Next day to review: " + name + ", " + nextDay.text
+        return nextDay ? "Next day to review: " + Session.nameOfDay(nextDay.date) + ", " + nextDay.text : ""
     }
 
     onQueueChanged: Qt.callLater(keepShown)
@@ -238,7 +236,7 @@ Page {
             log: day.log
             isLanes: false
             marked: !root.entry ? [] : root.part ? [root.part] : root.entry.away || root.entry.point || root.entry.untouched ? [root.entry] : root.entry.times
-            onPicked: time => Session.momentRequested(Session.date, time)
+            onPicked: instant => Session.momentRequested(Session.date, instant)
             onOpened: (from, to) => Session.stretchRequested(Session.date, from, to)
         }
     }
@@ -370,7 +368,33 @@ Page {
         }
 
         Card {
+            id: context
+            visible: root.hasRoom && around.length > 1
+            readonly property var around: root.hasRoom ? Entries.around(root.entry, day.log, 3) : []
+            Layout.row: 1
+            Layout.fillWidth: true
+            Layout.alignment: Qt.AlignTop
+            title: "Before and after"
+            spacing: 0
+            Repeater {
+                model: context.around
+                DayLine {
+                    required property var modelData
+                    Layout.preferredHeight: Theme.smallHeight
+                    name: modelData.point ? Format.timeOf(modelData.from) : Entries.timesOf(modelData)
+                    detail: modelData.away ? "Away" : [Session.nameOf(modelData), Session.fullName(modelData.client, modelData.project) || "Unassigned"].join("  ·  ")
+                    seconds: modelData.seconds
+                    trailing: modelData.point ? "–" : Format.duration(seconds)
+                    strong: !!modelData.isChosen
+                }
+            }
+        }
+
+        Card {
             visible: root.queue.length > 1
+            Layout.row: root.wide ? 0 : 1
+            Layout.column: root.wide ? 1 : 0
+            Layout.rowSpan: root.wide ? 2 : 1
             Layout.fillWidth: !root.wide
             Layout.preferredWidth: root.wide ? 360 : -1
             Layout.alignment: Qt.AlignTop

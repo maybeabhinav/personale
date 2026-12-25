@@ -26,7 +26,8 @@ Card {
     function dayOn(date) {
         const parts = (weekQuery.data ?? []).filter(part => part.date === date && part.client !== Session.internalClient)
         const sum = parts => parts.reduce((sum, part) => sum + part.seconds, 0)
-        const work = parts.filter(part => part.client)
+        const names = Session.inOrder(parts.map(part => part.client ?? ""))
+        const work = parts.filter(part => part.client).sort((a, b) => names.indexOf(a.client) - names.indexOf(b.client))
         return {
             date: date,
             parts: work.map(part => ({

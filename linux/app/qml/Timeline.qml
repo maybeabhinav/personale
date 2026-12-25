@@ -16,7 +16,7 @@ Item {
     readonly property var untouched: [].concat(...lanes.map((lane, at) => [].concat(...lane.blocks.map(block => (block.untouched ?? []).map(part => Object.assign({
                     lane: at
                 }, spanOf(part.from, part.to)))))))
-    /** One chosen range has the outline, and the other marked ranges only keep their color. */
+    /** One range has the outline: the chosen one, or the longest of the marked ones. The others keep their color and have a line at their lower edge. */
     property bool isChosen: false
     property int barHeight: 44
     /** More rows than this height scroll below the axis. */
@@ -25,7 +25,7 @@ Item {
     property var tintOf: () => Theme.strongBorder
     property bool isToday: false
     property int current: 0
-    signal picked(string time)
+    signal picked(string instant)
     /** A stretch with more visits than its width can show. It is never one thing to edit. */
     signal opened(real from, real to)
     signal lanePicked(var lane)
@@ -42,13 +42,28 @@ Item {
     property real chosenStart: -1
     property real chosenEnd: -1
     property int chosenLane: -1
-    /** The 24 hours of the day, or only those with time. */
+    /** All hours of the day, or only those with time. */
     property bool isWhole: false
     readonly property bool isFitted: !isWhole && !isZoomed
-    readonly property int dayStart: Settings.dayStartHour
-    readonly property var spans: !isPlaced ? [] : lanes.map(lane => lane.blocks.map(block => Object.assign({
-                block: block
-            }, spanOf(block.from, block.to))))
+    /** The day of the blocks and their places in it, in one step. An hour is the time since the start of the day, so the hour that comes twice in autumn has two places. */
+    readonly property var day: {
+        const first = lanes.find(lane => lane.blocks.length > 0)?.blocks[0]
+        const date = first ? Session.dayOf(first.from) : Session.date
+        const begin = Session.startOf(date).getTime()
+        const hourOf = instant => (Date.parse(instant) - begin) / 3600000
+        return {
+            begin: begin,
+            hours: Math.round(hourOf(Session.startOf(Format.addDays(date, 1)).toISOString())),
+            spans: !isPlaced ? [] : lanes.map(lane => lane.blocks.map(block => ({
+                            block: block,
+                            start: hourOf(block.from),
+                            end: hourOf(block.to)
+                        })))
+        }
+    }
+    readonly property real dayBegin: day.begin
+    readonly property real dayHours: day.hours
+    readonly property var spans: day.spans
     readonly property int nameWidth: isLanes ? Theme.sized(148) : 0
     readonly property int plotLeft: isLanes ? nameWidth + Theme.gap : 0
     readonly property real plotWidth: Math.max(1, width - plotLeft - (isLanes ? Theme.figureWidth + Theme.snug : 0))
@@ -69,24 +84,24 @@ Item {
         }
     }
     readonly property var pieces: [].concat(...spans.map((spans, lane) => piecesOf(spans, lane))).sort((a, b) => a.start - b.start || a.lane - b.lane)
-    readonly property real now: isToday ? Math.floor(hourOf(Session.clock) * 60 + 0.01) / 60 : 0
+    readonly property real now: isToday ? Math.floor((Session.clock.getTime() - Session.startOf(Session.today).getTime()) / 60000) / 60 : 0
     readonly property var pointHours: points.map(point => hourOf(point.from))
     readonly property var active: {
         const all = [].concat(...spans)
         const starts = [...all.map(span => span.start), ...pointHours]
         const ends = [...all.map(span => span.end), ...pointHours]
-        return fitted(starts.length ? Math.min(...starts) : isToday ? now : offset("09:00"), Math.max(...ends), now)
+        return fitted(starts.length ? Math.min(...starts) : isToday ? now : (33 - Settings.dayStartHour) % 24, Math.max(...ends), now)
     }
     /** The hours with time. Now belongs to them until an hour after the last entry. */
     function fitted(first, last, now) {
         const start = Math.floor(4 * first) / 4
         return {
-            start: Math.min(23, start),
-            end: Math.min(24, Math.max(start + 1, now - last > 1 ? last + 0.5 : Math.ceil(2 * Math.max(now, last)) / 2))
+            start: Math.max(0, Math.min(dayHours - 1, start)),
+            end: Math.min(dayHours, Math.max(start + 1, now - last > 1 ? last + 0.5 : Math.ceil(2 * Math.max(now, last)) / 2))
         }
     }
     readonly property real first: isWhole ? 0 : active.start
-    readonly property real last: isWhole ? 24 : active.end
+    readonly property real last: isWhole ? dayHours : active.end
     readonly property bool isZoomed: shownHours > 0 && shownHours < last - first
     readonly property real hours: isZoomed ? shownHours : last - first
     readonly property real from: isZoomed ? within(origin) : first
@@ -100,7 +115,14 @@ Item {
             length: Math.floor(to / step + 0.001) - first + 1
         }, (_, at) => (first + at) * step)
     }
-    readonly property var markedSpans: marked.map(item => spanOf(item.from, item.to))
+    readonly property var markedSpans: marked.map(item => Object.assign({
+            lane: laneOf(item)
+        }, spanOf(item.from, item.to)))
+    readonly property var outlined: isChosen ? {
+        start: chosenStart,
+        end: chosenEnd,
+        lane: chosenLane
+    } : markedSpans.reduce((longest, span) => longest && longest.end - longest.start >= span.end - span.start ? longest : span, null)
     readonly property int tabStop: {
         const at = Math.min(current, pieces.length - 1)
         return at >= 0 && isInView(pieces[at]) ? at : pieces.findIndex(isInView)
@@ -109,18 +131,16 @@ Item {
     implicitHeight: Theme.loose + Math.min(mostHeight, barsHeight) + (legend.visible ? legend.height + Theme.snug : 0)
     onChosenStartChanged: Qt.callLater(showChosen)
 
-    function offset(time) {
-        return (Format.hours(time) - dayStart + 24) % 24
-    }
     function hourOf(instant) {
-        const time = new Date(instant)
-        return (time.getHours() + time.getMinutes() / 60 + time.getSeconds() / 3600 - dayStart + 24) % 24
+        return (Date.parse(instant) - dayBegin) / 3600000
+    }
+    function instantOf(hour) {
+        return new Date(dayBegin + Math.round(hour * 3600) * 1000)
     }
     function spanOf(from, to) {
-        const [start, end] = [hourOf(from), hourOf(to)]
         return {
-            start: start,
-            end: end < start ? end + 24 : end
+            start: hourOf(from),
+            end: hourOf(to)
         }
     }
     /** Several visits in a row that are too narrow to show. One alone or a wider block keeps its place and its color. */
@@ -197,12 +217,8 @@ Item {
         const parts = isZoomed ? 60 : 12
         return Math.round(hourAt(x) * parts) / parts
     }
-    function clock(hour) {
-        const seconds = Math.round((hour + dayStart) * 3600)
-        return [Math.floor(seconds / 3600) % 24, Math.floor(seconds / 60) % 60, seconds % 60].map(part => String(part).padStart(2, "0")).join(":")
-    }
     function timeAt(hour) {
-        return clock(hour).slice(0, 5)
+        return Format.timeOf(instantOf(hour))
     }
 
     function within(hour) {
@@ -488,7 +504,7 @@ Item {
                 visible: root.isInView(modelData)
                 focusPolicy: activeFocus || index === root.tabStop ? Qt.TabFocus : Qt.NoFocus
                 Accessible.name: summary
-                onClicked: isCrowded ? root.opened(modelData.start, modelData.end) : away ? Session.breakRequested(away) : root.picked(root.clock(Math.max(modelData.start, Math.min(modelData.end - 1 / 3600, visualFocus ? modelData.end - 1 / 60 : root.hourAt(x + pressX)))))
+                onClicked: isCrowded ? root.opened(modelData.start, modelData.end) : away ? Session.breakRequested(away) : root.picked(root.instantOf(Math.max(modelData.start, Math.min(modelData.end - 1 / 3600, visualFocus ? modelData.end - 1 / 60 : root.hourAt(x + pressX)))).toISOString())
                 onDoubleClicked: root.toggleWhole()
                 Keys.onShortcutOverride: event => event.accepted = event.key === Qt.Key_Left || event.key === Qt.Key_Right
                 Keys.onLeftPressed: root.move(-1)
@@ -553,7 +569,7 @@ Item {
                 height: root.laneHeight
                 focusPolicy: Qt.NoFocus
                 Accessible.name: tip.text
-                onClicked: root.picked(root.clock(hour))
+                onClicked: root.picked(modelData.from)
                 HoverHandler {
                     cursorShape: Qt.PointingHandCursor
                 }
@@ -579,14 +595,10 @@ Item {
             Mark {
                 required property var modelData
                 required property int index
-                span: root.markedSpans[index] ?? root.spanOf(modelData.from, modelData.to)
-                lane: root.laneOf(modelData)
+                span: root.markedSpans[index]
                 color: modelData.away || modelData.excluded || modelData.untouched ? Theme.clear : root.tintOf(modelData)
-                Outline {
-                    visible: !root.isChosen
-                }
                 Rectangle {
-                    visible: root.isChosen && parent.color.a > 0
+                    visible: parent.color.a > 0
                     y: parent.height - height
                     width: parent.width
                     height: Theme.ring
@@ -599,7 +611,6 @@ Item {
             Mark {
                 required property var modelData
                 span: modelData
-                lane: modelData.lane
                 isShown: room >= Theme.tight
                 Pattern {
                     name: "hatch"
@@ -610,12 +621,8 @@ Item {
             }
         }
         Mark {
-            span: ({
-                    start: root.chosenStart,
-                    end: root.chosenEnd
-                })
-            lane: root.chosenLane
-            isShown: root.isChosen && root.chosenStart >= 0
+            span: root.outlined
+            isShown: !!span && span.start >= 0
             Outline {}
         }
         Rectangle {
@@ -712,11 +719,11 @@ Item {
     component Mark: Rectangle {
         id: mark
         property var span
-        property int lane: -1
+        readonly property int lane: span?.lane ?? -1
         property bool isShown: true
-        readonly property real room: root.edge(span.end) - x
-        visible: isShown && root.isInView(span)
-        x: Math.min(root.plotLeft + root.plotWidth - root.thinnest, root.edge(span.start))
+        readonly property real room: root.edge(span?.end ?? 0) - x
+        visible: isShown && !!span && root.isInView(span)
+        x: Math.min(root.plotLeft + root.plotWidth - root.thinnest, root.edge(span?.start ?? 0))
         y: Math.max(0, lane) * root.pitch
         width: Math.max(root.thinnest, room)
         height: lane < 0 ? root.barsHeight : root.laneHeight

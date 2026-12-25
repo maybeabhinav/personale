@@ -393,6 +393,7 @@ private slots:
         openReview();
         QTRY_COMPARE(evaluate("Session.quickClients.length").toInt(), 2);
         const QString first = evaluate("view.entryKey").toString();
+        m_server.offersAsked.clear();
         press(Qt::Key_P);
         QCOMPARE(evaluate("view.parts.length").toInt(), 2);
         settle();
@@ -415,6 +416,8 @@ private slots:
         m_server.release();
         QTRY_COMPARE(m_server.writes.size(), 3);
         QCOMPARE(QStringList({given(0), given(1), given(2)}), QStringList({"07:00 Globex", "07:00 Acme", "07:50 Internal"}));
+        settle();
+        QCOMPARE(m_server.offersAsked.size(), 0);
         press(Qt::Key_Z, Qt::ControlModifier);
         QTRY_COMPARE(m_server.writes.size(), 6);
         QVERIFY(m_server.writes.last().body.contains("07:00") && !m_server.writes.last().body.contains("Acme"));
@@ -612,11 +615,58 @@ private slots:
     void aTimeOnTheTimelineChoosesItsItem() {
         QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "today"));
         QTRY_VERIFY(evaluate("list?.rows?.length > 1").toBool());
-        evaluate("view.pick(Qt.formatTime(new Date('2026-01-05T07:45:00Z'), 'HH:mm:ss'))");
+        evaluate("view.pick('2026-01-05T07:45:00Z')");
         QCOMPARE(evaluate("page + ' ' + item?.detail").toString(), "today notes");
         press(Qt::Key_Escape);
-        evaluate("view.pick(Qt.formatTime(new Date('2026-01-05T09:05:00Z'), 'HH:mm:ss'))");
+        evaluate("view.pick('2026-01-05T09:05:00Z')");
         QCOMPARE(evaluate("page").toString(), "activity");
+    }
+
+    /** Of an item with several parts only the longest has the outline. */
+    void theLongestPartHasTheOutline() {
+        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "today"));
+        QTRY_VERIFY(evaluate("list?.rows?.length > 1").toBool());
+        press(Qt::Key_J);
+        const QString bar = "(function find(item) { for (const child of item.children) { if (child.laneOf && child.pieces) return child; const found = find(child); if (found) return found } return null })(view)";
+        QCOMPARE(evaluate(bar + ".marked.length").toInt(), 2);
+        QCOMPARE(evaluate("(bar => bar.instantOf(bar.outlined.start).toISOString() + ' ' + bar.lengthOf(bar.outlined.start, bar.outlined.end))(" + bar + ")").toString(), "2026-01-05T07:00:00.000Z 40m");
+    }
+
+    /** Before the first work of a day, Today offers the latest day with something to review. */
+    void anEmptyMorningOffersTheLatestOpenDay() {
+        const QDate today = QDate::fromString(evaluate("Session.today").toString(), Qt::ISODate);
+        const auto openDay = [&](int back, int seconds) {
+            return QJsonObject{{"date", today.addDays(-back).toString(Qt::ISODate)}, {"client", QJsonValue()}, {"project", QJsonValue()}, {"seconds", seconds}};
+        };
+        m_server.isEmpty = true;
+        m_server.openDays = {openDay(0, 600), openDay(9, 3600), openDay(2, 2520), openDay(1, 30)};
+        m_server.current = {{"app", QJsonValue()}, {"client", QJsonValue()}, {"reason", QJsonValue()}};
+        m_server.reads.clear();
+        evaluate("Api.changed()");
+        QTRY_VERIFY(shownTexts().contains("Recording starts with your first input."));
+        settle();
+        const QString button = "Review " + QLocale().toString(today.addDays(-2), "dddd") + QString::fromUtf8("  ·  42m");
+        QTRY_VERIFY(shownTexts().contains(button));
+        QVERIFY(shownTexts().contains("This week"));
+        QCOMPARE(m_server.reads.filter("/api/clients/no-input").size(), 1);
+        m_server.current = {};
+        serverChanged();
+        QTRY_VERIFY(!shownTexts().filter("Keep working").isEmpty());
+        press(Qt::Key_R);
+        QCOMPARE(evaluate("page + ' ' + Session.date").toString(), "review " + today.addDays(-2).toString(Qt::ISODate));
+    }
+
+    void withoutRulesThereIsNothingToReview() {
+        m_server.rules = {};
+        serverChanged();
+        QTRY_VERIFY(evaluate("Session.hasNoRules").toBool());
+        press(Qt::Key_R);
+        QCOMPARE(evaluate("page").toString(), "today");
+    }
+
+    void theReviewShowsTheLogAroundAnItem() {
+        const QString rows = "[[0, 5], [5, 5.5], [6, 10], [10, 20], [20, 22], [22, 30], [30, 40], [40, 50]].map(([from, to], at) => ({ app: 'a' + at, detail: '', client: null, seconds: (to - from) * 60, from: new Date(from * 60000).toISOString(), to: new Date(to * 60000).toISOString() }))";
+        QCOMPARE(evaluate(QString("(log => Entries.around({ detail: 'it', times: [log[4], log[3]] }, log, 3).map(row => row.app ?? row.detail).join())(%1)").arg(rows)).toString(), "a0,a2,it,a4,a5,a6");
     }
 
     void itemsThatDifferOnlyInTheirProgramKeepTheirOwnTime() {

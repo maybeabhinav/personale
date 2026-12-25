@@ -280,15 +280,15 @@ private slots:
 
     void theTimelineFitsTheHoursWithTime() {
         openVisits();
-        const auto range = [this] { return evaluate("(bar => bar.clock(bar.from) + ' ' + bar.hours)(" + m_bar + ")").toString(); };
-        const QString fitted = QDateTime(QDate(2026, 1, 5), QTime(7, 0), QTimeZone::UTC).toLocalTime().toString("HH:mm:ss") + " 7";
+        const auto range = [this] { return evaluate("(bar => bar.timeAt(bar.from) + ' ' + bar.hours)(" + m_bar + ")").toString(); };
+        const QString fitted = QDateTime(QDate(2026, 1, 5), QTime(7, 0), QTimeZone::UTC).toLocalTime().toString("HH:mm") + " 7";
         QCOMPARE(range(), fitted);
         press(Qt::Key_W);
-        QCOMPARE(range(), "04:00:00 24");
+        QCOMPARE(range(), "04:00 24");
         press(Qt::Key_W);
         QCOMPARE(range(), fitted);
         press(Qt::Key_Minus);
-        QCOMPARE(range(), "04:00:00 24");
+        QCOMPARE(range(), "04:00 24");
         press(Qt::Key_Plus);
         QTRY_COMPARE(evaluate(m_bar + ".hours").toReal(), 12);
         press(Qt::Key_W);

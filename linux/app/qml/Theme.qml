@@ -120,6 +120,8 @@ QtObject {
     readonly property int figureWidth: sized(70)
     readonly property int narrowPage: 760
     readonly property int widePage: 1320
+    /** The widest page. All pages start at its left edge. */
+    readonly property int widestPage: 1720
 
     readonly property int hintDelay: 400
     readonly property int markHintDelay: 100
@@ -159,6 +161,13 @@ QtObject {
         return found
     }
     readonly property var clients: base.clients.map(color => adapted(color, 3))
+
+    function pageMargin(width) {
+        return width < 560 ? pad : loose
+    }
+    function pageLeft(width) {
+        return Math.round((width - Math.min(width - 2 * pageMargin(width), widestPage)) / 2)
+    }
 
     /** Grows with the text size of the desktop. */
     function sized(pixels) {

@@ -11,7 +11,9 @@ Item {
     readonly property real most: Math.max(3600, ...bars.map(bar => bar.total)) / 3600
     readonly property int hourStep: [1, 2, 4, 8, 20, 40, 80, 160].find(step => most / step <= 4) ?? 320
     readonly property real ceiling: Math.ceil(most / hourStep) * hourStep
-    readonly property real space: (width - gutter) / Math.max(1, bars.length)
+    /** Room for half of the last label, so it stands under its own bar. */
+    readonly property int end: bars.length > 7 ? Theme.sized(12) : 0
+    readonly property real space: (width - gutter - end) / Math.max(1, bars.length)
     readonly property int labelStep: Math.max(1, Math.ceil(Theme.sized(56) / space))
     property int current: bars.length - 1
     signal picked(string date)

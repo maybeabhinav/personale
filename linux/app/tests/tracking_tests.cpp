@@ -206,6 +206,33 @@ private slots:
         QTRY_COMPARE(evaluate("Tracking.shownName").toString(), "Foot");
     }
 
+    void theReasonOfTheWindowBeforePersonaleIsShown() {
+        QJsonObject before = row("10:00", "10:20", "acme-shop", {}, 1200);
+        before["client"] = "Acme";
+        before["reason"] = QJsonObject{{"kind", "project"}, {"keyword", "acme-shop"}, {"ruleId", 5}};
+        m_server.addedTime = {before};
+        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "focus"));
+        settle();
+        m_server.heldPath = evaluate("Tracking.logPath()").toString();
+        m_server.current = {{"app", "Personale"}, {"bundleId", "personale"}, {"client", QJsonValue()}, {"reason", QJsonValue()}};
+        evaluate("Api.changed()");
+        QTRY_VERIFY(evaluate("Tracking.isSelf").toBool());
+        settle();
+        QCOMPARE(barTexts().first(), "Tracking");
+        QVERIFY(barTexts().filter("Unassigned").isEmpty());
+        m_server.release();
+        m_server.heldPath.clear();
+        QTRY_COMPARE(barTexts().mid(0, 2), (QStringList{QString::fromUtf8("Tracking · Acme"), QString::fromUtf8("Before: Kitty · acme-shop  ·  project “acme-shop”")}));
+        before["client"] = QJsonValue();
+        before.remove("reason");
+        m_server.addedTime = {before};
+        evaluate("Api.changed()");
+        QTRY_VERIFY(barTexts().filter("No matching rule").size() == 1 && barTexts().first().endsWith("Unassigned"));
+        m_server.work = {{"client", "Globex"}, {"project", QJsonValue()}, {"startedAt", "2026-01-05T10:10:00Z"}};
+        evaluate("Api.changed()");
+        QTRY_VERIFY(barTexts().first().endsWith("Globex") && !barTexts().filter("working for Globex").isEmpty());
+    }
+
     void aSuggestionIsTakenForTheDayOnly() {
         open("today");
         addFolders();

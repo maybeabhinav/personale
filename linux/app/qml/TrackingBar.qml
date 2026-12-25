@@ -39,7 +39,7 @@ Rectangle {
             action: ""
         } : null
     }
-    readonly property color tint: Tracking.isRecording ? (Tracking.client ? Theme.success : Theme.warning) : ["away", "starting", "waiting"].includes(Tracking.kind) ? Theme.muted : Theme.warning
+    readonly property color tint: Tracking.clientName && Tracking.isRecording ? (Tracking.client ? Theme.success : Theme.warning) : ["recording", "away", "starting", "waiting"].includes(Tracking.kind) ? Theme.muted : Theme.warning
 
     implicitHeight: Math.max(Theme.controlHeight, words.implicitHeight) + 2 * Theme.gap
     color: Theme.background
@@ -50,8 +50,8 @@ Rectangle {
 
     RowLayout {
         anchors.fill: parent
-        anchors.leftMargin: root.width < 560 ? Theme.pad : Theme.loose
-        anchors.rightMargin: root.width < 560 ? Theme.pad : Theme.loose
+        anchors.leftMargin: Theme.pageLeft(root.width)
+        anchors.rightMargin: anchors.leftMargin
         spacing: Theme.snug
         Icon {
             visible: root.notice !== null
@@ -69,7 +69,7 @@ Rectangle {
             Label {
                 Layout.fillWidth: true
                 visible: text !== ""
-                text: Tracking.isRecording ? Tracking.name + " · " + Tracking.clientName : Tracking.name
+                text: Tracking.name + (Tracking.isRecording && Tracking.clientName ? " · " + Tracking.clientName : "")
                 color: root.tint
                 font.weight: Theme.strong
             }
@@ -77,7 +77,7 @@ Rectangle {
                 id: detail
                 Layout.fillWidth: true
                 visible: text !== ""
-                text: root.notice?.text ?? (Tracking.isRecording ? [Tracking.shownName, Tracking.why || (Tracking.client || Tracking.isSelf ? "" : "No matching rule")].filter(part => part).join("  ·  ") : Tracking.kind === "paused" ? "New time is not recorded" : "")
+                text: root.notice?.text ?? (Tracking.isRecording ? [Tracking.shownName, Tracking.why || (Tracking.client || !Tracking.shown ? "" : "No matching rule")].filter(part => part).join("  ·  ") : Tracking.kind === "paused" ? "New time is not recorded" : "")
                 wrapMode: root.notice ? Text.WordWrap : Text.NoWrap
                 maximumLineCount: root.notice ? 4 : 1
                 color: root.notice ? Theme.soft : Theme.muted

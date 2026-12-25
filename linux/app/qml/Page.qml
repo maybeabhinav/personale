@@ -13,7 +13,7 @@ Flickable {
     readonly property real space: height - dockHeight
     property int maximumWidth: Theme.widePage
     property bool isBlank: false
-    readonly property int margin: width < 560 ? Theme.pad : Theme.loose
+    readonly property int margin: Theme.pageMargin(width)
     contentWidth: width
     contentHeight: column.implicitHeight + 2 * margin + dockHeight
     boundsBehavior: Flickable.StopAtBounds
@@ -57,13 +57,14 @@ Flickable {
         }
         ColumnLayout {
             id: dockBody
-            anchors.centerIn: parent
+            x: column.x
+            anchors.verticalCenter: parent.verticalCenter
             width: column.width
         }
     }
     ColumnLayout {
         id: column
-        x: Math.round((page.width - width) / 2)
+        x: Theme.pageLeft(page.width)
         y: page.margin
         width: Math.min(page.width - 2 * page.margin, page.maximumWidth)
         spacing: Theme.gap

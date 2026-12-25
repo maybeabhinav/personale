@@ -6,6 +6,8 @@ ColumnLayout {
     property string title
     property string detail
     property string action
+    /** The key of the action, which is then the main one of the page. */
+    property string keys
     property string glyph
     property int minimumHeight: 120
     signal triggered
@@ -47,6 +49,8 @@ ColumnLayout {
         Layout.topMargin: Theme.snug
         visible: root.action !== ""
         text: root.action
+        keys: root.keys
+        variant: root.keys ? "primary" : ""
         onClicked: root.triggered()
     }
     Item {

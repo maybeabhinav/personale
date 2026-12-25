@@ -292,7 +292,7 @@ T.ApplicationWindow {
         chooser.get().choose({
             placeholder: "Search clients, pages, dates and actions",
             dateLabel: "Go to %1",
-            options: [...inGroup("Selected row", onRow), ...inGroup("Pages", [go("Today", "today", "Ctrl 1", "house"), go("Activity", "activity", "Ctrl 2", "activity"), go("Clients", "clients", "Ctrl 3", "briefcase", "customers"), go("Focus", "focus", "Ctrl 4", "timer", "pomodoro"), go("Insights", "insights", "Ctrl 5", "sparkles", "statistics report"), go("Settings", "settings", "Ctrl ,", "settings", "preferences options billing invoices"), go("Rules", "rules", "", "briefcase", "keywords always"), go("Categories", "categories", "", "tag")]), ...inGroup("Actions", [go("Export" + (Settings.billing ? "" : " hours"), "clients", "", "calendar", "csv copy report"), go("Review day", "review", "R", "check", "unassigned"),
+            options: [...inGroup("Selected row", onRow), ...inGroup("Pages", [go("Today", "today", "Ctrl 1", "house"), go("Activity", "activity", "Ctrl 2", "activity"), go("Clients", "clients", "Ctrl 3", "briefcase", "customers"), go("Focus", "focus", "Ctrl 4", "timer", "pomodoro"), go("Insights", "insights", "Ctrl 5", "sparkles", "statistics report"), go("Settings", "settings", "Ctrl ,", "settings", "preferences options"), go("Rules", "rules", "", "briefcase", "keywords always"), go("Categories", "categories", "", "tag")]), ...inGroup("Actions", [go("Export" + (Settings.billing ? "" : " hours"), "clients", "", "calendar", "csv copy report"), go("Review day", "review", "R", "check", "unassigned"),
                     {
                         label: FocusTimer.active ? "End the focus session" : "Start a focus session, " + Settings.focusMinutes + " min",
                         keys: "Ctrl Enter",
@@ -338,7 +338,7 @@ T.ApplicationWindow {
                                 detail: ""
                             })
                     },
-                    go("Keyboard shortcuts", "shortcuts", "?", "keyboard")]), ...inGroup("Settings", [["Tracking", "idle away breaks remind t3 code remote"], ["Privacy", "do not record hide titles ignore exclude private"], ["Day", "day starts target goal"], ["System", "backup extension browser login autostart colors theme dark light server address"]].map(([name, words]) => ({
+                    go("Keyboard shortcuts", "shortcuts", "?", "keyboard")]), ...inGroup("Settings", [["Tracking", "idle away breaks remind t3 code remote"], ["Privacy", "do not record hide titles ignore exclude private"], ["Rules", "clients keywords projects folders"], ["Day", "day starts target goal"], ["System", "backup extension browser login autostart colors theme dark light server address"], ["Billing", "money rates invoices tax rounding currency"]].map(([name, words]) => ({
                             label: "Settings: " + name,
                             also: words,
                             glyph: "settings",
@@ -578,11 +578,11 @@ T.ApplicationWindow {
             Session.show("activity")
             win.view.openSession(start)
         }
-        function onMomentRequested(date, time) {
+        function onMomentRequested(date, instant) {
             Session.date = date
             Session.show("activity")
             win.view.showAll()
-            win.view.goTo(time)
+            win.view.goTo(instant)
         }
         function onStretchRequested(date, from, to) {
             Session.date = date
@@ -724,7 +724,7 @@ T.ApplicationWindow {
     }
     Shortcut {
         sequence: "Ctrl+Return"
-        enabled: Api.online && !hasPopup
+        enabled: Api.online && FocusTimer.isKnown && !hasPopup
         onActivated: win.page === "focus" && !FocusTimer.active ? win.view.start() : FocusTimer.toggle()
     }
     Shortcut {
@@ -759,8 +759,8 @@ T.ApplicationWindow {
     }
     Shortcut {
         sequence: "R"
-        enabled: !win.typing && ["today", "activity"].includes(win.page)
-        onActivated: Session.show("review")
+        enabled: !win.typing && !Session.hasNoRules && ["today", "activity"].includes(win.page)
+        onActivated: win.view.review ? win.view.review() : Session.show("review")
     }
     Shortcut {
         sequence: "S"
@@ -920,7 +920,7 @@ T.ApplicationWindow {
                 Placeholder {
                     isWaiting: !!win.view?.isBlank && !unreachable.visible
                     readonly property int margin: win.view?.margin ?? Theme.loose
-                    x: Math.round((parent.width - width) / 2)
+                    x: Theme.pageLeft(parent.width)
                     y: parent.width < 560 ? 128 : 100
                     width: Math.min(parent.width - 2 * margin, win.view?.maximumWidth ?? Theme.widePage)
                     rows: 6

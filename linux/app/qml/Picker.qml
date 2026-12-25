@@ -61,6 +61,7 @@ T.ComboBox {
         required property var modelData
         required property int index
         text: modelData.label
+        detail: modelData.detail ?? ""
         swatch: picker.swatches ? Theme.category(modelData.label) : undefined
         highlighted: picker.highlightedIndex === index
         isChosen: picker.currentIndex === index

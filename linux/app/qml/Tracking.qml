@@ -83,11 +83,15 @@ Item {
             error: "Try again"
         })[kind] ?? ""
 
-    readonly property var reason: current?.reason ?? null
-    readonly property var owner: isSelf ? before : reason?.kind === "work" ? Work.running : reason?.kind === "focus" ? FocusTimer.running : current
+    /** Unassigned time since the start of the work goes to its client. */
+    readonly property var reason: !isSelf ? current?.reason ?? null : before?.reason ?? (before && !before.client && Date.parse(before.to) > Date.parse(Work.running?.startedAt) ? {
+            kind: "work"
+        } : null)
+    readonly property var owner: reason?.kind === "work" ? Work.running : reason?.kind === "focus" ? FocusTimer.running : shown
     readonly property string client: isRecording ? owner?.client ?? "" : ""
-    readonly property string clientName: Session.fullName(client, owner?.project) || "Unassigned"
-    readonly property string why: !isRecording || isSelf ? "" : !reason ? Rules.conflictText(current) : ({
+    /** Empty while the window before Personale is not known. */
+    readonly property string clientName: !shown ? "" : Session.fullName(client, owner?.project) || "Unassigned"
+    readonly property string why: !isRecording || !shown ? "" : !reason ? Rules.conflictText(shown) : ({
             work: "working for " + (Work.running?.client ?? ""),
             focus: "focus session"
         })[reason.kind] ?? Rules.reasonText(reason)

@@ -89,8 +89,11 @@ QtObject {
     function yearOf(iso) {
         return Number(iso.slice(0, 4)) === new Date().getFullYear() ? "" : " yyyy"
     }
+    function dayAndMonth(iso) {
+        return Qt.formatDate(parse(iso), "d MMMM" + yearOf(iso))
+    }
     function longDate(iso) {
-        return Qt.formatDate(parse(iso), "dddd, d MMMM" + yearOf(iso))
+        return Qt.formatDate(parse(iso), "dddd, ") + dayAndMonth(iso)
     }
     function shortDate(iso) {
         return Qt.formatDate(parse(iso), "d MMM" + yearOf(iso))
@@ -112,11 +115,6 @@ QtObject {
     function table(rows, isFile) {
         const cell = value => isFile ? "\"" + String(value).replace(/"/g, "\"\"") + "\"" : String(value).replace(/\s+/g, " ")
         return rows.map(row => row.map(cell).join(isFile ? "," : "\t") + "\n").join("")
-    }
-
-    function hours(time) {
-        const parts = time.split(":").map(Number)
-        return parts[0] + parts[1] / 60 + (parts[2] ?? 0) / 3600
     }
 
     /** Reads the separators of the chosen format. The other one counts as decimal only where it cannot mean thousands. */

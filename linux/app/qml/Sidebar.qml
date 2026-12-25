@@ -32,6 +32,7 @@ Rectangle {
             glyph: "sparkles"
         }
     ]
+    readonly property bool isFromInsights: Session.page === "categories" && Session.categoriesFrom === "insights"
     signal search
 
     implicitWidth: compact ? 52 : 184
@@ -73,7 +74,7 @@ Rectangle {
                 label: modelData.label
                 glyph: modelData.glyph
                 keys: "Ctrl " + (index + 1)
-                checked: Session.page === modelData.name || modelData.name === "today" && Session.page === "review" || modelData.name === "clients" && ["rules", "billing"].includes(Session.page)
+                checked: Session.page === modelData.name || modelData.name === "today" && Session.page === "review" || modelData.name === "clients" && ["rules", "billing"].includes(Session.page) || modelData.name === "insights" && root.isFromInsights
                 onClicked: Session.show(modelData.name)
             }
         }
@@ -85,7 +86,7 @@ Rectangle {
             label: "Settings"
             glyph: "settings"
             keys: "Ctrl ,"
-            checked: Session.page === "settings" || Session.page === "categories"
+            checked: Session.page === "settings" || Session.page === "categories" && !root.isFromInsights
             onClicked: Session.show("settings")
         }
     }

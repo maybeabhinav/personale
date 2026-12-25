@@ -173,7 +173,7 @@ private slots:
         show(item);
         QTRY_VERIFY(dialogTexts().contains(why));
         QCOMPARE(evaluate("assignDialog.get().choice.scope").toString(), "thread");
-        const QString canSave = "(() => { const find = item => { if (/ssign$/.test(item.text) && item.variant === 'primary') return item; for (const child of item.children) { const found = find(child); if (found) return found } return null }; return find(assignDialog.get().contentItem).enabled })()";
+        const QString canSave = "(() => { const find = item => { if (/ rule$/.test(item.text) && item.variant === 'primary') return item; for (const child of item.children) { const found = find(child); if (found) return found } return null }; return find(assignDialog.get().contentItem).enabled })()";
         QVERIFY(evaluate(canSave).toBool());
         evaluate("assignDialog.get().choice = assignDialog.get().choices[0]");
         QVERIFY(!evaluate(canSave).toBool());
