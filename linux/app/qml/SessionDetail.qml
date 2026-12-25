@@ -59,8 +59,9 @@ Card {
             description: notes.text
         }
         const [key, before] = [loadedKey, stored]
-        Session.saveReview(path(""), review, before, answer => {
-            if (loadedKey !== key)
+        const put = value => ["PUT", path(""), value]
+        Session.write(put(review), "Session saved", put(before), (ok, message, answer) => {
+            if (ok || loadedKey !== key)
                 return
             stored = before
             if (answer?.status === 409)
@@ -91,8 +92,6 @@ Card {
             hint: "Assigns this whole session to one client"
             onClicked: Session.assignRequested({
                 heading: root.session.name + ", " + root.session.startTime + " – " + root.session.endTime,
-                app: "",
-                detail: "",
                 from: root.session.startedAt,
                 to: root.session.endedAt,
                 once: true

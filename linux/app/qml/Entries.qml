@@ -46,32 +46,18 @@ Item {
         }
     }
 
-    function addEntry(entry, done) {
-        Api.send("POST", "/api/clients/entries", entry, (ok, data) => {
-            Session.reply(done, ok, data)
-            if (!ok)
-                return
-            Session.toast("Added “" + entry.title + "”", undoEntry(data))
-        }, true)
-    }
-
     function undoEntry(answer) {
-        return done => Api.send("POST", "/api/clients/entries/undo", answer, done)
+        return ["POST", "/api/clients/entries/undo", answer]
     }
 
-    function changeEntry(id, entry, done) {
-        Api.send("PUT", "/api/clients/entries/" + id, entry, (ok, data) => {
-            Session.reply(done, ok, data)
-            if (ok)
-                Session.toast("Saved “" + entry.title + "”", undoEntry(data))
-        }, true)
+    /** Without an id the entry is new. */
+    function saveEntry(id, entry, done) {
+        const path = "/api/clients/entries";
+        Session.write(id ? ["PUT", path + "/" + id, entry] : ["POST", path, entry], (id ? "Saved" : "Added") + " “" + entry.title + "”", undoEntry, done, true)
     }
 
     function deleteEntry(item) {
-        Api.send("DELETE", "/api/clients/entries/" + item.entryId, undefined, (ok, data) => {
-            if (ok)
-                Session.toast("Deleted “" + item.detail + "”, " + timesOf(data.entries[0]), undoEntry(data))
-        })
+        Session.write(["DELETE", "/api/clients/entries/" + item.entryId], data => "Deleted “" + item.detail + "”, " + timesOf(data.entries[0]), undoEntry)
     }
 
     /** The log cuts long rows at the start of the day and between clients. This is the uncut time. */
@@ -163,12 +149,7 @@ Item {
                 client: answer.client,
                 project: answer.project
             }
-        }), (value, done) => Api.send("PUT", "/api/clients/pauses", value, done), undo => {
-            if (pauses[0].bundle)
-                pauses.forEach(pause => delete given[pause.id])
-            else
-                Session.takenOff(undo)
-        })
+        }), (value, done) => Api.send("PUT", "/api/clients/pauses", value, done), undo => Rules.dropUndo(undo, pauses[0].bundle, pauses.map(pause => pause.id)))
         Session.toast(pausesText(Object.values(given)), pauses[0].bundle ? Rules.undoOf(pauses[0].bundle, undo) : undo)
     }
 
@@ -176,8 +157,7 @@ Item {
     function pausesText(given) {
         const counted = given.filter(pause => pause.name)
         const kept = given.length - counted.length
-        const time = counted.reduce((sum, pause) => sum + pause.seconds, 0)
-        return [counted.length ? Format.duration(time) + " in " + Format.plural(counted.length, "short pause", "short pauses") + " counts for " + Format.list([...new Set(counted.map(pause => pause.name))]) : "", kept ? Format.plural(kept, "short pause stays a break", "short pauses stay breaks") : ""].filter(part => part).join("  ·  ")
+        return [counted.length ? Format.duration(Format.total(counted)) + " in " + Format.plural(counted.length, "short pause", "short pauses") + " counts for " + Format.list([...new Set(counted.map(pause => pause.name))]) : "", kept ? Format.plural(kept, "short pause stays a break", "short pauses stay breaks") : ""].filter(part => part).join("  ·  ")
     }
 
     /** Those with the same client and project before and after them. */
@@ -187,7 +167,7 @@ Item {
 
     function countText(pauses) {
         const names = [...new Set(pauses.map(pause => Session.fullName(pause.suggestion.client, pause.suggestion.project)))]
-        return "Count " + Format.plural(pauses.length, "pause", "pauses") + "  ·  " + Format.duration(pauses.reduce((sum, pause) => sum + pause.seconds, 0)) + " for " + Format.list(names)
+        return "Count " + Format.plural(pauses.length, "pause", "pauses") + "  ·  " + Format.duration(Format.total(pauses)) + " for " + Format.list(names)
     }
 
     function sidesOf(pause, nameOf) {
@@ -231,16 +211,15 @@ Item {
         return entry.times?.length ? [...entry.times].sort((a, b) => Date.parse(b.to) - Date.parse(b.from) - Date.parse(a.to) + Date.parse(a.from))[0] : entry
     }
 
-    /** The clients that are at most 15 minutes away from the longest time of an item. */
+    /** The clients of the rows directly before and after the longest time of an item, at most 15 minutes away. They are the ones that "Before and after" shows. */
     function nearTo(entry, log) {
         if (!entry || entry.visits || entry.pauses || entry.group || entry.excluded || entry.untouched)
             return ""
-        const main = longestOf(entry)
-        const isNear = (from, to) => Date.parse(to) >= Date.parse(from) && Date.parse(to) - Date.parse(from) <= 900000
-        const others = log.filter(other => other.client && !other.away && !other.point)
-        const before = [...others].reverse().find(other => isNear(other.to, main.from))
-        const after = others.find(other => isNear(main.to, other.from))
-        const sides = [...new Set([before, after].filter(other => other).map(other => Session.label(other.client)))]
+        const rows = around(entry, log.filter(row => !row.away && !row.excluded), 1)
+        const at = rows.findIndex(row => row.isChosen)
+        const isNear = pair => pair[0] && pair[1] && Date.parse(pair[1].from) - Date.parse(pair[0].to) <= 900000
+        const near = [[rows[at - 1], rows[at]], [rows[at], rows[at + 1]]].filter(isNear).map(pair => pair.find(row => !row.isChosen).client)
+        const sides = [...new Set(near.filter(client => client).map(Session.label))]
         return sides.length === 2 ? "between " + sides.join(" and ") : sides.length ? "next to " + sides[0] : ""
     }
 

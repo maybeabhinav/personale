@@ -8,20 +8,22 @@ Card {
     property bool showsActivity: false
     property bool isWriting: false
     property int focusedLine: -1
+    /** The report of the day, so a time is the same as in the sums above. */
+    property var report
     readonly property var rows: (sheet.data ?? []).map(row => Object.assign({
             date: Session.date
-        }, row))
+        }, row, {
+            seconds: report?.clients.find(entry => entry.client === row.client && (entry.project ?? "") === (row.project ?? ""))?.seconds ?? row.seconds
+        }))
     readonly property bool canWrite: visible && rows.some(row => !Session.isBilled(row))
     visible: isShown && rows.length > 0
     title: "What did you deliver?"
     hint: width > 480 ? "Optional, kept with the hours of the day. " + startKey + " to write." : "Optional"
     spacing: Theme.gap
-    actions: AppButton {
+    actions: QuietButton {
         visible: root.rows.some(row => row.raw)
         text: root.showsActivity ? "Hide activity" : "Show activity"
         hint: "What was recorded. Only you see it"
-        variant: "quiet"
-        compact: true
         onClicked: root.showsActivity = !root.showsActivity
     }
 
@@ -149,14 +151,12 @@ Card {
                 text: "Billed, so it is fixed" + (line.modelData.note || !line.modelData.raw ? ":  " + (line.modelData.note || line.modelData.descriptions.join(", ")) : "")
                 color: Theme.muted
             }
-            Label {
-                visible: root.showsActivity && line.modelData.raw
-                Layout.fillWidth: true
-                Layout.columnSpan: line.isWide ? 3 : 2
-                wrapMode: Text.WordWrap
-                text: "Only for you:  " + line.modelData.descriptions.join(", ")
+            Paragraph {
                 color: Theme.muted
                 font.pixelSize: Theme.small
+                visible: root.showsActivity && line.modelData.raw
+                Layout.columnSpan: line.isWide ? 3 : 2
+                text: "Only for you:  " + line.modelData.descriptions.join(", ")
             }
         }
     }

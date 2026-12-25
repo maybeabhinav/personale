@@ -331,10 +331,7 @@ Dialog {
             color: Theme.soft
         }
         Segmented {
-            options: [0, 6, 15, 30].map(minutes => ({
-                        label: minutes ? minutes + " min" : "Exact",
-                        value: String(minutes)
-                    }))
+            options: [0, 6, 15, 30].map(minutes => [String(minutes), minutes ? minutes + " min" : "Exact"])
             value: String(root.statement?.rounding ?? Settings.rounding)
             enabled: !root.statement?.billedId
             opacity: enabled ? 1 : 0.5
@@ -346,9 +343,7 @@ Dialog {
         visible: !root.invoicing && (root.missing > 0 || Settings.windowTitles && root.printedTitles > 0)
         Layout.fillWidth: true
         spacing: Theme.gap
-        Label {
-            Layout.fillWidth: true
-            wrapMode: Text.WordWrap
+        Paragraph {
             text: "Use window titles where nothing is written. They can show private names."
             color: Theme.soft
         }
@@ -366,11 +361,9 @@ Dialog {
         Label {
             text: root.missing ? Format.plural(root.missing, "line has", "lines have") + " no text" : "Every line has a text"
         }
-        Label {
+        Note {
             Layout.fillWidth: true
             text: root.narrow || root.missing === 0 ? "" : "↓ starts, Enter goes to the next, Ctrl+D repeats the line above"
-            color: Theme.muted
-            font.pixelSize: Theme.small
         }
         Label {
             text: root.narrow ? "Only these" : "Only lines without text"
@@ -429,11 +422,9 @@ Dialog {
                 SectionTitle {
                     text: root.made ? "Saved" : "Draft"
                 }
-                Label {
+                Note {
                     Layout.fillWidth: true
                     text: root.made ? "Invoice " + root.made.number : "Not an invoice until you create it"
-                    color: Theme.muted
-                    font.pixelSize: Theme.small
                 }
             }
             Rectangle {
@@ -465,10 +456,8 @@ Dialog {
         spacing: Theme.gap
         Repeater {
             model: [...root.problems, ...root.warnings]
-            Label {
+            Paragraph {
                 required property string modelData
-                Layout.fillWidth: true
-                wrapMode: Text.WordWrap
                 text: modelData
                 color: root.problems.includes(modelData) ? Theme.destructive : Theme.warning
                 font.pixelSize: Theme.small
@@ -478,12 +467,10 @@ Dialog {
             visible: root.note !== ""
             Layout.fillWidth: true
             spacing: Theme.snug
-            Label {
-                Layout.fillWidth: true
-                wrapMode: Text.WordWrap
-                text: root.note
+            Paragraph {
                 color: Theme.muted
                 font.pixelSize: Theme.small
+                text: root.note
             }
             AppButton {
                 visible: root.saved !== ""

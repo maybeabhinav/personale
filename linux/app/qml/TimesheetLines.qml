@@ -143,24 +143,20 @@ ListView {
                 text: "Not saved. " + line.modelData.problem
                 size: Theme.small
             }
-            AppButton {
+            QuietButton {
                 text: "Use the saved text"
-                variant: "quiet"
                 focusPolicy: Qt.NoFocus
-                compact: true
                 onClicked: root.dropped(line.modelData)
             }
         }
-        Label {
-            visible: field.activeFocus && line.modelData.raw
-            Layout.fillWidth: true
-            Layout.leftMargin: 60
-            Layout.bottomMargin: Theme.snug
-            wrapMode: Text.WordWrap
-            maximumLineCount: 3
-            text: (Settings.windowTitles && line.modelData.isMissing ? "Used:  " : "Only for you:  ") + line.modelData.titles
+        Paragraph {
             color: Theme.muted
             font.pixelSize: Theme.small
+            visible: field.activeFocus && line.modelData.raw
+            Layout.leftMargin: 60
+            Layout.bottomMargin: Theme.snug
+            maximumLineCount: 3
+            text: (Settings.windowTitles && line.modelData.isMissing ? "Used:  " : "Only for you:  ") + line.modelData.titles
         }
     }
 }

@@ -6,7 +6,6 @@ Row {
     property int from: 0
     property int to: 100
     property int step: 1
-    property var format: value => String(value)
     signal moved(int value)
 
     spacing: Theme.tight
@@ -21,7 +20,7 @@ Row {
         height: Theme.controlHeight
         horizontalAlignment: Text.AlignHCenter
         verticalAlignment: Text.AlignVCenter
-        text: root.format(root.value)
+        text: root.value
     }
     AppButton {
         glyph: "plus"

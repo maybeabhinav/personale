@@ -108,6 +108,15 @@ private slots:
         }
     }
 
+    /** "Before and after" shows the same rows, so a client behind another row is not next to it. */
+    void onlyTheRowDirectlyBesideAnItemIsNextToIt() {
+        const auto near = [this](const char *between) {
+            return evaluate(QString("Entries.nearTo({ from: '2026-01-05T10:00:00Z', to: '2026-01-05T10:20:00Z' }, [{ app: 'a', client: 'Globex', from: '2026-01-05T09:40:00Z', to: '2026-01-05T09:50:00Z', seconds: 600 }, { app: 'b', client: null, away: %1, from: '2026-01-05T09:50:00Z', to: '2026-01-05T10:00:00Z', seconds: 600 }])").arg(between)).toString();
+        };
+        QCOMPARE(near("false"), "");
+        QCOMPARE(near("true"), "next to Globex");
+    }
+
     void aProjectShowsItsFiguresBeforeItIsGivenToAClient() {
         m_server.projectFigures = {{"seconds", 5400}, {"days", 4}};
         addItem(thread(false));
@@ -320,6 +329,39 @@ private slots:
         QTRY_COMPARE(answers(), "");
         QTRY_COMPARE(evaluate("view.queue.find(entry => entry.pauses)?.parts.length ?? 0").toInt(), 4);
         QCOMPARE(m_server.writes.size(), 10);
+    }
+
+    void theShortPausesOpenFromTodayAlsoAfterTheyWereSkipped() {
+        addPauses();
+        openReview();
+        evaluate("view.look(view.queue.find(entry => entry.pauses))");
+        press(Qt::Key_S);
+        QVERIFY(!evaluate("view.entry?.pauses").toBool());
+        press(Qt::Key_Escape);
+        evaluate("list.select(list.entries.findIndex(entry => entry.pauses))");
+        press(Qt::Key_P);
+        settle();
+        QCOMPARE(evaluate("page + ' ' + !!view.entry?.pauses + ' ' + view.parts.length").toString(), "review true 4");
+    }
+
+    void anAnswerThatWasNotSavedLeavesNoUndo() {
+        addPauses();
+        evaluate("list.select(list.entries.findIndex(entry => entry.pauses))");
+        press(Qt::Key_P);
+        settle();
+        m_server.brokenWrite = "\"id\":70";
+        press(Qt::Key_Return);
+        QTRY_COMPARE(evaluate("Api.writes").toInt(), 0);
+        QCOMPARE(evaluate("toast.history.length").toInt(), 0);
+        m_server.brokenWrite = "\"id\":72";
+        press(Qt::Key_Return);
+        settle();
+        press(Qt::Key_Return);
+        settle();
+        QCOMPARE(evaluate("toast.history.length").toInt(), 1);
+        press(Qt::Key_Z, Qt::ControlModifier);
+        QTRY_COMPARE(evaluate("view.queue.find(entry => entry.pauses)?.parts.length ?? 0").toInt(), 4);
+        QVERIFY(m_server.pauseAnswers.isEmpty());
     }
 
     void workThatComesBackEveryDayOffersARuleAndNeverChoosesIt() {

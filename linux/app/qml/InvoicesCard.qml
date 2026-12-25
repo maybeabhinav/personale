@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Layouts
-import QtQuick.Templates as T
 
 Card {
     id: root
@@ -23,11 +22,9 @@ Card {
             color: Theme.destructive
             font.pixelSize: Theme.small
         },
-        AppButton {
+        QuietButton {
             visible: root.invoices.length > 6
             text: root.showsAll ? "Show less" : "Show all"
-            variant: "quiet"
-            compact: true
             onClicked: root.showsAll = !root.showsAll
         }
     ]
@@ -52,19 +49,9 @@ Card {
                 Swatch {
                     tint: Session.clientColor(row.modelData.client)
                 }
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    spacing: 0
-                    Label {
-                        Layout.fillWidth: true
-                        text: row.modelData.number + "  ·  " + row.modelData.client + (row.modelData.project ? " · " + row.modelData.project : "")
-                    }
-                    Label {
-                        Layout.fillWidth: true
-                        text: Format.shortDate(row.modelData.fromDate) + " – " + Format.shortDate(row.modelData.toDate) + (row.modelData.tax ? "  ·  " + Format.money(row.modelData.net, row.modelData.currency) + "  +  " + Format.money(row.modelData.tax, row.modelData.currency) + " tax" : "")
-                        color: Theme.muted
-                        font.pixelSize: Theme.small
-                    }
+                TwoLines {
+                    title: row.modelData.number + "  ·  " + row.modelData.client + (row.modelData.project ? " · " + row.modelData.project : "")
+                    detail: Format.shortDate(row.modelData.fromDate) + " – " + Format.shortDate(row.modelData.toDate) + (row.modelData.tax ? "  ·  " + Format.money(row.modelData.net, row.modelData.currency) + "  +  " + Format.money(row.modelData.tax, row.modelData.currency) + " tax" : "")
                 }
                 ColumnLayout {
                     spacing: 0

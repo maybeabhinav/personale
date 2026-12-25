@@ -318,13 +318,65 @@ private slots:
         QTRY_COMPARE(evaluate("view.queue.length").toInt(), 3);
     }
 
+    void shortVisitsComeBeforeTheBreaksInTodayAndInTheReview() {
+        m_server.hasShortVisits = true;
+        serverChanged();
+        const QStringList shown = shownTexts();
+        const qsizetype visits = shown.indexOf(QString::fromUtf8("2 short visits  ·  1m")), away = shown.indexOf(QRegularExpression("Away .*"));
+        QVERIFY2(visits > 0 && visits < away, qPrintable(shown.join('|')));
+        openReview();
+        QCOMPARE(evaluate("view.queue.map(entry => entry.visits ? 'visits' : entry.away ? 'away' : 'item').join()").toString(), "item,item,visits,away");
+    }
+
+    /** The rows of the bar widget come from the same calculation, so a time is the same in both. */
+    void theRowsOfAListAddUpToTheTimeAboveThem() {
+        QFile file(QFINDTESTDATA("../../omarchy/abhinav.personale/Logic.js"));
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QJSEngine widget;
+        QVERIFY(!widget.evaluate(QString::fromUtf8(file.readAll()).remove(".pragma library")).isError());
+        const auto minutes = [this](const QJsonValue &row) {
+            const QString text = evaluate(QString("Format.duration(%1)").arg(row["seconds"].toInt())).toString();
+            const auto parts = QRegularExpression("^(?:(\\d+)h )?(\\d+)m$").match(text);
+            return parts.captured(1).toInt() * 60 + parts.captured(2).toInt();
+        };
+        const auto sum = [&](const QJsonArray &rows) { return std::accumulate(rows.begin(), rows.end(), 0, [&](int sum, const QJsonValue &row) { return sum + minutes(row); }); };
+        QRandomGenerator random(13);
+        for (int round = 0; round < 300; ++round) {
+            QJsonArray clients, unmatched;
+            int total = 0, open = 0;
+            for (int count = random.bounded(5); count > 0; --count) {
+                const int seconds = random.bounded(1, random.bounded(2) ? 100 : 20000);
+                clients << QJsonObject{{"client", QString("Client %1").arg(random.bounded(3))}, {"project", count}, {"seconds", seconds}};
+                total += seconds;
+            }
+            for (int count = random.bounded(9); count > 0; --count) {
+                const int seconds = random.bounded(1, random.bounded(2) ? 119 : 9000);
+                unmatched << QJsonObject{{"detail", count}, {"seconds", seconds}};
+                open += seconds;
+            }
+            total += open;
+            const QByteArray report = QJsonDocument(QJsonObject{{"totalSeconds", total}, {"clients", clients}, {"unmatchedSeconds", open}, {"unmatched", unmatched}}).toJson();
+            const QByteArray text = evaluate(QString("JSON.stringify(Format.shown(%1))").arg(QString::fromUtf8(report))).toByteArray();
+            const QJsonObject shown = QJsonDocument::fromJson(text).object();
+            QCOMPARE(minutes(QJsonObject{{"seconds", shown["totalSeconds"]}}), total / 60);
+            const int openMinutes = minutes(QJsonObject{{"seconds", shown["unmatchedSeconds"]}});
+            QVERIFY2(sum(shown["clients"].toArray()) + openMinutes == total / 60, report);
+            QVERIFY2(sum(shown["unmatched"].toArray()) == openMinutes, report);
+            for (const char *list : {"clients", "unmatched"})
+                for (const QJsonValue &row : shown[list].toArray())
+                    QVERIFY2(row["seconds"].toInt() > 0 && std::abs(row["seconds"].toInt() - row["exact"].toInt()) < 60 + (row["exact"].toInt() < 60), text);
+            const QJsonObject other = QJsonDocument::fromJson(widget.evaluate(QString("JSON.stringify(shown(%1))").arg(QString::fromUtf8(report))).toString().toUtf8()).object();
+            QCOMPARE(other, shown);
+        }
+    }
+
     void todayAndTheReviewCountTheSameOpenWork() {
         m_server.hasShortVisits = true;
         serverChanged();
         openReview();
         QTRY_COMPARE(evaluate("view.queue.length").toInt(), 4);
         QVERIFY(shownTexts().contains(QString::fromUtf8("4 to go  ·  1h 01m unassigned")));
-        for (int i = 0; i < 3; ++i)
+        for (int i = 0; i < 2; ++i)
             press(Qt::Key_S);
         m_window->resize(1280, 430);
         settle();
@@ -334,7 +386,7 @@ private slots:
         QVERIFY(m_server.writes.isEmpty());
         m_window->resize(1280, 860);
         settle();
-        QCOMPARE(evaluate("[view.entry.visits, view.entry.count, view.entry.seconds].join()").toString(), "true,2,90");
+        QCOMPARE(evaluate("[view.entry.visits, view.entry.count, view.entry.seconds].join()").toString(), "true,2,60");
         press(Qt::Key_0);
         QTRY_COMPARE(m_server.writes.size(), 1);
         const QJsonArray blocks = QJsonDocument::fromJson(m_server.writes[0].body).array();

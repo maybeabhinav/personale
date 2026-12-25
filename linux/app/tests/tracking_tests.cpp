@@ -281,6 +281,31 @@ private slots:
         QTRY_VERIFY(barTexts().first().endsWith("Globex") && !barTexts().filter("working for Globex").isEmpty());
     }
 
+    void aFocusSessionIsTheReasonWhilePersonaleIsInFront() {
+        m_server.addedTime = {row("10:00", "10:20", "acme-shop", {}, 1200)};
+        m_server.current = {{"app", "Personale"}, {"bundleId", "personale"}, {"client", QJsonValue()}, {"reason", QJsonValue()}};
+        m_server.focusStartedAt = QDateTime(QDate(2026, 1, 5), QTime(10, 5), QTimeZone::UTC);
+        m_server.focusEndedAt = m_server.focusStartedAt.addSecs(1500);
+        m_server.work = {{"client", "Acme"}, {"project", QJsonValue()}, {"startedAt", "2026-01-05T10:01:00Z"}};
+        serverChanged();
+        QTRY_COMPARE(evaluate("[Tracking.clientName, Tracking.why].join()").toString(), "Globex,focus session");
+    }
+
+    void theTrackerCanBePausedWhileTheServerIsDown() {
+        setTracker("active");
+        QTRY_VERIFY(evaluate("Desktop.trackerRunning").toBool());
+        const auto buttons = [this] { return evaluate("(() => { const found = []; const walk = item => { if (!item.visible) return; if (item.click && item.text) found.push(item.text); for (const child of item.children) walk(child) }; walk(trackingBar); return found })()").toStringList(); };
+        QVERIFY(buttons().contains("Pause"));
+        evaluate("Settings.serverUrl = 'http://127.0.0.1:9'");
+        QTRY_COMPARE(evaluate("Tracking.kind").toString(), "unreachable");
+        QCOMPARE(buttons(), (QStringList{"Try again", "Pause"}));
+        evaluate("openPalette()");
+        QVERIFY(menuLabels().contains("Pause tracking"));
+        closeMenu();
+        evaluate("Settings.serverUrl = ''");
+        QTRY_VERIFY(evaluate("Api.online").toBool());
+    }
+
     void aSuggestionIsTakenForTheDayOnly() {
         open("today");
         addFolders();
@@ -381,7 +406,7 @@ private slots:
     }
 
     void aRefusedUndoOfAnEntrySaysWhyAndLeavesTheOthers() {
-        evaluate("toast.history = []; Session.toast('First', done => done(true)); Entries.addEntry({ title: 'call' })");
+        evaluate("toast.history = []; Session.toast('First', done => done(true)); Entries.saveEntry(undefined, { title: 'call' })");
         QTRY_COMPARE(evaluate("toast.history.length").toInt(), 2);
         m_server.refusedPath = "/api/clients/entries/undo";
         m_server.refusal = "The time is taken now";

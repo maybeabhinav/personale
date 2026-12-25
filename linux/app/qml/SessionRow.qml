@@ -19,19 +19,9 @@ RowButton {
             visible: !row.shares
             tint: Theme.category(row.session.name)
         }
-        ColumnLayout {
-            Layout.fillWidth: true
-            spacing: 0
-            Label {
-                Layout.fillWidth: true
-                text: row.heading || row.session.name
-            }
-            Label {
-                Layout.fillWidth: true
-                color: Theme.muted
-                font.pixelSize: Theme.small
-                text: row.session.startTime + " – " + row.session.endTime + "  ·  " + (row.shares ? row.shares.map(share => share.name).join(", ") + "  ·  " : row.heading ? row.session.name + "  ·  " : "") + row.session.apps.slice(0, 3).map(app => Desktop.app(app.bundleId ?? "", app.appName, Desktop.applications).name).join(", ")
-            }
+        TwoLines {
+            title: row.heading || row.session.name
+            detail: row.session.startTime + " – " + row.session.endTime + "  ·  " + (row.shares ? row.shares.map(share => share.name).join(", ") + "  ·  " : row.heading ? row.session.name + "  ·  " : "") + row.session.apps.slice(0, 3).map(app => Desktop.app(app.bundleId ?? "", app.appName, Desktop.applications).name).join(", ")
         }
         ColumnLayout {
             Layout.fillWidth: false

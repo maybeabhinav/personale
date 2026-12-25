@@ -85,10 +85,19 @@ Item {
             error: "Try again"
         })[kind] ?? ""
 
-    /** Unassigned time since the start of the work goes to its client. */
-    readonly property var reason: !isBefore ? current?.reason ?? null : before?.reason ?? (before && !before.client && Date.parse(before.to) > Date.parse(Work.running?.startedAt) ? {
-            kind: "work"
-        } : null)
+    /** Unassigned time since the start of a focus session with a client, or of the work for one, goes to that client. */
+    readonly property var reason: {
+        if (!isBefore || !before || before.reason || before.client)
+            return (isBefore ? before : current)?.reason ?? null
+        const starts = {
+            focus: FocusTimer.running?.client ? FocusTimer.running.startedAt : "",
+            work: Work.running?.startedAt
+        }
+        const kind = ["focus", "work"].find(kind => Date.parse(before.to) > Date.parse(starts[kind]))
+        return kind ? {
+            kind: kind
+        } : null
+    }
     readonly property var owner: reason?.kind === "work" ? Work.running : reason?.kind === "focus" ? FocusTimer.running : shown
     readonly property string client: isRecording ? owner?.client ?? "" : ""
     /** Empty while the window before Personale is not known. */
@@ -125,11 +134,17 @@ Item {
             Desktop.startTracker()
     }
 
+    function choosePause() {
+        Session.choiceRequested("Pause tracking for how long?", [["Until I resume it", 0], ["15 minutes", 15], ["1 hour", 60], ["3 hours", 180]].map(([label, minutes]) => ({
+                    label: label,
+                    detail: minutes ? "Resumes at " + Format.timeOf(Date.now() + minutes * 60000) : "",
+                    glyph: "pause",
+                    value: () => Desktop.stopTracker(minutes)
+                })))
+    }
+
     function logPath() {
-        return "/api/clients/log" + Format.query({
-            date: Session.today,
-            dayStartHour: Settings.dayStartHour
-        })
+        return Session.day("/api/clients/log", Session.today)
     }
 
     /** Opens the choices for the window that is recorded now. Its last row in the log knows the time and the folder. */

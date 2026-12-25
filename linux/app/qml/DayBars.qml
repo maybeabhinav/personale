@@ -40,11 +40,9 @@ Item {
                 x: root.gutter
                 width: parent.width - x
             }
-            Label {
+            Note {
                 anchors.verticalCenter: parent.top
                 text: hourLine.index * root.hourStep + "h"
-                color: Theme.muted
-                font.pixelSize: Theme.small
             }
         }
     }
@@ -91,25 +89,23 @@ Item {
                     model: [
                         {
                             color: Theme.strongBorder,
-                            seconds: bar.modelData.total - bar.modelData.parts.reduce((sum, part) => sum + part.seconds, 0)
+                            seconds: bar.modelData.total - Format.total(bar.modelData.parts)
                         },
                         ...bar.modelData.parts]
-                    Item {
+                    Rectangle {
                         id: part
                         required property var modelData
+                        /** Only the top of the bar is round, so the parts meet in a flat line. */
+                        readonly property int corner: y > 0 ? 0 : Math.min(Theme.innerRadius, width / 2)
                         visible: height >= 1
                         width: bar.barWidth
                         height: bar.heightOf(modelData.seconds)
-                        Rectangle {
-                            anchors.bottom: parent.bottom
-                            width: parent.width
-                            height: Math.max(1, parent.height - 1)
-                            radius: Math.min(Theme.innerRadius, width / 2)
-                            color: part.modelData.color
-                            Split {
-                                visible: !!part.modelData.isSplit
-                                isUpright: true
-                            }
+                        topLeftRadius: corner
+                        topRightRadius: corner
+                        color: modelData.color
+                        Split {
+                            visible: !!part.modelData.isSplit
+                            isUpright: true
                         }
                     }
                 }

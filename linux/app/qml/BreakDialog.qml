@@ -1,11 +1,12 @@
 import QtQuick
 import QtQuick.Layouts
 
-Dialog {
+SaveDialog {
     id: root
+    action: editing ? "Save" : "Add"
+    onConfirmed: save()
     heading: editing ? "Edit added time" : isFree ? "Add time" : "Add work"
     property var entry: ({})
-    property bool saving: false
     property bool isPartlyTaken: false
     /** The time that a length button leaves alone: the end while the time ends now, or else the start. */
     property bool keepsEnd: false
@@ -24,7 +25,7 @@ Dialog {
         if (!(seconds > 0))
             return ""
         const [first, last] = [range.from, range.to].map(instant => Format.iso(new Date(instant)))
-        const end = first !== last ? "Ends on " + Format.shortDate(last) + " at " + timeOf(range.to) + ", " : Format.readDuration(toField.text) ? "Ends at " + timeOf(range.to) + ", " : ""
+        const end = first !== last ? "Ends on " + Format.shortDate(last) + " at " + Format.timeOf(range.to) + ", " : Format.readDuration(toField.text) ? "Ends at " + Format.timeOf(range.to) + ", " : ""
         return end + Format.duration(seconds)
     }
 
@@ -38,20 +39,13 @@ Dialog {
         problem = ""
         isPartlyTaken = false
         open()
-        what.forceActiveFocus()
+        what.input.forceActiveFocus()
     }
 
     function showTimes() {
         dateField.text = Session.dayOf(entry.from)
-        fromField.text = timeOf(entry.from)
-        toField.text = timeOf(entry.to)
-    }
-
-    function addAt(from, to) {
-        show({
-            from: from,
-            to: to
-        })
+        fromField.text = Format.timeOf(entry.from)
+        toField.text = Format.timeOf(entry.to)
     }
 
     /** Proposes the time that the tracker counts after an action on another device. Nothing is saved until the owner agrees. */
@@ -146,13 +140,13 @@ Dialog {
 
     /** Keeps the exact seconds of a time that nobody changed. An end before the start is on the next day. */
     function rangeOn(date) {
-        const momentIn = (text, original) => date === Session.dayOf(entry.from) && text.trim().padStart(5, "0") === timeOf(original) ? original : momentOn(date, text)?.toISOString() ?? ""
+        const momentIn = (text, original) => date === Session.dayOf(entry.from) && text.trim().padStart(5, "0") === Format.timeOf(original) ? original : momentOn(date, text)?.toISOString() ?? ""
         const from = momentIn(fromField.text, entry.from)
         const range = {
             from: from,
             to: endAfter(from) || momentIn(toField.text, entry.to)
         }
-        if (range.from && range.to && Date.parse(range.to) < Date.parse(range.from) && timeOf(range.to) !== timeOf(range.from)) {
+        if (range.from && range.to && Date.parse(range.to) < Date.parse(range.from) && Format.timeOf(range.to) !== Format.timeOf(range.from)) {
             const end = new Date(range.to)
             end.setDate(end.getDate() + 1)
             range.to = end.toISOString()
@@ -169,17 +163,9 @@ Dialog {
         return new Date(day.getFullYear(), day.getMonth(), day.getDate() + (isNextDay ? 1 : 0), Number(parts[1]), Number(parts[2]))
     }
 
-    function finish(ok, message) {
-        saving = false
+    function answered(ok, message) {
         isPartlyTaken = !ok && / min is free/.test(message)
-        if (ok)
-            close()
-        else
-            problem = message
-    }
-
-    function timeOf(instant) {
-        return Format.timeOf(instant)
+        finish(ok, message)
     }
 
     function save(fillGaps) {
@@ -193,11 +179,11 @@ Dialog {
             to
         } = isFree ? rangeOn(date) : typedRange()
         if (!title)
-            refuse("Say what you did, or choose a client", what)
+            refuse("Say what you did, or choose a client", what.input)
         else if (isFree && !date)
             refuse("Enter a date, for example 15.11 or 2026-11-15", dateField)
         else if (!from || !to || Date.parse(from) >= Date.parse(to))
-            refuse(isFree ? "Enter a start and a later end, for example 09:00 and 10:30, or 09:00 and 45m" : "Use times from " + timeOf(entry.from) + " to " + timeOf(entry.to), from ? toField : fromField)
+            refuse(isFree ? "Enter a start and a later end, for example 09:00 and 10:30, or 09:00 and 45m" : "Use times from " + Format.timeOf(entry.from) + " to " + Format.timeOf(entry.to), from ? toField : fromField)
         else {
             saving = true
             const work = {
@@ -208,36 +194,28 @@ Dialog {
                 project: project,
                 fillGaps: fillGaps === true
             }
-            if (editing)
-                Entries.changeEntry(entry.entryId, work, finish)
-            else if (isFree)
-                Entries.addEntry(work, finish)
+            if (isFree)
+                Entries.saveEntry(entry.entryId, work, answered)
             else
                 Entries.describeBreak({
                     breakId: entry.breakId,
                     from: from,
                     to: to
-                }, title, client, project, finish)
+                }, title, client, project, answered)
         }
     }
 
-    Label {
+    Paragraph {
         visible: !!root.entry.point
-        Layout.fillWidth: true
-        wrapMode: Text.WordWrap
-        text: ["One action at " + timeOf(root.entry.from ?? 0) + " on another device. How long it took was not measured, so the end is a proposal.", Rules.evidence(root.entry)].filter(part => part).join("\n")
+        text: ["One action at " + Format.timeOf(root.entry.from ?? 0) + " on another device. How long it took was not measured, so the end is a proposal.", Rules.evidence(root.entry)].filter(part => part).join("\n")
         color: Theme.soft
     }
-    FormField {
+    Entry {
+        id: what
         label: "What did you do?"
-        Field {
-            id: what
-            Layout.fillWidth: true
-            Accessible.name: "What did you do?"
-            placeholderText: "Call about the launch"
-            onTextEdited: root.problem = ""
-            onAccepted: root.save()
-        }
+        placeholder: "Call about the launch"
+        onEdited: root.problem = ""
+        onAccepted: root.save()
     }
     ClientField {
         id: clientField
@@ -247,16 +225,13 @@ Dialog {
         onEdited: root.problem = ""
         onAccepted: root.save()
     }
-    FormField {
+    Entry {
+        id: projectField
         visible: root.client !== ""
         label: "Project (optional)"
-        Field {
-            id: projectField
-            placeholderText: Session.projectsOf(root.client).join(", ")
-            Layout.fillWidth: true
-            Accessible.name: "Project"
-            onAccepted: root.save()
-        }
+        name: "Project"
+        placeholder: Session.projectsOf(root.client).join(", ")
+        onAccepted: root.save()
     }
     RowLayout {
         spacing: Theme.snug
@@ -322,33 +297,14 @@ Dialog {
             onClicked: root.setTimes(root.gap.from, root.gap.to)
         }
     }
-    Label {
+    Paragraph {
         visible: (root.entry.clients ?? []).length > 1
-        Layout.fillWidth: true
-        wrapMode: Text.WordWrap
         text: "This time is split between " + (root.entry.clients ?? []).map(name => Session.label(name) || "unassigned").join(" and ") + ". Save assigns all of it to one client."
         color: Theme.muted
     }
-    buttons: [
-        Item {
-            Layout.fillWidth: true
-        },
-        AppButton {
-            visible: root.isPartlyTaken
-            text: "Fill the free time"
-            onClicked: root.save(true)
-        },
-        AppButton {
-            text: "Cancel"
-            variant: "quiet"
-            onClicked: root.close()
-        },
-        AppButton {
-            text: root.editing ? "Save" : "Add"
-            variant: "primary"
-            enabled: Api.online && !root.saving
-            busy: root.saving
-            onClicked: root.save()
-        }
-    ]
+    extras: AppButton {
+        visible: root.isPartlyTaken
+        text: "Fill the free time"
+        onClicked: root.save(true)
+    }
 }

@@ -58,20 +58,9 @@ RowButton {
             label: Session.appName(row.item)
             tint: row.tint
         }
-        ColumnLayout {
-            Layout.fillWidth: true
-            spacing: 0
-            Label {
-                Layout.fillWidth: true
-                text: row.heading
-            }
-            Label {
-                Layout.fillWidth: true
-                visible: text !== ""
-                text: row.subheading
-                color: Theme.muted
-                font.pixelSize: Theme.small
-            }
+        TwoLines {
+            title: row.heading
+            detail: row.subheading
         }
         Loader {
             active: row.assignable && row.hovered && !row.current
@@ -91,10 +80,8 @@ RowButton {
                     tint: row.tint
                     anchors.verticalCenter: parent.verticalCenter
                 }
-                Label {
+                Note {
                     text: row.item.category ?? ""
-                    color: Theme.muted
-                    font.pixelSize: Theme.small
                 }
             }
         }
@@ -107,11 +94,8 @@ RowButton {
                 fill: row.tint
             }
         }
-        Label {
-            Layout.preferredWidth: Theme.figureWidth
-            horizontalAlignment: Text.AlignRight
+        Figure {
             text: row.trailing
-            color: Theme.soft
         }
     }
 }

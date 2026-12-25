@@ -60,9 +60,7 @@ Page {
         const open = Session.openDays(days.data ?? [], untouchedDays.data ?? []).filter(day => day.date !== Session.date && !visited.includes(day.date))
         return open.find(day => day.date < Session.date) ?? open[0] ?? null
     }
-    readonly property string nextText: {
-        return nextDay ? "Next day to review: " + Session.nameOfDay(nextDay.date) + ", " + nextDay.text : ""
-    }
+    readonly property string nextText: nextDay ? "Next day to review: " + Session.nameOfDay(nextDay.date) + ", " + nextDay.text : ""
 
     onQueueChanged: Qt.callLater(keepShown)
     onIsConfirmedChanged: Qt.callLater(keepShown)
@@ -122,9 +120,10 @@ Page {
         return !part.client && !part.isBreak
     }
 
-    /** From Today. */
+    /** From Today, also when they were skipped here. */
     function openPauses() {
         hasStarted = true
+        passed = passed.filter(key => key !== "pauses")
         opened = null
         shown = "pauses"
         if (entry?.pauses)
@@ -256,15 +255,14 @@ Page {
 
     Card {
         visible: !root.isBlank && day.log.length > 0
-        Layout.fillWidth: true
         DayTimeline {
             Layout.fillWidth: true
             byClient: true
             log: day.log
             isLanes: false
             marked: !root.entry ? [] : root.part ? [Object.assign({
-                        away: !!root.part.pause
-                    }, root.part)] : root.entry.away || root.entry.point || root.entry.untouched ? [root.entry] : root.entry.times
+                    away: !!root.part.pause
+                }, root.part)] : root.entry.away || root.entry.point || root.entry.untouched ? [root.entry] : root.entry.times
             onPicked: instant => Session.momentRequested(Session.date, instant)
             onOpened: (from, to) => Session.stretchRequested(Session.date, from, to)
         }
@@ -279,7 +277,6 @@ Page {
 
         Card {
             visible: !!root.entry
-            Layout.fillWidth: true
             Layout.alignment: Qt.AlignTop
             spacing: Theme.pad
             RowLayout {
@@ -290,32 +287,26 @@ Page {
                     text: root.queue.length + " to go" + (day.openSeconds ? "  ·  " + Format.duration(day.openSeconds) + " unassigned" : "")
                     color: Theme.muted
                 }
-                AppButton {
+                QuietButton {
                     visible: root.hasParts
                     keys: "P"
                     text: "Parts"
                     hint: root.entry?.pauses ? "Give each pause to its own client" : "Give each part to its own client"
-                    variant: "quiet"
-                    compact: true
                     checked: !!root.opened
                     onClicked: root.toggleParts()
                 }
-                AppButton {
+                QuietButton {
                     keys: "S"
                     text: "Skip"
                     hint: "It stays unassigned. K shows the last one again"
-                    variant: "quiet"
-                    compact: true
                     onClicked: root.skip()
                 }
             }
             ColumnLayout {
                 Layout.fillWidth: true
                 spacing: Theme.snug
-                Label {
+                Paragraph {
                     id: heading
-                    Layout.fillWidth: true
-                    wrapMode: Text.WordWrap
                     maximumLineCount: 3
                     font.pixelSize: Theme.title
                     font.weight: Theme.strong
@@ -333,10 +324,8 @@ Page {
                     text: Entries.placeOf(root.entry, day.log)
                     color: Theme.muted
                 }
-                Label {
-                    Layout.fillWidth: true
+                Paragraph {
                     visible: text !== ""
-                    wrapMode: Text.WordWrap
                     text: root.noteOf(root.entry, root.part)
                     color: Theme.muted
                 }
@@ -401,7 +390,6 @@ Page {
             visible: root.hasRoom && around.length > 1
             readonly property var around: root.hasRoom ? Entries.around(root.entry, day.log, 3) : []
             Layout.row: 1
-            Layout.fillWidth: true
             Layout.alignment: Qt.AlignTop
             title: "Before and after"
             spacing: 0
@@ -434,7 +422,7 @@ Page {
                 visible: root.suggestions.length > 1
                 compact: true
                 keys: "Shift Enter"
-                text: "Accept " + root.suggestions.length + " suggestions  ·  " + Format.duration(day.sum(root.suggestions))
+                text: "Accept " + root.suggestions.length + " suggestions  ·  " + Format.duration(Format.total(root.suggestions))
                 hint: [...root.suggestions.slice(0, 12).map(item => day.nameOf(item).slice(0, 60) + ": " + Rules.suggested(item)), ...(root.suggestions.length > 12 ? [root.suggestions.length - 12 + " more"] : [])].join("\n")
                 onClicked: root.acceptAll()
             }
@@ -460,17 +448,13 @@ Page {
 
     Card {
         visible: root.isThrough && !root.isDone
-        Layout.fillWidth: true
-        Label {
-            Layout.fillWidth: true
-            wrapMode: Text.WordWrap
+        Paragraph {
             text: Api.writes > 0 ? "Saving " + Format.plural(Api.writes, "change", "changes") + "…" : day.error ? "The end of the review needs an answer of the server. " + day.error : "Checking the day…"
             color: Theme.soft
         }
     }
     Card {
         visible: root.isDone && day.totalSeconds > 0
-        Layout.fillWidth: true
         spacing: Theme.pad
         RowLayout {
             Layout.fillWidth: true
@@ -512,19 +496,19 @@ Page {
     }
     DeliveredCard {
         id: delivered
+        report: day.report
         startKey: root.nextDay ? "↓" : "Enter"
         isShown: (root.isDone || isWriting) && day.clientSeconds > 0
-        Layout.fillWidth: true
     }
 
     Card {
         visible: root.isDone && day.totalSeconds === 0
-        Layout.fillWidth: true
         EmptyState {
             minimumHeight: 200
             glyph: "calendar"
             title: "Nothing recorded"
             action: root.nextText
+            keys: root.nextText ? "Enter" : ""
             onTriggered: root.openNext()
         }
     }

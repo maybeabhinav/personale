@@ -21,13 +21,13 @@ Card {
     /** The day of the list. Its breaks, times without input and actions without a time come after the items. */
     property DayWork dayWork: null
 
-    readonly property var known: client ? matched.data ?? [] : items
+    readonly property var known: client ? Format.adding(matched.data ?? [], total) : items
     /** The list of one day keeps its short visits behind a row, as the review does. */
     property bool isOneDay: false
     /** One or two items are shown. Only more of them go behind a row. */
     readonly property var parts: {
         const all = [...known]
-        const large = all.filter(item => item.seconds >= shortest)
+        const large = all.filter(item => item.exact >= shortest)
         const isShort = large.length <= limit + 2
         const isWhole = showsSmall || isShort && !isOneDay && all.length - large.length < 3
         const rows = isWhole ? all : isShort ? large : large.slice(0, limit)
@@ -38,17 +38,19 @@ Card {
     }
     readonly property var rows: parts.rows
     readonly property var hidden: parts.hidden
-    readonly property real total: !client ? report?.unmatchedSeconds ?? 0 : (report?.clients ?? []).filter(entry => entry.client === client && (project === undefined || (entry.project ?? "") === project)).reduce((sum, entry) => sum + entry.seconds, 0)
-    readonly property real rest: Math.max(0, total - rows.reduce((sum, item) => sum + item.seconds, 0))
+    readonly property real total: !client ? report?.unmatchedSeconds ?? 0 : Format.total((report?.clients ?? []).filter(entry => entry.client === client && (project === undefined || (entry.project ?? "") === project)))
+    readonly property real rest: Math.max(hidden.length ? 1 : 0, total - Format.total(rows))
     readonly property Marks marks: Marks {
         rows: root.rows
         keyOf: root.keyOf
         enabled: root.client === ""
     }
-    readonly property var entries: client || !dayWork ? rows : [...rows, ...dayWork.others]
+    readonly property var others: client || !dayWork ? [] : dayWork.others
+    readonly property var entries: [...rows, ...others]
+    readonly property var rowKeys: ["app", "bundleId", "domain", "detail", "folder", "threadId", "ruleId", "from", "untouched", "pauses"]
     readonly property var selected: entries[index] ?? null
     readonly property var current: isOther(selected) ? null : selected
-    readonly property Item currentRow: index >= 0 && index < repeater.count ? repeater.itemAt(index) : null
+    readonly property Item currentRow: index < 0 ? null : index < workRows.count ? workRows.itemAt(index) : otherRows.itemAt(index - rows.length)
     /** A row was clicked, so its actions can appear below the pointer. */
     signal clicked
     /** Stands above the time of a client. */
@@ -99,12 +101,12 @@ Card {
     }
     function step(count) {
         select(Math.max(0, index + count))
-        page.reveal(repeater.itemAt(index))
+        page.reveal(currentRow)
     }
     function pick(at) {
         select(at)
         clicked()
-        Qt.callLater(() => page.reveal(repeater.itemAt(index)))
+        Qt.callLater(() => page.reveal(currentRow))
     }
     /** Opens the short visits if the item is one of them. */
     function showItem(item) {
@@ -169,31 +171,51 @@ Card {
             compact: true
             onClicked: Session.timesheetRequested(root.client, root.project, root.from, root.to, root.period, false)
         },
-        AppButton {
+        QuietButton {
             visible: root.showsSmall
             text: "Show less"
-            variant: "quiet"
-            compact: true
             onClicked: root.showsSmall = false
         },
-        AppButton {
+        QuietButton {
             visible: root.canEdit
             glyph: "pencil"
-            variant: "quiet"
             hint: Settings.billing ? "Rates, hours per month, address, number key" : "Name, hours per month, number key"
-            compact: true
             onClicked: Session.profileRequested(root.client)
         },
-        AppButton {
+        CloseButton {
             visible: root.client !== ""
-            glyph: "x"
-            variant: "quiet"
-            hint: "Close"
-            hintKeys: "Esc"
-            compact: true
             onClicked: root.client = ""
         }
     ]
+
+    component WorkRow: ItemRow {
+        id: item
+        required property var modelData
+        required property int index
+        /** Among all rows of the list. */
+        property int place
+        readonly property bool isOther: root.isOther(modelData)
+        readonly property string suggestion: isOther ? "" : Rules.evidence(modelData)
+        item: modelData
+        heading: isOther ? root.dayWork?.nameOf(modelData) ?? "" : Session.nameOf(modelData)
+        subheading: modelData.away || modelData.pauses ? "Not in recorded time" : modelData.untouched ? "Counts for " + (Session.label(modelData.client) || "nobody yet") + "  ·  " + Session.nameOf(modelData) : modelData.point ? "Activity at " + Format.timeOf(modelData.from) + ", time not measured" : Session.appName(modelData) + (modelData.ruleId ? "  ·  " + root.ruleText(modelData) + (modelData.project ? " → " + modelData.project : "") : Session.isBilled(modelData) ? "  ·  billed" : root.client ? "  ·  assigned by hand" : suggestion ? "  ·  " + suggestion : "")
+        trailing: modelData.point ? "–" : Format.duration(modelData.seconds)
+        glyph: modelData.away || modelData.pauses ? "timer" : modelData.untouched ? "keyboard" : ""
+        verb: modelData.away ? "Check" : modelData.untouched ? "I was there" : modelData.point ? "Add time" : modelData.pauses ? (Entries.pausesOfOne(modelData).length ? "Count" : "Show") : root.isByHand(modelData) ? "Show" : root.client ? "Change" : Rules.suggested(modelData) && modelData.times?.length ? "Assign to " + Rules.offerOf(modelData).client : "Assign"
+        tint: Theme.muted
+        assignable: true
+        current: root.index === place
+        marked: root.marks.has(modelData)
+        onPicked: visualFocus ? root.select(place) : root.pick(place)
+        onMarkToggled: {
+            root.select(place)
+            root.marks.toggle(modelData)
+        }
+        onActivated: {
+            root.select(place)
+            root.page.bar.accept()
+        }
+    }
 
     ColumnLayout {
         id: summaryColumn
@@ -203,50 +225,38 @@ Card {
         spacing: Theme.gap
     }
     Repeater {
-        id: repeater
+        id: workRows
         model: Rows {
-            keys: ["app", "bundleId", "domain", "detail", "folder", "threadId", "ruleId", "from", "untouched", "pauses"]
-            items: root.entries
+            keys: root.rowKeys
+            items: root.rows
         }
-        ItemRow {
-            id: item
-            required property var modelData
-            required property int index
-            item: modelData
-            readonly property bool isOther: root.isOther(modelData)
-            Line {
-                visible: item.isOther && item.index === root.rows.length && item.index > 0
-                x: Theme.snug
-                width: parent.width - 2 * Theme.snug
-            }
-            heading: isOther ? root.dayWork?.nameOf(modelData) ?? "" : Session.nameOf(modelData)
-            subheading: modelData.away || modelData.pauses ? "Not in recorded time" : modelData.untouched ? "Counts for " + (Session.label(modelData.client) || "nobody yet") + "  ·  " + Session.nameOf(modelData) : modelData.point ? "Activity at " + Format.timeOf(modelData.from) + ", time not measured" : Session.appName(modelData) + (modelData.ruleId ? "  ·  " + root.ruleText(modelData) + (modelData.project ? " → " + modelData.project : "") : Session.isBilled(modelData) ? "  ·  billed" : root.client ? "  ·  assigned by hand" : suggestion ? "  ·  " + suggestion : "")
-            trailing: modelData.point ? "–" : Format.duration(modelData.seconds)
-            glyph: modelData.away || modelData.pauses ? "timer" : modelData.untouched ? "keyboard" : ""
-            readonly property string suggestion: isOther ? "" : Rules.evidence(modelData)
-            verb: modelData.away ? "Check" : modelData.untouched ? "I was there" : modelData.point ? "Add time" : modelData.pauses ? (Entries.pausesOfOne(modelData).length ? "Count" : "Show") : root.isByHand(modelData) ? "Show" : root.client ? "Change" : Rules.suggested(modelData) && modelData.times?.length ? "Assign to " + Rules.offerOf(modelData).client : "Assign"
-            tint: Theme.muted
-            assignable: true
-            current: root.index === index
-            marked: root.marks.has(modelData)
-            onPicked: visualFocus ? root.select(index) : root.pick(index)
-            onMarkToggled: {
-                root.select(index)
-                root.marks.toggle(modelData)
-            }
-            onActivated: {
-                root.select(index)
-                root.page.bar.accept()
-            }
+        WorkRow {
+            place: index
         }
     }
     AppButton {
         visible: root.hidden.length > 0
         Layout.fillWidth: true
         variant: "quiet"
-        readonly property var visits: root.hidden.every(item => item.seconds < root.shortest) ? [].concat(...root.hidden.map(item => item.times ?? [])) : []
+        readonly property var visits: root.hidden.every(item => item.exact < root.shortest) ? [].concat(...root.hidden.map(item => item.times ?? [])) : []
         text: (visits.length ? Format.plural(visits.length, "short visit", "short visits") : Format.plural(root.hidden.length, "smaller item", "smaller items")) + "  ·  " + Format.duration(root.rest)
         onClicked: root.showsSmall = true
+    }
+    Repeater {
+        id: otherRows
+        model: Rows {
+            keys: root.rowKeys
+            items: root.others
+        }
+        WorkRow {
+            id: other
+            place: root.rows.length + index
+            Line {
+                visible: other.index === 0 && (root.rows.length > 0 || root.hidden.length > 0)
+                x: Theme.snug
+                width: parent.width - 2 * Theme.snug
+            }
+        }
     }
     EmptyState {
         readonly property bool isComplete: !root.client && root.report?.totalSeconds > 0

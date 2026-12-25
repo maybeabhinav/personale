@@ -20,18 +20,14 @@ GridLayout {
     ColumnLayout {
         Layout.fillWidth: true
         spacing: 0
-        Label {
-            Layout.fillWidth: true
+        Paragraph {
             text: row.label
-            wrapMode: Text.WordWrap
         }
-        Label {
-            Layout.fillWidth: true
-            visible: text !== ""
-            text: row.help
+        Paragraph {
             color: Theme.muted
             font.pixelSize: Theme.small
-            wrapMode: Text.WordWrap
+            visible: text !== ""
+            text: row.help
         }
     }
     RowLayout {

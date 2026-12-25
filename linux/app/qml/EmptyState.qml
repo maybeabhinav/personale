@@ -34,13 +34,11 @@ ColumnLayout {
         color: Theme.soft
         font.weight: Theme.strong
     }
-    Label {
+    Paragraph {
         Layout.alignment: Qt.AlignHCenter
-        Layout.fillWidth: true
         Layout.maximumWidth: 420
         visible: text !== ""
         horizontalAlignment: Text.AlignHCenter
-        wrapMode: Text.WordWrap
         text: root.detail
         color: Theme.muted
     }

@@ -11,12 +11,8 @@ QtObject {
 
     /** A control that has changed at once goes back with "refused". */
     function assignCategories(assignments, message, previous, refused) {
-        Api.send("PUT", "/api/categories/assignments", assignments, ok => {
-            if (ok)
-                Session.toast(message, done => Api.send("PUT", "/api/categories/assignments", previous, done))
-            else
-                refused?.()
-        })
+        const put = value => ["PUT", "/api/categories/assignments", value]
+        Session.write(put(assignments), message, put(previous), ok => ok || refused?.())
     }
 
     function assignCategory(item, category, refused) {
@@ -30,30 +26,20 @@ QtObject {
     }
 
     function setFocus(category, focus, refused) {
-        const path = "/api/categories/" + encodeURIComponent(category)
-        Api.send("PUT", path, {
-            focus: focus
-        }, ok => {
-            if (ok)
-                Session.toast(category + (focus ? " is a focus category" : " is no longer a focus category"), done => Api.send("PUT", path, {
-                        focus: !focus
-                    }, done))
-            else
-                refused?.()
-        })
+        const put = value => ["PUT", "/api/categories/" + encodeURIComponent(category),
+                {
+                    focus: value
+                }
+            ]
+        Session.write(put(focus), category + (focus ? " is a focus category" : " is no longer a focus category"), put(!focus), ok => ok || refused?.())
     }
 
     function recordTitles(item, enabled) {
-        const rule = Object.assign({
-            enabled: !enabled
-        }, target(item))
+        const put = value => ["PUT", "/api/tracking-rules/titles", Object.assign({
+                    enabled: value
+                }, target(item))]
         const what = item.domain ? "Titles of " + item.domain + " and of browser windows" : "Titles of " + Session.appName(item)
-        Api.send("PUT", "/api/tracking-rules/titles", Object.assign({
-            enabled: enabled
-        }, target(item)), ok => {
-            if (ok)
-                Session.toast(what + (enabled ? " are recorded again" : " are no longer recorded"), done => Api.send("PUT", "/api/tracking-rules/titles", rule, done))
-        })
+        Session.write(put(enabled), what + (enabled ? " are recorded again" : " are no longer recorded"), put(!enabled))
     }
 
     function isUntitled(item) {
@@ -96,6 +82,7 @@ QtObject {
                     ] : []),
                 {
                     text: "Copy folder",
+                    isFolder: true,
                     run: () => {
                         Desktop.copy(folder)
                         Session.toast("Folder copied", undefined)

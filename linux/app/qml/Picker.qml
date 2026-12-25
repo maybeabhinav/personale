@@ -14,9 +14,7 @@ T.ComboBox {
     rightPadding: Theme.wide
     textRole: "label"
     valueRole: "value"
-    HoverHandler {
-        cursorShape: Qt.PointingHandCursor
-    }
+    Hand {}
 
     function act() {
         opening = true

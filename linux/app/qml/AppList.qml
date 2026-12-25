@@ -4,7 +4,6 @@ import QtQuick.Layouts
 Card {
     id: root
     required property var apps
-    required property real total
     /** The query of these apps. */
     property Query query: null
     property bool showsAll: false

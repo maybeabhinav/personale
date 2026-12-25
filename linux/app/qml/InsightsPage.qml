@@ -53,10 +53,7 @@ Page {
         nowLabel: "Now"
         onStepped: direction => root.step(direction)
         Segmented {
-            options: [7, 30, 90].map(days => ({
-                        label: days + " days",
-                        value: String(days)
-                    }))
+            options: [7, 30, 90].map(days => [String(days), days + " days"])
             value: String(root.days)
             onPicked: value => root.days = Number(value)
         }
@@ -64,7 +61,6 @@ Page {
 
     Card {
         visible: root.isEmpty
-        Layout.fillWidth: true
         EmptyState {
             minimumHeight: 240
             glyph: "sparkles"
@@ -75,7 +71,6 @@ Page {
 
     Card {
         visible: !root.isEmpty
-        Layout.fillWidth: true
         spacing: Theme.loose
         GridLayout {
             Layout.fillWidth: true
@@ -114,9 +109,7 @@ Page {
                         font.pixelSize: Theme.title
                         font.weight: Theme.strong
                     }
-                    Label {
-                        Layout.fillWidth: true
-                        wrapMode: Text.WordWrap
+                    Paragraph {
                         text: stat.modelData.label
                         color: Theme.muted
                     }
@@ -128,21 +121,16 @@ Page {
             spacing: Theme.gap
             Segmented {
                 compact: true
-                options: [["focus", "Focus categories"], ["categories", "All categories"]].map(([value, label]) => ({
-                            value,
-                            label
-                        }))
+                options: [["focus", "Focus categories"], ["categories", "All categories"]]
                 value: root.by
                 onPicked: value => root.by = value
             }
             Item {
                 Layout.fillWidth: true
             }
-            AppButton {
+            QuietButton {
                 text: "Edit categories"
                 hint: "Choose which categories count as focus"
-                variant: "quiet"
-                compact: true
                 onClicked: Session.focusCategoriesRequested()
             }
         }
@@ -184,7 +172,6 @@ Page {
                 wanted = next
             }
             readonly property real strongest: Math.max(1, ...cells.map(cell => cell.productiveSeconds))
-            Layout.fillWidth: true
             Layout.fillHeight: true
             title: "Focus categories by hour"
             ColumnLayout {
@@ -197,11 +184,9 @@ Page {
                         required property int index
                         Layout.fillWidth: true
                         spacing: Theme.tight
-                        Label {
+                        Note {
                             Layout.preferredWidth: heat.nameWidth
                             text: root.weekdays[line.index]
-                            color: Theme.muted
-                            font.pixelSize: Theme.small
                         }
                         Repeater {
                             model: Rows {
@@ -259,12 +244,10 @@ Page {
                     Layout.preferredHeight: Theme.icon
                     Repeater {
                         model: [0, 6, 12, 18]
-                        Label {
+                        Note {
                             required property int modelData
                             x: heat.nameWidth + Theme.tight + (parent.width - heat.nameWidth - Theme.tight) * modelData / 24
                             text: String(modelData).padStart(2, "0") + ":00"
-                            color: Theme.muted
-                            font.pixelSize: Theme.small
                         }
                     }
                 }
@@ -286,7 +269,6 @@ Page {
                 return map
             }
             readonly property bool comparable: Object.keys(before).length > 0
-            Layout.fillWidth: true
             Layout.fillHeight: true
             title: "Categories"
             hint: comparable ? "Share, and change against the " + root.days + " days before" : ""
@@ -316,24 +298,19 @@ Page {
                     }
                     Label {
                         visible: mix.comparable
-                        Layout.preferredWidth: Theme.sized(24)
+                        Layout.preferredWidth: Theme.sized(48)
                         horizontalAlignment: Text.AlignRight
-                        text: part.change > 0 ? "+" + part.change : part.change === 0 ? "–" : "−" + -part.change
+                        text: part.change ? (part.change > 0 ? "+" : "−") + Math.abs(part.change) + " pp" : "–"
                         color: Theme.muted
                     }
-                    Label {
-                        Layout.preferredWidth: Theme.figureWidth
-                        horizontalAlignment: Text.AlignRight
+                    Figure {
                         text: Format.duration(part.modelData.totalSeconds)
-                        color: Theme.soft
                     }
                 }
             }
-            AppButton {
+            QuietButton {
                 visible: mix.all.length > 8
                 Layout.fillWidth: true
-                variant: "quiet"
-                compact: true
                 text: mix.showsAll ? "Show less" : "Show all " + mix.all.length
                 onClicked: mix.showsAll = !mix.showsAll
             }
@@ -343,7 +320,6 @@ Page {
         }
 
         Card {
-            Layout.fillWidth: true
             Layout.fillHeight: true
             title: "Longest stretches in focus categories"
             spacing: 0
@@ -352,7 +328,20 @@ Page {
                 RowButton {
                     id: longest
                     required property var modelData
-                    Accessible.name: (modelData.label || modelData.category) + ", " + Format.longDate(modelData.date) + ", " + Format.duration(modelData.durationSeconds)
+                    /** The session has the name that Activity gives it. */
+                    readonly property var session: (sessions.data ?? []).find(session => session.startTime === modelData.startTime)
+                    readonly property string name: session ? Session.headingOf(session, reviews.data) : ""
+                    Query {
+                        id: sessions
+                        live: false
+                        path: Session.day("/api/stats/sessions", longest.modelData.date)
+                    }
+                    Query {
+                        id: reviews
+                        live: false
+                        path: Session.day("/api/reviews", longest.modelData.date)
+                    }
+                    Accessible.name: title.text + ", " + Format.longDate(modelData.date) + ", " + Format.duration(modelData.durationSeconds)
                     onClicked: {
                         Session.date = modelData.date
                         Session.activityRequested(modelData.startTime)
@@ -365,26 +354,22 @@ Page {
                             tint: Theme.category(longest.modelData.category)
                         }
                         Label {
+                            id: title
                             Layout.fillWidth: true
-                            text: longest.modelData.label ? Session.appName({
-                                app: longest.modelData.label
-                            }) : longest.modelData.category
+                            text: longest.name || (longest.modelData.label ? Session.appName({
+                                    app: longest.modelData.label
+                                }) : longest.modelData.category)
                         }
-                        Label {
+                        Note {
                             visible: root.width > 480
                             text: longest.modelData.category
-                            color: Theme.muted
-                            font.pixelSize: Theme.small
                         }
                         Label {
                             text: Format.shortDate(longest.modelData.date) + ", " + longest.modelData.startTime
                             color: Theme.muted
                         }
-                        Label {
-                            Layout.preferredWidth: Theme.figureWidth
-                            horizontalAlignment: Text.AlignRight
+                        Figure {
                             text: Format.duration(longest.modelData.durationSeconds)
-                            color: Theme.soft
                         }
                     }
                 }
@@ -399,7 +384,6 @@ Page {
         }
 
         Card {
-            Layout.fillWidth: true
             Layout.fillHeight: true
             title: "Most time outside focus categories"
             spacing: 0
@@ -431,7 +415,6 @@ Page {
 
     Card {
         visible: !root.isEmpty
-        Layout.fillWidth: true
         title: "Summary"
         actions: AppButton {
             text: root.writing ? "Writing…" : root.narrative ? "Write again" : "Write summary"
@@ -439,10 +422,8 @@ Page {
             enabled: !root.writing && Api.online
             onClicked: Session.summarize(root.from, root.to)
         }
-        Label {
-            Layout.fillWidth: true
+        Paragraph {
             Layout.maximumWidth: 720
-            wrapMode: Text.WordWrap
             color: root.narrative ? Theme.text : Theme.muted
             text: root.narrative ? [root.narrative.summary, ...[].concat(...["patterns", "wins", "watchouts"].map(key => root.narrative[key] ?? [])).map(line => "•  " + line)].join("\n\n") : "Sends app names, window titles and totals to Anthropic. Needs an API key on the server."
         }

@@ -350,14 +350,12 @@ Item {
 
     Repeater {
         model: root.ticks.length
-        Label {
+        Note {
             required property int index
             visible: !laterNow.visible || x + width < laterNow.x
             x: Math.max(root.plotLeft, Math.min(root.plotLeft + root.plotWidth - width, root.at(root.ticks[index] ?? 0) - width / 2))
             y: root.isLanes ? 0 : root.barHeight + Theme.snug
             text: root.timeAt(root.ticks[index] ?? 0)
-            color: Theme.muted
-            font.pixelSize: Theme.small
         }
     }
     Row {
@@ -377,12 +375,10 @@ Item {
             color: Theme.accent
         }
     }
-    Label {
+    Note {
         visible: root.isLanes
         x: root.width - width
         text: "Day total"
-        color: Theme.muted
-        font.pixelSize: Theme.small
     }
     Flickable {
         id: bars
@@ -425,9 +421,7 @@ Item {
                     Keys.onUpPressed: move(-1)
                     Keys.onDownPressed: move(1)
                     onClicked: root.lanePicked(lane.entry)
-                    HoverHandler {
-                        cursorShape: Qt.PointingHandCursor
-                    }
+                    Hand {}
                     background: RowFill {
                         control: name
                     }
@@ -509,9 +503,7 @@ Item {
                 Keys.onShortcutOverride: event => event.accepted = event.key === Qt.Key_Left || event.key === Qt.Key_Right
                 Keys.onLeftPressed: root.move(-1)
                 Keys.onRightPressed: root.move(1)
-                HoverHandler {
-                    cursorShape: Qt.PointingHandCursor
-                }
+                Hand {}
                 background: Rectangle {
                     radius: Math.min(Theme.innerRadius, width / 2)
                     color: !span.isPlain ? (span.hovered ? Theme.secondary : Theme.raised) : span.hovered ? Qt.tint(span.tint, Theme.fade(span.ink, 0.12)) : span.isDimmed ? Theme.dimmed(span.tint) : span.tint
@@ -570,9 +562,7 @@ Item {
                 focusPolicy: Qt.NoFocus
                 Accessible.name: tip.text
                 onClicked: root.picked(modelData.from)
-                HoverHandler {
-                    cursorShape: Qt.PointingHandCursor
-                }
+                Hand {}
                 Rectangle {
                     x: (parent.width - width) / 2
                     y: root.isLanes ? (parent.height - height) / 2 : parent.height - height - Theme.ring

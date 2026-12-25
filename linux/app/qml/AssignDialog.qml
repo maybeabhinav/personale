@@ -1,9 +1,11 @@
 import QtQuick
 import QtQuick.Layouts
-import QtQuick.Templates as T
 
-Dialog {
+SaveDialog {
     id: root
+    action: split ? (split.apart.length ? "Keep them apart" : "") : editing ? "Save" : once ? (isNewClient ? "Create and assign" : "Assign") : isNewClient ? "Add client and rule" : "Add rule"
+    canSave: !!split || once || !isRefused(choice)
+    onConfirmed: save()
     property var item: ({})
     /** Each has a keyword and a scope: a project or folder, a thread, or words. */
     property var choices: []
@@ -21,7 +23,6 @@ Dialog {
     property var editing
     property bool once: false
     readonly property bool isDay: (item.times ?? []).length > 0
-    property bool saving: false
     readonly property bool isNewClient: clientField.isNew
     /** The parts of the range that belong to others, until the owner decides about them. */
     property var split: null
@@ -33,8 +34,12 @@ Dialog {
     readonly property bool followsThread: ruleNow?.scope !== "thread" && (item.scope ?? item.reason?.kind) === "thread"
     readonly property string appLimit: item.domain || item.bundleId || item.app || ""
 
+    /** Without an app and a title it is a rule that the owner writes. */
     function show(item) {
-        root.item = item
+        root.item = Object.assign({
+            app: "",
+            detail: ""
+        }, item)
         editing = undefined
         const own = item.keyword && item.scope !== "thread" ? [
             {
@@ -64,10 +69,7 @@ Dialog {
     }
 
     function edit(saved) {
-        show({
-            app: "",
-            detail: ""
-        })
+        show({})
         item = {
             app: saved.app ?? "",
             detail: ""
@@ -210,7 +212,7 @@ Dialog {
             return
         }
         if (keyword.trim().length < 2) {
-            refuse("Enter a word of at least 2 characters", customField)
+            refuse("Enter a word of at least 2 characters", customField.input)
             return
         }
         const wanted = rule(Object.assign({}, choice, {
@@ -261,14 +263,6 @@ Dialog {
         Rules.assignBlock(range.from, range.to, clientName(), projectField.text.trim() || null, finish, parts)
     }
 
-    function finish(ok, message) {
-        saving = false
-        if (ok)
-            close()
-        else
-            problem = message
-    }
-
     Timer {
         id: later
         interval: 250
@@ -279,9 +273,7 @@ Dialog {
         visible: !!root.ruleNow
         Layout.fillWidth: true
         spacing: Theme.snug
-        Label {
-            Layout.fillWidth: true
-            wrapMode: Text.WordWrap
+        Paragraph {
             text: !root.ruleNow ? "" : root.followsThread ? "This thread follows the rule " + Rules.textOf(root.ruleNow) + " for " + Session.fullName(root.ruleNow.client, root.ruleNow.project) : "The rule " + (root.ruleNow.scope ? "for " : "") + Rules.textOf(root.ruleNow) + " assigns it to " + Session.fullName(root.ruleNow.client, root.ruleNow.project)
             color: Theme.soft
         }
@@ -291,10 +283,8 @@ Dialog {
             onClicked: root.edit(root.ruleNow)
         }
     }
-    Label {
+    Paragraph {
         visible: text !== "" && !root.item.newClient
-        Layout.fillWidth: true
-        wrapMode: Text.WordWrap
         text: Rules.evidence(root.item)
         color: Theme.soft
     }
@@ -315,26 +305,15 @@ Dialog {
 
     Segmented {
         visible: (!!root.item.from || root.isDay) && !root.item.heading && !root.item.assigned
-        options: [
-            {
-                label: root.isDay ? "Only " + (Session.date === Session.today ? "today" : Format.shortDate(Session.date)) + "  ·  " + Format.duration(root.item.seconds) : "Only this time",
-                value: "once"
-            },
-            {
-                label: "Always, with a rule",
-                value: "rule"
-            }
-        ]
+        options: [["once", root.isDay ? "Only " + (Session.date === Session.today ? "today" : Format.shortDate(Session.date)) + "  ·  " + Format.duration(root.item.seconds) : "Only this time"], ["rule", "Always, with a rule"]]
         value: root.once ? "once" : "rule"
         onPicked: value => {
             root.once = value === "once"
             root.split = null
         }
     }
-    Label {
+    Paragraph {
         visible: root.once && root.isDay
-        Layout.fillWidth: true
-        wrapMode: Text.WordWrap
         text: "Other days stay as they are. This makes no rule."
         color: Theme.muted
     }
@@ -363,9 +342,7 @@ Dialog {
             onTextEdited: root.split = null
             onAccepted: root.save()
         }
-        Label {
-            Layout.fillWidth: true
-            wrapMode: Text.WordWrap
+        Paragraph {
             text: "goes to this client, whatever the rules say."
             color: Theme.muted
         }
@@ -375,10 +352,8 @@ Dialog {
         visible: !!root.split
         Layout.fillWidth: true
         spacing: 0
-        Label {
-            Layout.fillWidth: true
+        Paragraph {
             Layout.bottomMargin: Theme.tight
-            wrapMode: Text.WordWrap
             text: root.split?.apart.length ? "Others have a part of this time:" : "All of this time has another client:"
         }
         Repeater {
@@ -427,10 +402,8 @@ Dialog {
                 text: root.hasEvidence ? "What always counts for this client" : "When the title or address contains"
                 color: Theme.soft
             }
-            Label {
+            Note {
                 text: "Last 12 months"
-                color: Theme.muted
-                font.pixelSize: Theme.small
             }
         }
         Repeater {
@@ -447,50 +420,40 @@ Dialog {
                 }
             }
         }
-        FormField {
+        Entry {
+            id: customField
             visible: root.hasWords
             Layout.topMargin: root.choices.length ? Theme.snug : 0
             label: root.choices.length ? "Other words" : "When the title or address contains"
-            note: customField.text ? root.effect(root.wordsOf(customField.text.trim())) : ""
-            Field {
-                id: customField
-                Layout.fillWidth: true
-                placeholderText: "For example a project name"
-                Accessible.name: "Other words"
-                onTextEdited: {
-                    root.choice = root.wordsOf(text)
-                    later.restart()
-                }
-                onAccepted: root.save()
-            }
-        }
-    }
-
-    FormField {
-        label: "Project (optional)"
-        Field {
-            id: projectField
-            Layout.fillWidth: true
-            Accessible.name: "Project"
-            onTextEdited: {
-                root.split = null
+            name: "Other words"
+            note: text ? root.effect(root.wordsOf(text.trim())) : ""
+            placeholder: "For example a project name"
+            onEdited: {
+                root.choice = root.wordsOf(text)
                 later.restart()
             }
             onAccepted: root.save()
         }
     }
 
-    FormField {
+    Entry {
+        id: projectField
+        label: "Project (optional)"
+        name: "Project"
+        onEdited: {
+            root.split = null
+            later.restart()
+        }
+        onAccepted: root.save()
+    }
+    Entry {
+        id: appField
         visible: root.isGeneral && !root.once && root.hasWords
         label: "Only in this app or website (optional)"
-        Field {
-            id: appField
-            Layout.fillWidth: true
-            Accessible.name: "Only in this app or website"
-            placeholderText: "firefox or github.com"
-            onTextEdited: later.restart()
-            onAccepted: root.save()
-        }
+        name: "Only in this app or website"
+        placeholder: "firefox or github.com"
+        onEdited: later.restart()
+        onAccepted: root.save()
     }
 
     CheckBox {
@@ -504,7 +467,7 @@ Dialog {
         }
     }
 
-    buttons: [
+    extras: [
         AppButton {
             visible: !!root.editing
             text: "Delete"
@@ -521,16 +484,7 @@ Dialog {
             text: "Exclude this time…"
             variant: "quiet"
             enabled: Api.online && !root.saving
-            busy: root.saving
             onClicked: root.exclude()
-        },
-        Item {
-            Layout.fillWidth: true
-        },
-        AppButton {
-            text: "Cancel"
-            variant: "quiet"
-            onClicked: root.close()
         },
         AppButton {
             visible: !!root.split
@@ -539,22 +493,6 @@ Dialog {
             enabled: Api.online && !root.saving
             busy: root.saving
             onClicked: root.giveRange()
-        },
-        AppButton {
-            visible: !!root.split && root.split.apart.length > 0
-            text: "Keep them apart"
-            variant: "primary"
-            enabled: Api.online && !root.saving
-            busy: root.saving
-            onClicked: root.save()
-        },
-        AppButton {
-            visible: !root.split
-            text: root.editing ? "Save" : root.once ? (root.isNewClient ? "Create and assign" : "Assign") : root.isNewClient ? "Add client and rule" : "Add rule"
-            variant: "primary"
-            enabled: Api.online && !root.saving && (root.once || !root.isRefused(root.choice))
-            busy: root.saving
-            onClicked: root.save()
         }
     ]
 }

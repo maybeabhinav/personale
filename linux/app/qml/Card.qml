@@ -9,6 +9,7 @@ Rectangle {
     default property alias content: body.data
     property alias actions: actionRow.data
 
+    Layout.fillWidth: true
     color: Theme.card
     radius: Theme.radius
     border.color: Theme.border
@@ -32,10 +33,10 @@ Rectangle {
                 Layout.maximumWidth: Math.ceil(implicitWidth)
                 text: card.title
             }
-            Label {
+            Parts {
                 Layout.fillWidth: true
-                text: card.hint
-                color: Theme.muted
+                line: card.hint
+                size: Theme.body
             }
             RowLayout {
                 id: actionRow

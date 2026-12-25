@@ -15,12 +15,36 @@ Page {
     function back() {
         filter.text = ""
     }
+    function openSection(name) {
+        filter.text = ""
+        section = name
+    }
+    /** From the section that has the focus. */
+    function moveSection(step) {
+        const next = Math.max(0, Math.min(sections.length - 1, sections.indexOf(section) + step))
+        openSection(sections[next])
+        links.itemAt(next).forceActiveFocus(Qt.TabFocusReason)
+    }
     function focusFilter() {
         filter.forceActiveFocus()
     }
 
     function knownApp(name) {
         return root.apps.find(app => [app.app, app.bundleId, app.domain, Session.appName(app)].some(part => (part ?? "").toLowerCase() === name.toLowerCase()))
+    }
+
+    /** An app that is not in the list can be typed. */
+    function chooseApp(question, label, glyph, isOffered, hide, hideNamed) {
+        Session.searchRequested({
+            placeholder: question,
+            createLabel: label,
+            options: root.apps.filter(isOffered).map(app => ({
+                        label: Session.appName(app),
+                        glyph: glyph,
+                        value: app
+                    })),
+            handler: app => typeof app === "string" ? hideNamed(app) : hide(app)
+        })
     }
 
     function ignoreNamed(name) {
@@ -65,9 +89,6 @@ Page {
     component Section: SettingsSection {
         filter: root.words
         current: root.section
-    }
-    component Group: SettingRows {
-        filter: root.words
     }
 
     component ChoiceRow: SettingRow {
@@ -122,10 +143,8 @@ Page {
                     Layout.fillWidth: true
                     text: Session.appName(entry.modelData)
                 }
-                AppButton {
+                QuietButton {
                     text: "Record again"
-                    variant: "quiet"
-                    compact: true
                     onClicked: list.released(entry.modelData)
                 }
             }
@@ -154,6 +173,7 @@ Page {
             Layout.fillWidth: !root.wide
             Layout.preferredWidth: 172
             Repeater {
+                id: links
                 model: root.sections
                 RowButton {
                     id: link
@@ -161,10 +181,13 @@ Page {
                     width: root.wide ? 172 : contentItem.implicitWidth + 2 * Theme.snug
                     checked: !root.words && root.section === modelData
                     text: modelData
-                    onClicked: {
-                        filter.text = ""
-                        root.section = modelData
-                    }
+                    focusPolicy: activeFocus || root.section === modelData ? Qt.TabFocus : Qt.NoFocus
+                    Keys.onShortcutOverride: event => event.accepted = [Qt.Key_Up, Qt.Key_Down, Qt.Key_Left, Qt.Key_Right].includes(event.key)
+                    Keys.onUpPressed: root.moveSection(-1)
+                    Keys.onLeftPressed: root.moveSection(-1)
+                    Keys.onDownPressed: root.moveSection(1)
+                    Keys.onRightPressed: root.moveSection(1)
+                    onClicked: root.openSection(modelData)
                     contentItem: Label {
                         text: link.text
                         color: link.checked || link.hovered ? Theme.text : Theme.soft
@@ -183,8 +206,7 @@ Page {
 
             Section {
                 title: "Tracking"
-                Group {
-                    title: "Tracking"
+                SettingRows {
                     ChoiceRow {
                         label: "Stop counting after"
                         help: "Time without keyboard or mouse input."
@@ -231,8 +253,7 @@ Page {
 
             Section {
                 title: "Privacy"
-                Group {
-                    title: "Privacy"
+                SettingRows {
                     SettingRow {
                         id: ignoring
                         label: "Do not record"
@@ -242,11 +263,7 @@ Page {
                             text: "Add"
                             hint: "Choose an app"
                             glyph: "plus"
-                            onClicked: Session.privacyRequested("Which app is not recorded from now on?", "Do not record the app “%1”", root.apps.filter(app => Apps.canExclude(app) && !Apps.isIgnored(app)).map(app => ({
-                                        label: Session.appName(app),
-                                        glyph: "monitor-off",
-                                        value: () => Apps.ignoreApp(app, true)
-                                    })), root.ignoreNamed)
+                            onClicked: root.chooseApp("Which app is not recorded from now on?", "Do not record the app “%1”", "monitor-off", app => Apps.canExclude(app) && !Apps.isIgnored(app), app => Apps.ignoreApp(app, true), root.ignoreNamed)
                         }
                     }
                     PrivateList {
@@ -268,11 +285,7 @@ Page {
                             hint: "Choose an app or website"
                             glyph: "plus"
                             enabled: recent.ready
-                            onClicked: Session.privacyRequested("Whose titles are hidden from now on?", "Hide titles of “%1”", root.apps.filter(app => !Apps.isUntitled(app)).map(app => ({
-                                        label: Session.appName(app),
-                                        glyph: "eye-off",
-                                        value: () => Apps.recordTitles(app, false)
-                                    })), root.hideTitlesOf)
+                            onClicked: root.chooseApp("Whose titles are hidden from now on?", "Hide titles of “%1”", "eye-off", app => !Apps.isUntitled(app), app => Apps.recordTitles(app, false), root.hideTitlesOf)
                         }
                     }
                     PrivateList {
@@ -301,8 +314,7 @@ Page {
 
             Section {
                 title: "Rules"
-                Group {
-                    title: "Rules"
+                SettingRows {
                     SettingRow {
                         label: "Client rules"
                         help: "Which words, projects and folders count for which client."
@@ -324,8 +336,7 @@ Page {
 
             Section {
                 title: "Day"
-                Group {
-                    title: "Day"
+                SettingRows {
                     ChoiceRow {
                         label: "Day starts at"
                         help: "Work after midnight counts for the day before, until this time."
@@ -352,9 +363,8 @@ Page {
 
             Section {
                 title: "System"
-                Group {
+                SettingRows {
                     id: system
-                    title: "System"
                     /** Nothing typed goes back to the server of this computer. */
                     function useServer() {
                         const wanted = address.text.trim()
@@ -395,12 +405,12 @@ Page {
                     SettingRow {
                         id: extension
                         readonly property bool isMissing: browsers.ready && browsers.data.length === 0
-                        readonly property var step: isMissing && Session.clock ? Apps.extensionStep() : null
+                        readonly property var step: browsers.ready && Session.clock ? Apps.extensionStep() : null
                         label: isMissing ? "Browser extension not connected" : "Browser extension"
-                        help: step ? step.help : browsers.ready ? browsers.data.map(browser => browser.browser + ", last page " + Qt.formatDateTime(new Date(browser.lastAt), "d MMM, HH:mm")).join("  ·  ") : browsers.error ? "This could not be checked. " + browsers.error : "Checking…"
+                        help: isMissing ? step?.help ?? "" : browsers.ready ? browsers.data.map(browser => browser.browser + ", last page " + Qt.formatDateTime(new Date(browser.lastAt), "d MMM, HH:mm")).join("  ·  ") : browsers.error ? "This could not be checked. " + browsers.error : "Checking…"
                         also: "chrome brave firefox websites"
                         Repeater {
-                            model: extension.step?.actions ?? []
+                            model: (extension.step?.actions ?? []).filter(action => extension.isMissing || action.isFolder)
                             AppButton {
                                 required property var modelData
                                 text: modelData.text
@@ -422,10 +432,7 @@ Page {
                         help: Settings.appearance === "desktop" && !Theme.follows ? "This desktop has no theme to follow, so the app is dark." : ""
                         also: "theme appearance dark light desktop"
                         Segmented {
-                            options: [["dark", "Dark"], ["light", "Light"], ["desktop", "Follow desktop"]].filter(([value]) => value !== "desktop" || Object.keys(Desktop.colors).length > 0 || Settings.appearance === "desktop").map(([value, label]) => ({
-                                        value,
-                                        label
-                                    }))
+                            options: [["dark", "Dark"], ["light", "Light"], ["desktop", "Follow desktop"]].filter(([value]) => value !== "desktop" || Object.keys(Desktop.colors).length > 0 || Settings.appearance === "desktop")
                             value: Settings.appearance
                             onPicked: value => Settings.appearance = value
                         }
@@ -497,8 +504,7 @@ Page {
 
             Section {
                 title: "Billing"
-                Group {
-                    title: "Billing"
+                SettingRows {
                     SwitchRow {
                         label: "Use Billing"
                         help: "Rates, invoices and billed periods. Off by default."

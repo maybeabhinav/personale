@@ -27,8 +27,6 @@ Item {
         const names = clientRules.map(rule => rule.client)
         return [...new Set([...names, ...(namesQuery.data ?? [])])].filter(name => name !== internalClient)
     }
-    /** In 30 days. Undefined until it is known. */
-    readonly property var recordedSeconds: monthQuery.data?.totalSeconds
     readonly property var sortedClients: [...clients].sort()
     readonly property var profiles: profilesQuery.data ?? []
     readonly property var knownPeriods: billedQuery.data ?? []
@@ -57,22 +55,19 @@ Item {
     signal categoryRequested(var item)
     signal menuRequested(var item)
     signal breakRequested(var entry)
-    signal pointRequested(var point)
     signal pausesRequested
     signal ruleOpened(var rule)
     signal entryOpened(var item)
-    signal privacyRequested(string question, string label, var options, var named)
     signal focusCategoriesRequested
-    signal pauseRequested
     signal choiceRequested(string heading, var options)
-    signal dateRequested(string question, string label, var options, var handler)
+    /** Takes what the chooser needs: "placeholder", "options", "handler" and so on. */
+    signal searchRequested(var choice)
     signal clientRenamed(string from, string to)
     signal activityRequested(string start)
     signal momentRequested(string date, string instant)
     /** The part of a day between two hours, counted from the start of the day. */
     signal stretchRequested(string date, real from, real to)
     signal timeRequested
-    signal rangeAdded(string from, string to)
     signal exclusionRequested(var range)
     signal profileRequested(string client)
     signal timesheetRequested(string client, var project, string from, string to, string period, bool asInvoice)
@@ -117,14 +112,6 @@ Item {
         live: false
         waits: !session.hasStarted
         path: "/api/categories"
-    }
-    Query {
-        id: monthQuery
-        live: false
-        waits: !session.hasStarted
-        path: Settings.setupDone ? "" : session.range("/api/clients/report", session.lastMonth().from, session.today, {
-            unmatchedLimit: 0
-        })
     }
 
     /** The first frame is on screen. */
@@ -232,9 +219,9 @@ Item {
         }
     }
 
-    function day(path) {
+    function day(path, other) {
         return path + Format.query({
-            date: date,
+            date: other ?? date,
             dayStartHour: Settings.dayStartHour
         })
     }
@@ -358,13 +345,15 @@ Item {
         return [item.app, item.bundleId, Desktop.app(item.bundleId ?? "", item.app, Desktop.applications).name].some(name => plain(name) === plain(text))
     }
 
-    function saveReview(path, review, before, failed) {
-        Api.send("PUT", path, review, (ok, answer) => {
+    /** Sends a change and says what it did. A request is its method, path and body, and "undo" is the one that takes the change back. The undo and the message can need the answer. */
+    function write(request, message, undo, done, quiet) {
+        const from = (value, data) => typeof value === "function" ? value(data) : value
+        const send = ([method, path, body], done, quiet) => Api.send(method, path, body, done, quiet)
+        send(request, (ok, data) => {
+            reply(done, ok, data)
             if (ok)
-                session.toast("Session saved", done => Api.send("PUT", path, before, done))
-            else
-                failed(answer)
-        })
+                toast(from(message, data), done => send(from(undo, data), done))
+        }, quiet)
     }
 
     function reply(done, ok, data) {

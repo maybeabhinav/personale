@@ -27,14 +27,10 @@ Flow {
             onClicked: Session.ruleOpened(modelData)
         }
     }
-    AppButton {
+    QuietButton {
         text: "Add rule"
         glyph: "plus"
-        variant: "quiet"
-        compact: true
         onClicked: Session.assignRequested({
-            app: "",
-            detail: "",
             newClient: root.client
         })
     }

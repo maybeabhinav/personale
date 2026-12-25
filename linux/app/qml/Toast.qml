@@ -137,26 +137,20 @@ T.Popup {
                     name: "triangle-alert"
                     color: Theme.destructive
                 }
-                Label {
-                    Layout.fillWidth: true
-                    wrapMode: Text.WordWrap
+                Paragraph {
                     maximumLineCount: 4
                     text: toast.message
                 }
-                AppButton {
+                QuietButton {
                     visible: toast.undo !== undefined
                     text: "Undo"
-                    variant: "quiet"
                     hintKeys: "Ctrl Z"
-                    compact: true
                     onClicked: toast.undoLast()
                 }
-                AppButton {
+                QuietButton {
                     glyph: "x"
-                    variant: "quiet"
                     hint: "Close"
                     focusPolicy: Qt.NoFocus
-                    compact: true
                     onClicked: toast.hide()
                 }
             }
@@ -178,11 +172,9 @@ T.Popup {
                     compact: true
                     onClicked: toast.answer(toast.offer.accept)
                 }
-                AppButton {
+                QuietButton {
                     text: "No"
                     hint: "Do not offer this rule again"
-                    variant: "quiet"
-                    compact: true
                     onClicked: toast.answer(toast.offer.refuse)
                 }
             }

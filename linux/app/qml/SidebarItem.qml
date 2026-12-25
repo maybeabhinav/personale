@@ -13,9 +13,7 @@ T.AbstractButton {
     implicitHeight: Theme.rowHeight
     focusPolicy: Qt.TabFocus
     Accessible.name: label
-    HoverHandler {
-        cursorShape: Qt.PointingHandCursor
-    }
+    Hand {}
     background: RowFill {
         control: root
         current: false

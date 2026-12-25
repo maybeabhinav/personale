@@ -18,7 +18,7 @@ Page {
     }
     readonly property bool isNow: span === "custom" ? to === Session.today : from === start(Session.today)
     readonly property string period: span === "custom" ? Format.shortDate(from) + " – " + Format.shortDate(to) : span === "week" ? Format.shortDate(from) + " – " + Format.shortDate(Format.addDays(from, 6)) : Qt.formatDate(Format.parse(from), span === "month" ? "MMMM yyyy" : "yyyy")
-    readonly property var report: reportQuery.data
+    readonly property var report: reportQuery.data ? Format.shown(reportQuery.data) : undefined
     readonly property var billable: (report?.clients ?? []).filter(entry => entry.client !== Session.internalClient)
     readonly property alias list: work
     readonly property alias bar: assignBar
@@ -131,24 +131,7 @@ Page {
         }
         Segmented {
             compact: root.isTight
-            options: [
-                {
-                    label: "Week",
-                    value: "week"
-                },
-                {
-                    label: "Month",
-                    value: "month"
-                },
-                {
-                    label: "Year",
-                    value: "year"
-                },
-                {
-                    label: "Range",
-                    value: "custom"
-                }
-            ]
+            options: [["week", "Week"], ["month", "Month"], ["year", "Year"], ["custom", "Range"]]
             value: root.span
             onPicked: value => root.span = value
         }
@@ -219,7 +202,6 @@ Page {
             spacing: Theme.gap
             ClientBars {
                 id: bars
-                Layout.fillWidth: true
                 report: root.report
                 selected: work.client
                 project: work.project
@@ -242,7 +224,6 @@ Page {
         WorkList {
             id: work
             visible: !root.isEmpty
-            Layout.fillWidth: true
             Layout.alignment: Qt.AlignTop
             Layout.row: area.isSplit ? 0 : 1
             Layout.column: area.isSplit ? 1 : 0
@@ -297,7 +278,6 @@ Page {
             visible: !root.isEmpty
             Layout.row: area.isSplit ? 1 : 2
             Layout.column: area.chartColumn
-            Layout.fillWidth: true
             Layout.maximumWidth: area.chartColumn ? Infinity : area.side
             Layout.alignment: Qt.AlignTop
             title: chart.byMonth ? "Recorded per month" : "Recorded per day"

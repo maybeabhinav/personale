@@ -9,6 +9,7 @@
   "open": "Open",
   "unassigned": "Unassigned",
   "notClient": "Not client work",
+  "more": "%1 more",
   "largest": "Largest unassigned",
   "byRule": "rule “%1”",
   "byProject": "project “%1”",

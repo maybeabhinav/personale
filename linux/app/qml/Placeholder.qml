@@ -22,10 +22,8 @@ ColumnLayout {
         interval: 300
         onTriggered: root.isLate = true
     }
-    Label {
+    Paragraph {
         visible: root.problem !== ""
-        Layout.fillWidth: true
-        wrapMode: Text.WordWrap
         text: "This could not be loaded. " + root.problem + " Your recorded time is safe."
         color: Theme.soft
     }

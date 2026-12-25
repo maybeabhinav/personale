@@ -34,8 +34,6 @@ QtObject {
                 shared: false
             },
             isPlace: true,
-            app: "",
-            detail: "",
             once: false
         }
     }
@@ -161,14 +159,13 @@ QtObject {
 
     /** Null lets the recorded time decide again. */
     function markPlace(name, shared) {
-        const put = (value, done) => Api.send("PUT", "/api/clients/places", {
-                name: name,
-                shared: value
-            }, done)
-        put(shared, (ok, before) => {
-            if (ok)
-                Session.toast("“" + name + "” is " + (shared ? "shared. It never names a client by itself" : "not shared"), done => put(before.shared, done))
-        })
+        const put = value => ["PUT", "/api/clients/places",
+                {
+                    name: name,
+                    shared: value
+                }
+            ]
+        Session.write(put(shared), "“" + name + "” is " + (shared ? "shared. It never names a client by itself" : "not shared"), before => put(before.shared))
     }
 
     /** The rule that gave a row its client. */
@@ -177,13 +174,7 @@ QtObject {
     }
 
     function deleteRule(rule, done) {
-        if (!rule)
-            return
-        Api.send("DELETE", "/api/clients/rules/" + rule.id, undefined, (ok, data) => {
-            Session.reply(done, ok, data)
-            if (ok)
-                Session.toast("Deleted " + textOf(rule) + " from " + Session.label(rule.client), done => Api.send("POST", pathOf(), [bodyOf(rule)], done))
-        })
+        Session.write(["DELETE", "/api/clients/rules/" + rule.id], "Deleted " + textOf(rule) + " from " + Session.label(rule.client), ["POST", pathOf(), [bodyOf(rule)]], done)
     }
 
     function addClients(names, done) {
@@ -307,7 +298,7 @@ QtObject {
     function covered(items) {
         const [item] = items
         const what = items.length > 1 ? " in " + items.length + " rows" : item.visits ? " in " + Format.plural(item.count, "short visit", "short visits") : " of “" + Session.nameOf(item) + "”"
-        return Format.duration(items.reduce((sum, item) => sum + item.seconds, 0)) + what + " " + Session.dayName()
+        return Format.duration(Format.total(items)) + what + " " + Session.dayName()
     }
 
     /** The server takes at most 2000 blocks in one request. */
@@ -324,7 +315,6 @@ QtObject {
 
     /** The parts are the range without the time that other clients keep. */
     function assignBlock(from, to, client, project, done, parts) {
-        const path = "/api/clients/blocks";
         const time = Qt.formatTime(new Date(from), "HH:mm") + " – " + Qt.formatTime(new Date(to), "HH:mm")
         const blocks = parts ?? [
             {
@@ -334,15 +324,14 @@ QtObject {
                 project: project
             }
         ]
-        Api.send("PUT", path, blocks, (ok, replaced) => {
-            Session.reply(done, ok, replaced)
-            if (ok)
-                Session.toast(time + (client ? " counts for " + Session.label(client) : " follows the rules again") + (parts ? ". The others keep their time" : ""), done => Api.send("PUT", path, [...blocks.map(block => ({
-                                    from: block.from,
-                                    to: block.to,
-                                    client: null
-                                })), ...replaced], done))
-        })
+        const put = value => ["PUT", "/api/clients/blocks", value]
+        Session.write(put(blocks), time + (client ? " counts for " + Session.label(client) : " follows the rules again") + (parts ? ". The others keep their time" : ""), replaced => put([...blocks.map(({
+                        from,
+                        to
+                    }) => ({
+                            from,
+                            to
+                        })), ...replaced]), done)
     }
 
     function rangesOf(item) {
@@ -415,7 +404,7 @@ QtObject {
 
     function partsText(item) {
         const parts = Object.values(item.bundle?.given ?? {})
-        return parts.length < 2 ? "" : Format.duration(parts.reduce((sum, part) => sum + part.seconds, 0)) + " in " + parts.length + " parts of “" + Session.nameOf(item) + "” " + Session.dayName() + ": " + Format.list([...new Set(parts.map(part => part.name))])
+        return parts.length < 2 ? "" : Format.duration(Format.total(parts)) + " in " + parts.length + " parts of “" + Session.nameOf(item) + "” " + Session.dayName() + ": " + Format.list([...new Set(parts.map(part => part.name))])
     }
 
     function blocksOf(moves) {
@@ -436,10 +425,7 @@ QtObject {
                 blocks: blocksOf(change.moves)
             }, (ok, offer) => {
                 if (ok && offer && isLast())
-                    showOffer(change, offer, items.length === 1 && items[0].app ? items[0] : {
-                        app: "",
-                        detail: ""
-                    })
+                    showOffer(change, offer, items.length === 1 && items[0].app ? items[0] : {})
             }, true)
     }
 
@@ -465,16 +451,15 @@ QtObject {
     }
 
     function refuseOffer(rule) {
-        const put = (refused, done) => Api.send("PUT", "/api/clients/rules/offer/refused", {
-                client: rule.client,
-                keyword: rule.keyword,
-                scope: rule.scope,
-                refused: refused
-            }, done)
-        put(true, ok => {
-            if (ok)
-                Session.toast("A rule for " + textOf(rule) + " is not offered again", done => put(false, done))
-        })
+        const put = refused => ["PUT", "/api/clients/rules/offer/refused",
+                {
+                    client: rule.client,
+                    keyword: rule.keyword,
+                    scope: rule.scope,
+                    refused: refused
+                }
+            ]
+        Session.write(put(true), "A rule for " + textOf(rule) + " is not offered again", put(false))
     }
 
     /** Each item goes to its own client. One undo takes all of it back. */
@@ -488,7 +473,7 @@ QtObject {
     }
 
     function totalOf(items) {
-        return Format.duration(items.reduce((sum, item) => sum + item.seconds, 0)) + " in " + Format.plural(items.length, "item", "items")
+        return Format.duration(Format.total(items)) + " in " + Format.plural(items.length, "item", "items")
     }
 
     function give(moves, message, what, done, bundle) {
@@ -515,10 +500,7 @@ QtObject {
         }
         const change = Given.put(moves, send, (ok, answer) => {
             if (!ok && !change.isTakenBack) {
-                if (bundle)
-                    delete bundle.given[moves[0].times[0].from]
-                else
-                    Session.takenOff(undo)
+                dropUndo(undo, bundle, [moves[0].times[0].from])
                 Session.notSaved(what, answer)
             }
             Session.reply(done, ok, answer)
@@ -526,6 +508,14 @@ QtObject {
         change.undo = bundle ? undoOf(bundle, undo) : undo
         Session.toast(message, change.undo)
         return change
+    }
+
+    /** A change that was not saved has no undo. The undo of a part stays as long as another part has an answer. */
+    function dropUndo(undo, bundle, keys) {
+        for (const key of bundle ? keys : [])
+            delete bundle.given[key]
+        if (!bundle || Object.keys(bundle.given).length === 0)
+            Session.takenOff(bundle?.undo ?? undo)
     }
 
     /** The undo of a part also takes back the parts before it. */

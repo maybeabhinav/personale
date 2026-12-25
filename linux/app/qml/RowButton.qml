@@ -14,9 +14,7 @@ T.AbstractButton {
     leftPadding: Theme.snug
     rightPadding: Theme.snug
     focusPolicy: Qt.TabFocus
-    HoverHandler {
-        cursorShape: Qt.PointingHandCursor
-    }
+    Hand {}
     background: RowFill {
         control: row
         current: row.current || row.checked

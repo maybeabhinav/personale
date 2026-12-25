@@ -28,9 +28,7 @@ T.Button {
     focusPolicy: Qt.StrongFocus
     font.pixelSize: compact ? Theme.small : Theme.body
     Accessible.name: text || hint
-    HoverHandler {
-        cursorShape: Qt.PointingHandCursor
-    }
+    Hand {}
 
     contentItem: Item {
         Row {

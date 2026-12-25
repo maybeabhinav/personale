@@ -53,7 +53,7 @@ Page {
             isPart: isPart,
             isSplit: isSplit,
             source: whole ? (whole.perProject && isSplit ? null : whole) : isSplit ? null : parts[0],
-            seconds: whole?.seconds ?? parts.reduce((sum, part) => sum + part.seconds, 0),
+            seconds: whole?.seconds ?? Format.total(parts),
             missing: whole?.missing ?? parts.reduce((sum, part) => sum + part.missing, 0),
             billed: isBilled ? parts[0].billed : null,
             invoice: isBilled ? parts[0].invoice : null,
@@ -130,11 +130,7 @@ Page {
     }
 
     function choose(line) {
-        const option = (label, glyph, value) => ({
-                    label: label,
-                    glyph: glyph,
-                    value: value
-                })
+        const option = Billing.option
         const reopen = period => {
             const invoice = invoices.find(invoice => !invoice.canceled && invoice.billedId === period.id)
             const what = (period.project ? period.project + ", " : "") + dates(period)
@@ -179,16 +175,13 @@ Page {
     }
 
     Card {
-        Layout.fillWidth: true
         spacing: 0
         RowLayout {
             visible: (root.billing?.unassignedSeconds ?? 0) >= 60
             Layout.fillWidth: true
             Layout.bottomMargin: Theme.gap
             spacing: Theme.gap
-            Label {
-                Layout.fillWidth: true
-                wrapMode: Text.WordWrap
+            Paragraph {
                 text: Format.duration(root.billing?.unassignedSeconds ?? 0) + " of this month is unassigned"
                 color: Theme.soft
             }
@@ -211,11 +204,9 @@ Page {
             rate: "Rate"
             amount: "Amount"
             missing: "No text"
-            Label {
+            Note {
                 Layout.leftMargin: Theme.snug
                 text: "State"
-                color: Theme.muted
-                font.pixelSize: Theme.small
             }
         }
         Line {
@@ -274,9 +265,7 @@ Page {
                             root.list.select(row.index)
                             root.choose(row.modelData)
                         }
-                        HoverHandler {
-                            cursorShape: Qt.PointingHandCursor
-                        }
+                        Hand {}
                         background: RowFill {
                             control: mark
                         }
@@ -340,7 +329,7 @@ Page {
                     wide: root.wide
                     strong: true
                     name: root.billing.totals.length > 1 ? "Total " + total.modelData.currency : "Total"
-                    recorded: root.billing.rows.some(row => row.mixedCurrency) ? "" : Format.duration(root.billing.rows.filter(row => row.currency === total.modelData.currency).reduce((sum, row) => sum + row.seconds, 0))
+                    recorded: root.billing.rows.some(row => row.mixedCurrency) ? "" : Format.duration(Format.total(root.billing.rows.filter(row => row.currency === total.modelData.currency)))
                     hours: Format.decimal(total.modelData.hours)
                     amount: total.modelData.amount > 0 ? total.money(total.modelData.amount) : "–"
                     detail: [recorded, hours + " h"].filter(text => text).join("  ·  ")
@@ -365,7 +354,6 @@ Page {
     }
 
     InvoicesCard {
-        Layout.fillWidth: true
         invoices: root.invoices
     }
 }

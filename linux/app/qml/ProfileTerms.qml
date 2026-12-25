@@ -9,10 +9,6 @@ ColumnLayout {
     property var rates: ({})
     property string layout
     readonly property var projects: [...new Set([...(client ? Session.projectsOf(client) : []), ...Object.keys(rates)])].sort()
-    readonly property var layouts: [["day", "Per day"], ["project", "Per project"], ["line", "One line"]].map(([value, label]) => ({
-                value,
-                label
-            }))
     signal accepted
 
     spacing: Theme.gap
@@ -91,26 +87,18 @@ ColumnLayout {
             Layout.fillWidth: true
             spacing: Theme.gap
             uniformCellSizes: true
-            FormField {
+            Entry {
+                id: rateField
                 label: "Hourly rate"
-                Field {
-                    id: rateField
-                    Layout.fillWidth: true
-                    Accessible.name: "Hourly rate"
-                    placeholderText: "85"
-                    onAccepted: root.accepted()
-                }
+                placeholder: "85"
+                onAccepted: root.accepted()
             }
-            FormField {
+            Entry {
+                id: currencyField
                 label: "Currency"
-                Field {
-                    id: currencyField
-                    Layout.fillWidth: true
-                    Accessible.name: "Currency"
-                    placeholderText: Settings.currency
-                    maximumLength: 10
-                    onAccepted: root.accepted()
-                }
+                placeholder: Settings.currency
+                maximumLength: 10
+                onAccepted: root.accepted()
             }
         }
         FormField {
@@ -178,31 +166,24 @@ ColumnLayout {
             Layout.fillWidth: true
             spacing: Theme.gap
             uniformCellSizes: true
-            FormField {
+            Entry {
+                id: taxField
                 label: "Tax, %"
-                Field {
-                    id: taxField
-                    Layout.fillWidth: true
-                    placeholderText: Format.typed(Settings.taxPercent)
-                    Accessible.name: "Tax percent"
-                    onAccepted: root.accepted()
-                }
+                placeholder: Format.typed(Settings.taxPercent)
+                name: "Tax percent"
+                onAccepted: root.accepted()
             }
-            FormField {
+            Entry {
+                id: dueField
                 label: "Days to pay"
-                Field {
-                    id: dueField
-                    Layout.fillWidth: true
-                    placeholderText: String(Settings.dueDays)
-                    Accessible.name: "Days to pay"
-                    onAccepted: root.accepted()
-                }
+                placeholder: String(Settings.dueDays)
+                onAccepted: root.accepted()
             }
         }
         FormField {
             label: "Lines on an invoice"
             Segmented {
-                options: root.layouts
+                options: [["day", "Per day"], ["project", "Per project"], ["line", "One line"]]
                 value: root.layout
                 onPicked: value => root.layout = value
             }
@@ -215,12 +196,10 @@ ColumnLayout {
                 Accessible.name: "Text on invoices"
             }
         }
-        Label {
-            Layout.fillWidth: true
-            wrapMode: Text.WordWrap
-            text: "Gray values are the defaults from Settings. 0 days prints no due date."
+        Paragraph {
             color: Theme.muted
             font.pixelSize: Theme.small
+            text: "Gray values are the defaults from Settings. 0 days prints no due date."
         }
     }
 }

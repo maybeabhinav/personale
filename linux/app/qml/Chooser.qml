@@ -80,7 +80,7 @@ T.Popup {
         heading = settings.heading ?? ""
         createLabel = settings.createLabel ?? ""
         dateLabel = settings.dateLabel ?? ""
-        handler = settings.handler
+        handler = settings.handler ?? (action => action())
         search = settings.search
         results = []
         field.text = ""
@@ -194,7 +194,7 @@ T.Popup {
                 required property int index
                 readonly property string group: field.text.trim() === "" && root.matches[index - 1]?.group !== modelData.group ? modelData.group ?? "" : ""
                 width: ListView.view.width - (list.contentHeight > list.height ? Theme.gap : 0)
-                Label {
+                Note {
                     visible: option.group !== ""
                     width: parent.width
                     height: Theme.rowHeight
@@ -202,8 +202,6 @@ T.Popup {
                     bottomPadding: Theme.tight
                     verticalAlignment: Text.AlignBottom
                     text: option.group
-                    color: Theme.muted
-                    font.pixelSize: Theme.small
                     font.weight: Theme.strong
                 }
                 MenuRow {

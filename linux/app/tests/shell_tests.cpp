@@ -265,6 +265,25 @@ private slots:
         QCOMPARE(evaluate("Format.readDate('15 december 2025')").toString(), "2025-12-15");
     }
 
+    void arrowsMoveBetweenTheSectionsOfTheSettings() {
+        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "settings"));
+        settle();
+        press(Qt::Key_Tab);
+        press(Qt::Key_Tab);
+        press(Qt::Key_Down);
+        press(Qt::Key_Down);
+        QCOMPARE(evaluate("view.section + ' ' + focused?.text").toString(), "Rules Rules");
+        press(Qt::Key_Up);
+        QCOMPARE(evaluate("view.section").toString(), "Privacy");
+    }
+
+    void aCutLineNeverEndsInASeparator() {
+        const QStringList cut = evaluate("(() => { const parts = Qt.createQmlObject('import Personale; Parts {}', contentItem); parts.line = 'Zed  ·  globex-api, next to Acme  ·  rule'; const found = []; for (let width = 20; width < 320; ++width) { parts.width = width; found.push((parts.children[1].item ?? parts.children[0]).text) } parts.destroy(); return found })()").toStringList();
+        QVERIFY(QSet<QString>(cut.cbegin(), cut.cend()).size() > 20);
+        QCOMPARE(cut.filter(QRegularExpression(QString::fromUtf8("[\\s·,]…$"))), QStringList());
+        QCOMPARE(cut.last(), QString::fromUtf8("Zed  ·  globex-api, next to Acme  ·  rule"));
+    }
+
     void arrowsMoveInsideAChoice() {
         QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "insights"));
         QTRY_VERIFY(evaluate("view?.days === 30").toBool());

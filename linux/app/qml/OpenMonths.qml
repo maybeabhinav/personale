@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Layouts
-import QtQuick.Templates as T
 
 Card {
     id: root
@@ -9,10 +8,8 @@ Card {
 
     title: "Not billed yet"
     spacing: 0
-    actions: AppButton {
+    actions: QuietButton {
         text: root.count > 3 ? "Show less" : "Earlier months"
-        variant: "quiet"
-        compact: true
         onClicked: root.count = root.count > 3 ? 3 : 12
     }
 

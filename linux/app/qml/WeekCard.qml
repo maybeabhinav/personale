@@ -17,6 +17,7 @@ Card {
     hint: !weekQuery.ready ? "" : Format.duration(days.reduce((sum, day) => sum + day.clientSeconds, 0)) + " client time"
     spacing: 0
 
+    /** In one step, so a new date makes one request. */
     function pathOf(date) {
         const from = Format.week(date)
         const to = Format.addDays(from, 6)
@@ -24,10 +25,15 @@ Card {
     }
 
     function dayOn(date) {
-        const parts = (weekQuery.data ?? []).filter(part => part.date === date && part.client !== Session.internalClient)
-        const sum = parts => parts.reduce((sum, part) => sum + part.seconds, 0)
-        const names = Session.inOrder(parts.map(part => part.client ?? ""))
-        const work = parts.filter(part => part.client).sort((a, b) => names.indexOf(a.client) - names.indexOf(b.client))
+        const parts = (weekQuery.data ?? []).filter(part => part.date === date)
+        const report = Format.shown({
+            totalSeconds: Format.total(parts),
+            clients: parts.filter(part => part.client),
+            unmatchedSeconds: Format.total(parts.filter(part => !part.client)),
+            unmatched: []
+        })
+        const names = Session.inOrder(report.clients.map(part => part.client))
+        const work = report.clients.filter(part => part.client !== Session.internalClient).sort((a, b) => names.indexOf(a.client) - names.indexOf(b.client))
         return {
             date: date,
             parts: work.map(part => ({
@@ -35,8 +41,8 @@ Card {
                         isSplit: Session.sharesColor(part.client),
                         seconds: part.seconds
                     })),
-            clientSeconds: sum(work),
-            openSeconds: sum(parts.filter(part => !part.client))
+            clientSeconds: Format.total(work),
+            openSeconds: report.unmatchedSeconds
         }
     }
 

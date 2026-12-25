@@ -11,17 +11,13 @@ ColumnLayout {
     RowLayout {
         Layout.fillWidth: true
         spacing: Theme.snug
-        Label {
+        Paragraph {
             id: caption
-            Layout.fillWidth: true
-            wrapMode: Text.WordWrap
             color: Theme.soft
         }
-        Label {
+        Note {
             id: aside
             visible: text !== ""
-            color: Theme.muted
-            font.pixelSize: Theme.small
         }
     }
     ColumnLayout {

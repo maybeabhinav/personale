@@ -71,9 +71,11 @@ BarWidget {
   readonly property var rows: {
     if (!report) return []
     const work = report.clients.filter(c => c.client !== "Internal")
-    const rest = report.clients.filter(c => c.client === "Internal").reduce((sum, c) => sum + c.seconds, 0)
-    const list = work.slice(0, maxRows).map(c => ({
+    const rest = Logic.total(report.clients.filter(c => c.client === "Internal"))
+    const shown = work.length > maxRows ? maxRows - 1 : maxRows
+    const list = work.slice(0, shown).map(c => ({
       name: c.project ? strings.t("project").arg(c.client).arg(c.project) : c.client, seconds: c.seconds, known: true }))
+    if (work.length > shown) list.push({ name: strings.t("more").arg(work.length - shown), seconds: Logic.total(work.slice(shown)), known: true })
     if (rest > 0) list.push({ name: strings.t("notClient"), seconds: rest, known: false })
     if (report.unmatchedSeconds > 0) list.push({ name: strings.t("unassigned"), seconds: report.unmatchedSeconds, known: false })
     return list
@@ -106,7 +108,7 @@ BarWidget {
 
   function reportUrl(name) {
     return "/api/clients/report?from=" + firstDay(name) + "&to=" + firstDay("today")
-      + "&dayStartHour=" + dayStartHour + "&unmatchedLimit=3"
+      + "&dayStartHour=" + dayStartHour + "&unmatchedLimit=100"
   }
 
   function refresh() {
@@ -620,7 +622,7 @@ BarWidget {
         PanelSectionHeader { text: strings.t("largest"); foreground: Commons.Color.popups.text }
 
         Repeater {
-          model: root.report?.unmatched ?? []
+          model: (root.report?.unmatched ?? []).slice(0, 3)
 
           Item {
             id: item

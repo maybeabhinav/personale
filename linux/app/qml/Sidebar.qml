@@ -1,37 +1,11 @@
 import QtQuick
 import QtQuick.Layouts
-import QtQuick.Templates as T
 
 Rectangle {
     id: root
     property bool compact: false
-    readonly property var pages: [
-        {
-            name: "today",
-            label: "Today",
-            glyph: "house"
-        },
-        {
-            name: "activity",
-            label: "Activity",
-            glyph: "activity"
-        },
-        {
-            name: "clients",
-            label: "Clients",
-            glyph: "briefcase"
-        },
-        {
-            name: "focus",
-            label: "Focus",
-            glyph: "timer"
-        },
-        {
-            name: "insights",
-            label: "Insights",
-            glyph: "sparkles"
-        }
-    ]
+    /** The name of each page, its label and its icon. */
+    readonly property var pages: [["today", "Today", "house"], ["activity", "Activity", "activity"], ["clients", "Clients", "briefcase"], ["focus", "Focus", "timer"], ["insights", "Insights", "sparkles"]]
     readonly property bool isFromInsights: Session.page === "categories" && Session.categoriesFrom === "insights"
     signal search
 
@@ -71,11 +45,12 @@ Rectangle {
                 required property var modelData
                 required property int index
                 compact: root.compact
-                label: modelData.label
-                glyph: modelData.glyph
+                readonly property string page: modelData[0]
+                label: modelData[1]
+                glyph: modelData[2]
                 keys: "Ctrl " + (index + 1)
-                checked: Session.page === modelData.name || modelData.name === "today" && Session.page === "review" || modelData.name === "clients" && ["rules", "billing"].includes(Session.page) || modelData.name === "insights" && root.isFromInsights
-                onClicked: Session.show(modelData.name)
+                checked: Session.page === page || page === "today" && Session.page === "review" || page === "clients" && ["rules", "billing"].includes(Session.page) || page === "insights" && root.isFromInsights
+                onClicked: Session.show(page)
             }
         }
         Item {

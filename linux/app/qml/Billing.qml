@@ -94,11 +94,8 @@ Item {
     }
 
     function saveProfile(before, profile, done) {
-        Api.send("PUT", "/api/clients/profiles", profile, (ok, data) => {
-            Session.reply(done, ok, data)
-            if (ok)
-                Session.toast("Saved " + profile.client, done => Api.send("PUT", "/api/clients/profiles", before, done))
-        })
+        const put = value => ["PUT", "/api/clients/profiles", value]
+        Session.write(put(profile), "Saved " + profile.client, put(before), done)
     }
 
     function billedPeriods(client, project, from, to) {
@@ -133,32 +130,24 @@ Item {
     }
 
     function bill(client, project, from, to, period, currency, rate) {
-        Api.send("POST", "/api/clients/billed", billOf(client, project, from, to, Settings.rounding, currency, rate), (ok, saved) => {
-            if (ok)
-                Session.toast(client + (project ? " · " + project : "") + ", " + period + " is billed. Its " + Format.duration(saved.seconds) + " cannot change now", done => Api.send("DELETE", "/api/clients/billed/" + saved.id, undefined, done))
-        })
+        Session.write(["POST", "/api/clients/billed", billOf(client, project, from, to, Settings.rounding, currency, rate)], saved => client + (project ? " · " + project : "") + ", " + period + " is billed. Its " + Format.duration(saved.seconds) + " cannot change now", saved => ["DELETE", "/api/clients/billed/" + saved.id])
     }
 
     function reopen(period) {
-        Api.send("DELETE", "/api/clients/billed/" + period.id, undefined, ok => {
-            if (ok)
-                Session.toast(period.client + " is open again", done => Api.send("POST", "/api/clients/billed/" + period.id + "/restore", undefined, done))
-        })
+        const path = "/api/clients/billed/" + period.id
+        Session.write(["DELETE", path], period.client + " is open again", ["POST", path + "/restore"])
     }
 
     function describeDay(client, row, note, saved) {
-        const path = "/api/clients/timesheet/note";
-        const body = text => ({
+        const put = text => ["PUT", "/api/clients/timesheet/note",
+                {
                     client: client,
                     project: row.project,
                     date: row.date,
                     note: text
-                })
-        Api.send("PUT", path, body(note), (ok, data) => {
-            Session.reply(saved, ok, data)
-            if (ok)
-                Session.toast("Description saved", done => Api.send("PUT", path, body(row.note), done))
-        })
+                }
+            ]
+        Session.write(put(note), "Description saved", put(row.note), saved)
     }
 
     /** The next free number. Takes the known ones, latest first. Numbers that start with a year begin again at 1 in another year. */
@@ -182,28 +171,20 @@ Item {
     }
 
     function createInvoice(invoice, done) {
-        Api.send("POST", invoicesPath(), invoice, (ok, saved) => {
-            Session.reply(done, ok, saved)
-            if (ok)
-                Session.toast("Invoice " + saved.number + (saved.madePeriod === false ? " is saved. Its hours were billed before, so they stay billed if you undo" : " is saved and its hours are fixed"), done => Api.send("DELETE", "/api/invoices/" + saved.id, undefined, done))
-        }, true)
+        Session.write(["POST", invoicesPath(), invoice], saved => "Invoice " + saved.number + (saved.madePeriod === false ? " is saved. Its hours were billed before, so they stay billed if you undo" : " is saved and its hours are fixed"), saved => ["DELETE", "/api/invoices/" + saved.id], done, true)
     }
 
     function changeInvoice(invoice, paidOn, canceled) {
-        const path = "/api/invoices/" + invoice.id + Format.query({
-            today: Session.today
-        })
+        const put = (paidOn, canceled) => ["PUT", "/api/invoices/" + invoice.id + Format.query({
+                    today: Session.today
+                }),
+                {
+                    paidOn: paidOn,
+                    canceled: canceled
+                }
+            ]
         const message = canceled ? " is canceled. Its hours " + (invoice.madePeriod === false ? "stay billed" : "are open again") : paidOn ? " is paid, " + Format.shortDate(paidOn) : " is not paid"
-        Api.send("PUT", path, {
-            paidOn: paidOn,
-            canceled: canceled
-        }, ok => {
-            if (ok)
-                Session.toast("Invoice " + invoice.number + message, done => Api.send("PUT", path, {
-                        paidOn: invoice.paidOn,
-                        canceled: invoice.canceled
-                    }, done))
-        })
+        Session.write(put(paidOn, canceled), "Invoice " + invoice.number + message, put(invoice.paidOn, invoice.canceled))
     }
 
     function saveInvoicePage(invoice, done) {
@@ -233,20 +214,28 @@ Item {
 
     function choosePaidDate(invoice) {
         const days = [["Today", Session.today], ["Yesterday", Format.addDays(Session.today, -1)]].filter(([, date]) => date >= invoice.issuedOn)
-        Session.dateRequested("Paid on? Type another date, for example 19 Dec", "Paid on %1", days.map(([label, date]) => ({
-                    label: label,
-                    detail: date,
-                    value: date,
-                    glyph: "calendar"
-                })), date => changeInvoice(invoice, date, false))
+        Session.searchRequested({
+            placeholder: "Paid on? Type another date, for example 19 Dec",
+            dateLabel: "Paid on %1",
+            options: days.map(([label, date]) => ({
+                        label: label,
+                        detail: date,
+                        value: date,
+                        glyph: "calendar"
+                    })),
+            handler: date => changeInvoice(invoice, date, false)
+        })
+    }
+
+    function option(label, glyph, value) {
+        return {
+            label: label,
+            glyph: glyph,
+            value: value
+        }
     }
 
     function invoiceOptions(invoice) {
-        const option = (label, glyph, value) => ({
-                    label: label,
-                    glyph: glyph,
-                    value: value
-                })
         const save = option("Save the invoice PDF again", "briefcase", () => printInvoice(invoice))
         if (invoice.canceled)
             return [save, ...(invoice.restorable ? [option("Use this invoice again", "undo", () => changeInvoice(invoice, null, false))] : [])]

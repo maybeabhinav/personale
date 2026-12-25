@@ -9,6 +9,56 @@ QtObject {
         return minutes < 60 ? minutes + "m" : Math.floor(minutes / 60) + "h " + String(minutes % 60).padStart(2, "0") + "m"
     }
 
+    /** In seconds. Shorter items are "short visits" of the day. */
+    readonly property int shortestItem: 120
+
+    function total(rows) {
+        return rows.reduce((sum, row) => sum + row.seconds, 0)
+    }
+
+    /** The rows of a list add up to the time above it. Each is cut to the minute, and the minutes that are left go to the rows that lost most. The time before the cut stays in "exact". The bar widget has the same calculation. */
+    function adding(rows, whole) {
+        const minutes = rows.map(row => Math.floor(row.seconds / 60))
+        const sum = total(rows)
+        const left = Math.min(Math.floor((whole ?? sum) / 60), Math.ceil(sum / 60)) - minutes.reduce((sum, count) => sum + count, 0)
+        const lost = at => rows[at].seconds % 60
+        const cut = rows.map((_, at) => at).filter(lost).sort((a, b) => lost(b) - lost(a) || rows[b].seconds - rows[a].seconds)
+        for (const at of cut.slice(0, Math.max(0, left)))
+            minutes[at] += 1
+        return rows.map((row, at) => Object.assign({}, row, {
+                seconds: 60 * minutes[at] || Math.min(1, row.seconds),
+                exact: row.exact ?? row.seconds
+            }))
+    }
+
+    /** A report as all pages show it: the clients, not client work and unassigned time add up to the recorded time, the projects to their client and the items to the unassigned time. Items below 2 minutes share what the others leave. */
+    function shown(report) {
+        const partsOf = client => report.clients.filter(entry => entry.client === client)
+        const names = [...new Set(report.clients.map(entry => entry.client))]
+        const owners = adding([...names.map(name => ({
+                        seconds: total(partsOf(name))
+                    })),
+            {
+                seconds: report.unmatchedSeconds
+            }
+        ], report.totalSeconds)
+        const open = owners.pop().seconds
+        const large = report.unmatched.filter(item => item.seconds >= shortestItem)
+        const items = adding([...large,
+            {
+                seconds: report.unmatchedSeconds - total(large)
+            }
+        ], open)
+        const rest = items.pop().seconds
+        return Object.assign({}, report, {
+            totalSeconds: 60 * Math.floor(report.totalSeconds / 60) || Math.min(1, report.totalSeconds),
+            clients: [].concat(...names.map((name, at) => adding(partsOf(name), owners[at].seconds))),
+            unmatchedSeconds: open,
+            unmatched: [...items, ...adding(report.unmatched.filter(item => item.seconds < shortestItem), rest)],
+            restSeconds: rest
+        })
+    }
+
     function clock(seconds) {
         const left = Math.max(0, Math.ceil(seconds))
         const hours = Math.floor(left / 3600)

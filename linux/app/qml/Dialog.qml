@@ -68,13 +68,8 @@ T.Dialog {
                         visible: implicitWidth > 0
                         spacing: Theme.snug
                     }
-                    AppButton {
+                    CloseButton {
                         Layout.alignment: Qt.AlignTop
-                        glyph: "x"
-                        variant: "quiet"
-                        hint: "Close"
-                        hintKeys: "Esc"
-                        compact: true
                         onClicked: dialog.close()
                     }
                 }

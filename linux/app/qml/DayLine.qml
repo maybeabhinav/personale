@@ -27,11 +27,9 @@ RowLayout {
         color: root.strong ? Theme.text : Theme.soft
         font.weight: root.strong ? Theme.strong : Theme.regular
     }
-    Label {
+    Parts {
         Layout.fillWidth: true
-        text: root.detail
-        color: Theme.muted
-        font.pixelSize: Theme.small
+        line: root.detail
     }
     Label {
         Layout.preferredWidth: Theme.figureWidth

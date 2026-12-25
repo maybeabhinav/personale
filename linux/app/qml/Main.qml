@@ -19,6 +19,7 @@ T.ApplicationWindow {
     readonly property var item: list?.current ?? null
     /** A row, or several, that can get a client. */
     readonly property bool hasChoice: !!view?.bar?.item || !!view?.bar?.isMany
+    readonly property bool canMark: !!list?.marks && !!(list.markable ?? item)
 
     width: 1180
     height: 820
@@ -117,6 +118,30 @@ T.ApplicationWindow {
         list.step(step)
     }
 
+    /** On an empty Today it is the latest open day. */
+    function review() {
+        if (view.review)
+            view.review()
+        else
+            Session.show("review")
+    }
+
+    function filter() {
+        if (page === "clients")
+            Session.show("rules")
+        view.focusFilter()
+    }
+
+    function goBack() {
+        const bar = view.bar
+        if (bar?.isMany)
+            list.marks.clear()
+        else if (bar?.always && !bar.isReview)
+            bar.always = false
+        else
+            view.back()
+    }
+
     function openMenu() {
         const row = list.currentRow
         menu.get().show(item ?? list.currentExcluded, row ? row.mapToItem(contentItem, 40, row.height) : Qt.point((width - menu.get().width) / 2, height / 4), true)
@@ -133,7 +158,10 @@ T.ApplicationWindow {
         Settings.reload()
         Desktop.refresh()
         Desktop.countRefused()
-        Api.refresh()
+        if (Api.isLive)
+            Api.poll()
+        else
+            Api.refresh()
     }
 
     function clientOptions(now) {
@@ -224,158 +252,106 @@ T.ApplicationWindow {
     }
 
     function openPalette() {
-        const inGroup = (group, options) => options.map(option => Object.assign({
-                    group: group
-                }, option))
-        const go = (label, page, keys, glyph, also) => ({
-                    label: label,
-                    keys: keys,
-                    glyph: glyph,
-                    also: also ?? "",
-                    value: () => Session.show(page)
-                })
-        const onRow = item ? [
-            {
-                label: "Assign “" + Session.nameOf(item) + "” to a client",
-                keys: "C",
-                glyph: "briefcase",
-                value: () => chooseClient(item)
-            },
-            {
-                label: "Change category of " + Session.appName(item),
-                keys: "G",
-                glyph: "tag",
-                value: () => chooseCategory(item)
-            }
-        ] : []
-        const recorded = Tracking.isRecording && Tracking.shown ? [
-            {
-                label: "Change what is tracked now: " + Session.appName(Tracking.shown),
-                detail: [Tracking.clientName, Tracking.why].filter(part => part).join(", "),
-                glyph: "pencil",
-                value: () => Tracking.change()
-            }
-        ] : []
-        const tracking = !Desktop.installed || !Api.online ? [] : [Desktop.trackerRunning ? {
-                label: "Pause tracking",
-                also: "stop",
-                glyph: "pause",
-                value: () => Session.pauseRequested()
-            } : {
-                label: Tracking.kind === "paused" ? "Resume tracking" : Tracking.remedy,
-                glyph: "play",
-                value: () => Desktop.startTracker()
-            }]
+        const options = []
+        let group = "Selected row"
+        const add = (label, glyph, value, keys, also, detail) => options.push({
+                group: group,
+                label: label,
+                glyph: glyph,
+                value: value,
+                keys: keys,
+                also: also,
+                detail: detail
+            })
+        const addPage = (label, page, glyph, keys, also) => add(label, glyph, () => Session.show(page), keys, also)
+        const addClient = (label, detail, name, value) => options.push({
+                group: group,
+                label: label,
+                detail: detail,
+                color: Session.clientColor(name),
+                isSplit: Session.sharesColor(name),
+                value: value
+            })
+        const active = Session.sortedClients.filter(name => Session.activeClients.includes(name))
         const months = [["last month", -1], ["this month", 0]].map(([name, shift]) => Object.assign({
                 name: name
             }, Session.monthSpan(Format.month(Session.today, shift))))
-        const timesheets = [].concat(...Session.sortedClients.filter(name => Session.activeClients.includes(name)).map(client => months.map(month => ({
-                        label: (Settings.billing ? "Timesheet: " : "Hours: ") + client + ", " + month.name,
-                        detail: month.period,
-                        also: "export timesheet csv copy report",
-                        glyph: "calendar",
-                        value: () => Session.timesheetRequested(client, undefined, month.from, month.to, month.period, false)
-                    }))))
-        const work = [...(Work.running ? [
-                    {
-                        label: "Stop working for " + Work.name,
-                        keys: "Ctrl Shift Enter",
-                        glyph: "square",
-                        value: () => Work.stop()
-                    }
-                ] : []), ...Session.sortedClients.filter(name => Session.activeClients.includes(name) && name !== Work.name).map(name => ({
-                        label: "Work for " + name,
-                        detail: Work.running ? "Ends the work for " + Work.name : "Until you stop",
-                        color: Session.clientColor(name),
-                        isSplit: Session.sharesColor(name),
-                        value: () => Work.start(name, "")
-                    }))]
+
+        if (item) {
+            add("Assign “" + Session.nameOf(item) + "” to a client", "briefcase", () => chooseClient(item), "C")
+            add("Change category of " + Session.appName(item), "tag", () => chooseCategory(item), "G")
+        }
+
+        group = "Pages"
+        addPage("Today", "today", "house", "Ctrl 1")
+        addPage("Activity", "activity", "activity", "Ctrl 2")
+        addPage("Clients", "clients", "briefcase", "Ctrl 3", "customers")
+        addPage("Focus", "focus", "timer", "Ctrl 4", "pomodoro")
+        addPage("Insights", "insights", "sparkles", "Ctrl 5", "statistics report")
+        addPage("Settings", "settings", "settings", "Ctrl ,", "preferences options")
+        addPage("Rules", "rules", "briefcase", "", "keywords always")
+        addPage("Categories", "categories", "tag")
+
+        group = "Actions"
+        addPage("Export" + (Settings.billing ? "" : " hours"), "clients", "calendar", "", "csv copy report")
+        add("Review day", "check", () => review(), "R", "unassigned")
+        add(FocusTimer.active ? "End the focus session" : "Start a focus session, " + Settings.focusMinutes + " min", FocusTimer.active ? "square" : "play", () => FocusTimer.toggle(), "Ctrl Enter")
+        if (Tracking.isRecording && Tracking.shown)
+            add("Change what is tracked now: " + Session.appName(Tracking.shown), "pencil", () => Tracking.change(), "", "", [Tracking.clientName, Tracking.why].filter(part => part).join(", "))
+        if (Desktop.trackerRunning)
+            add("Pause tracking", "pause", () => Tracking.choosePause(), "", "stop")
+        else if (Desktop.installed)
+            add(Tracking.kind === "stopped" ? Tracking.remedy : "Resume tracking", "play", () => Desktop.startTracker())
+        add("Add time", "plus", () => breakDialog.get().add(), "N", "manual entry call meeting")
+        add("Review earlier days", "check", () => reviewOpenDays())
+        if (!Session.hasNoRules)
+            add("Timeline: show " + (Settings.byClient ? "categories" : "clients"), "activity", () => Settings.byClient = !Settings.byClient)
+        add("Undo the last change", "undo", () => toast.undoLast(), "Ctrl Z")
+        add("Add client", "plus", () => Session.profileRequested(""))
+        add("Add client rule", "plus", () => openAssign({}))
+        addPage("Keyboard shortcuts", "shortcuts", "keyboard", "?")
+
+        group = "Settings"
+        for (const [name, words] of [["Tracking", "idle away breaks remind t3 code remote"], ["Privacy", "do not record hide titles ignore exclude private incognito windows"], ["Rules", "clients keywords projects folders"], ["Day", "day starts target goal"], ["System", "backup extension browser login autostart colors theme dark light server address"], ["Billing", "money rates invoices tax rounding currency"]])
+            add("Settings: " + name, "settings", () => {
+                Session.show("settings")
+                view.openSection(name)
+            }, "", words)
+
+        group = "Clients"
+        for (const name of Session.sortedClients)
+            addClient(name, "Client", name, () => openClient(name))
+
+        group = "Work for a client"
+        if (Work.running)
+            add("Stop working for " + Work.name, "square", () => Work.stop(), "Ctrl Shift Enter")
+        for (const name of active.filter(name => name !== Work.name))
+            addClient("Work for " + name, Work.running ? "Ends the work for " + Work.name : "Until you stop", name, () => Work.start(name, ""))
+
+        group = Settings.billing ? "Timesheets" : "Hours of a client"
+        for (const client of active)
+            for (const month of months)
+                add((Settings.billing ? "Timesheet: " : "Hours: ") + client + ", " + month.name, "calendar", () => Session.timesheetRequested(client, undefined, month.from, month.to, month.period, false), "", "export timesheet csv copy report", month.period)
+        if (Settings.billing)
+            add("Close " + Qt.formatDate(Format.parse(months[0].from), "MMMM"), "circle-check", () => Session.billingRequested(months[0].from), "", "", "Billing")
+
+        group = "Days"
+        for (let back = 1; back <= 14; ++back) {
+            const date = Format.addDays(Session.today, -back)
+            add(Format.longDate(date), "calendar", () => openDate(date), "", "", back === 1 ? "Yesterday" : date)
+        }
+
         chooser.get().choose({
             placeholder: "Search clients, pages, dates and actions",
             dateLabel: "Go to %1",
-            options: [...inGroup("Selected row", onRow), ...inGroup("Pages", [go("Today", "today", "Ctrl 1", "house"), go("Activity", "activity", "Ctrl 2", "activity"), go("Clients", "clients", "Ctrl 3", "briefcase", "customers"), go("Focus", "focus", "Ctrl 4", "timer", "pomodoro"), go("Insights", "insights", "Ctrl 5", "sparkles", "statistics report"), go("Settings", "settings", "Ctrl ,", "settings", "preferences options"), go("Rules", "rules", "", "briefcase", "keywords always"), go("Categories", "categories", "", "tag")]), ...inGroup("Actions", [go("Export" + (Settings.billing ? "" : " hours"), "clients", "", "calendar", "csv copy report"), go("Review day", "review", "R", "check", "unassigned"),
-                    {
-                        label: FocusTimer.active ? "End the focus session" : "Start a focus session, " + Settings.focusMinutes + " min",
-                        keys: "Ctrl Enter",
-                        glyph: FocusTimer.active ? "square" : "play",
-                        value: () => FocusTimer.toggle()
-                    },
-                    ...recorded, ...tracking,
-                    {
-                        label: "Add time",
-                        also: "manual entry call meeting",
-                        keys: "N",
-                        glyph: "plus",
-                        value: () => breakDialog.get().add()
-                    },
-                    {
-                        label: "Review earlier days",
-                        glyph: "check",
-                        value: () => win.reviewOpenDays()
-                    },
-                    ...(Session.hasNoRules ? [] : [
-                            {
-                                label: "Timeline: show " + (Settings.byClient ? "categories" : "clients"),
-                                glyph: "activity",
-                                value: () => Settings.byClient = !Settings.byClient
-                            }
-                        ]),
-                    {
-                        label: "Undo the last change",
-                        keys: "Ctrl Z",
-                        glyph: "undo",
-                        value: () => toast.undoLast()
-                    },
-                    {
-                        label: "Add client",
-                        glyph: "plus",
-                        value: () => Session.profileRequested("")
-                    },
-                    {
-                        label: "Add client rule",
-                        glyph: "plus",
-                        value: () => assignDialog.get().show({
-                                app: "",
-                                detail: ""
-                            })
-                    },
-                    go("Keyboard shortcuts", "shortcuts", "?", "keyboard")]), ...inGroup("Settings", [["Tracking", "idle away breaks remind t3 code remote"], ["Privacy", "do not record hide titles ignore exclude private incognito windows"], ["Rules", "clients keywords projects folders"], ["Day", "day starts target goal"], ["System", "backup extension browser login autostart colors theme dark light server address"], ["Billing", "money rates invoices tax rounding currency"]].map(([name, words]) => ({
-                            label: "Settings: " + name,
-                            also: words,
-                            glyph: "settings",
-                            value: () => {
-                                Session.show("settings")
-                                view.back()
-                                view.section = name
-                            }
-                        }))), ...inGroup("Clients", Session.sortedClients.map(name => ({
-                            label: name,
-                            detail: "Client",
-                            color: Session.clientColor(name),
-                            isSplit: Session.sharesColor(name),
-                            value: () => win.openClient(name)
-                        }))), ...inGroup("Work for a client", work), ...inGroup(Settings.billing ? "Timesheets" : "Hours of a client", [...timesheets, ...(Settings.billing ? [
-                            {
-                                label: "Close " + Qt.formatDate(Format.parse(months[0].from), "MMMM"),
-                                detail: "Billing",
-                                glyph: "circle-check",
-                                value: () => Session.billingRequested(months[0].from)
-                            }
-                        ] : [])]), ...inGroup("Days", Array.from({
-                    length: 14
-                }, (_, back) => Format.addDays(Session.today, -1 - back)).map((date, back) => ({
-                            label: Format.longDate(date),
-                            detail: back === 0 ? "Yesterday" : date,
-                            glyph: "calendar",
-                            value: () => win.openDate(date)
-                        })))],
+            options: options,
             search: (text, done) => Session.search(text, items => done(items.map(item => ({
                                 label: Session.title(item) || Session.appName(item),
                                 detail: (item.client ? Session.label(item.client) + "  ·  " : "") + Format.duration(item.seconds) + "  ·  " + Format.shortDate(item.lastDate),
                                 color: item.client ? Session.clientColor(item.client) : Theme.strongBorder,
                                 value: () => Session.entryOpened(item)
                             })))),
-            handler: action => typeof action === "string" ? win.openDate(action) : action()
+            handler: action => typeof action === "string" ? openDate(action) : action()
         })
     }
 
@@ -487,11 +463,10 @@ T.ApplicationWindow {
                 breakDialog.get().show(Object.assign(Entries.whole(entry), {
                     clients: win.view.clientsOf(entry.entryId)
                 }))
+            else if (entry.point)
+                breakDialog.get().addPoint(entry)
             else
                 breakDialog.get().show(entry)
-        }
-        function onPointRequested(point) {
-            breakDialog.get().addPoint(point)
         }
         function onPausesRequested() {
             Session.show("review")
@@ -517,44 +492,18 @@ T.ApplicationWindow {
             Session.show("activity")
             win.view.search(Session.title(item) || item.app)
         }
-        function onPauseRequested() {
-            chooser.get().choose({
-                heading: "Pause tracking for how long?",
-                options: [["Until I resume it", 0], ["15 minutes", 15], ["1 hour", 60], ["3 hours", 180]].map(([label, minutes]) => ({
-                            label: label,
-                            detail: minutes ? "Resumes at " + Qt.formatTime(new Date(Date.now() + minutes * 60000), "HH:mm") : "",
-                            glyph: "pause",
-                            value: () => Desktop.stopTracker(minutes)
-                        })),
-                handler: action => action()
-            })
-        }
         function onFocusCategoriesRequested() {
             Session.show("categories")
             win.view.part = "focus"
         }
-        function onPrivacyRequested(question, label, options, named) {
-            chooser.get().choose({
-                placeholder: question,
-                options: options,
-                createLabel: label,
-                handler: action => typeof action === "string" ? named(action) : action()
-            })
-        }
         function onChoiceRequested(heading, options) {
             chooser.get().choose({
                 heading: heading,
-                options: options,
-                handler: action => action()
+                options: options
             })
         }
-        function onDateRequested(question, label, options, handler) {
-            chooser.get().choose({
-                placeholder: question,
-                dateLabel: label,
-                options: options,
-                handler: handler
-            })
+        function onSearchRequested(choice) {
+            chooser.get().choose(choice)
         }
         function onRuleOpened(rule) {
             assignDialog.get().edit(rule)
@@ -572,9 +521,6 @@ T.ApplicationWindow {
         function onMonthRequested(month) {
             Session.show("clients")
             win.view.openMonth(month)
-        }
-        function onRangeAdded(from, to) {
-            breakDialog.get().addAt(from, to)
         }
         function onTimeRequested() {
             breakDialog.get().add()
@@ -667,18 +613,69 @@ T.ApplicationWindow {
         }
     }
 
-    Shortcut {
-        sequence: "Ctrl+K"
-        onActivated: win.openPalette()
-    }
+    readonly property var commands: ({
+            "Ctrl+K": () => win.openPalette(),
+            "Ctrl+1": () => Session.show("today"),
+            "Ctrl+2": () => Session.show("activity"),
+            "Ctrl+3": () => Session.show("clients"),
+            "Ctrl+4": () => Session.show("focus"),
+            "Ctrl+5": () => Session.show("insights"),
+            "Ctrl+,": () => Session.show("settings"),
+            "Ctrl+Q": () => win.leave(),
+            "Ctrl+W": () => win.close()
+        })
+    /** When each key counts, and what it does. None of them counts in a field or below a dialog. */
+    readonly property var keys: ({
+            "0": [() => win.hasChoice || !!win.view?.bar?.canFinish, () => win.onBar(() => win.view.bar.finish())],
+            "X": [() => win.canMark, () => win.onRow(() => win.markRow(0))],
+            "Shift+J Shift+Down": [() => win.canMark, () => win.onRow(() => win.markRow(1))],
+            "Shift+K Shift+Up": [() => win.canMark, () => win.onRow(() => win.markRow(-1))],
+            "J Down": [() => !!win.list, () => win.moveRow(1)],
+            "K Up": [() => !!win.list, () => win.moveRow(-1)],
+            "Left [": [() => !!win.view?.step, () => win.view.step(-1)],
+            "Right ]": [() => !!win.view?.step, () => win.view.step(1)],
+            "T": [() => !!win.view?.step, () => win.view.step(0)],
+            "+ =": [() => !!win.view?.zoom, () => win.view.zoom(2)],
+            "-": [() => !!win.view?.zoom, () => win.view.zoom(0.5)],
+            "W": [() => !!win.view?.toggleWhole, () => win.view.toggleWhole()],
+            "PgDown": [() => !!win.view?.scroll, () => win.view.scroll(1)],
+            "PgUp": [() => !!win.view?.scroll, () => win.view.scroll(-1)],
+            "A": [() => !!win.view?.bar?.item, () => win.onRow(() => win.view.bar.toggleScope())],
+            "C": [() => win.hasChoice, () => win.onBar(() => win.view.bar.choose())],
+            "G": [() => !!win.item, () => win.onRow(() => win.chooseCategory(win.item))],
+            "M Menu Shift+F10": [() => !!win.item || !!win.list?.openMenu || !!win.list?.currentExcluded, () => win.list.openMenu ? win.list.openMenu() : win.onRow(win.openMenu)],
+            "N": [() => Api.online, () => breakDialog.get().add()],
+            "R": [() => !Session.hasNoRules && ["today", "activity"].includes(win.page), () => win.review()],
+            "S": [() => !!win.view?.skip, () => win.view.skip()],
+            "P": [() => !!win.view?.hasParts, () => win.view.toggleParts()],
+            "Shift+Return": [() => !!win.view?.acceptAll, () => win.view.acceptAll()],
+            "Ctrl+Shift+Return": [() => Api.online, () => win.toggleWork()],
+            "Ctrl+A": [() => !!toast.offer, () => toast.answer(toast.offer.accept)],
+            "Ctrl+Z": [() => true, () => toast.undoLast()],
+            "/ Ctrl+F": [() => !!win.view?.focusFilter || win.page === "clients", () => win.filter()],
+            "? Ctrl+? F1": [() => true, () => shortcuts.get().open()],
+            "Escape": [() => !!win.view?.back, () => win.goBack()]
+        })
     Repeater {
-        model: ["today", "activity", "clients", "focus", "insights"]
+        model: Object.keys(win.commands)
         Item {
             required property string modelData
-            required property int index
             Shortcut {
-                sequence: "Ctrl+" + (index + 1)
-                onActivated: Session.show(modelData)
+                sequence: modelData
+                onActivated: win.commands[modelData]()
+            }
+        }
+    }
+    Repeater {
+        model: Object.keys(win.keys)
+        Item {
+            id: key
+            required property string modelData
+            readonly property var action: win.keys[modelData]
+            Shortcut {
+                sequences: key.modelData.split(" ")
+                enabled: !win.typing && key.action[0]()
+                onActivated: key.action[1]()
             }
         }
     }
@@ -694,111 +691,9 @@ T.ApplicationWindow {
         }
     }
     Shortcut {
-        sequence: "0"
-        enabled: !win.typing && (win.hasChoice || !!win.view?.bar?.canFinish)
-        onActivated: win.onBar(() => win.view.bar.finish())
-    }
-    Shortcut {
-        sequence: "X"
-        enabled: !win.typing && !!win.list?.marks && !!(win.list.markable ?? win.item)
-        onActivated: win.onRow(() => win.markRow(0))
-    }
-    Shortcut {
-        sequences: ["Shift+J", "Shift+Down"]
-        enabled: !win.typing && !!win.list?.marks && !!(win.list.markable ?? win.item)
-        onActivated: win.onRow(() => win.markRow(1))
-    }
-    Shortcut {
-        sequences: ["Shift+K", "Shift+Up"]
-        enabled: !win.typing && !!win.list?.marks && !!(win.list.markable ?? win.item)
-        onActivated: win.onRow(() => win.markRow(-1))
-    }
-    Shortcut {
-        sequence: "Ctrl+,"
-        onActivated: Session.show("settings")
-    }
-    Shortcut {
-        sequence: "Ctrl+Q"
-        onActivated: win.leave()
-    }
-    Shortcut {
-        sequence: "Ctrl+W"
-        onActivated: win.close()
-    }
-    Shortcut {
-        sequence: "Ctrl+Z"
-        enabled: !win.typing
-        onActivated: toast.undoLast()
-    }
-    Shortcut {
         sequence: "Ctrl+Return"
-        enabled: Api.online && FocusTimer.isKnown && !hasPopup
+        enabled: Api.online && FocusTimer.isKnown && !win.hasPopup
         onActivated: win.page === "focus" && !FocusTimer.active ? win.view.start() : FocusTimer.toggle()
-    }
-    Shortcut {
-        sequence: "Ctrl+Shift+Return"
-        enabled: Api.online && !win.typing
-        onActivated: win.toggleWork()
-    }
-    Shortcut {
-        sequences: ["?", "Ctrl+?", "F1"]
-        enabled: !win.typing
-        onActivated: shortcuts.get().open()
-    }
-    Shortcut {
-        sequences: ["Left", "["]
-        enabled: !win.typing && !!win.view?.step
-        onActivated: win.view.step(-1)
-    }
-    Shortcut {
-        sequences: ["Right", "]"]
-        enabled: !win.typing && !!win.view?.step
-        onActivated: win.view.step(1)
-    }
-    Shortcut {
-        sequence: "Return"
-        enabled: !win.typing && !win.focused && !win.view?.bar?.isShown && !!win.list?.currentGroup
-        onActivated: win.view.openGroup(win.list.currentGroup)
-    }
-    Shortcut {
-        sequence: "N"
-        enabled: !win.typing && Api.online
-        onActivated: breakDialog.get().add()
-    }
-    Shortcut {
-        sequence: "R"
-        enabled: !win.typing && !Session.hasNoRules && ["today", "activity"].includes(win.page)
-        onActivated: win.view.review ? win.view.review() : Session.show("review")
-    }
-    Shortcut {
-        sequence: "S"
-        enabled: !win.typing && !!win.view?.skip
-        onActivated: win.view.skip()
-    }
-    Shortcut {
-        sequence: "P"
-        enabled: !win.typing && !!win.view?.hasParts
-        onActivated: win.view.toggleParts()
-    }
-    Shortcut {
-        sequence: "Ctrl+A"
-        enabled: !win.typing && !!toast.offer
-        onActivated: toast.answer(toast.offer.accept)
-    }
-    Shortcut {
-        sequence: "T"
-        enabled: !win.typing && !!win.view?.step
-        onActivated: win.view.step(0)
-    }
-    Shortcut {
-        sequences: ["J", "Down"]
-        enabled: !win.typing && !!win.list
-        onActivated: win.moveRow(1)
-    }
-    Shortcut {
-        sequences: ["K", "Up"]
-        enabled: !win.typing && !!win.list
-        onActivated: win.moveRow(-1)
     }
     Shortcut {
         sequence: "Return"
@@ -806,73 +701,14 @@ T.ApplicationWindow {
         onActivated: win.focused.act ? win.focused.act() : win.focused.click()
     }
     Shortcut {
-        sequences: ["+", "="]
-        enabled: !win.typing && !!win.view?.zoom
-        onActivated: win.view.zoom(2)
-    }
-    Shortcut {
-        sequence: "-"
-        enabled: !win.typing && !!win.view?.zoom
-        onActivated: win.view.zoom(0.5)
-    }
-    Shortcut {
-        sequence: "W"
-        enabled: !win.typing && !!win.view?.toggleWhole
-        onActivated: win.view.toggleWhole()
-    }
-    Shortcut {
         sequence: "Return"
         enabled: !win.typing && !win.focused && !!win.view?.bar?.isShown
         onActivated: win.onBar(() => win.view.bar.accept())
     }
     Shortcut {
-        sequence: "Shift+Return"
-        enabled: !win.typing && !!win.view?.acceptAll
-        onActivated: win.view.acceptAll()
-    }
-    Shortcut {
-        sequence: "A"
-        enabled: !win.typing && !!win.view?.bar?.item
-        onActivated: win.onRow(() => win.view.bar.toggleScope())
-    }
-    Shortcut {
-        sequence: "C"
-        enabled: !win.typing && win.hasChoice
-        onActivated: win.onBar(() => win.view.bar.choose())
-    }
-    Shortcut {
-        sequence: "G"
-        enabled: !win.typing && !!win.item
-        onActivated: win.onRow(() => win.chooseCategory(win.item))
-    }
-    Shortcut {
-        sequences: ["M", "Menu", "Shift+F10"]
-        enabled: !win.typing && (!!win.item || !!win.list?.openMenu || !!win.list?.currentExcluded)
-        onActivated: win.list.openMenu ? win.list.openMenu() : win.onRow(win.openMenu)
-    }
-    Shortcut {
-        sequences: ["/", "Ctrl+F"]
-        enabled: !win.typing && (!!win.view?.focusFilter || win.page === "clients")
-        onActivated: {
-            if (win.page === "clients")
-                Session.show("rules")
-            win.view.focusFilter()
-        }
-    }
-    Shortcut {
-        sequence: "PgDown"
-        enabled: !win.typing && !!win.view?.scroll
-        onActivated: win.view.scroll(1)
-    }
-    Shortcut {
-        sequence: "PgUp"
-        enabled: !win.typing && !!win.view?.scroll
-        onActivated: win.view.scroll(-1)
-    }
-    Shortcut {
-        sequence: "Escape"
-        enabled: !win.typing && !!win.view?.back
-        onActivated: win.view.bar?.isMany ? win.list.marks.clear() : win.view.bar?.always && !win.view.bar.isReview ? win.view.bar.always = false : win.view.back()
+        sequence: "Return"
+        enabled: !win.typing && !win.focused && !win.view?.bar?.isShown && !!win.list?.currentGroup
+        onActivated: win.view.openGroup(win.list.currentGroup)
     }
 
     Item {

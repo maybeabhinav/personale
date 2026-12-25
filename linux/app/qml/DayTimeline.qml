@@ -22,13 +22,13 @@ Timeline {
         for (const entry of log.filter(entry => !entry.away && !entry.excluded))
             sums[ownerOf(entry)] = (sums[ownerOf(entry)] ?? 0) + (entry.point ? 0 : entry.seconds)
         const names = Object.keys(sums)
-        return (byClient ? Session.inOrder(names) : names.sort((a, b) => sums[b] - sums[a])).map(owner => ({
+        return Format.adding((byClient ? Session.inOrder(names) : names.sort((a, b) => sums[b] - sums[a])).map(owner => ({
                     owner: owner,
                     name: nameOf(owner),
                     color: colorOf(owner),
                     isSplit: isSplit(owner),
                     seconds: sums[owner]
-                }))
+                })))
     }
     isLanes: width > 560
     isToday: Session.date === Session.today
@@ -66,7 +66,7 @@ Timeline {
         }
     }
     function secondsOf(names) {
-        return owners.filter(owner => names.includes(owner.owner)).reduce((sum, owner) => sum + owner.seconds, 0) || blocks.filter(block => names.includes(block.owner)).reduce((sum, block) => sum + block.durationSeconds, 0)
+        return Format.total(owners.filter(owner => names.includes(owner.owner))) || blocks.filter(block => names.includes(block.owner)).reduce((sum, block) => sum + block.durationSeconds, 0)
     }
 
     function otherBlocks(entries, key, name) {

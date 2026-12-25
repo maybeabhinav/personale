@@ -8,9 +8,7 @@ T.CheckBox {
     implicitHeight: Theme.smallHeight
     leftPadding: text ? indicator.width + Theme.gap : 0
     focusPolicy: Qt.TabFocus
-    HoverHandler {
-        cursorShape: Qt.PointingHandCursor
-    }
+    Hand {}
     indicator: Rectangle {
         anchors.verticalCenter: parent.verticalCenter
         width: Theme.icon

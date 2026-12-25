@@ -1,16 +1,7 @@
 import QtQuick
 
 Segmented {
-    options: [
-        {
-            label: "Time",
-            value: "clients"
-        },
-        {
-            label: "Billing",
-            value: "billing"
-        }
-    ]
+    options: [["clients", "Time"], ["billing", "Billing"]]
     value: Session.page === "billing" ? "billing" : "clients"
     onPicked: value => Session.show(value)
 }

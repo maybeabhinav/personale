@@ -47,19 +47,14 @@ Page {
             text: "Add rule"
             glyph: "plus"
             variant: "primary"
-            onClicked: Session.assignRequested({
-                app: "",
-                detail: ""
-            })
+            onClicked: Session.assignRequested({})
         }
     }
 
     RuleTest {
         visible: Session.clientRules.length > 0
-        Layout.fillWidth: true
     }
     Card {
-        Layout.fillWidth: true
         title: "What each rule did"
         hint: "Last 30 days"
         spacing: 0
@@ -88,30 +83,23 @@ Page {
                             Layout.fillWidth: true
                             text: row.modelData.scope ? Format.sentence(Rules.textOf(row.modelData)) : row.modelData.keyword
                         }
-                        Label {
+                        Note {
                             Layout.fillWidth: true
                             textFormat: Text.StyledText
                             text: [Session.fullName(row.modelData.client, row.modelData.project), row.modelData.app ? "only in " + Session.appName({
                                     app: row.modelData.app,
                                     bundleId: row.modelData.app
                                 }) : "", row.modelData.lastMatch ? "last match " + Format.shortDate(row.modelData.lastMatch) : ""].filter(part => part).map(Format.plain).join("&nbsp;&nbsp;·&nbsp; ") + (row.modelData.stale ? "&nbsp;&nbsp;·&nbsp; <font color='" + Theme.warning + "'>No match in 90 days</font>" : "")
-                            color: Theme.muted
-                            font.pixelSize: Theme.small
                         }
-                        Label {
-                            Layout.fillWidth: true
+                        Paragraph {
                             visible: !!row.modelData.tie
-                            wrapMode: Text.WordWrap
                             text: row.modelData.tie ? root.tieText(row.modelData.tie) : ""
                             color: Theme.warning
                             font.pixelSize: Theme.small
                         }
                     }
-                    Label {
-                        Layout.preferredWidth: Theme.figureWidth
-                        horizontalAlignment: Text.AlignRight
+                    Figure {
                         text: Format.duration(row.modelData.seconds)
-                        color: Theme.soft
                     }
                 }
             }
@@ -126,6 +114,5 @@ Page {
     }
     Places {
         visible: !filter.text && names.length > 0
-        Layout.fillWidth: true
     }
 }

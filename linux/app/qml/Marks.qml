@@ -7,7 +7,7 @@ QtObject {
     property bool enabled: true
     property var keys: ({})
     readonly property var items: enabled ? [].concat(...rows.filter(row => keys[keyOf(row)] && !row.away && !row.excluded && !row.point).map(row => row.group ? row.entries : [row])) : []
-    readonly property real seconds: items.reduce((sum, item) => sum + item.seconds, 0)
+    readonly property real seconds: Format.total(items)
 
     function has(row) {
         return enabled && !!keys[keyOf(row)]

@@ -23,17 +23,13 @@ Card {
         }) : ""
     }
 
-    FormField {
+    Entry {
+        id: field
         label: "Test a title, folder or address"
         note: root.result ? "Read as " + (root.result.as === "address" ? "an address" : "a " + root.result.as) : ""
-        Field {
-            id: field
-            Layout.fillWidth: true
-            maximumLength: 1000
-            placeholderText: "~/code/acme-shop"
-            Accessible.name: "Test a title, folder or address"
-            onTextChanged: later.restart()
-        }
+        maximumLength: 1000
+        placeholder: "~/code/acme-shop"
+        onTextChanged: later.restart()
     }
     Problem {
         text: test.error
@@ -57,9 +53,7 @@ Card {
                 text: Session.fullName(root.result?.client, root.result?.project) || "Unassigned"
                 font.weight: Theme.strong
             }
-            Label {
-                Layout.fillWidth: true
-                wrapMode: Text.WordWrap
+            Paragraph {
                 text: (root.result?.why ?? "") + (root.others.length ? " " + (root.result?.choices.length ? "They are " : "Also matches: ") + Format.list(root.others.map(rule => "“" + rule.keyword + "” for " + Session.fullName(rule.client, rule.project))) + "." : "")
                 color: Theme.muted
             }

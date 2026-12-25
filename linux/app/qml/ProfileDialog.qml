@@ -1,10 +1,10 @@
 import QtQuick
 import QtQuick.Layouts
 
-Dialog {
+SaveDialog {
     id: root
+    onConfirmed: save()
     property string client
-    property bool saving: false
     property string part: "client"
     readonly property ProfileTerms terms: termsLoader.item as ProfileTerms
     /** The place of the client among the keys, or -1. */
@@ -22,7 +22,7 @@ Dialog {
         terms?.load(profile)
         problem = ""
         open()
-        nameField.forceActiveFocus()
+        nameField.input.forceActiveFocus()
     }
 
     function refuseIn(where, message, field) {
@@ -37,21 +37,17 @@ Dialog {
         const hours = Format.number(hoursField.text)
         const wrong = terms?.problem()
         if (!name)
-            return refuseIn("client", "Enter a name", nameField)
+            return refuseIn("client", "Enter a name", nameField.input)
         if (hours !== null && !(hours >= 0))
-            return refuseIn("client", "Hours per month are a number, for example 60", hoursField)
+            return refuseIn("client", "Hours per month are a number, for example 60", hoursField.input)
         if (wrong)
             return refuseIn(...wrong)
         saving = true
         const key = keyPicker.currentIndex === keyNow || archived.checked ? 0 : keyPicker.currentIndex + 1
         const done = (ok, message) => {
-            saving = false
             if (ok && key > 0)
                 Session.giveKey(name, key)
-            if (ok)
-                close()
-            else
-                problem = message
+            finish(ok, message)
         }
         const before = Billing.profileOf(client)
         const profile = Object.assign({}, before, {
@@ -82,10 +78,7 @@ Dialog {
     heading: client || "New client"
     tools: Segmented {
         visible: Settings.billing
-        options: [["client", "Client"], ["invoices", "Invoices"]].map(([value, label]) => ({
-                    value,
-                    label
-                }))
+        options: [["client", "Client"], ["invoices", "Invoices"]]
         value: root.part
         onPicked: value => root.part = value
     }
@@ -94,25 +87,17 @@ Dialog {
         visible: root.part === "client"
         Layout.fillWidth: true
         spacing: Theme.gap
-        FormField {
+        Entry {
+            id: nameField
             label: "Name"
-            Field {
-                id: nameField
-                Layout.fillWidth: true
-                Accessible.name: "Name"
-                onAccepted: root.save()
-            }
+            onAccepted: root.save()
         }
-        FormField {
+        Entry {
+            id: hoursField
             label: "Hours per month"
-            Layout.fillWidth: false
-            Field {
-                id: hoursField
-                implicitWidth: 124
-                Accessible.name: "Hours per month"
-                placeholderText: "No limit"
-                onAccepted: root.save()
-            }
+            Layout.maximumWidth: 124
+            placeholder: "No limit"
+            onAccepted: root.save()
         }
     }
     Loader {
@@ -130,9 +115,7 @@ Dialog {
     FormField {
         visible: !Settings.billing && root.projects.length > 0
         label: "Projects"
-        Label {
-            Layout.fillWidth: true
-            wrapMode: Text.WordWrap
+        Paragraph {
             text: root.projects.join(", ")
         }
     }
@@ -161,21 +144,4 @@ Dialog {
             Accessible.name: "Archived"
         }
     }
-    buttons: [
-        Item {
-            Layout.fillWidth: true
-        },
-        AppButton {
-            text: "Cancel"
-            variant: "quiet"
-            onClicked: root.close()
-        },
-        AppButton {
-            text: "Save"
-            variant: "primary"
-            enabled: Api.online && !root.saving
-            busy: root.saving
-            onClicked: root.save()
-        }
-    ]
 }

@@ -8,6 +8,8 @@ Item {
     property string selected
     readonly property bool wide: width > 900
     readonly property bool isTight: width <= 620
+    /** The sessions, or the open one. A window of 1600 px gives them more. */
+    readonly property int sideWidth: width > 1400 ? Math.round(width * 0.3) : width > 1090 ? 380 : 330
     /** The log comes first in a low window. */
     readonly property bool isLow: height < 440
     readonly property bool hasZoomButtons: width >= Theme.sized(400)
@@ -49,7 +51,8 @@ Item {
 
     readonly property alias bar: assignBar
     readonly property real dockHeight: assignBar.isShown ? assignBar.height + Theme.pad + margin : 0
-    readonly property real openSeconds: recorded.filter(entry => !entry.away && !entry.excluded && !entry.point && !entry.client).reduce((sum, entry) => sum + entry.seconds, 0)
+    readonly property var worked: recorded.filter(entry => !entry.away && !entry.excluded && !entry.point)
+    readonly property real openSeconds: timeline.byClient ? timeline.secondsOf([""]) : Format.total(worked.filter(entry => !entry.client))
 
     onVisibleChanged: logList.marks.clear()
 
@@ -77,7 +80,7 @@ Item {
         if (!row || row.away || row.excluded || row.point || row.group)
             return row?.entries ?? (row ? [row] : [])
         const title = Session.title(row)
-        return recorded.filter(entry => !entry.away && !entry.excluded && !entry.point && entry.app === row.app && entry.domain === row.domain && entry.folder === row.folder && Session.title(entry) === title)
+        return worked.filter(entry => entry.app === row.app && entry.domain === row.domain && entry.folder === row.folder && Session.title(entry) === title)
     }
 
     property var opened: ({})
@@ -99,7 +102,7 @@ Item {
                     time: run[0].time,
                     from: key,
                     to: run[run.length - 1].to,
-                    seconds: run.reduce((sum, entry) => sum + entry.seconds, 0),
+                    seconds: Format.total(run),
                     app: "",
                     detail: "",
                     clients: [...new Set(run.map(entry => entry.client ?? ""))].sort().reverse(),
@@ -121,14 +124,15 @@ Item {
 
     function assignRange(from, to) {
         const [start, end] = [from, to].map(hour => timeline.instantOf(hour).toISOString())
-        const inside = recorded.filter(entry => !entry.away && !entry.excluded && !entry.point && Date.parse(entry.to) > Date.parse(start) && Date.parse(entry.from) < Date.parse(end))
+        const inside = worked.filter(entry => Date.parse(entry.to) > Date.parse(start) && Date.parse(entry.from) < Date.parse(end))
         if (inside.length === 0)
-            Session.rangeAdded(start, end)
+            Session.breakRequested({
+                from: start,
+                to: end
+            })
         else
             Session.assignRequested({
                 heading: Format.timeOf(start) + " – " + Format.timeOf(end),
-                app: "",
-                detail: "",
                 from: start,
                 to: end,
                 once: true
@@ -313,16 +317,7 @@ Item {
             onStepped: direction => root.step(direction)
             Segmented {
                 visible: !root.wide && !root.session
-                options: [
-                    {
-                        label: "Log",
-                        value: "log"
-                    },
-                    {
-                        label: "Sessions",
-                        value: "sessions"
-                    }
-                ]
+                options: [["log", "Log"], ["sessions", "Sessions"]]
                 value: root.pane
                 onPicked: value => root.pane = value
             }
@@ -344,7 +339,6 @@ Item {
 
         Card {
             visible: !root.isLow && !(root.isTight && assignBar.always)
-            Layout.fillWidth: true
             opacity: root.isBlank ? 0 : 1
             enabled: !root.isBlank
             RowLayout {
@@ -352,30 +346,26 @@ Item {
                 spacing: Theme.snug
                 Label {
                     Layout.fillWidth: true
-                    text: Format.duration(root.recorded.filter(entry => !entry.away && !entry.excluded && !entry.point).reduce((sum, entry) => sum + entry.seconds, 0)) + (root.isTight ? "" : " recorded") + (timeline.isZoomed && !root.isTight ? "  ·  " + timeline.timeAt(timeline.from) + " – " + timeline.timeAt(timeline.to) : "")
+                    text: Format.duration(Format.total(root.worked)) + (root.isTight ? "" : " recorded") + (timeline.isZoomed && !root.isTight ? "  ·  " + timeline.timeAt(timeline.from) + " – " + timeline.timeAt(timeline.to) : "")
                     font.weight: Theme.strong
                 }
                 WholeDayButton {
                     view: timeline
                     isTight: root.isTight
                 }
-                AppButton {
+                QuietButton {
                     visible: root.hasZoomButtons
                     glyph: "minus"
                     hint: "Show more of the day"
                     hintKeys: "–"
-                    variant: "quiet"
-                    compact: true
                     enabled: !timeline.isWhole || timeline.isZoomed
                     onClicked: root.zoom(0.5)
                 }
-                AppButton {
+                QuietButton {
                     visible: root.hasZoomButtons
                     glyph: "plus"
                     hint: "Zoom in"
                     hintKeys: "+"
-                    variant: "quiet"
-                    compact: true
                     enabled: timeline.hours > 1
                     onClicked: root.zoom(2)
                 }
@@ -417,7 +407,6 @@ Item {
             Card {
                 id: logCard
                 visible: root.wide || !root.session && root.pane === "log"
-                Layout.fillWidth: true
                 Layout.fillHeight: true
                 title: root.session ? root.session.startTime + " – " + root.session.endTime : "Log"
                 hint: root.entries.length > 0 && root.width > 480 ? Format.plural(root.log.filter(entry => !entry.excluded).length, "entry", "entries") : ""
@@ -526,7 +515,7 @@ Item {
                         current: ListView.isCurrentItem
                         hovered: hover.hovered
                         Accessible.role: Accessible.ListItem
-                        Accessible.name: [kind, times.text, isGroup ? modelData.clients.map(client => Session.label(client) || "Unassigned").join(" and ") : "", isPoint ? "" : Format.duration(modelData.seconds)].filter(text => text).join(", ")
+                        Accessible.name: [kind, words.detail, isGroup ? modelData.clients.map(client => Session.label(client) || "Unassigned").join(" and ") : "", isPoint ? "" : Format.duration(modelData.seconds)].filter(text => text).join(", ")
                         HoverHandler {
                             id: hover
                         }
@@ -564,50 +553,23 @@ Item {
                                 tint: hollow ? Theme.strongBorder : timeline.colorOf(timeline.ownerOf(entry.modelData))
                                 isSplit: !hollow && timeline.isSplit(timeline.ownerOf(entry.modelData))
                             }
-                            ColumnLayout {
-                                Layout.fillWidth: true
-                                spacing: 0
-                                Label {
-                                    id: titleLabel
-                                    Layout.fillWidth: true
-                                    text: entry.kind
-                                    color: entry.isQuiet ? Theme.muted : Theme.text
-                                    Hint {
-                                        visible: hover.hovered && (titleLabel.truncated || times.truncated || entry.why !== "")
-                                        delay: Theme.hintDelay
-                                        text: [titleLabel.truncated ? titleLabel.text : "", times.truncated ? times.text : "", entry.why].filter(part => part).join("\n")
-                                    }
-                                }
-                                Label {
-                                    id: times
-                                    Layout.fillWidth: true
-                                    text: [entry.isPoint ? Format.timeOf(entry.modelData.from) : Entries.timesOf(entry.modelData), entry.untouched ? "no input " + entry.untouched : "", entry.place].filter(part => part).join("  ·  ")
-                                    color: Theme.muted
-                                    font.pixelSize: Theme.small
+                            TwoLines {
+                                id: words
+                                title: entry.kind
+                                ink: entry.isQuiet ? Theme.muted : Theme.text
+                                detail: [entry.isPoint ? Format.timeOf(entry.modelData.from) : Entries.timesOf(entry.modelData), entry.untouched ? "no input " + entry.untouched : "", entry.place].filter(part => part).join("  ·  ")
+                                Hint {
+                                    visible: hover.hovered && text !== ""
+                                    text: [...(words.isCut ? [words.title, words.detail] : []), entry.why].filter(part => part).join("\n")
                                 }
                             }
                             AppButton {
-                                visible: entry.isAway && hover.hovered && !entry.ListView.isCurrentItem
-                                text: "Add work"
-                                hint: "Say what you did, for example a call"
-                                compact: true
-                                onClicked: Session.breakRequested(entry.modelData)
-                            }
-                            AppButton {
-                                visible: entry.isPoint && hover.hovered && !entry.ListView.isCurrentItem
-                                text: "Add time"
-                                hint: "Say how long it took"
+                                visible: text !== "" && hover.hovered && !entry.ListView.isCurrentItem
+                                text: entry.isAway ? "Add work" : entry.isPoint ? "Add time" : entry.isExcluded ? "Restore" : ""
+                                hint: entry.isAway ? "Say what you did, for example a call" : entry.isPoint ? "Say how long it took" : "This time counts again"
                                 compact: true
                                 enabled: Api.online
-                                onClicked: Session.pointRequested(entry.modelData)
-                            }
-                            AppButton {
-                                visible: entry.isExcluded && hover.hovered && !entry.ListView.isCurrentItem
-                                text: "Restore"
-                                hint: "This time counts again"
-                                compact: true
-                                enabled: Api.online
-                                onClicked: Entries.restoreTime(entry.modelData)
+                                onClicked: entry.isExcluded ? Entries.restoreTime(entry.modelData) : Session.breakRequested(entry.modelData)
                             }
                             Row {
                                 visible: entry.isGroup
@@ -667,7 +629,7 @@ Item {
                 visible: root.session === undefined && (root.wide ? root.sessions.length > 0 : root.pane === "sessions")
                 Layout.fillHeight: true
                 Layout.fillWidth: !root.wide
-                Layout.preferredWidth: root.width > 1090 ? 380 : 330
+                Layout.preferredWidth: root.sideWidth
                 title: "Sessions"
                 hint: root.sessions.length || ""
                 ListView {
@@ -716,7 +678,7 @@ Item {
                 visible: root.session !== undefined
                 Layout.fillHeight: true
                 Layout.fillWidth: !root.wide
-                Layout.preferredWidth: root.width > 1090 ? 380 : 330
+                Layout.preferredWidth: root.sideWidth
                 contentHeight: panel.implicitHeight
                 boundsBehavior: Flickable.StopAtBounds
                 clip: true
@@ -728,7 +690,6 @@ Item {
                     SessionDetail {
                         id: detail
                         visible: root.session !== undefined
-                        Layout.fillWidth: true
                         session: root.session
                         review: root.review
                         shares: root.sharesOf(root.session)

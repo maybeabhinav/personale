@@ -64,12 +64,10 @@ GridLayout {
         implicitWidth: 1
         implicitHeight: 1
     }
-    Label {
+    Note {
         visible: !line.wide && line.detail !== ""
         Layout.fillWidth: true
         text: line.detail
-        color: Theme.muted
-        font.pixelSize: Theme.small
         font.features: Theme.figures
     }
     Cell {

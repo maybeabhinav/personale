@@ -10,13 +10,20 @@ Page {
     readonly property bool isShort: height < 560
     readonly property bool hasRing: FocusTimer.active && !isShort
     readonly property int ringSize: isShort ? 150 : Math.min(232, height - 420)
-    readonly property var past: (sessionsQuery.data ?? []).filter(session => session.status !== "running")
-    readonly property var done: past.filter(session => session.status === "completed")
+    readonly property var done: Format.adding(sessions.filter(session => session.status === "completed").map(withSeconds))
+    readonly property var sessions: sessionsQuery.data ?? []
+    readonly property var past: sessions.filter(session => session.status !== "running").map(session => done.find(other => other.id === session.id) ?? withSeconds(session))
 
     function start() {
         if (!Api.online)
             return
         FocusTimer.start(goal.text, Settings.focusMinutes, clientField.client, () => goal.text = "")
+    }
+
+    function withSeconds(session) {
+        return Object.assign({
+            seconds: session.durationSeconds
+        }, session)
     }
 
     /** The server cannot bring a discarded session back. */
@@ -39,19 +46,15 @@ Page {
 
     Query {
         id: sessionsQuery
-        path: "/api/pomodoro" + Format.query({
-            date: Session.today,
-            dayStartHour: Settings.dayStartHour
-        })
+        path: Session.day("/api/pomodoro", Session.today)
     }
 
     header: PageHeader {
         title: "Focus"
-        detail: root.done.length ? Format.duration(root.done.reduce((sum, session) => sum + session.durationSeconds, 0)) + " in " + Format.plural(root.done.length, "focus session", "focus sessions") + " today" : ""
+        detail: root.done.length ? Format.duration(Format.total(root.done)) + " in " + Format.plural(root.done.length, "focus session", "focus sessions") + " today" : ""
     }
 
     Card {
-        Layout.fillWidth: true
         spacing: Theme.loose
         Item {
             readonly property bool isGone: root.isShort && !FocusTimer.active
@@ -104,10 +107,7 @@ Page {
                     onClicked: Settings.focusMinutes = Math.max(5, Settings.focusMinutes - 5)
                 }
                 Segmented {
-                    options: [15, 25, 50, 90].map(minutes => ({
-                                label: root.width > 480 ? minutes + " min" : minutes + "m",
-                                value: String(minutes)
-                            }))
+                    options: [15, 25, 50, 90].map(minutes => [String(minutes), minutes + (root.width > 480 ? " min" : "m")])
                     value: String(Settings.focusMinutes)
                     onPicked: value => Settings.focusMinutes = Number(value)
                 }
@@ -127,28 +127,23 @@ Page {
                 enabled: Api.online && FocusTimer.isKnown
                 onClicked: root.start()
             }
-            FormField {
+            Entry {
+                id: goal
                 label: "What will you finish?"
-                Field {
-                    id: goal
-                    Layout.fillWidth: true
-                    Accessible.name: "Goal"
-                    placeholderText: "Draft the migration spec"
-                    onAccepted: root.start()
-                }
+                name: "Goal"
+                placeholder: "Draft the migration spec"
+                onAccepted: root.start()
             }
             ClientField {
                 id: clientField
                 Layout.fillWidth: true
                 onAccepted: root.start()
             }
-            Label {
-                visible: clientField.client !== ""
-                Layout.fillWidth: true
-                wrapMode: Text.WordWrap
-                text: "When it ends, only the unassigned time of this session goes to " + Session.label(clientField.client) + "."
+            Paragraph {
                 color: Theme.muted
                 font.pixelSize: Theme.small
+                visible: clientField.client !== ""
+                text: "When it ends, only the unassigned time of this session goes to " + Session.label(clientField.client) + "."
             }
         }
         RowLayout {
@@ -176,7 +171,6 @@ Page {
 
     Card {
         visible: root.past.length > 0
-        Layout.fillWidth: true
         title: "Today"
         spacing: 0
         Repeater {
@@ -201,11 +195,8 @@ Page {
                     text: Qt.formatTime(new Date(entry.modelData.startedAt), "HH:mm")
                     color: Theme.muted
                 }
-                Label {
-                    Layout.preferredWidth: Theme.figureWidth
-                    horizontalAlignment: Text.AlignRight
-                    text: Format.duration(entry.modelData.durationSeconds)
-                    color: Theme.soft
+                Figure {
+                    text: Format.duration(entry.modelData.seconds)
                 }
             }
         }

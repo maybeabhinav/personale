@@ -9,12 +9,12 @@ Card {
     property string from
     property string to
     function clientSeconds(client) {
-        return (report?.clients ?? []).filter(entry => entry.client === client).reduce((sum, entry) => sum + entry.seconds, 0)
+        return Format.total((report?.clients ?? []).filter(entry => entry.client === client))
     }
     property var project
     signal picked(string client, var project)
     readonly property bool isEmpty: !report?.totalSeconds
-    readonly property real clientTotal: (report?.clients ?? []).filter(entry => entry.client !== Session.internalClient).reduce((sum, entry) => sum + entry.seconds, 0)
+    readonly property real clientTotal: Format.total((report?.clients ?? []).filter(entry => entry.client !== Session.internalClient))
     readonly property bool hasNoClients: Session.clientsReady && Session.clients.length === 0
     function wantedOf(client) {
         return monthly ? (Billing.profileOf(client).monthlyHours ?? 0) * 3600 : 0
@@ -29,7 +29,7 @@ Card {
                     isPart: part !== undefined,
                     name: name,
                     seconds: seconds,
-                    color: Session.clientColor(client)
+                    color: client ? Session.clientColor(client) : Theme.strongBorder
                 })
         const list = []
         for (const client of names.map(name => ({
@@ -42,14 +42,7 @@ Card {
                 list.push(...parts.map(entry => row(client.name, entry.project || "No project", entry.seconds, entry.project ?? "")))
         }
         if (report?.unmatchedSeconds > 0)
-            list.push({
-                client: "",
-                project: "",
-                isPart: false,
-                name: "Unassigned",
-                seconds: report.unmatchedSeconds,
-                color: Theme.strongBorder
-            })
+            list.push(row("", "Unassigned", report.unmatchedSeconds, undefined))
         return list
     }
     readonly property bool isThisMonth: monthly && to === Session.today
@@ -79,27 +72,21 @@ Card {
             font.pixelSize: Theme.display
             font.weight: Theme.strong
         }
-        AppButton {
+        QuietButton {
             text: "Rules"
-            variant: "quiet"
-            compact: true
             hint: "Which words, projects and folders count for which client"
             hintKeys: "/"
             onClicked: Session.show("rules")
         }
-        AppButton {
+        QuietButton {
             text: "Add client"
             glyph: "plus"
-            variant: "quiet"
-            compact: true
             onClicked: Session.profileRequested("")
         }
     }
-    Label {
+    Paragraph {
         visible: !root.isEmpty
-        Layout.fillWidth: true
         Layout.bottomMargin: Theme.gap
-        wrapMode: Text.WordWrap
         text: "client time, of " + Format.duration(root.report?.totalSeconds ?? 0) + " recorded"
         color: Theme.muted
     }
@@ -144,11 +131,8 @@ Card {
                         text: Format.percent(entry.modelData.seconds, root.report.totalSeconds)
                         color: Theme.muted
                     }
-                    Label {
-                        Layout.preferredWidth: Theme.figureWidth
-                        horizontalAlignment: Text.AlignRight
+                    Figure {
                         text: Format.duration(entry.modelData.seconds)
-                        color: Theme.soft
                     }
                 }
                 Bar {

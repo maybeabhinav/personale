@@ -33,9 +33,9 @@ Rectangle {
                 text: Format.plural(Desktop.refusedEvents, "event", "events") + " could not be stored. The server refused " + (Desktop.refusedEvents === 1 ? "it" : "them") + ", so some time can be missing.",
                 action: "Dismiss",
                 run: () => Settings.refusedSeen = {
-                    at: Desktop.refusedAt,
-                    count: Desktop.refusedEvents
-                }
+                        at: Desktop.refusedAt,
+                        count: Desktop.refusedEvents
+                    }
             }
         if (problem)
             return {
@@ -82,22 +82,25 @@ Rectangle {
                 color: root.tint
                 font.weight: Theme.strong
             }
-            Label {
+            Paragraph {
+                font.pixelSize: Theme.small
+                visible: !!root.notice
+                maximumLineCount: 4
+                text: root.notice?.text ?? ""
+                color: Theme.soft
+            }
+            Parts {
                 id: detail
                 Layout.fillWidth: true
-                visible: text !== ""
-                text: root.notice?.text ?? (Tracking.isRecording ? [Tracking.shownName, Tracking.why || (Tracking.client || !Tracking.shown ? "" : "No matching rule")].filter(part => part).join("  ·  ") : Tracking.kind === "paused" ? "New time is not recorded" : "")
-                wrapMode: root.notice ? Text.WordWrap : Text.NoWrap
-                maximumLineCount: root.notice ? 4 : 1
-                color: root.notice ? Theme.soft : Theme.muted
-                font.pixelSize: Theme.small
+                visible: !root.notice && line !== ""
+                line: (Tracking.isRecording ? [Tracking.shownName, Tracking.why || (Tracking.client || !Tracking.shown ? "" : "No matching rule")].filter(part => part).join("  ·  ") : Tracking.kind === "paused" ? "New time is not recorded" : "")
             }
             HoverHandler {
                 id: hover
             }
             Hint {
-                visible: hover.hovered && (detail.truncated || Tracking.isRecording)
-                text: [root.notice ? detail.text : "", Tracking.isRecording ? Session.nameOf(Tracking.shown ?? {}) : "", Tracking.isRecording ? [Tracking.clientName, Tracking.why].filter(part => part).join(", ") : ""].filter(part => part).join("\n")
+                visible: hover.hovered && text !== ""
+                text: [root.notice?.text, ...(Tracking.isRecording ? [Session.nameOf(Tracking.shown ?? {}), [Tracking.clientName, Tracking.why].filter(part => part).join(", ")] : [])].filter(part => part).join("\n")
             }
         }
         AppButton {
@@ -115,13 +118,20 @@ Rectangle {
             onClicked: Tracking.change()
         }
         AppButton {
-            visible: Tracking.remedy !== "" || Desktop.installed && Desktop.trackerRunning
-            glyph: Tracking.remedy === "" ? "pause" : Tracking.kind === "paused" ? "play" : ""
-            text: Tracking.remedy || (root.wide ? "Pause" : "")
-            hint: Tracking.remedy ? "" : "Pause tracking"
+            visible: Tracking.remedy !== ""
+            glyph: Tracking.kind === "paused" ? "play" : ""
+            text: Tracking.remedy
             variant: Tracking.problem ? "primary" : ""
             enabled: !Desktop.busy
-            onClicked: Tracking.remedy ? Tracking.repair() : Session.pauseRequested()
+            onClicked: Tracking.repair()
+        }
+        AppButton {
+            visible: Desktop.installed && Desktop.trackerRunning && Tracking.kind !== "silent"
+            glyph: "pause"
+            text: root.wide ? "Pause" : ""
+            hint: "Pause tracking"
+            enabled: !Desktop.busy
+            onClicked: Tracking.choosePause()
         }
         Label {
             visible: !!Work.running && root.wide

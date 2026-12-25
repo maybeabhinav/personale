@@ -1,12 +1,15 @@
 import QtQuick
 import QtQuick.Layouts
 
-Dialog {
+SaveDialog {
     id: root
+    action: seconds ? "Exclude " + Format.duration(seconds) : "Exclude"
+    isDanger: true
+    canSave: seconds > 0
+    onConfirmed: save()
     heading: range.from ? "Exclude " + Entries.timesOf(range) : ""
     property var range: ({})
     property real seconds: 0
-    property bool saving: false
     property int asked: 0
 
     function show(range) {
@@ -15,7 +18,7 @@ Dialog {
         reason.text = ""
         problem = ""
         open()
-        reason.forceActiveFocus()
+        reason.input.forceActiveFocus()
         const request = ++asked
         Api.ask("GET", "/api/clients/exclusions/preview" + Format.query({
             from: range.from,
@@ -30,62 +33,31 @@ Dialog {
     }
 
     function save() {
-        if (saving || !confirm.enabled)
+        if (saving || !canSave || !Api.online)
             return
         saving = true
         Entries.excludeTime({
             from: range.from,
             to: range.to,
             reason: reason.text.trim()
-        }, (ok, message) => {
-            saving = false
-            if (ok)
-                close()
-            else
-                problem = message
-        })
+        }, finish)
     }
 
-    Label {
-        Layout.fillWidth: true
-        wrapMode: Text.WordWrap
+    Paragraph {
         text: (root.seconds ? Format.duration(root.seconds) : "This time") + " will count nowhere: not in the day, for a client or in Insights. It stays stored, and you can restore it in Activity."
         color: Theme.soft
     }
-    FormField {
+    Entry {
+        id: reason
         label: "Reason (optional)"
-        Field {
-            id: reason
-            Layout.fillWidth: true
-            maximumLength: 200
-            placeholderText: "Private, or the computer was left on"
-            Accessible.name: "Reason"
-            onAccepted: root.save()
-        }
+        name: "Reason"
+        maximumLength: 200
+        placeholder: "Private, or the computer was left on"
+        onAccepted: root.save()
     }
-    Label {
-        Layout.fillWidth: true
-        wrapMode: Text.WordWrap
-        text: "“Not client work” is different: it stays in your recorded time."
+    Paragraph {
         color: Theme.muted
         font.pixelSize: Theme.small
+        text: "“Not client work” is different: it stays in your recorded time."
     }
-    buttons: [
-        Item {
-            Layout.fillWidth: true
-        },
-        AppButton {
-            text: "Cancel"
-            variant: "quiet"
-            onClicked: root.close()
-        },
-        AppButton {
-            id: confirm
-            text: root.seconds ? "Exclude " + Format.duration(root.seconds) : "Exclude"
-            variant: "danger"
-            enabled: Api.online && !root.saving && root.seconds > 0
-            busy: root.saving
-            onClicked: root.save()
-        }
-    ]
 }

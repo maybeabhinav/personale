@@ -19,9 +19,7 @@ T.ItemDelegate {
     rightPadding: Theme.snug
     focusPolicy: Qt.TabFocus
     Accessible.role: Accessible.MenuItem
-    HoverHandler {
-        cursorShape: Qt.PointingHandCursor
-    }
+    Hand {}
     background: Rectangle {
         radius: Theme.innerRadius
         color: row.down || row.highlighted || row.hovered || row.visualFocus ? Theme.hover : Theme.clear

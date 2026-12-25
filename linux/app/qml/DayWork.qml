@@ -3,7 +3,6 @@ import QtQuick
 Item {
     id: root
     readonly property int limit: 100
-    readonly property int shortestItem: 120
     readonly property int shortestBreak: 600
     /** All of it changes at once, so a row is never made from the new report and the old log. */
     readonly property var day: {
@@ -13,7 +12,7 @@ Item {
                 openLog: [],
                 known: []
             }
-        const report = Given.onReport(reportQuery.data, Session.date, reportQuery.revision)
+        const report = Format.shown(Given.onReport(reportQuery.data, Session.date, reportQuery.revision))
         const log = Given.onLog(logQuery.data, logQuery.revision).filter(entry => !entry.excluded)
         const openLog = log.filter(entry => !entry.away && !entry.client && !entry.point)
         const times = {}
@@ -42,7 +41,7 @@ Item {
     readonly property var log: day.log
     readonly property var openLog: day.openLog
     readonly property var known: day.known
-    readonly property var items: known.filter(item => item.seconds >= shortestItem)
+    readonly property var items: known.filter(item => item.exact >= Format.shortestItem)
     readonly property var breaks: log.filter(entry => entry.away && entry.seconds >= shortestBreak && !answered.includes(keyOf(entry)))
     /** Time that counts although nobody touched the computer for so long that the server wants an answer. */
     readonly property var untouched: (inputQuery.data ?? []).filter(time => time.review && !Given.isAnswered("input" + time.id, inputQuery.revision)).map(time => Object.assign({
@@ -51,23 +50,23 @@ Item {
     /** All pauses of 3 to 10 minutes that nobody answered are one item. They are in no sum. The sides are copied, because an object inside an answer follows the next answer. */
     readonly property var pauses: {
         const parts = (pauseQuery.path && pauseQuery.data?.[0]?.parts || []).filter(pause => !Given.isAnswered("pause" + pause.id, pauseQuery.revision)).map(pause => Object.assign({}, pause, {
-                    pause: true,
-                    app: "",
-                    detail: "Short pause",
-                    client: null,
-                    before: Object.assign({}, pause.before),
-                    after: Object.assign({}, pause.after),
-                    suggestion: pause.client ? {
-                        client: pause.client,
-                        project: pause.project,
-                        why: "before and after"
-                    } : null
-                }))
+                pause: true,
+                app: "",
+                detail: "Short pause",
+                client: null,
+                before: Object.assign({}, pause.before),
+                after: Object.assign({}, pause.after),
+                suggestion: pause.client ? {
+                    client: pause.client,
+                    project: pause.project,
+                    why: "before and after"
+                } : null
+            }))
         return parts.length === 0 ? [] : [
             {
                 pauses: true,
                 parts: parts,
-                seconds: sum(parts),
+                seconds: Format.total(parts),
                 times: parts.map(pause => ({
                             away: true,
                             from: pause.from,
@@ -81,30 +80,30 @@ Item {
     readonly property var answered: Settings.answered[Session.date] ?? []
     readonly property var visits: {
         const isCut = known.length >= limit
-        const keys = known.filter(item => item.seconds >= shortestItem === isCut).map(keyOf)
+        const keys = known.filter(item => item.exact >= Format.shortestItem === isCut).map(keyOf)
         const small = openLog.filter(entry => keys.includes(keyOf(entry)) !== isCut)
         return {
             visits: true,
             count: small.length,
             entries: small,
-            seconds: openSeconds - sum(items),
+            seconds: report?.restSeconds ?? 0,
             times: small.map(entry => ({
                         from: entry.from,
                         to: entry.to
                     })),
-            rows: known.filter(item => item.seconds < shortestItem)
+            rows: known.filter(item => item.exact < Format.shortestItem)
         }
     }
     /** What is not an item of unassigned time. */
     readonly property var others: [...untouched, ...breaks, ...pauses, ...points]
     readonly property string othersText: textOf([[untouched.length, "time without input", "times without input"], [breaks.length, "break", "breaks"], [pauses[0]?.parts.length ?? 0, "short pause", "short pauses"], [points.length, "action without a time", "actions without a time"]])
-    readonly property var open: [...items, ...others, ...(visits.count > 0 && visits.seconds > 0 ? [visits] : [])]
+    readonly property var open: [...items, ...(visits.count > 0 && visits.seconds > 0 ? [visits] : []), ...others]
 
     readonly property real totalSeconds: report?.totalSeconds ?? 0
     readonly property real openSeconds: report?.unmatchedSeconds ?? 0
-    readonly property real internalSeconds: sum((report?.clients ?? []).filter(entry => entry.client === Session.internalClient))
-    readonly property real clientSeconds: sum(report?.clients ?? []) - internalSeconds
-    readonly property real awaySeconds: sum(log.filter(entry => entry.away && entry.seconds >= Entries.shortestAway))
+    readonly property real internalSeconds: Format.total((report?.clients ?? []).filter(entry => entry.client === Session.internalClient))
+    readonly property real clientSeconds: Format.total(report?.clients ?? []) - internalSeconds
+    readonly property real awaySeconds: Format.total(log.filter(entry => entry.away && entry.seconds >= Entries.shortestAway))
     /** The recorded time and its parts, in the order of the timeline. */
     readonly property var totals: {
         const seconds = {}
@@ -114,27 +113,23 @@ Item {
                 name: name,
                 seconds: seconds
             }, extra)
-        const openItems = textOf([[items.length, "item", "items"], [visits.count, "short visit", "short visits"]])
         return [line("Recorded", totalSeconds, {
                 isStrong: true
             }), line("Client time", clientSeconds), ...Session.inOrder(Object.keys(seconds)).filter(name => name !== Session.internalClient).map(name => line(name, seconds[name], {
                     client: name
                 })), ...(internalSeconds ? [line("Not client work", internalSeconds)] : []), ...(openSeconds ? [line("Unassigned", openSeconds, {
-                        detail: openItems
+                        detail: itemsText
                     })] : []), ...(awaySeconds ? [line("Away", awaySeconds, {
                         detail: "not in recorded time"
                     })] : [])]
     }
-    readonly property string openText: [textOf([[items.length, "item", "items"], [visits.count, "short visit", "short visits"]]), othersText].filter(part => part).join(", ")
+    readonly property string itemsText: textOf([[items.length, "item", "items"], [visits.count, "short visit", "short visits"]])
+    readonly property string openText: [itemsText, othersText].filter(part => part).join(", ")
 
     visible: false
 
     function textOf(counts) {
         return counts.filter(count => count[0] > 0).map(count => Format.plural(...count)).join(", ")
-    }
-
-    function sum(entries) {
-        return entries.reduce((sum, entry) => sum + entry.seconds, 0)
     }
 
     function nameOf(entry) {

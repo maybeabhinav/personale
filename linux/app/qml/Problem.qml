@@ -13,10 +13,8 @@ RowLayout {
         name: "triangle-alert"
         color: Theme.destructive
     }
-    Label {
+    Paragraph {
         id: words
-        Layout.fillWidth: true
-        wrapMode: Text.WordWrap
         color: Theme.destructive
     }
 }

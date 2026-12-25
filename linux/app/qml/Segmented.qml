@@ -3,6 +3,7 @@ import QtQuick.Templates as T
 
 Rectangle {
     id: root
+    /** Each is a value and its label. */
     property var options: []
     property string value
     property bool compact: false
@@ -15,9 +16,9 @@ Rectangle {
     opacity: enabled ? 1 : 0.5
 
     function move(step) {
-        const next = Math.max(0, Math.min(options.length - 1, options.findIndex(option => option.value === value) + step))
+        const next = Math.max(0, Math.min(options.length - 1, options.findIndex(([option]) => option === value) + step))
         buttons.itemAt(next).forceActiveFocus(Qt.TabFocusReason)
-        picked(options[next].value)
+        picked(options[next][0])
     }
 
     Row {
@@ -30,18 +31,16 @@ Rectangle {
                 id: option
                 required property var modelData
                 required property int index
-                text: modelData.label
-                checked: root.value === modelData.value
+                text: modelData[1]
+                checked: root.value === modelData[0]
                 implicitWidth: label.implicitWidth + 2 * (root.compact ? Theme.snug : Theme.gap)
                 implicitHeight: root.height - 2 * Theme.ring
-                focusPolicy: checked || index === 0 && !root.options.some(option => option.value === root.value) ? Qt.TabFocus : Qt.NoFocus
+                focusPolicy: checked || index === 0 && !root.options.some(([option]) => option === root.value) ? Qt.TabFocus : Qt.NoFocus
                 Keys.onShortcutOverride: event => event.accepted = event.key === Qt.Key_Left || event.key === Qt.Key_Right
                 Keys.onLeftPressed: root.move(-1)
                 Keys.onRightPressed: root.move(1)
-                onClicked: root.picked(modelData.value)
-                HoverHandler {
-                    cursorShape: Qt.PointingHandCursor
-                }
+                onClicked: root.picked(modelData[0])
+                Hand {}
                 contentItem: Label {
                     id: label
                     text: option.text

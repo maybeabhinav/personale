@@ -7,10 +7,10 @@ ColumnLayout {
     property bool isWrong: false
     signal done
 
-    Component.onCompleted: Qt.callLater(() => (rateFields.itemAt(0) as RateField)?.start())
+    Component.onCompleted: Qt.callLater(() => (rateFields.itemAt(0) as Entry)?.input.forceActiveFocus())
 
     function save() {
-        const rates = clients.map((_, at) => Format.number((rateFields.itemAt(at) as RateField).text))
+        const rates = clients.map((_, at) => Format.number((rateFields.itemAt(at) as Entry).text))
         isWrong = rates.some(rate => isNaN(rate) || rate < 0)
         if (isWrong)
             return
@@ -27,28 +27,8 @@ ColumnLayout {
         done()
     }
 
-    component RateField: FormField {
-        id: rate
-        required property string modelData
-        property alias text: field.text
-        function start() {
-            field.forceActiveFocus()
-        }
-        label: modelData + ", per hour"
-        Field {
-            id: field
-            Layout.fillWidth: true
-            implicitWidth: 100
-            placeholderText: "85"
-            Accessible.name: "Hourly rate of " + rate.modelData
-            onAccepted: root.save()
-        }
-    }
-
     spacing: Theme.gap
-    Label {
-        Layout.fillWidth: true
-        wrapMode: Text.WordWrap
+    Paragraph {
         text: "For your invoices, optional. You can change this later."
     }
     GridLayout {
@@ -59,19 +39,22 @@ ColumnLayout {
         Repeater {
             id: rateFields
             model: root.clients
-            RateField {}
-        }
-        FormField {
-            label: "Currency"
-            Field {
-                id: currencyField
-                text: Settings.currency
-                Layout.fillWidth: true
-                implicitWidth: 100
-                maximumLength: 10
-                Accessible.name: "Currency"
+            Entry {
+                required property string modelData
+                label: modelData + ", per hour"
+                name: "Hourly rate of " + modelData
+                Layout.preferredWidth: 100
+                placeholder: "85"
                 onAccepted: root.save()
             }
+        }
+        Entry {
+            id: currencyField
+            label: "Currency"
+            text: Settings.currency
+            Layout.preferredWidth: 100
+            maximumLength: 10
+            onAccepted: root.save()
         }
     }
     FormField {

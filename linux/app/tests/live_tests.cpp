@@ -27,6 +27,39 @@ private slots:
         QCOMPARE(reads("/api/clients/rules") + reads("/api/categories") + reads("/api/clients/names"), 0);
     }
 
+    void theReturnToTheWindowLoadsNothingAgainWhileTheServerPushes() {
+        waitForPush();
+        evaluate("Api.poll()");
+        settle();
+        m_server.reads.clear();
+        evaluate("refresh()");
+        settle();
+        QCOMPARE(m_server.reads, QStringList());
+        m_server.hasPush = false;
+        m_server.dropListeners();
+        QTRY_VERIFY(!evaluate("Api.isLive").toBool());
+        evaluate("refresh()");
+        settle();
+        QVERIFY(reads("/api/clients/current") > 0 && reads("/api/clients/rules") > 0);
+        m_server.hasPush = true;
+        QTRY_VERIFY(evaluate("Api.isLive").toBool());
+    }
+
+    /** The setup is the only one that uses it, on a day without time. */
+    void theTimeOfThirtyDaysIsAskedOnlyWhereItIsUsed() {
+        const auto asked = [this] { return m_server.reads.filter("unmatchedLimit=0").size(); };
+        m_server.reads.clear();
+        evaluate("Api.changed()");
+        settle();
+        QCOMPARE(asked(), 0);
+        m_server.isEmpty = true;
+        serverChanged();
+        QCOMPARE(asked(), 1);
+        evaluate("Session.show('clients'); Api.changed()");
+        settle();
+        QCOMPARE(asked(), 1);
+    }
+
     void tenChangesInASecondAskTwice() {
         waitForPush();
         for (int change = 0; change < 10; ++change) {

@@ -150,10 +150,8 @@ Item {
         } else if (countable.length) {
             Entries.answerPauses(countable, pause => pause.suggestion)
             given()
-        } else if (entry.away)
+        } else if (entry.away || entry.point)
             Session.breakRequested(entry)
-        else if (entry.point)
-            Session.pointRequested(entry)
         else if (entry.excluded)
             Entries.restoreTime(entry)
         else
@@ -220,10 +218,8 @@ Item {
         active: root.isShown || Session.hasStarted
         sourceComponent: ColumnLayout {
             spacing: root.isReview ? Theme.gap : Theme.snug
-            Label {
+            Paragraph {
                 visible: !root.isReview || !!root.item || !!root.entry?.untouched
-                Layout.fillWidth: true
-                wrapMode: Text.WordWrap
                 maximumLineCount: 3
                 text: root.text
                 color: root.isReview ? Theme.soft : Theme.muted
@@ -258,22 +254,18 @@ Item {
                         onClicked: root.chooseRule(root.rules[index])
                     }
                 }
-                Label {
-                    Layout.fillWidth: true
+                Paragraph {
+                    color: Theme.muted
+                    font.pixelSize: Theme.small
                     Layout.leftMargin: Theme.wide
                     visible: root.always
-                    wrapMode: Text.WordWrap
                     text: !root.rule ? "Choose a client. You then see what the words cover before you save." : (Rules.takes(root.rule) ? "It takes " + Rules.takes(root.rule) + ". " : "") + (root.rule.scope ? Format.sentence(Rules.textOf(root.rule, root.item)) + " counts" : "Matches “" + root.rule.keyword + "”") + " in the last 12 months and from now on."
-                    color: Theme.muted
-                    font.pixelSize: Theme.small
                 }
-                Label {
-                    Layout.fillWidth: true
-                    visible: text !== ""
-                    wrapMode: Text.WordWrap
-                    text: [root.shared ? Rules.sharedText(root.shared, root.item) : "", root.refusal].filter(part => part).join("\n")
+                Paragraph {
                     color: Theme.muted
                     font.pixelSize: Theme.small
+                    visible: text !== ""
+                    text: [root.shared ? Rules.sharedText(root.shared, root.item) : "", root.refusal].filter(part => part).join("\n")
                 }
             }
             Flow {

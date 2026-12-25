@@ -85,6 +85,16 @@ Page {
         path: root.isEmpty && root.isToday ? Session.recentPath("/api/clients/no-input") : ""
     }
 
+    /** Whether there was time before today, for the setup on a day without any. */
+    Query {
+        id: monthQuery
+        live: false
+        waits: !Session.hasStarted
+        path: setup.isOpen && root.isEmpty ? Session.range("/api/clients/report", Session.lastMonth().from, Session.today, {
+            unmatchedLimit: 0
+        }) : ""
+    }
+
     header: PageHeader {
         readonly property int back: Math.round((Format.parse(Session.today) - Format.parse(Session.date)) / 86400000)
         readonly property bool isNamed: back < 2
@@ -105,7 +115,6 @@ Page {
 
     Card {
         visible: !root.isEmpty
-        Layout.fillWidth: true
         spacing: Theme.pad
         GridLayout {
             Layout.fillWidth: true
@@ -170,11 +179,9 @@ Page {
                     work.client = ""
             }
         }
-        Label {
+        Paragraph {
             visible: root.isToday && !!Work.running
-            Layout.fillWidth: true
             Layout.topMargin: -Theme.tight
-            wrapMode: Text.WordWrap
             text: Work.running ? "Working for " + Work.name + " since " + Format.timeOf(Work.running.startedAt) + ": unassigned time goes to it when you stop" : ""
             color: Theme.muted
         }
@@ -189,7 +196,7 @@ Page {
     Loader {
         id: setup
         readonly property bool isOpen: root.isToday && Session.clientsReady && !Settings.setupDone
-        readonly property bool isNeeded: isOpen && (Session.hasNoRules || Settings.setupStarted || root.total === 0 && Session.recordedSeconds === 0)
+        readonly property bool isNeeded: isOpen && (Session.hasNoRules || Settings.setupStarted || monthQuery.data?.totalSeconds === 0)
         property bool isUsed: false
         onIsNeededChanged: if (isNeeded)
             isUsed = true
@@ -197,7 +204,7 @@ Page {
         visible: isOpen && !!item
         Layout.fillWidth: true
         sourceComponent: SetupCard {
-            hasTime: root.total > 0 || Session.recordedSeconds > 0
+            hasTime: root.total > 0 || monthQuery.data?.totalSeconds > 0
             items: root.report?.unmatched ?? []
         }
     }
@@ -220,7 +227,6 @@ Page {
             spacing: Theme.gap
             Card {
                 visible: root.isEmpty
-                Layout.fillWidth: true
                 Layout.fillHeight: true
                 EmptyState {
                     minimumHeight: 240
@@ -235,11 +241,10 @@ Page {
             WorkList {
                 id: work
                 visible: !root.isEmpty
-                Layout.fillWidth: true
                 report: root.report
                 items: day.known
                 dayWork: day
-                shortest: day.shortestItem
+                shortest: Format.shortestItem
                 isSettled: day.isSettled
                 limit: 8
                 isOneDay: true
@@ -255,7 +260,6 @@ Page {
                 sourceComponent: AppList {
                     apps: root.apps
                     query: appsQuery
-                    total: root.total
                 }
             }
         }
@@ -265,7 +269,6 @@ Page {
             Layout.alignment: Qt.AlignTop
             spacing: Theme.gap
             Card {
-                Layout.fillWidth: true
                 visible: !root.isEmpty && !Session.hasNoRules && (!timeline.isLanes || !root.byClient)
                 title: "Recorded time"
                 DaySums {
@@ -276,7 +279,6 @@ Page {
                 }
             }
             WeekCard {
-                Layout.fillWidth: true
                 isShown: Session.isDrawn && !root.isBlank && root.wide && !Session.hasNoRules
             }
         }

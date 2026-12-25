@@ -30,6 +30,14 @@ TestCase {
     compare(Logic.focusText(null, 0, t), "")
   }
 
+  function test_the_rows_add_up_to_the_recorded_time() {
+    const report = Logic.readReport('{"totalSeconds":8620,"clients":[{"client":"Acme","seconds":4310},{"client":"Globex","seconds":2150}],"unmatchedSeconds":2160,"unmatched":[{"detail":"notes","seconds":2099},{"detail":"clip","seconds":61}]}')
+    compare(Logic.duration(report.totalSeconds, t), "2h 23m")
+    compare(report.clients.map(row => row.seconds / 60).concat(report.unmatchedSeconds / 60), [72, 35, 36])
+    compare(report.unmatched.map(row => row.seconds / 60), [35, 1])
+    compare([Logic.duration(59, t), Logic.duration(0, t)], ["<1m", "0m"])
+  }
+
   function test_a_server_that_is_down_leaves_no_state() {
     for (const text of ["", "<html>", "{}", "[]", '{"id":7,"startedAt":"x","targetSeconds":1}']) {
       compare(Logic.readFocus(text), null)

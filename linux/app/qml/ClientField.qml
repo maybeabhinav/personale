@@ -8,7 +8,7 @@ FormField {
     label: "Client (optional)"
     property bool offersProjects: false
     property bool offersInternal: false
-    property Field project: null
+    property Entry project: null
     property string filled
     readonly property string wanted: field.text.trim()
     readonly property string client: Session.clientNamed(wanted)

@@ -68,7 +68,7 @@ ColumnLayout {
         businessField.text = Settings.business
     }
     function start() {
-        const first = asksBusiness && !business ? businessField : numberField
+        const first = asksBusiness && !business ? businessField : numberField.input
         first.forceActiveFocus()
     }
     function keepBusiness() {
@@ -100,23 +100,17 @@ ColumnLayout {
         columns: root.narrow ? 3 : 5
         columnSpacing: Theme.gap
         rowSpacing: Theme.gap
-        FormField {
+        Entry {
+            id: numberField
             label: "Number"
-            Field {
-                id: numberField
-                Layout.fillWidth: true
-                placeholderText: root.nextNumber
-                Accessible.name: "Invoice number"
-            }
+            placeholder: root.nextNumber
+            name: "Invoice number"
         }
-        FormField {
+        Entry {
+            id: issuedField
             label: "Date"
-            Field {
-                id: issuedField
-                Layout.fillWidth: true
-                placeholderText: Session.today
-                Accessible.name: "Invoice date"
-            }
+            placeholder: Session.today
+            name: "Invoice date"
         }
         FormField {
             label: "Due"
@@ -131,24 +125,18 @@ ColumnLayout {
                 }
             }
         }
-        FormField {
+        Entry {
+            id: rateField
             label: "Rate, " + root.currency
-            Field {
-                id: rateField
-                Layout.fillWidth: true
-                enabled: !root.statement?.billedId
-                placeholderText: !root.statement ? "" : root.statement.uniformRate ? Format.decimal(root.statement.rate) : "Mixed"
-                Accessible.name: "Hourly rate"
-            }
+            name: "Hourly rate"
+            enabled: !root.statement?.billedId
+            placeholder: !root.statement ? "" : root.statement.uniformRate ? Format.decimal(root.statement.rate) : "Mixed"
         }
-        FormField {
+        Entry {
+            id: taxField
             label: "Tax, %"
-            Field {
-                id: taxField
-                Layout.fillWidth: true
-                placeholderText: Format.typed(root.statement?.taxPercent)
-                Accessible.name: "Tax percent"
-            }
+            placeholder: Format.typed(root.statement?.taxPercent)
+            name: "Tax percent"
         }
     }
     GridLayout {
@@ -157,10 +145,7 @@ ColumnLayout {
         columnSpacing: Theme.gap
         rowSpacing: Theme.snug
         Segmented {
-            options: [["day", "Per day"], ["project", "Per project"], ["line", "One line"]].map(([value, label]) => ({
-                        value,
-                        label
-                    }))
+            options: [["day", "Per day"], ["project", "Per project"], ["line", "One line"]]
             value: root.layout || (root.statement?.layout ?? "day")
             onPicked: value => root.layout = value
         }
@@ -173,11 +158,9 @@ ColumnLayout {
                 color: Theme.muted
                 horizontalAlignment: root.narrow ? Text.AlignLeft : Text.AlignRight
             }
-            AppButton {
+            QuietButton {
                 text: "Terms of " + root.client
                 hint: "The rates, tax, days to pay and text for each invoice"
-                variant: "quiet"
-                compact: true
                 onClicked: Session.profileRequested(root.client)
             }
         }
@@ -241,11 +224,9 @@ ColumnLayout {
                     text: extra.priced ? Format.money(extra.priced.amount, root.currency) : ""
                     color: Theme.soft
                 }
-                AppButton {
+                QuietButton {
                     glyph: "x"
-                    variant: "quiet"
                     hint: "Remove this line"
-                    compact: true
                     onClicked: root.extras = root.extras.filter((_, at) => at !== extra.index)
                 }
             }
@@ -253,12 +234,10 @@ ColumnLayout {
         RowLayout {
             Layout.fillWidth: true
             spacing: Theme.snug
-            AppButton {
+            QuietButton {
                 text: "Add line"
                 glyph: "plus"
                 hint: "A fixed price or an expense"
-                variant: "quiet"
-                compact: true
                 enabled: root.extras.length < 50
                 onClicked: root.extras = [...root.extras,
                     {
@@ -268,12 +247,10 @@ ColumnLayout {
                     }
                 ]
             }
-            Label {
+            Note {
                 visible: root.extras.length > 0
                 Layout.fillWidth: true
                 text: "A price below 0 is a discount."
-                color: Theme.muted
-                font.pixelSize: Theme.small
             }
         }
     }

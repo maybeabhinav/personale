@@ -4,7 +4,7 @@ import QtQuick
 Rectangle {
     id: root
     property var parts: []
-    property real whole: parts.reduce((sum, part) => sum + part.seconds, 0)
+    property real whole: Format.total(parts)
     implicitHeight: Theme.bar
     radius: height / 2
     color: Theme.secondary

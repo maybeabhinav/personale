@@ -10,7 +10,6 @@ Card {
     readonly property bool isFound: (loader.item as SettingRows)?.isFound ?? false
     readonly property bool isWanted: filter !== "" || title === current
     visible: filter ? isFound : title === current
-    Layout.fillWidth: true
     onIsWantedChanged: if (isWanted)
         loader.active = true
     content: Loader {
@@ -18,6 +17,11 @@ Card {
         active: false
         Layout.fillWidth: true
         sourceComponent: section.rows
+        onLoaded: {
+            const rows = item as SettingRows
+            rows.title = section.title
+            rows.filter = Qt.binding(() => section.filter)
+        }
     }
     Component.onCompleted: loader.active = isWanted
 }

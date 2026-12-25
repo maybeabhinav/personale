@@ -60,10 +60,7 @@ Page {
         origin: Format.sentence(Session.categoriesFrom)
         onReturned: Session.show(Session.categoriesFrom)
         Segmented {
-            options: [["apps", "Apps and websites"], ["focus", "Focus categories"]].map(([value, label]) => ({
-                        value,
-                        label
-                    }))
+            options: [["apps", "Apps and websites"], ["focus", "Focus categories"]]
             value: root.part
             onPicked: value => root.part = value
         }
@@ -71,13 +68,10 @@ Page {
 
     Card {
         visible: root.part === "apps" && root.suggested.length > 0
-        Layout.fillWidth: true
         RowLayout {
             Layout.fillWidth: true
             spacing: Theme.gap
-            Label {
-                Layout.fillWidth: true
-                wrapMode: Text.WordWrap
+            Paragraph {
                 text: root.suggested.slice(0, 4).map(app => Session.appName(app) + " → " + root.guess(app)).join(",  ") + (root.suggested.length > 4 ? "  and " + (root.suggested.length - 4) + " more" : "")
                 color: Theme.soft
             }
@@ -91,7 +85,6 @@ Page {
 
     Card {
         visible: root.part === "apps"
-        Layout.fillWidth: true
         spacing: 0
         Field {
             id: filter
@@ -126,10 +119,8 @@ Page {
                     SectionTitle {
                         text: group.modelData.title
                     }
-                    Label {
+                    Note {
                         text: group.apps.length
-                        color: Theme.muted
-                        font.pixelSize: Theme.small
                     }
                 }
                 Repeater {
@@ -163,11 +154,9 @@ Page {
                                     text: name.text
                                 }
                             }
-                            Label {
+                            Note {
                                 visible: root.isTight
                                 text: Format.duration(row.modelData.seconds)
-                                color: Theme.muted
-                                font.pixelSize: Theme.small
                             }
                         }
                         Label {
@@ -207,11 +196,8 @@ Page {
 
     Card {
         visible: root.part === "focus" && Session.categoryNames.length > 0
-        Layout.fillWidth: true
         spacing: Theme.pad
-        Label {
-            Layout.fillWidth: true
-            wrapMode: Text.WordWrap
+        Paragraph {
             text: "Insights adds up the time in the categories you switch on. This is separate from focus sessions, which you start yourself."
             color: Theme.muted
         }

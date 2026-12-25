@@ -78,8 +78,8 @@ Card {
                     keyword: name,
                     scope: "project"
                 })), null, answers => effects = Object.assign({}, ...answers.map(answer => ({
-                        [answer.keyword]: answer
-                    }))))
+                            [answer.keyword]: answer
+                        }))))
     }
 
     readonly property var steps: [...(Session.hasNoRules ? [] : [
@@ -143,11 +143,9 @@ Card {
     title: "Get started"
     onVisibleChanged: if (!visible)
         namesField.focus = false
-    actions: AppButton {
+    actions: QuietButton {
         glyph: "x"
-        variant: "quiet"
         hint: "Do not show this again"
-        compact: true
         onClicked: Settings.setupDone = true
     }
     spacing: Theme.gap
@@ -182,9 +180,7 @@ Card {
             font.pixelSize: Theme.heading
             font.weight: Theme.strong
         }
-        Label {
-            Layout.fillWidth: true
-            wrapMode: Text.WordWrap
+        Paragraph {
             text: "Time with this name in a title, folder or address then counts for the client."
             color: Theme.muted
         }
@@ -206,24 +202,20 @@ Card {
                 onClicked: root.addNames()
             }
         }
-        Label {
-            visible: root.canAdd
-            Layout.fillWidth: true
-            wrapMode: Text.WordWrap
-            text: root.names.map(name => "“" + name + "” " + root.figures[name]).join("  ·  ") + " in the last 12 months"
+        Paragraph {
             color: Theme.muted
             font.pixelSize: Theme.small
+            visible: root.canAdd
+            text: root.names.map(name => "“" + name + "” " + root.figures[name]).join("  ·  ") + " in the last 12 months"
         }
         Flow {
             visible: root.suggestions.length > 0
             Layout.fillWidth: true
             spacing: Theme.snug
-            Label {
+            Note {
                 height: Theme.smallHeight
                 verticalAlignment: Text.AlignVCenter
                 text: "From your recorded time:"
-                color: Theme.muted
-                font.pixelSize: Theme.small
             }
             Repeater {
                 model: root.suggestions
@@ -256,13 +248,11 @@ Card {
                     Layout.fillWidth: true
                     text: step.modelData.title
                 }
-                Label {
-                    visible: !step.modelData.done
-                    Layout.fillWidth: true
-                    wrapMode: Text.WordWrap
-                    text: step.modelData.help ?? ""
+                Paragraph {
                     color: Theme.muted
                     font.pixelSize: Theme.small
+                    visible: !step.modelData.done
+                    text: step.modelData.help ?? ""
                 }
                 Repeater {
                     model: step.modelData.folders ?? []
@@ -276,20 +266,11 @@ Card {
                         columns: root.width > Theme.sized(640) ? 2 : 1
                         columnSpacing: Theme.gap
                         rowSpacing: Theme.tight
-                        ColumnLayout {
+                        TwoLines {
                             Layout.preferredWidth: Theme.sized(240)
                             Layout.fillWidth: folder.columns === 1
-                            spacing: 0
-                            Label {
-                                Layout.fillWidth: true
-                                text: folder.modelData.name
-                            }
-                            Label {
-                                Layout.fillWidth: true
-                                text: folder.isMapped ? "Counts for " + Session.fullName(folder.modelData.client, folder.modelData.project) : folder.effect ? Rules.refusalText(folder.effect) || Rules.figures(folder.effect) + " in 12 months" : Format.duration(folder.modelData.openSeconds) + " in 30 days"
-                                color: Theme.muted
-                                font.pixelSize: Theme.small
-                            }
+                            title: folder.modelData.name
+                            detail: folder.isMapped ? "Counts for " + Session.fullName(folder.modelData.client, folder.modelData.project) : folder.effect ? Rules.refusalText(folder.effect) || Rules.figures(folder.effect) + " in 12 months" : Format.duration(folder.modelData.openSeconds) + " in 30 days"
                         }
                         Flow {
                             visible: !folder.isMapped

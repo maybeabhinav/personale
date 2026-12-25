@@ -245,8 +245,8 @@ private slots:
             return false;
         };
         QVERIFY(!hasGlobex(pointAt("2026-01-05T11:00:15Z", "Acme"), 11) && hasGlobex(pointAt("2026-01-05T10:30:00Z", "Globex"), 11));
-        QCOMPARE(evaluate(m_bar + ".owners.find(entry => entry.name === 'Acme').seconds").toInt(), 1830);
-        QCOMPARE(evaluate(m_bar + ".owners.find(entry => entry.name === 'Globex').seconds").toInt(), 9570);
+        QCOMPARE(evaluate(m_bar + ".owners.find(entry => entry.name === 'Acme').exact").toInt(), 1830);
+        QCOMPARE(evaluate(m_bar + ".owners.find(entry => entry.name === 'Globex').exact").toInt(), 9570);
 
         m_window->resize(470, 700);
         QTRY_COMPARE(evaluate(m_bar + ".lanes.length").toInt(), 1);

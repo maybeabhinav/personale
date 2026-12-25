@@ -131,7 +131,7 @@ private slots:
 
     void freeTimeAtTheEndOfTheDayIsProposedInShortSteps() {
         const auto times = [this] { return evaluate("(range => [range.from, range.to].map(time => time.slice(11, 16)).join(' '))(breakDialog.get().rangeOn(Session.dayOf(breakDialog.get().entry.from)))").toString(); };
-        evaluate("breakDialog.get().addAt('2026-01-05T09:00:00Z', '2026-01-05T09:30:00Z')");
+        evaluate("breakDialog.get().show({ from: '2026-01-05T09:00:00Z', to: '2026-01-05T09:30:00Z' })");
         QTRY_VERIFY(evaluate("breakDialog.get().opened").toBool());
         evaluate("breakDialog.get().propose(Entries.latestGap([{ from: '2026-01-05T09:00:00Z', to: '2026-01-05T09:54:00Z' }], new Date('2026-01-05T23:58:00Z')))");
         QCOMPARE(times(), "22:58 23:58");
@@ -215,7 +215,7 @@ private slots:
         QFETCH(QString, ending);
         QFETCH(int, minutes);
         const QDateTime start(QDate(2026, 1, 5), QTime(9, 0));
-        evaluate(QString("breakDialog.get().addAt('%1', '%2')").arg(start.toUTC().toString(Qt::ISODate), start.addSecs(600).toUTC().toString(Qt::ISODate)));
+        evaluate(QString("breakDialog.get().show({ from: '%1', to: '%2' })").arg(start.toUTC().toString(Qt::ISODate), start.addSecs(600).toUTC().toString(Qt::ISODate)));
         QTRY_VERIFY(evaluate("breakDialog.get().opened").toBool());
         type("call");
         fill("breakDialog", "To", qPrintable(typed));
@@ -294,7 +294,7 @@ private slots:
     }
 
     void anEndAtTheStartIsRefused() {
-        evaluate("breakDialog.get().addAt(new Date(2026, 0, 5, 9, 0).toISOString(), new Date(2026, 0, 5, 10, 0).toISOString())");
+        evaluate("breakDialog.get().show({ from: new Date(2026, 0, 5, 9, 0).toISOString(), to: new Date(2026, 0, 5, 10, 0).toISOString() })");
         QTRY_VERIFY(evaluate("breakDialog.get().opened").toBool());
         type("call");
         fill("breakDialog", "To", "09:00");

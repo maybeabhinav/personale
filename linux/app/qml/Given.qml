@@ -178,8 +178,9 @@ Item {
             items[key].seconds += seconds
         }
         for (const move of moves) {
-            add(move.item, move.before.client, move.before.project, -move.item.seconds)
-            add(move.item, move.client, move.project, move.item.seconds)
+            const seconds = move.item.exact ?? move.item.seconds
+            add(move.item, move.before.client, move.before.project, -seconds)
+            add(move.item, move.client, move.project, seconds)
         }
         return Object.assign({}, report, {
             clients: clients.filter(entry => entry.seconds > 0),

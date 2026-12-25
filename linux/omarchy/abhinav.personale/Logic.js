@@ -2,6 +2,8 @@
 
 const MAX_CLIENTS = 12
 const LONGEST_ANSWER = 1000000
+/** In seconds. The app calls shorter items short visits. */
+const SHORTEST_ITEM = 120
 /** The tracker reports every 10 minutes. */
 const LONGEST_SILENCE = 720
 /** After a pause or a sleep the last report is old. The tracker gets this time to send the next one. */
@@ -34,8 +36,39 @@ function readReport(text) {
   const data = readJson(text)
   const valid = Array.isArray(data?.clients) && Array.isArray(data.unmatched)
     && typeof data.totalSeconds === "number" && typeof data.unmatchedSeconds === "number"
-  if (valid) data.unmatched = data.unmatched.slice(0, 3)
-  return valid ? data : null
+  return valid ? shown(data) : null
+}
+
+function total(rows) {
+  return rows.reduce((sum, row) => sum + row.seconds, 0)
+}
+
+/** The rows add up to the time above them. This and "shown" are the calculation of Format.qml of the app, so a time is the same in both. */
+function adding(rows, whole) {
+  const minutes = rows.map(row => Math.floor(row.seconds / 60))
+  const sum = total(rows)
+  const left = Math.min(Math.floor((whole ?? sum) / 60), Math.ceil(sum / 60)) - minutes.reduce((sum, count) => sum + count, 0)
+  const lost = at => rows[at].seconds % 60
+  const cut = rows.map((_, at) => at).filter(lost).sort((a, b) => lost(b) - lost(a) || rows[b].seconds - rows[a].seconds)
+  for (const at of cut.slice(0, Math.max(0, left))) minutes[at] += 1
+  return rows.map((row, at) => Object.assign({}, row, { seconds: 60 * minutes[at] || Math.min(1, row.seconds), exact: row.exact ?? row.seconds }))
+}
+
+function shown(report) {
+  const partsOf = client => report.clients.filter(entry => entry.client === client)
+  const names = [...new Set(report.clients.map(entry => entry.client))]
+  const owners = adding([...names.map(name => ({ seconds: total(partsOf(name)) })), { seconds: report.unmatchedSeconds }], report.totalSeconds)
+  const open = owners.pop().seconds
+  const large = report.unmatched.filter(item => item.seconds >= SHORTEST_ITEM)
+  const items = adding([...large, { seconds: report.unmatchedSeconds - total(large) }], open)
+  const rest = items.pop().seconds
+  return Object.assign({}, report, {
+    totalSeconds: 60 * Math.floor(report.totalSeconds / 60) || Math.min(1, report.totalSeconds),
+    clients: [].concat(...names.map((name, at) => adding(partsOf(name), owners[at].seconds))),
+    unmatchedSeconds: open,
+    unmatched: [...items, ...adding(report.unmatched.filter(item => item.seconds < SHORTEST_ITEM), rest)],
+    restSeconds: rest
+  })
 }
 
 function readFocus(text) {
@@ -75,7 +108,7 @@ function clientChoices(clients, names, profiles) {
 
 function duration(seconds, t) {
   const minutes = Math.floor(seconds / 60)
-  const rest = String(minutes % 60)
+  const rest = seconds > 0 && minutes === 0 ? "<1" : String(minutes % 60)
   return minutes >= 60 ? t("hours").arg(Math.floor(minutes / 60)).arg(rest.padStart(2, "0")) : t("minutes").arg(rest)
 }
 

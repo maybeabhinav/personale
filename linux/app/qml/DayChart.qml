@@ -104,7 +104,16 @@ ColumnLayout {
     }
     function summaryOf(bar) {
         const head = (byMonth ? Qt.formatDate(Format.parse(bar.date), "MMMM yyyy") : Format.longDate(bar.date)) + "   " + (bar.total ? Format.duration(bar.total) : "nothing recorded")
-        return [head, ...Object.entries(bar.parts).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([name, seconds]) => Session.label(name) + "  " + Format.duration(seconds))].join("\n")
+        const parts = Object.entries(bar.parts).sort((a, b) => b[1] - a[1]).map(([name, seconds]) => ({
+                    name: name,
+                    seconds: seconds
+                }))
+        const shown = Format.adding([...parts,
+            {
+                seconds: bar.total - Format.total(parts)
+            }
+        ], bar.total).slice(0, -1)
+        return [head, ...shown.slice(0, 6).map(part => Session.label(part.name) + "  " + Format.duration(part.seconds))].join("\n")
     }
 
     spacing: Theme.gap
@@ -136,7 +145,7 @@ ColumnLayout {
     }
     Legend {
         readonly property real total: root.days.reduce((sum, day) => sum + day.total, 0)
-        readonly property real named: root.sums.reduce((sum, part) => sum + part.seconds, 0)
+        readonly property real named: Format.total(root.sums)
         visible: root.hasLegend && entries.length > 0
         entries: [...root.sums, ...(total > named ? [
                     {
