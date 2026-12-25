@@ -76,9 +76,10 @@ public class SessionMergeService {
         String category = categoryResolver.categoryForBundle(s.getBundleId());
 
         // Browser sessions: use dominant domain category as the block category
-        if (categoryResolver.isBrowserBundle(s.getBundleId()) && !browserEvents.isEmpty()) {
+        List<BrowserEvent> pages = categoryResolver.pagesOf(s, browserEvents);
+        if (!pages.isEmpty()) {
             Map<String, Long> byCategory = domainTimeService.secondsPerDomainCategory(
-                effStart, effEnd, browserEvents);
+                effStart, effEnd, pages);
             if (!byCategory.isEmpty()) {
                 category = byCategory.entrySet().stream()
                     .max(Map.Entry.comparingByValue())

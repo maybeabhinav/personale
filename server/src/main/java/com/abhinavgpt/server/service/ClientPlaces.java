@@ -140,10 +140,10 @@ public class ClientPlaces {
         return why == null ? null : new ClientRulePreview.Shared(why, known.clientsOf(folded));
     }
 
-    void rejectIfShared(String name) {
+    void rejectIfShared(String name, int dayStartHour) {
         ZoneId zone = ZoneId.systemDefault();
         Instant now = Instant.now();
-        ClientRulePreview.Shared shared = shared(name, LocalDate.ofInstant(now, zone), zone, now, 0);
+        ClientRulePreview.Shared shared = shared(name, ActivityTimeService.dateOf(now, zone, dayStartHour), zone, now, dayStartHour);
         if (shared == null) return;
         throw new ResponseStatusException(HttpStatus.CONFLICT, "“" + name + "” holds work for several clients"
             + (shared.clients().size() > 1 ? ": " + String.join(", ", shared.clients()) : "") + ". Say that it belongs to one client first.");

@@ -40,6 +40,7 @@ public class ClientRuleUse {
         private long millis;
         private LocalDate last;
         private long tied;
+        private boolean hasOldTie;
         private final Set<Choice> rivals = new LinkedHashSet<>();
     }
 
@@ -63,26 +64,28 @@ public class ClientRuleUse {
             Activity free = activity.withoutOwner();
             ownerOf.apply(free).filter(rule -> rule.id() != null).ifPresent(rule -> {
                 Use use = uses.computeIfAbsent(rule.id(), id -> new Use());
-                use.last = date;
                 boolean isKept = activity.client() == null || activity.client().equals(rule.client());
+                if (isKept) use.last = date;
                 if (isKept && !date.isBefore(recent)) use.millis += millis;
             });
-            if (activity.client() == null) addTie(uses, ownerOf.choices(free), millis);
+            if (activity.client() == null) addTie(uses, ownerOf.choices(free), millis, !date.isBefore(recent));
         }));
         return rules.findAllSorted().stream().map(rule -> useOf(rule, uses.getOrDefault(rule.id(), new Use())))
             .sorted(Comparator.comparingLong(RuleUse::seconds).reversed()).toList();
     }
 
-    private static void addTie(Map<Long, Use> uses, List<Choice> choices, long millis) {
+    private static void addTie(Map<Long, Use> uses, List<Choice> choices, long millis, boolean isRecent) {
         for (Choice choice : choices) {
             Use use = uses.computeIfAbsent(choice.ruleId(), id -> new Use());
+            use.hasOldTie |= !isRecent;
+            if (!isRecent) continue;
             use.tied += millis;
             choices.stream().filter(other -> !other.equals(choice)).forEach(use.rivals::add);
         }
     }
 
     private static RuleUse useOf(ClientRule rule, Use use) {
-        return new RuleUse(rule, use.millis / 1000, use.last, use.last == null && use.rivals.isEmpty(),
+        return new RuleUse(rule, use.millis / 1000, use.last, use.last == null && use.rivals.isEmpty() && !use.hasOldTie,
             use.rivals.isEmpty() ? null : new Tie(use.tied / 1000, List.copyOf(use.rivals)));
     }
 
@@ -95,12 +98,12 @@ public class ClientRuleUse {
         Activity activity = context != null ? recorded(app, null, context, null, null) : isAddress ? recorded(app, null, null, siteOf(clean), clean)
             : recorded(app, clean, null, null, null);
         Owners ownerOf = owners.now();
-        Optional<ClientRule> winner = ownerOf.apply(activity);
+        Optional<ClientRule> winner = ownerOf.decided(activity);
         List<Choice> choices = ownerOf.choices(activity);
         List<ClientRule> others = choices.isEmpty() ? saved.stream()
             .filter(rule -> winner.filter(best -> best.id().equals(rule.id())).isEmpty() && !new ClientMatcher(List.of(rule)).match(activity).isEmpty()).toList() : List.of();
         return new RuleTest(context != null ? "folder" : isAddress ? "address" : "title", winner.map(ClientRule::client).orElse(null),
-            winner.map(ClientRule::project).orElse(null), winner.map(Reason::of).orElse(null), why(winner, choices, others), choices,
+            winner.map(ClientRule::project).orElse(null), winner.map(Reason::of).orElse(null), why(activity, winner, choices, others), choices,
             others.stream().map(Owners::choiceOf).toList());
     }
 
@@ -126,18 +129,24 @@ public class ClientRuleUse {
         return isNamed ? path.substring(path.lastIndexOf('/') + 1) + ": ~/" + path : null;
     }
 
-    private static String why(Optional<ClientRule> winner, List<Choice> choices, List<ClientRule> others) {
+    private static String why(Activity activity, Optional<ClientRule> winner, List<Choice> choices, List<ClientRule> others) {
         if (!choices.isEmpty()) return "Rules of " + choices.size() + " clients match equally well, so nobody gets the time.";
         if (winner.isEmpty()) return "No rule matches.";
         ClientRule best = winner.get();
         List<ClientRule> rivals = new ArrayList<>(others);
         rivals.removeIf(rule -> Objects.equals(rule.scope(), best.scope()) && rule.keyword().length() < best.keyword().length());
         String name = "“" + best.keyword() + "”";
-        if (best.scope() != null) return "The rule for all of " + name + (others.isEmpty() ? " matches." : " wins against words.");
+        if (best.scope() != null) return "The rule for all of " + name + (others.isEmpty() ? " matches."
+            : others.stream().anyMatch(rule -> best.scope().equals(rule.scope())) ? " names the longest part of the path." : " wins against words.");
         if (others.isEmpty()) return name + " is the only rule that matches.";
         if (rivals.isEmpty()) return name + " is the longest match.";
         if (rivals.stream().allMatch(rule -> rule.client().equalsIgnoreCase(best.client()))) return name + " matches first, the others name the same client.";
+        if (rivals.stream().noneMatch(rule -> isWholeWord(rule, activity))) return name + " matches a whole word. That wins against a part of a word.";
         return best.app() != null && rivals.stream().allMatch(rule -> rule.app() == null && rule.keyword().length() == best.keyword().length())
             ? "The rule for the app " + best.app() + " wins against a rule for all apps." : name + " matches the name of the project. That wins against the folders around it.";
+    }
+
+    private static boolean isWholeWord(ClientRule rule, Activity activity) {
+        return !new ClientMatcher(List.of(rule)).matchWholeWords(activity).isEmpty();
     }
 }

@@ -20,6 +20,8 @@ public class AppSession {
     private Integer maxSeconds;
     private boolean endGuessed;
     private String threadId;
+    private boolean privateWindow;
+    private String pause;
 
     public AppSession() {}
 
@@ -45,6 +47,8 @@ public class AppSession {
         part.endedAt = to;
         part.maxSeconds = maxSeconds;
         part.threadId = threadId;
+        part.privateWindow = privateWindow;
+        part.pause = pause;
         return part;
     }
 
@@ -65,6 +69,14 @@ public class AppSession {
 
     public String getThreadId() { return threadId; }
     public void setThreadId(String threadId) { this.threadId = threadId; }
+
+    /** Its title and its site are never stored. */
+    public boolean isPrivateWindow() { return privateWindow; }
+    public void setPrivateWindow(boolean privateWindow) { this.privateWindow = privateWindow; }
+
+    /** Set when the time away was only a pause at the computer: `open` until the owner leaves it as a break, then `kept`. */
+    public String getPause() { return pause; }
+    public void setPause(String pause) { this.pause = pause; }
 
     public String getKind() { return kind; }
     public void setKind(String kind) { this.kind = kind; }

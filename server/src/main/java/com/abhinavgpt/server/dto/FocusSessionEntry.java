@@ -17,4 +17,8 @@ public record FocusSessionEntry(
     MainActivity main
 ) {
     public record MainActivity(String app, String bundleId, String domain, String detail) {}
+
+    public FocusSessionEntry withTopDomains(List<SessionAppBreakdown.DomainTime> domains) {
+        return new FocusSessionEntry(name, startTime, endTime, durationSeconds, duration, apps, categories, domains, startedAt, endedAt, main);
+    }
 }

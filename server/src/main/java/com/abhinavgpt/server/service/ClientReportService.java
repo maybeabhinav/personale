@@ -53,12 +53,15 @@ public class ClientReportService {
 
     private static final int MAX_PREVIEW_RULES = 10;
     private static final int MAX_FOUND = 500;
+    private static final int RETURN_DAYS = 14;
+    private static final int MIN_RETURNS = 5;
+    private static final long MIN_OPEN_MILLIS = 60_000;
     private static final Duration LONGEST_JOINED_GAP = Duration.ofMinutes(1);
 
     private record Client(String name, String project) {}
 
-    /** The rule or the exact time that gives what is recorded now to a client, if any. */
-    record Current(Activity activity, ClientActivity row, String folder, Evidence evidence, Instant since, Optional<Reason> reason) {}
+    /** The rule or the exact time that gives what is recorded now to a client, if any. The fallback has the client when nothing else gives it to one. */
+    record Current(Activity activity, ClientActivity row, ClientActivity fallback, String folder, Evidence evidence, Instant since, Optional<Reason> reason) {}
 
     private record Unmatched(String app, String bundleId, String domain, String detail, String category, String root, String threadId) {}
 
@@ -120,6 +123,8 @@ public class ClientReportService {
         long totalMillis = sum(matched) + unmatchedMillis;
         LocalDate last = lastRecorded(days, to);
         ClientSuggestions.Answers known = suggestions.until(last, days.get(last), zone, now, dayStartHour, ownerOf);
+        Map<Object, Integer> openDays = from.equals(to) && unmatchedLimit > 0 && !unmatched.isEmpty()
+            ? openDays(to, zone, now, dayStartHour, known, ownerOf) : Map.of();
         return new ClientReportResponse(from.toString(), to.toString(), totalMillis / 1000,
             largestFirst(matched)
                 .map(e -> new ClientTime(e.getKey().name(), e.getKey().project(), e.getValue() / 1000,
@@ -130,8 +135,33 @@ public class ClientReportService {
                 .map(e -> new UnmatchedActivity(e.getKey().app(), e.getKey().bundleId(), e.getKey().domain(),
                     e.getKey().detail(), e.getKey().category(), lastDates.get(e.getKey()).toString(), e.getValue() / 1000,
                     folders.of(samples.get(e.getKey()).folder()), known.suggestionFor(samples.get(e.getKey())),
-                    evidenceFor(samples.get(e.getKey()), known, ownerOf)))
+                    openDays.get(sameWork(samples.get(e.getKey()), known)), evidenceFor(samples.get(e.getKey()), known, ownerOf)))
                 .toList());
+    }
+
+    /** The work that had no client on most of the last days, with the number of these days. */
+    private Map<Object, Integer> openDays(LocalDate last, ZoneId zone, Instant now, int dayStartHour, ClientSuggestions.Answers known, Owners ownerOf) {
+        Map<Object, Integer> days = new HashMap<>();
+        activities.millisPerDay(last.minusDays(RETURN_DAYS - 1), last, zone, now, dayStartHour).values().forEach(day -> {
+            Map<Object, Long> open = new HashMap<>();
+            day.forEach((activity, millis) -> {
+                if (ownerOf.apply(activity).isEmpty()) open.merge(sameWork(activity, known), millis, Long::sum);
+            });
+            open.forEach((work, millis) -> {
+                if (millis >= MIN_OPEN_MILLIS) days.merge(work, 1, Integer::sum);
+            });
+        });
+        days.values().removeIf(count -> count < MIN_RETURNS);
+        return days;
+    }
+
+    /** What a rule can name: the place that is not shared, then the thread, then the title without its numbers. */
+    private static Object sameWork(Activity activity, ClientSuggestions.Answers known) {
+        Evidence.Place place = known.placeOf(activity);
+        if (place != null && !place.shared()) return ClientMatcher.fold(place.name());
+        if (activity.threadId() != null) return List.of(activity.threadId());
+        String title = Objects.requireNonNullElse(activity.pageTitle() != null ? activity.pageTitle() : activity.title(), "");
+        return Arrays.asList(activity.appName(), activity.domain(), title.replaceAll("\\d+", ""));
     }
 
     /** For time that has no client yet. */
@@ -209,8 +239,8 @@ public class ClientReportService {
         if (spans.isEmpty()) return Optional.empty();
         Owners ownerOf = owners.now();
         Activity activity = spans.getLast().activity();
-        Optional<ClientRule> owner = ownerOf.apply(activity);
-        return Optional.of(new Current(activity, rowOf(activity, owner), folders.of(activity.folder()),
+        Optional<ClientRule> owner = ownerOf.decided(activity);
+        return Optional.of(new Current(activity, rowOf(activity, owner), rowOf(activity, ownerOf.apply(activity)), folders.of(activity.folder()),
             new Evidence(null, activity.threadId(), choicesFor(activity, ownerOf)), sinceWhen(spans, ownerOf), owner.map(Reason::of)));
     }
 
@@ -361,8 +391,8 @@ public class ClientReportService {
         for (var entry : millis.entrySet()) {
             Activity activity = entry.getKey();
             if (activity.client() != null) continue;
-            Optional<ClientRule> owner = before.apply(activity);
-            Optional<ClientRule> next = after.apply(activity);
+            Optional<ClientRule> owner = before.decided(activity);
+            Optional<ClientRule> next = after.decided(activity);
             if (owner.isPresent() && next.isEmpty()) lost += entry.getValue();
             List<Choice> choices = after.choices(activity);
             if (choices.stream().anyMatch(choice -> choice.ruleId().equals(candidate.id()))) {
@@ -394,7 +424,7 @@ public class ClientReportService {
         for (Span span : activities.spans(activities.load(request.from(), request.to()), request.from(), request.to(), request.to())) {
             millis += Duration.between(span.from(), span.to()).toMillis();
             Optional<ClientRule> owner = request.client() == null ? Optional.empty()
-                : ownerOf.apply(span.activity()).filter(rule -> !rule.client().equalsIgnoreCase(ClientNames.clean(request.client())));
+                : ownerOf.decided(span.activity()).filter(rule -> !rule.client().equalsIgnoreCase(ClientNames.clean(request.client())));
             if (owner.isPresent()) addConflict(conflicts, span, owner.get());
         }
         return new BlockPreview(millis / 1000, conflicts, without(conflicts, request));
@@ -427,7 +457,7 @@ public class ClientReportService {
         Owners ownerOf = owners.now();
         List<ClientBlockRequest> open = new ArrayList<>();
         for (Span span : activities.spans(activities.load(from, to), from, to, to)) {
-            if (ownerOf.apply(span.activity()).isPresent() || span.activity().isBilled(ClientNames.clean(client), project)) continue;
+            if (ownerOf.decided(span.activity()).isPresent() || span.activity().isBilled(ClientNames.clean(client), project)) continue;
             ClientBlockRequest last = open.isEmpty() ? null : open.getLast();
             boolean continues = last != null && last.to().equals(span.from());
             if (continues) open.removeLast();

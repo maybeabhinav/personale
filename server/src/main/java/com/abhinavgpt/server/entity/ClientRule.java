@@ -20,6 +20,8 @@ public record ClientRule(
 ) {
     public static final String PROJECT = "project";
     public static final String THREAD = "thread";
+    /** Not a stored rule: the default for time in Personale itself. */
+    public static final String PERSONALE = "personale";
 
     public ClientRule(Long id, String client, String project, String keyword, String app, Instant createdAt) {
         this(id, client, project, keyword, app, createdAt, null, null);

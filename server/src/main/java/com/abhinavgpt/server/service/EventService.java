@@ -10,7 +10,6 @@ import com.abhinavgpt.server.repository.TitleEventRepository;
 import jakarta.annotation.PostConstruct;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
@@ -145,20 +144,23 @@ public class EventService {
 
     /** Only the parts that no away time covers yet. Away time that became offline work is still the same away time. */
     @Transactional
-    public void recordIdleBlock(Instant start, Instant end) {
+    public void recordIdleBlock(Instant start, Instant end, boolean isPause) {
         repository.findActiveSession().filter(session -> session.isEndGuessed() && session.getStartedAt().isBefore(start) && session.getEndedAt().isAfter(start))
             .ifPresent(session -> end(session, start));
         Instant at = start;
         for (AppSession known : repository.findSessionsOverlapping(start, end)) {
             if (!BreakService.isBreak(known) || known.getEndedAt() == null) continue;
-            saveIdle(at, known.getStartedAt());
+            saveIdle(at, known.getStartedAt(), isPause);
             at = ClientBlockService.latest(at, known.getEndedAt());
         }
-        saveIdle(at, end);
+        saveIdle(at, end, isPause);
     }
 
-    private void saveIdle(Instant start, Instant end) {
-        if (Duration.between(start, end).getSeconds() >= MIN_AWAY_SECONDS) repository.save(AppSession.idleBlock(start, end));
+    private void saveIdle(Instant start, Instant end, boolean isPause) {
+        if (Duration.between(start, end).getSeconds() < MIN_AWAY_SECONDS) return;
+        AppSession idle = AppSession.idleBlock(start, end);
+        if (isPause) idle.setPause(ShortPauseService.OPEN);
+        repository.save(idle);
     }
 
     @Transactional
@@ -183,21 +185,15 @@ public class EventService {
         if (existing.isPresent()) {
             AppSession active = existing.get();
             boolean sameBundleId = event.bundleId() != null && event.bundleId().equals(active.getBundleId());
+            boolean isSameWindow = sameBundleId && event.isPrivate() == active.isPrivateWindow();
             boolean tooClose = Math.abs(Duration.between(active.getStartedAt(), eventTime).getSeconds()) <= DEDUPE_WINDOW_SECONDS;
-            if (sameBundleId && tooClose) return active;
+            if (isSameWindow && tooClose) return active;
             boolean isLate = eventTime.isBefore(active.getStartedAt());
             if (isLate && active.getEndedAt() == null) return saveLate(event, eventTime);
             if (!isLate) end(active, eventTime);
         }
 
-        AppSession session = sessionOf(event, eventTime);
-        try {
-            return repository.save(session);
-        } catch (DuplicateKeyException e) {
-            log.warn("Concurrent active session detected, closing and retrying: {}", event.appName());
-            repository.findActiveSession().ifPresent(stale -> end(stale, eventTime));
-            return repository.save(session);
-        }
+        return repository.save(sessionOf(event, eventTime));
     }
 
     /** The next action on another device came soon enough, so the time since the action before counts. */
@@ -214,11 +210,12 @@ public class EventService {
     }
 
     private AppSession sessionOf(AppSwitchEvent event, Instant eventTime) {
-        boolean hideTitle = titlePolicy.hidesApp(event.appName(), event.bundleId());
+        boolean hideTitle = event.isPrivate() || titlePolicy.hidesApp(event.appName(), event.bundleId());
         AppSession session = new AppSession(event.appName(), event.bundleId(), hideTitle ? null : event.windowTitle(), eventTime);
         session.setEnrichedContext(hideTitle ? null : event.enrichedContext());
         session.setThreadId(hideTitle ? null : event.threadId());
         session.setMaxSeconds(event.maxSeconds());
+        session.setPrivateWindow(event.isPrivate());
         return session;
     }
 

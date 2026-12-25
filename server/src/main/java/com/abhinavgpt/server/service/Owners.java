@@ -13,10 +13,13 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 
-/** Who owns an activity: an exact time first, then the rules, then the client that the rules gave to the same thread under another title. */
+/** Who owns an activity: an exact time first, then the rules, then the client that the rules gave to the same thread under another title. Time in Personale that has none of them is not client work. */
 final class Owners implements Function<Activity, Optional<ClientRule>> {
 
     private static final int MAX_KNOWN = 40_000;
+    private static final Set<String> PERSONALE = Set.of("personale", "personale-app", "abhinavgpt.personale");
+    private static final Optional<ClientRule> NOT_CLIENT_WORK =
+        Optional.of(new ClientRule(null, ClientNames.NOT_CLIENT_WORK, null, null, null, null, ClientRule.PERSONALE, null));
 
     private final List<ClientRule> rules;
     private final ClientMatcher matcher;
@@ -36,6 +39,15 @@ final class Owners implements Function<Activity, Optional<ClientRule>> {
     @Override
     public Optional<ClientRule> apply(Activity activity) {
         List<ClientRule> found = find(activity);
+        return found.isEmpty() && activity.bundleId() != null && PERSONALE.contains(activity.bundleId()) ? NOT_CLIENT_WORK : single(found);
+    }
+
+    /** Without the default for Personale itself, which gives way to everything that the owner says. */
+    Optional<ClientRule> decided(Activity activity) {
+        return single(find(activity));
+    }
+
+    private static Optional<ClientRule> single(List<ClientRule> found) {
         return found.size() == 1 ? Optional.of(found.getFirst()) : Optional.empty();
     }
 

@@ -120,7 +120,7 @@ public class ClientRuleOffers {
                 if (span.activity() == null || !kind.isSame().test(span.activity())) continue;
                 long millis = Duration.between(span.from(), span.to()).toMillis();
                 all += millis;
-                Optional<ClientRule> owner = ownerOf.apply(span.activity());
+                Optional<ClientRule> owner = ownerOf.decided(span.activity());
                 if (owner.isEmpty()) continue;
                 if (!owner.get().client().equals(client)) return Optional.empty();
                 own += millis;

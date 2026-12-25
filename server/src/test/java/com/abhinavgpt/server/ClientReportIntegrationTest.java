@@ -79,7 +79,7 @@ class ClientReportIntegrationTest {
 
     private void page(String domain, String title, String time) throws Exception {
         send("/api/events/browser", """
-            {"domain":"%s","title":"%s","url":"https://%s/","browser":"chrome","timestamp":"%s"}
+            {"domain":"%s","title":"%s","url":"https://%s/","browser":"unknown","timestamp":"%s"}
             """.formatted(domain, title, domain, time)).andExpect(status().isOk());
     }
 

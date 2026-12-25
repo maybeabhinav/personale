@@ -23,6 +23,8 @@ final class RecordedRows {
             session.setId(row.getLong("id"));
             session.setEnrichedContext(row.getString("enriched_context"));
             session.setThreadId(row.getString("thread_id"));
+            session.setPrivateWindow(row.getBoolean("private_window"));
+            session.setPause(row.getString("pause"));
             session.setKind(row.getString("kind"));
             session.setEndedAt(instant(row, "ended_at"));
             session.setMaxSeconds(row.getObject("max_seconds", Integer.class));

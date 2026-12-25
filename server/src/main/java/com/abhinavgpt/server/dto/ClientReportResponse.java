@@ -15,9 +15,11 @@ public record ClientReportResponse(
 ) {
     public record ClientTime(String client, String project, long seconds, double percent) {}
 
+    /** `openDays`: on how many of the last 14 days this work had no client, if there are at least 5. */
     public record UnmatchedActivity(String app, String bundleId, String domain, String detail, String category,
                                     String lastDate, long seconds,
                                     @JsonInclude(JsonInclude.Include.NON_NULL) String folder,
                                     @JsonInclude(JsonInclude.Include.NON_NULL) Suggestion suggestion,
+                                    @JsonInclude(JsonInclude.Include.NON_NULL) Integer openDays,
                                     @JsonUnwrapped Evidence evidence) {}
 }

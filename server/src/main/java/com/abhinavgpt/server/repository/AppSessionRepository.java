@@ -1,6 +1,7 @@
 package com.abhinavgpt.server.repository;
 
 import com.abhinavgpt.server.entity.AppSession;
+import org.springframework.data.jdbc.repository.query.Modifying;
 import org.springframework.data.jdbc.repository.query.Query;
 import org.springframework.data.repository.CrudRepository;
 import org.springframework.data.repository.query.Param;
@@ -83,6 +84,14 @@ public interface AppSessionRepository extends CrudRepository<AppSession, Long> {
             (SELECT timestamp FROM title_events ORDER BY timestamp DESC LIMIT 1))
         """)
     Optional<Instant> findLastTrackerEvent();
+
+    @Query(value = "SELECT * FROM app_sessions WHERE pause = 'open' AND kind = 'idle' AND started_at >= :start AND started_at < :end ORDER BY started_at",
+        rowMapperClass = RecordedRows.Sessions.class)
+    List<AppSession> findOpenPauses(@Param("start") Instant start, @Param("end") Instant end);
+
+    @Modifying
+    @Query("UPDATE app_sessions SET pause = :pause WHERE id = :id")
+    void savePause(@Param("id") long id, @Param("pause") String pause);
 
     @Query("SELECT MAX(ended_at) FROM app_sessions")
     Optional<Instant> findMostRecentEndedAt();

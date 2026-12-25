@@ -3,6 +3,7 @@ package com.abhinavgpt.server.service;
 import com.abhinavgpt.server.dto.ExclusionPreview;
 import com.abhinavgpt.server.dto.ExclusionRequest;
 import com.abhinavgpt.server.dto.ExclusionResponse;
+import com.abhinavgpt.server.dto.TimeRange;
 import com.abhinavgpt.server.entity.Exclusion;
 import com.abhinavgpt.server.repository.ExclusionRepository;
 import org.springframework.http.HttpStatus;
@@ -46,6 +47,15 @@ public class ExclusionService {
         if (recordedSeconds(request.from(), request.to(), now) == 0) throw conflict("No work is recorded at this time");
         Exclusion saved = exclusions.save(new Exclusion(null, request.from(), request.to(), reason, now));
         return new ExclusionResponse(saved.id(), request.from(), request.to(), reason, recordedSeconds(request.from(), request.to(), now));
+    }
+
+    /** Excludes the recorded parts of a time that nothing excludes yet. */
+    @Transactional
+    public List<ExclusionResponse> addFree(Instant from, Instant to, String reason, Instant now) {
+        List<TimeRange> free = ActivityTimeService.countedParts(from, to, overlapping(from, to)).stream()
+            .filter(part -> recordedSeconds(part.from(), part.to(), now) > 0).toList();
+        if (free.isEmpty()) throw conflict("No work is counted at this time");
+        return free.stream().map(part -> add(new ExclusionRequest(part.from(), part.to(), reason), now)).toList();
     }
 
     public ExclusionPreview preview(Instant from, Instant to, Instant now) {

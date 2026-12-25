@@ -1,6 +1,5 @@
 package com.abhinavgpt.server.service;
 
-import com.abhinavgpt.server.dto.ExclusionRequest;
 import com.abhinavgpt.server.dto.NoInputTime;
 import com.abhinavgpt.server.dto.NoInputTime.Answer;
 import com.abhinavgpt.server.dto.NowChanged;
@@ -70,7 +69,7 @@ public class NoInputService {
 
     private NoInputTime describe(Stored time, Recorded all, LocalDate date, Instant now, Owners ownerOf) {
         Recorded recorded = all.during(time.startedAt(), time.endedAt());
-        List<Span> spans = activities.spans(BREAK.equals(time.answer()) ? recorded.withExcludedTime() : recorded, time.startedAt(), time.endedAt(), now);
+        List<Span> spans = activities.spans(time.isBreak() ? recorded.withTimeOf(times.findExclusions(time.id())) : recorded, time.startedAt(), time.endedAt(), now);
         long seconds = ActivityTimeService.sum(spans) / 1000;
         Activity longest = ActivityTimeService.millisPerActivity(spans).entrySet().stream().max(Map.Entry.comparingByValue()).map(Map.Entry::getKey).orElse(null);
         Optional<ClientRule> owner = longest == null ? Optional.empty() : ownerOf.apply(longest);
@@ -87,14 +86,10 @@ public class NoInputService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "answer must be " + THERE + ", " + BREAK + " or null");
         }
         Stored time = times.lock(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "no time without input with id " + id));
-        Long exclusion = time.exclusionId();
-        if (exclusion != null && !BREAK.equals(answer)) {
-            exclusions.restore(exclusion);
-            exclusion = null;
-        } else if (exclusion == null && BREAK.equals(answer)) {
-            exclusion = exclusions.add(new ExclusionRequest(time.startedAt(), time.endedAt(), REASON), now).id();
-        }
-        times.answer(id, THERE.equals(answer), exclusion);
+        boolean isBreak = BREAK.equals(answer);
+        if (time.isBreak() && !isBreak) times.findExclusions(id).forEach(exclusions::restore);
+        if (!time.isBreak() && isBreak) exclusions.addFree(time.startedAt(), time.endedAt(), REASON, now).forEach(part -> times.addExclusion(id, part.id()));
+        times.answer(id, THERE.equals(answer));
         events.publishEvent(new NowChanged());
         return new Answer(id, time.answer());
     }

@@ -2,6 +2,7 @@ package com.abhinavgpt.server.controller;
 
 import com.abhinavgpt.server.config.SecurityConfig;
 import com.abhinavgpt.server.dto.*;
+import com.abhinavgpt.server.service.SessionWork;
 import com.abhinavgpt.server.service.StatsService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -28,6 +29,9 @@ class StatsControllerTest {
 
     @MockitoBean
     private StatsService statsService;
+
+    @MockitoBean
+    private SessionWork work;
 
     @Test
     void getToday_returns200WithStats() throws Exception {
@@ -169,6 +173,9 @@ class StatsControllerTest {
                 List.of(), null, null, null
             )
         ));
+
+        when(work.name(any(), any(), any(), any(), anyInt())).thenAnswer(call -> call.<List<FocusSessionEntry>>getArgument(0).stream()
+            .map(session -> new SessionAbout(session, null)).toList());
 
         mockMvc.perform(get("/api/stats/sessions").param("date", "2026-03-07"))
             .andExpect(status().isOk())

@@ -164,6 +164,10 @@ public class ActivityTimeService {
             return new Recorded(sessions, pages, titles, blocks, billed, List.of());
         }
 
+        Recorded withTimeOf(List<Long> ids) {
+            return new Recorded(sessions, pages, titles, blocks, billed, exclusions.stream().filter(exclusion -> !ids.contains(exclusion.id())).toList());
+        }
+
         /** As if this period were billed with these blocks. */
         Recorded with(BilledPeriod period, List<ClientBlock> own) {
             return new Recorded(sessions, pages, titles,
@@ -389,7 +393,7 @@ public class ActivityTimeService {
     /** The tracker reports the same window again every few minutes. */
     private static boolean goesOn(AppSession before, AppSession session) {
         return before != null && session.getStartedAt().equals(before.getEndedAt()) && Objects.equals(session.getBundleId(), before.getBundleId())
-            && Objects.equals(session.getAppName(), before.getAppName());
+            && Objects.equals(session.getAppName(), before.getAppName()) && session.isPrivateWindow() == before.isPrivateWindow();
     }
 
     private static List<Span> countedSpans(List<Span> spans, List<Exclusion> exclusions) {
@@ -429,11 +433,11 @@ public class ActivityTimeService {
         if (exclusions.isEmpty()) return pages;
         List<BrowserEvent> counted = new ArrayList<>();
         for (AppSession session : recorded) {
-            if (!categories.isBrowserBundle(session.getBundleId())) continue;
+            List<BrowserEvent> own = categories.pagesOf(session, pages);
             for (Exclusion exclusion : exclusions) {
                 Instant again = exclusion.endedAt();
                 if (session.getEndedAt() != null && !again.isBefore(session.getEndedAt())) continue;
-                List<BrowserEvent> before = between(pages, BrowserEvent::getTimestamp, session.getStartedAt(), again);
+                List<BrowserEvent> before = between(own, BrowserEvent::getTimestamp, session.getStartedAt(), again);
                 if (!before.isEmpty()) counted.add(before.getLast().at(again));
             }
         }
@@ -490,10 +494,8 @@ public class ActivityTimeService {
                 changes.add(new Change(e.timestamp(), a -> a.withTitle(e.title(), e.enrichedContext(), e.threadId())));
             }
         }
-        if (categories.isBrowserBundle(session.getBundleId())) {
-            for (BrowserEvent e : between(recorded.pages(), BrowserEvent::getTimestamp, from.minus(LONGEST_LOOK), to)) {
-                changes.add(new Change(latest(e.getTimestamp(), from), a -> a.withPage(e)));
-            }
+        for (BrowserEvent e : categories.pagesOf(session, between(recorded.pages(), BrowserEvent::getTimestamp, from.minus(LONGEST_LOOK), to))) {
+            changes.add(new Change(latest(e.getTimestamp(), from), a -> a.withPage(e)));
         }
         changes.sort(Comparator.comparing(Change::at));
         return changes;

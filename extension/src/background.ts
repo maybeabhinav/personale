@@ -13,6 +13,9 @@ async function loadSettings(): Promise<void> {
   };
 }
 
+/** An event can wake the worker, so nothing is recorded or sent before this. */
+const settingsLoaded = loadSettings();
+
 // ── Privacy ──
 
 function extractDomain(url: string): string | null {
@@ -40,9 +43,11 @@ function isExcluded(domain: string): boolean {
   );
 }
 
-function detectBrowser(): string {
+/** The user agent of Brave is the one of Chrome. */
+async function detectBrowser(): Promise<string> {
+  const { brave } = navigator as { brave?: { isBrave(): Promise<boolean> } };
+  if (await brave?.isBrave()) return "brave";
   const ua = navigator.userAgent;
-  if (ua.includes("Brave")) return "brave";
   if (ua.includes("Edg/")) return "edge";
   if (ua.includes("Chrome")) return "chrome";
   return "unknown";
@@ -139,6 +144,7 @@ async function triggerFlush(): Promise<void> {
   if (isFlushing) return;
   isFlushing = true;
   try {
+    await settingsLoaded;
     await flushNext();
   } finally {
     isFlushing = false;
@@ -163,7 +169,7 @@ async function flushNext(): Promise<void> {
       }),
     });
 
-    if (response.ok) {
+    if (response.ok || response.status === 400) {
       await markSynced(event.id!);
       await flushNext();
     } else {
@@ -214,6 +220,7 @@ function pageOf(tab: chrome.tabs.Tab): { domain: string; title: string; url: str
 }
 
 async function handleTabChange(tab: chrome.tabs.Tab): Promise<void> {
+  await settingsLoaded;
   if (!settings.enabled) return;
   if (!tab.url) return;
 
@@ -233,7 +240,7 @@ async function handleTabChange(tab: chrome.tabs.Tab): Promise<void> {
   const event: Omit<PendingBrowserEvent, "id"> = {
     ...page,
     timestamp: new Date().toISOString(),
-    browser: detectBrowser(),
+    browser: await detectBrowser(),
     synced: 0,
   };
 
@@ -273,7 +280,7 @@ chrome.alarms.onAlarm.addListener((alarm) => {
 });
 
 // Also flush + capture on service worker startup (fires every time worker wakes)
-loadSettings().then(async () => {
+settingsLoaded.then(async () => {
   triggerFlush();
   cleanupOldSynced();
   // Seed browser-focus state from the current window system rather than

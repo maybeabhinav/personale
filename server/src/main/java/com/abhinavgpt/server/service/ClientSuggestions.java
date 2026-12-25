@@ -20,7 +20,6 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -101,10 +100,10 @@ class ClientSuggestions {
             this(new HashMap<>());
         }
 
-        void add(LocalDate day, Map<Activity, Long> activities, Function<Activity, Optional<ClientRule>> ownerOf) {
+        void add(LocalDate day, Map<Activity, Long> activities, Owners ownerOf) {
             long bit = 1L << day.toEpochDay() % 64;
             activities.forEach((activity, millis) -> {
-                Optional<Owner> owner = ownerOf.apply(activity).map(rule -> new Owner(rule.client(), rule.project()));
+                Optional<Owner> owner = ownerOf.decided(activity).map(rule -> new Owner(rule.client(), rule.project()));
                 String title = NUMBER.matcher(titleOf(activity)).replaceAll("");
                 keysOf(activity).forEach(key -> found.computeIfAbsent(key, k -> new HashMap<>())
                     .computeIfAbsent(owner, o -> new Time()).add(bit, millis, title));

@@ -92,7 +92,7 @@ class NotificationTest(unittest.TestCase):
                 self.work(end + 10, start + HOUR)
                 self.assertEqual(len(self.calls()), expected)
         self.assertEqual(self.calls("personale-app"), [[f"break:{pt.iso(start)}"]])
-        self.assertIn(("/api/events/idle", {"startedAt": pt.iso(start), "endedAt": pt.iso(end)}), self.sent)
+        self.assertIn(("/api/events/idle", {"startedAt": pt.iso(start), "endedAt": pt.iso(end), "cause": "input"}), self.sent)
 
     def test_sleep_or_a_clock_jump_alone_asks_nothing(self):
         start = at(1, 12)

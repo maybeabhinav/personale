@@ -1,5 +1,7 @@
 package com.abhinavgpt.server.service;
 
+import com.abhinavgpt.server.entity.AppSession;
+import com.abhinavgpt.server.entity.BrowserEvent;
 import com.abhinavgpt.server.entity.CategoryMapping;
 import com.abhinavgpt.server.entity.DomainCategoryMapping;
 import com.abhinavgpt.server.entity.CategoryThreshold;
@@ -8,6 +10,7 @@ import org.springframework.transaction.event.TransactionalEventListener;
 import org.springframework.data.relational.core.mapping.event.AfterDeleteEvent;
 import org.springframework.data.relational.core.mapping.event.AfterSaveEvent;
 import org.springframework.data.relational.core.mapping.event.RelationalEvent;
+import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
@@ -51,6 +54,11 @@ public class CategoryResolver {
         "vivaldi-stable", "mullvad browser", "com.google.chrome", "com.google.chrome.canary", "com.brave.browser",
         "com.apple.safari", "company.thebrowser.browser", "com.vivaldi.vivaldi", "com.operasoftware.opera",
         "org.chromium.chromium");
+    /** Every other browser of the Chromium family calls itself Chrome. */
+    private static final List<String> NAMED_BROWSERS = List.of("brave", "edge", "firefox", "mullvad", "librewolf", "zen", "safari");
+    private static final String CHROME = "chrome";
+    /** The extension called Brave "chrome" until this day. */
+    private static final Instant BRAVE_HAS_ITS_NAME = Instant.parse("2026-12-26T00:00:00Z");
     private static final int DEFAULT_IDLE_THRESHOLD_SECONDS = 300; // 5 min fallback
 
     private record Snapshot<V>(Map<String, V> data, Instant loadedAt) {
@@ -143,6 +151,24 @@ public class CategoryResolver {
     public boolean isBrowserBundle(String bundleId) {
         if (bundleId == null) return false;
         return BROWSERS.contains(bundleId.toLowerCase(Locale.ROOT)) || BROWSER_CATEGORY.equals(categoryForBundle(bundleId));
+    }
+
+    /** The pages of the browser in this session. An extension that does not know its browser can speak for each one. A private window has none. */
+    List<BrowserEvent> pagesOf(AppSession session, List<BrowserEvent> pages) {
+        if (pages.isEmpty() || session.isPrivateWindow() || !isBrowserBundle(session.getBundleId())) return List.of();
+        String browser = browserOf(session.getBundleId());
+        return pages.stream().filter(page -> isFrom(browser, page)).toList();
+    }
+
+    private static boolean isFrom(String browser, BrowserEvent page) {
+        if (page.getBrowser() == null || page.getBrowser().isBlank() || page.getBrowser().equals("unknown")) return true;
+        String name = browserOf(page.getBrowser());
+        return name.equals(browser) || name.equals(CHROME) && browser.equals("brave") && page.getTimestamp().isBefore(BRAVE_HAS_ITS_NAME);
+    }
+
+    private static String browserOf(String name) {
+        String own = (isWebApp(name) ? name.substring(0, name.indexOf('-')) : name).toLowerCase(Locale.ROOT);
+        return NAMED_BROWSERS.stream().filter(own::contains).findFirst().orElse(CHROME);
     }
 
     /**

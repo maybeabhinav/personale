@@ -19,6 +19,7 @@ import com.abhinavgpt.server.dto.PlaceMark;
 import com.abhinavgpt.server.dto.RuleOffer;
 import com.abhinavgpt.server.dto.RuleTest;
 import com.abhinavgpt.server.dto.RuleUse;
+import com.abhinavgpt.server.dto.ShortPauses;
 import com.abhinavgpt.server.entity.ClientRule;
 import com.abhinavgpt.server.service.BreakService;
 import com.abhinavgpt.server.service.ClientBlockService;
@@ -28,6 +29,7 @@ import com.abhinavgpt.server.service.ClientRuleOffers;
 import com.abhinavgpt.server.service.ClientRuleService;
 import com.abhinavgpt.server.service.ClientRuleUse;
 import com.abhinavgpt.server.service.NoInputService;
+import com.abhinavgpt.server.service.ShortPauseService;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -58,10 +60,12 @@ public class ClientController {
     private final NoInputService noInput;
     private final ClientRuleUse use;
     private final ClientRuleOffers offers;
+    private final ShortPauseService pauses;
 
     public ClientController(ClientRuleService rules, ClientReportService reports, BreakService breaks,
                             ClientBlockService blocks, ClientPlaces places, NoInputService noInput,
-                            ClientRuleUse use, ClientRuleOffers offers) {
+                            ClientRuleUse use, ClientRuleOffers offers, ShortPauseService pauses) {
+        this.pauses = pauses;
         this.use = use;
         this.offers = offers;
         this.noInput = noInput;
@@ -78,13 +82,13 @@ public class ClientController {
     }
 
     @PostMapping("/rules")
-    public List<ClientRule> saveRules(@RequestBody List<ClientRuleRequest> requests) {
-        return rules.save(requests);
+    public List<ClientRule> saveRules(@RequestBody List<ClientRuleRequest> requests, @RequestParam(defaultValue = "0") int dayStartHour) {
+        return rules.save(requests, Math.clamp(dayStartHour, 0, 23));
     }
 
     @PutMapping("/rules/{id}")
-    public ClientRule replaceRule(@PathVariable Long id, @RequestBody ClientRuleRequest request) {
-        return rules.replace(id, request);
+    public ClientRule replaceRule(@PathVariable Long id, @RequestBody ClientRuleRequest request, @RequestParam(defaultValue = "0") int dayStartHour) {
+        return rules.replace(id, request, Math.clamp(dayStartHour, 0, 23));
     }
 
     @DeleteMapping("/rules/{id}")
@@ -200,6 +204,19 @@ public class ClientController {
     @PutMapping("/no-input/{id}")
     public NoInputTime.Answer answerNoInput(@PathVariable long id, @RequestBody NoInputTime.Answer answer) {
         return noInput.answer(id, answer.answer(), Instant.now());
+    }
+
+    @GetMapping("/pauses")
+    public List<ShortPauses> pauses(
+            @RequestParam LocalDate from,
+            @RequestParam LocalDate to,
+            @RequestParam(defaultValue = "0") int dayStartHour) {
+        return pauses.list(from, to, ZoneId.systemDefault(), Instant.now(), Math.clamp(dayStartHour, 0, 23));
+    }
+
+    @PutMapping("/pauses")
+    public List<ShortPauses.Answer> answerPauses(@RequestBody List<ShortPauses.Answer> answers) {
+        return pauses.answer(answers);
     }
 
     @PutMapping("/name")

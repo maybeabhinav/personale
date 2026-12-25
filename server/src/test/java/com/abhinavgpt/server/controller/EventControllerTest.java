@@ -141,7 +141,7 @@ class EventControllerTest {
 
         verify(eventService).recordIdleBlock(
             Instant.parse("2026-03-07T10:00:00Z"),
-            Instant.parse("2026-03-07T10:05:00Z"));
+            Instant.parse("2026-03-07T10:05:00Z"), false);
     }
 
     @Test

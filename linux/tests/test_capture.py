@@ -30,6 +30,39 @@ class CaptureTest(unittest.TestCase):
     def kinds(self):
         return [kind for kind, _ in self.sent]
 
+    def test_a_private_window_of_the_same_browser_is_a_window_of_its_own(self):
+        self.tracker.tick(1000, ("brave-origin", "Acme"))
+        self.tracker.tick(1001, ("brave-origin", pt.PRIVATE, None))
+        self.tracker.tick(1002, ("brave-origin", pt.PRIVATE, None))
+        self.tracker.tick(1003, ("brave-origin", "Acme"))
+        self.assertEqual(self.kinds(), ["events"] * 3)
+        self.assertEqual([(p.get("windowTitle"), p.get("privateWindow")) for _, p in self.sent], [("Acme", None), (None, True), ("Acme", None)])
+
+    def causes(self):
+        return [p.get("cause") for kind, p in self.sent if kind == "idle"]
+
+    def test_only_a_pause_without_lock_sleep_or_another_device_says_that_there_was_no_input(self):
+        def away(during=lambda: None, end=lambda now: self.tracker.resumed(now)):
+            self.sent.clear()
+            self.tracker.tick(1000, ("editor", "acme"))
+            self.tracker.idled(1000)
+            for now in range(1010, 1200, 10):
+                self.tracker.tick(now, None)
+            during()
+            end(1210)
+            self.tracker = pt.Tracker(self.tracker.send)
+            return self.causes()
+        self.assertEqual(away(), ["input"])
+        self.assertEqual(away(lambda: self.tracker.idled(1190, is_locked=True)), [None])
+        self.assertEqual(away(lambda: self.tracker.tick(1300, None), lambda now: self.tracker.resumed(1310)), [None])
+        self.assertEqual(away(lambda: self.tracker.remote(1200, [(1100, "work / acme")])), [None, None])
+        self.assertEqual(away(end=lambda now: self.tracker.stop(now)), [None])
+        self.tracker.tick(1000, ("editor", "acme"))
+        self.tracker.idled(1100, is_locked=True)
+        self.sent.clear()
+        self.tracker.resumed(1300)
+        self.assertEqual(self.causes(), [None])
+
     def test_a_clock_that_is_set_back_keeps_the_time_before(self):
         self.tracker.tick(10000, ("editor", "acme"))
         self.tracker.tick(10010, ("editor", "acme"))
@@ -165,7 +198,7 @@ class CaptureTest(unittest.TestCase):
 class Answers:
     """A server for one kind of answer. None never answers."""
 
-    def __init__(self, answer):
+    def __init__(self, answer, refused=()):
         self.got = []
         test = self
 
@@ -177,8 +210,12 @@ class Answers:
                 elif isinstance(answer, bytes):
                     self.wfile.write(answer)
                 else:
-                    self.send_response(answer)
+                    self.send_response(500 if test.got[-1].get("number") in refused else answer)
                     self.end_headers()
+
+            def do_GET(self):
+                self.send_response(200)
+                self.end_headers()
 
             def log_message(self, *_):
                 pass
@@ -227,6 +264,21 @@ class SendingTest(unittest.TestCase):
                 while outbox.pending and time.monotonic() < deadline:
                     time.sleep(0.05)
                 self.assertEqual([event["number"] for event in server.got], list(range(50)))
+
+    def test_an_event_that_a_healthy_server_refuses_for_minutes_is_set_aside_and_the_others_go_on(self):
+        with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()), \
+                Answers(200, refused=(1,)) as server, mock.patch.object(pt.time, "monotonic", side_effect=lambda: self.now):
+            path = Path(folder, "unsent.jsonl")
+            outbox = pt.Outbox(server.url, str(path))
+            for number in range(3):
+                outbox.add("/api/events", {"number": number})
+            for self.now, left in ((5000, 2), (5599, 2), (5601, 0)):
+                outbox.flush()
+                self.assertEqual(len(outbox.pending), left)
+            refused = Path(folder, "unsent.jsonl.refused")
+            self.assertEqual([json.loads(line) for line in refused.read_text().splitlines()], [["/api/events", '{"number": 1}']])
+            self.assertEqual(refused.stat().st_mode & 0o777, 0o600)
+            self.assertEqual([event["number"] for event in server.got], [0, 1, 1, 1, 2])
 
     def test_a_second_tracker_waits_for_the_first(self):
         with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()):
@@ -381,6 +433,39 @@ class WindowTest(unittest.TestCase):
     def test_the_lock_is_only_what_the_compositor_says(self):
         for reply, is_locked in ((b'{"locked": true}', True), (b'{"locked": false}', False), (b"unknown request", False)):
             self.assertEqual(self.window(reply, ask=pt.Hyprland.is_locked), is_locked)
+
+    def seen(self, desktop, name, title, address="0xa1", **more):
+        reply = {"class": name, "title": title, "address": address, **more}
+        with mock.patch.object(desktop, "ask", return_value=reply):
+            return desktop.active_window()
+
+    def test_a_private_window_has_no_title(self):
+        desktop = pt.Hyprland()
+        private = [("firefox", "Acme — Mozilla Firefox Private Browsing"), ("firefox", "Mozilla Firefox Privater Modus"),
+                   ("Mullvad Browser", "Acme — Mullvad Browser Private Browsing"), ("chromium", "New Incognito Tab - Chromium"),
+                   ("brave-origin", "New Private Tab - Brave Origin")]
+        for name, title in private:
+            self.assertEqual(self.seen(desktop, name, title), (name, pt.PRIVATE, None), title)
+        for name, title in (("firefox", "Mozilla Firefox Private Browsing explained — Mozilla Firefox"), ("Mullvad Browser", "Acme — Mullvad Browser"),
+                            ("foot", "Acme — Mozilla Firefox Private Browsing"), ("chromium", "Acme - Chromium")):
+            self.assertEqual(self.seen(desktop, name, title)[1], title)
+        self.assertEqual(self.seen(desktop, "chromium", "Acme - Chromium", initialTitle="New Incognito Tab - Chromium")[1], pt.PRIVATE)
+
+    def test_a_private_chromium_window_stays_private_until_it_closes(self):
+        desktop = pt.Hyprland()
+        ours, theirs = socket.socketpair()
+        with ours, theirs:
+            desktop.events = ours
+            theirs.sendall(b"windowtitlev2>>a1,New Private Tab - Brave Origin\nwindowtitlev2>>a1,Acme, plan - Brave Origin\n")
+            self.assertTrue(desktop.window_changed())
+            self.assertEqual(self.seen(desktop, "brave-origin", "Acme, plan - Brave Origin")[1], pt.PRIVATE)
+            self.assertEqual(self.seen(desktop, "brave-origin", "Acme, plan - Brave Origin", address="0xb2")[1], "Acme, plan - Brave Origin")
+            pt.apply_settings({"privateWindows": "skip"})
+            self.addCleanup(pt.apply_settings, {})
+            self.assertIsNone(self.seen(desktop, "brave-origin", "Acme, plan - Brave Origin"))
+            theirs.sendall(b"closewindow>>a1\n")
+            desktop.window_changed()
+            self.assertEqual(desktop.private, set())
 
     def test_a_title_that_is_not_valid_text_still_counts(self):
         self.assertEqual(self.window(b'{"class": "foot", "title": "caf\xe9"}')[0], "foot")

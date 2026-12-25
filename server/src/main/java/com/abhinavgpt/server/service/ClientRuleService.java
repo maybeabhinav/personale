@@ -38,7 +38,7 @@ public class ClientRuleService {
     }
 
     @Transactional
-    public List<ClientRule> save(List<ClientRuleRequest> requests) {
+    public List<ClientRule> save(List<ClientRuleRequest> requests, int dayStartHour) {
         if (requests.isEmpty() || requests.size() > MAX_RULES_PER_REQUEST) {
             throw badRequest("send 1 to " + MAX_RULES_PER_REQUEST + " rules");
         }
@@ -48,7 +48,7 @@ public class ClientRuleService {
             if (keyword.length() < 2) throw badRequest("keyword needs at least 2 characters");
             ClientRule rule = new ClientRule(null, ClientNames.clean(required("client", r.client())), optional("project", r.project()), keyword,
                 r.scope() == null ? optional("app", r.app()) : null, null, scopeOf(r), labelOf(r));
-            if (rule.isFor(ClientRule.PROJECT)) places.rejectIfShared(keyword);
+            if (rule.isFor(ClientRule.PROJECT)) places.rejectIfShared(keyword, dayStartHour);
             List<ClientRule> saved = list();
             rejectIfRefused(rule, saved, null);
             if (coveredBy(rule, saved).isPresent()) continue;
@@ -87,14 +87,14 @@ public class ClientRuleService {
 
     /** A rule keeps its scope. */
     @Transactional
-    public ClientRule replace(Long id, ClientRuleRequest request) {
+    public ClientRule replace(Long id, ClientRuleRequest request, int dayStartHour) {
         ClientRule old = repo.findById(id)
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "rule not found"));
         ClientRule rule = new ClientRule(id, ClientNames.clean(required("client", request.client())), optional("project", request.project()),
             required("keyword", request.keyword()), old.scope() == null ? optional("app", request.app()) : null, old.createdAt(), old.scope(),
             old.isFor(ClientRule.THREAD) ? threads.lastOf(request.keyword().trim()) : null);
         if (rule.keyword().length() < 2) throw badRequest("keyword needs at least 2 characters");
-        if (rule.isFor(ClientRule.PROJECT) && !rule.keyword().equalsIgnoreCase(old.keyword())) places.rejectIfShared(rule.keyword());
+        if (rule.isFor(ClientRule.PROJECT) && !rule.keyword().equalsIgnoreCase(old.keyword())) places.rejectIfShared(rule.keyword(), dayStartHour);
         rejectIfRefused(rule, list(), id);
         return repo.save(rule);
     }

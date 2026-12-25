@@ -40,6 +40,31 @@ class ClientRuleUseIntegrationTest extends ApiIntegrationTest {
     }
 
     @Test
+    void aConflictCountsTheSameDaysAsTheTimeAndAHandAssignmentIsNoMatch() throws Exception {
+        work(3, 10, "editor", "Umbra and Hooli", null);
+        work(40, 10, "editor", "Umbra and Hooli", null);
+        work(5, 10, "editor", "Globex by hand", null);
+        give("Initech", 5, 10);
+        work(45, 10, "editor", "Globex deck", null);
+        work(50, 10, "editor", "Acme1 and Zorin", null);
+        for (String name : List.of("Acme1", "Zorin", "Globex", "Umbra", "Hooli")) rule(name, name.toLowerCase(), null);
+        String use = read("/api/clients/rules/use?today=" + TODAY);
+        assertThat(ApiIntegrationTest.<List<Integer>>value(use, "$[?(@.client == 'Umbra')].tie.seconds")).containsExactly(1800);
+        assertThat(row(use, "Globex")).containsEntry("lastMatch", day(45)).containsEntry("stale", false);
+        assertThat(row(use, "Zorin")).containsEntry("seconds", 0).containsEntry("stale", false).doesNotContainKey("tie");
+    }
+
+    @Test
+    void theExplanationNamesTheRealReason() throws Exception {
+        rule("Acme", "acme", null);
+        rule("Globex", "telegram", null);
+        assertThat(test("TelegramDesktop Acme")).containsEntry("client", "Acme").containsEntry("why", "“acme” matches a whole word. That wins against a part of a word.");
+        rule("Globex", "website", "project");
+        rule("Hooli", "hooli/website", "project");
+        assertThat(test("~/lab/hooli/website")).containsEntry("client", "Hooli").containsEntry("why", "The rule for all of “hooli/website” names the longest part of the path.");
+    }
+
+    @Test
     void theTestOfATextUsesTheMatcherOfTheReports() throws Exception {
         work(1, 10, "foot", "zsh", "acme-shop: ~/lab/acme-shop");
         rule("Acme", "acme", null);

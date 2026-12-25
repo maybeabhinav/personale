@@ -65,7 +65,7 @@ def hour(settings, key, fallback):
 
 
 def apply_settings(settings):
-    global IDLE_SECONDS, REMOTE_GAP_SECONDS, IGNORED_APPS, REMOTE_WORK, ASK_SECONDS, REMIND_HOUR, DAY_START_HOUR
+    global IDLE_SECONDS, REMOTE_GAP_SECONDS, IGNORED_APPS, REMOTE_WORK, ASK_SECONDS, REMIND_HOUR, DAY_START_HOUR, SKIP_PRIVATE
     idle_minutes = minutes(settings, "idleMinutes")
     remote_gap_minutes = minutes(settings, "remoteGapMinutes")
     ignored = settings.get("ignoredApps")
@@ -77,6 +77,7 @@ def apply_settings(settings):
     DAY_START_HOUR = hour(settings, "dayStartHour", 4)
     ASK_SECONDS = 60 * (minutes(settings, "askAfterMinutes", low=0) or 0)
     REMOTE_WORK = remote_work if isinstance(remote_work, bool) else True
+    SKIP_PRIVATE = settings.get("privateWindows") == "skip"
 
 
 apply_settings(read_settings() or {})
@@ -92,6 +93,7 @@ LONGEST_SILENCE_SECONDS = 5 * 60
 FOLDER_SECONDS = 0.5
 LOCAL_ACTION_SECONDS = 5
 ALIVE_SECONDS = 30
+REFUSED_SECONDS = 10 * 60
 MAX_PENDING_EVENTS = 20_000
 MAX_EVENTS_PER_FLUSH = 200
 MAX_PROCESSES = 100
@@ -99,9 +101,16 @@ TERMINALS = frozenset(("foot", "kitty", "alacritty", "ghostty", "wezterm-gui", "
                        "xterm", "urxvt", "st", "tilix", "terminator", "xfce4-terminal", "rio", "warp", "contour"))
 EDITORS = frozenset(("code", "code-oss", "codium", "cursor", "windsurf", "zed", "zed-editor", "sublime_text", "emacs", "gvim", "neovide"))
 MULTIPLEXERS = ("zellij", "screen")
+PRIVATE = "\0private"
+PRIVATE_TABS = ("New Incognito Tab", "New Private Tab", "Neuer Inkognitotab", "Neuer privater Tab", "Nouvel onglet de navigation privée",
+                "Nueva pestaña de incógnito", "Nueva pestaña privada", "Nieuw incognitotabblad", "Nowa karta incognito", "Nowa karta prywatna",
+                "Novo separador anónimo", "Nova guia privada")
 
 REVERSE_DNS = re.compile(r"^(?:com|org|net|io|dev|app)\.(?:[^.]+\.)*?([^.]+)(?:\.(?i:desktop|client|app))?$")
 WEB_APP = re.compile(r"^(?:brave|chrome|chromium|msedge)-(.+?)__")
+CHROMIUM = re.compile(r"^(?:brave|chromium|google-chrome)", re.IGNORECASE)
+PRIVATE_TAB = re.compile(rf"^(?:{'|'.join(PRIVATE_TABS)})\s+- (?:Brave|Chromium|Google Chrome)")
+PRIVATE_FIREFOX = re.compile(r"(?:^|— )(?:Mozilla Firefox|Firefox Nightly|Firefox Developer Edition|LibreWolf|Zen Browser|Mullvad Browser)\s[^—]*\S$")
 TITLE_COUNTER = re.compile(r"\d{1,2}(?::\d{2}){1,2}|\d{1,3}(?:[.,]\d+)?\s?%")
 TITLE_NOISE = re.compile(r"^(?:[^\w#@\"'(\[]+|\(\d+\+?\)\s*)+")
 
@@ -115,6 +124,10 @@ def app_name(window_class):
 
 def clean_title(title):
     return TITLE_NOISE.sub("", title).strip() or title.strip()
+
+
+def is_private(window):
+    return window[1] == PRIVATE
 
 
 def steady(window):
@@ -205,6 +218,7 @@ class Tracker:
         self.window = None
         self.started_at = None
         self.idle_since = None
+        self.is_pause = False
         self.unseen_seconds = 0
         self.last_tick = None
         self.remote_at = None
@@ -224,6 +238,7 @@ class Tracker:
 
     def skip_jump(self, now):
         if self.last_tick is not None and now - self.last_tick > SUSPEND_GAP_SECONDS:
+            self.is_pause = False
             self.unseen_seconds += now - self.last_tick
 
     def report_alive(self, now):
@@ -248,7 +263,7 @@ class Tracker:
             self.no_input_since = self.no_input_since and now
         if window is None:
             self.close(now)
-        elif self.window is None or window[0] != self.window[0] or now - self.started_at > HEARTBEAT_SECONDS:
+        elif self.window is None or window[0] != self.window[0] or is_private(window) != is_private(self.window) or now - self.started_at > HEARTBEAT_SECONDS:
             self.open(now, window)
         elif steady(window) != steady(self.window):
             self.retitle(now, window)
@@ -281,7 +296,8 @@ class Tracker:
 
     def describe(self, now):
         window_class, title, folder, thread, *_ = *self.window, None, None
-        event = {"appName": app_name(window_class), "bundleId": window_class, "windowTitle": title, "timestamp": iso(now)}
+        event = {"appName": app_name(window_class), "bundleId": window_class, "timestamp": iso(now)}
+        event |= {"privateWindow": True} if is_private(self.window) else {"windowTitle": title}
         return event | ({"enrichedContext": folder} if folder else {}) | ({"threadId": thread} if thread else {})
 
     def close(self, at):
@@ -293,13 +309,15 @@ class Tracker:
                                         "sessionStartedAt": iso(self.started_at)})
         self.window = None
 
-    def idled(self, since):
+    def idled(self, since, is_locked=False):
         """The window can have changed after the last input. The server ends every session at the time of the close."""
         if self.idle_since is None:
             at = max(min(since, self.last_tick or since), self.counts_from or 0)
             self.close(at)
             self.idle_since = max(at, self.closed_at)
             self.no_input_since = None
+            self.is_pause = True
+        self.is_pause = self.is_pause and not is_locked
 
     def resumed(self, now):
         if self.idle_since is None:
@@ -313,7 +331,9 @@ class Tracker:
         self.last_tick = now
 
     def away_until(self, now):
-        self.send("/api/events/idle", {"startedAt": iso(self.idle_since), "endedAt": iso(now)})
+        """Only a pause without a lock, sleep, work on another device or a stop has a cause."""
+        self.send("/api/events/idle", {"startedAt": iso(self.idle_since), "endedAt": iso(now)} | ({"cause": "input"} if self.is_pause else {}))
+        self.is_pause = False
         self.idle_since = self.counts_from = now
         self.unseen_seconds = 0
 
@@ -325,6 +345,7 @@ class Tracker:
             self.end_remote_after_gap(at)
             window = (t3code.WINDOW_CLASS, title, None, *thread)
             if self.remote_at is None:
+                self.is_pause = False
                 self.away_until(at)
                 self.open(at, window)
                 self.close(at)
@@ -359,6 +380,7 @@ class Tracker:
         self.end_remote()
         self.close(now)
         if self.idle_since is not None:
+            self.is_pause = False
             self.away_until(now)
 
 
@@ -371,6 +393,8 @@ class Outbox:
         self.on_disk = bool(self.pending)
         self.changed = False
         self.online = True
+        self.failing = None
+        self.failing_since = 0
         self.flushing = threading.Lock()
         self.wake = threading.Event()
 
@@ -434,15 +458,40 @@ class Outbox:
             try:
                 self.http.open(request, timeout=2).close()
             except urllib.error.HTTPError as error:
-                if error.code != 400:
+                if error.code != 400 and not self.set_aside(event):
                     return self.report(False)
                 print(f"backend rejected {path}: HTTP {error.code}", file=sys.stderr, flush=True)
             except (OSError, http.client.HTTPException):
+                self.failing = None
                 return self.report(False)
             if self.pending[0] is event:
                 self.pending.popleft()
             self.changed = True
             self.report(True)
+
+    def set_aside(self, event):
+        """An event that a healthy server refuses for minutes would hold all others for ever. It stays in a file of its own, one line per event."""
+        if self.failing is not event:
+            self.failing, self.failing_since = event, time.monotonic()
+        if time.monotonic() - self.failing_since < REFUSED_SECONDS or not self.is_healthy():
+            return False
+        if self.path is None:
+            return True
+        path, body = event
+        try:
+            with open(os.open(f"{self.path}.refused", os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600), "a", encoding="utf-8") as file:
+                file.write(json.dumps([path, body.decode()]) + "\n")
+        except OSError as error:
+            print(f"cannot keep a refused event: {error}", file=sys.stderr, flush=True)
+            return False
+        return True
+
+    def is_healthy(self):
+        try:
+            self.http.open(self.base_url + "/api/health", timeout=2).close()
+            return True
+        except (OSError, http.client.HTTPException):
+            return False
 
     def open_seconds(self, date):
         path = f"/api/clients/report?from={date}&to={date}&dayStartHour={DAY_START_HOUR}&unmatchedLimit=0"
@@ -622,6 +671,7 @@ class Hyprland:
 
     def __init__(self):
         self.events = None
+        self.private = set()
         self.folders = Folders()
 
     @classmethod
@@ -660,7 +710,19 @@ class Hyprland:
             self.events.close()
             self.events = None
             return True
-        return any(line.startswith(self.WINDOW_EVENTS) for line in data.split(b"\n"))
+        lines = data.split(b"\n")
+        self.learn_private(lines)
+        return any(line.startswith(self.WINDOW_EVENTS) for line in lines)
+
+    def learn_private(self, lines):
+        """A private window of Chromium has the title of a normal one, except for its first tab. It stays private until it closes."""
+        for line in lines:
+            event, _, data = line.decode(errors="replace").partition(">>")
+            address, _, title = data.partition(",")
+            if event == "windowtitlev2" and PRIVATE_TAB.match(title):
+                self.private.add(address)
+            elif event == "closewindow":
+                self.private.discard(address)
 
     def ask(self, question):
         connection = self.connect(".socket.sock")
@@ -686,7 +748,17 @@ class Hyprland:
         if name.casefold() in IGNORED_APPS:
             return None
         title = window.get("title", "")
+        if self.is_private(name, window):
+            return None if SKIP_PRIVATE else (name, PRIVATE, None)
         return name, clean_title(title), self.folders.of(window, title)
+
+
+    def is_private(self, name, window):
+        """Firefox adds words after its name in the title, in every language."""
+        title = window.get("title", "")
+        if CHROMIUM.match(name):
+            return window.get("address", "").removeprefix("0x") in self.private or any(map(PRIVATE_TAB.match, (title, window.get("initialTitle", ""))))
+        return PRIVATE_FIREFOX.search(title) is not None and any(word in name.casefold() for word in ("firefox", "librewolf", "zen", "mullvad"))
 
 
 class WaylandIdle:
@@ -800,7 +872,7 @@ class Presence:
         """Nobody works on a locked screen, also when a video keeps it on. The password is no work."""
         was_locked, self.is_locked = self.is_locked, is_locked
         if is_locked:
-            self.tracker.idled(now)
+            self.tracker.idled(now, is_locked=True)
         elif was_locked and self.no_input_since is None:
             self.tracker.resumed(now)
 

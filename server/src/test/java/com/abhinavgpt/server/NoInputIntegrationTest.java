@@ -59,6 +59,21 @@ class NoInputIntegrationTest extends ApiIntegrationTest {
     }
 
     @Test
+    void aBreakLeavesOutThePartsThatAreExcludedAlready() throws Exception {
+        report(12, 0, 13, 0);
+        call(200, "POST", "/api/clients/exclusions", "{\"from\":\"%s\",\"to\":\"%s\",\"reason\":\"Lunch\"}".formatted(at(DAY, 12, 20), at(DAY, 12, 30)));
+        String before = read(LOG);
+        int id = value(read(LIST), "$[0].id");
+        answer(id, "\"break\"");
+        assertThat(total()).isEqualTo(1800);
+        assertThat(ApiIntegrationTest.<Integer>value(read(LIST), "$[0].seconds")).isEqualTo(3000);
+        assertThat(ApiIntegrationTest.<List<String>>value(read(LOG), "$[?(@.excluded)].detail")).containsExactly("No input", "Lunch", "No input");
+        assertThat(answer(id, "null")).isEqualTo("{\"id\":%d,\"answer\":\"break\"}".formatted(id));
+        assertThat(read(LOG)).isEqualTo(before);
+        assertThat(total()).isEqualTo(4800);
+    }
+
+    @Test
     void lessThanTwentyMinutesOfCountedTimeAsksNothing() throws Exception {
         report(12, 0, 12, 19);
         report(13, 15, 14, 0);

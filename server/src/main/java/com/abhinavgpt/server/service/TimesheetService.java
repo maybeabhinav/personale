@@ -124,7 +124,7 @@ public class TimesheetService {
             Duration shared = own.stream().map(span -> overlap(span, session)).reduce(Duration.ZERO, Duration::plus);
             if (shared.compareTo(SHORTEST_PART) >= 0) written.add(title);
         });
-        work.stream().filter(activity -> BreakService.OFFLINE_ID.equals(activity.bundleId()))
+        work.stream().filter(activity -> BreakService.OFFLINE_ID.equals(activity.bundleId()) && !ShortPauseService.TITLE.equals(activity.title()))
             .map(Activity::title).filter(Objects::nonNull).forEach(written::add);
         return written;
     }
@@ -132,8 +132,10 @@ public class TimesheetService {
     private static List<String> describe(Map<Activity, Long> work, Set<String> written) {
         if (!written.isEmpty()) return written.stream().limit(MAX_DESCRIPTIONS).toList();
         Map<String, Long> millis = new HashMap<>();
-        work.forEach((activity, ms) -> millis.merge(activity.pageTitle() != null ? activity.pageTitle()
-            : activity.title() != null ? activity.title() : activity.appName(), ms, Long::sum));
+        work.forEach((activity, ms) -> {
+            if (!ShortPauseService.TITLE.equals(activity.title())) millis.merge(activity.pageTitle() != null ? activity.pageTitle()
+            : activity.title() != null ? activity.title() : activity.appName(), ms, Long::sum);
+        });
         return millis.entrySet().stream().sorted(Map.Entry.<String, Long>comparingByValue().reversed())
             .limit(MAX_DESCRIPTIONS).map(Map.Entry::getKey).toList();
     }

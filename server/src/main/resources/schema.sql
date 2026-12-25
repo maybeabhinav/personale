@@ -17,6 +17,9 @@ ALTER TABLE app_sessions ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'ac
 ALTER TABLE app_sessions ADD COLUMN IF NOT EXISTS max_seconds INT;
 ALTER TABLE app_sessions ADD COLUMN IF NOT EXISTS end_guessed BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE app_sessions ADD COLUMN IF NOT EXISTS thread_id TEXT;
+ALTER TABLE app_sessions ADD COLUMN IF NOT EXISTS private_window BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE app_sessions ADD COLUMN IF NOT EXISTS pause TEXT;
+CREATE INDEX IF NOT EXISTS idx_sessions_pause ON app_sessions (started_at) WHERE (pause = 'open');
 
 CREATE UNIQUE INDEX IF NOT EXISTS idx_single_active ON app_sessions ((true)) WHERE (ended_at IS NULL);
 CREATE INDEX IF NOT EXISTS idx_sessions_active ON app_sessions (started_at) WHERE (ended_at IS NULL);
@@ -446,6 +449,12 @@ CREATE TABLE IF NOT EXISTS no_input_times (
     was_there     BOOLEAN NOT NULL DEFAULT FALSE,
     exclusion_id  BIGINT REFERENCES exclusions (id) ON DELETE SET NULL
 );
+CREATE TABLE IF NOT EXISTS no_input_exclusions (
+    time_id       BIGINT NOT NULL REFERENCES no_input_times (id) ON DELETE CASCADE,
+    exclusion_id  BIGINT NOT NULL REFERENCES exclusions (id) ON DELETE CASCADE,
+    PRIMARY KEY (time_id, exclusion_id)
+);
+INSERT INTO no_input_exclusions SELECT id, exclusion_id FROM no_input_times WHERE exclusion_id IS NOT NULL ON CONFLICT DO NOTHING;
 
 CREATE TABLE IF NOT EXISTS title_events (
     id          BIGSERIAL PRIMARY KEY,

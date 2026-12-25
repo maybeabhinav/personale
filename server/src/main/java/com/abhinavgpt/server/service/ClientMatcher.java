@@ -49,9 +49,13 @@ public final class ClientMatcher {
         if (thread != null) return List.of(thread);
         List<ClientRule> place = first(places, List.of(), activity::isIn);
         if (!place.isEmpty()) return place;
-        ProjectFolder folder = activity.folder();
-        List<ClientRule> exact = match(folder == null ? activity.text() : activity.textWithoutContext(), folder, activity.apps());
+        List<ClientRule> exact = matchWholeWords(activity);
         return exact.isEmpty() ? matchParts(activity.names(), activity.apps()) : exact;
+    }
+
+    List<ClientRule> matchWholeWords(Activity activity) {
+        ProjectFolder folder = activity.folder();
+        return match(folder == null ? activity.text() : activity.textWithoutContext(), folder, activity.apps());
     }
 
     /** A match in the text or in the name of the project wins against a longer one that is only in the folders around it, also when the title shows the path. */

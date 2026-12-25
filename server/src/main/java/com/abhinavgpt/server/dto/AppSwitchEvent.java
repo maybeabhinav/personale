@@ -8,5 +8,11 @@ public record AppSwitchEvent(
     String enrichedContext,
     String timestamp,
     Integer maxSeconds,
-    String threadId
-) {}
+    String threadId,
+    Boolean privateWindow
+) {
+    /** Its title is never stored. */
+    public boolean isPrivate() {
+        return Boolean.TRUE.equals(privateWindow);
+    }
+}

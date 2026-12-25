@@ -36,9 +36,14 @@ For the window in front the tracker records:
 - The site of a web app window, as its app name.
 - The folder and the git repository name of a terminal or editor window, for example `acme-shop: ~/code/acme-shop`. It takes the working directory of the shells in the window from `/proc` at every look, so a `cd` counts at once. It never reads command line arguments. The only file it opens is the `.git` pointer of a linked worktree, so that a worktree counts as its main repository. It records a folder only when it is certain: all shells of the terminal work in the same folder, or the title contains the whole path of one of them, like `~/code/acme-shop`. For an editor the title must contain the path. In `tmux` it takes the folder of the pane that the window shows, if the usual tmux server of the user knows it. It does not see folders inside `zellij` or `screen`, and it records none when a drive does not answer in half a second.
 
+A private window of a browser counts without its title and without its site. With `"privateWindows": "skip"` in the settings file it is not recorded at all.
+
+- The Firefox family adds words like "Private Browsing" after its name in the title. The tracker sees that in every window. Mullvad Browser is private all the time and does not say so in the title, so its windows count as normal ones.
+- Chromium and Brave give a private window the title of a normal one, except on its first tab, for example "New Private Tab". The tracker remembers this window until it closes. It does not recognize a private window that opens with a page at once ("Open link in private window"), one that was open before the tracker started, or a browser in a language whose name for this tab it does not know. It knows English, German, French, Spanish, Dutch, Polish and Portuguese. Ignore the browser in the settings if that is not enough.
+
 An app that is ignored in the settings is not read at all. When titles of an app are off, the server stores neither title nor folder. Folders never go to Anthropic.
 
-Time ends at the last input. A call or a video that keeps the screen on counts until it ends. The tracker reports the part of it without any input, and after 20 minutes the review asks once if you were there or if it was a break. Until you answer it counts. Time also ends when the computer sleeps or the screen is locked, also while a video plays. The tracker notes every 30 seconds that it is alive. After a crash or a power cut the last session ends at this note, and never after the next recorded event. When one window begins inside the stored time of another, only the later one counts, so no minute counts twice. Only one tracker sends at a time, a second one waits.
+Time ends at the last input. A call or a video that keeps the screen on counts until it ends. The tracker reports the part of it without any input, and after 20 minutes the review asks once if you were there or if it was a break. Until you answer it counts. Time also ends when the computer sleeps or the screen is locked, also while a video plays. A pause of 3 to 10 minutes at the computer never counts by itself. The review collects those of a day in one question, but only pauses that began and ended with missing input. A lock, sleep, a stopped tracker and work on another device are never in it, and pauses from before this was recorded are not either. The tracker notes every 30 seconds that it is alive. After a crash or a power cut the last session ends at this note, and never after the next recorded event. When one window begins inside the stored time of another, only the later one counts, so no minute counts twice. Only one tracker sends at a time, a second one waits.
 
 The tracker sends no notification until you turn one on in the app settings. There are two, and neither names a client, a window or a page:
 
@@ -99,6 +104,8 @@ A keyword also matches a part of a CamelCase name, so `telegram` finds `Telegram
 
 The preview of a rule lists the folders that it would take. It can show only recorded time, and time from before folders were recorded has none.
 
+Time in Personale itself is not client work, on every day, also in the past. A rule, an exact time, a focus session and "I work for this client now" win against that.
+
 ### With Claude Code
 
 You need [uv](https://docs.astral.sh/uv/).
@@ -142,9 +149,13 @@ Then load it in Brave, Chrome, Chromium or Edge. In the Linux app, "Get started"
 3. Click **Load unpacked** → select the folder. It is hidden in the file dialog, so paste its path with `Ctrl+L`
 4. The extension options page lets you configure the server URL and excluded domains
 
+A page counts only for windows of the browser that reported it. Brave and Edge have their own names, every other browser of the Chromium family reports as `chrome`. Load the extension in each browser and each profile that you use. The extension does not run in private windows.
+
+`node --test extension/test.mjs` tests the extension without a browser.
+
 ## Settings
 
-When the server does not answer, the Linux tracker keeps unsent events in `~/.local/state/personale/unsent.jsonl` and sends them later.
+When the server does not answer, the Linux tracker keeps unsent events in `~/.local/state/personale/unsent.jsonl` and sends them later. An event that the server refuses for 10 minutes while it is healthy goes to `unsent.jsonl.refused` in the same folder, one line per event, so that it does not hold the others. The browser extension drops an event that the server calls a bad request.
 
 On Linux the app, the tracker and the bar widget share `~/.config/personale/settings.json`. Only the app uses `serverUrl`, which wins over `PERSONALE_BASE_URL`; the tracker uses `PERSONALE_BASE_URL` and the widget has its own address setting. A value in this file wins over the environment variables `PERSONALE_IDLE_SECONDS` and `PERSONALE_REMOTE_GAP_MINUTES`.
 
@@ -158,18 +169,18 @@ The macOS app has a settings page (gear icon in sidebar):
 
 The backend listens on 127.0.0.1 only, because the API has no login. Set `PERSONALE_BIND_ADDRESS` to change that.
 
-- `POST /api/events` — Record an app switch. `enrichedContext` is the project folder. `maxSeconds` (300 to 14400) is the longest time until the next event: a session that gets longer had a tracker that stopped, and ends at the last new title, or else at its start. A later event that knows the end corrects this. `threadId` is the id of the T3 Code thread. The same event sent twice counts once.
+- `POST /api/events` — Record an app switch. `enrichedContext` is the project folder. `maxSeconds` (300 to 14400) is the longest time until the next event: a session that gets longer had a tracker that stopped, and ends at the last new title, or else at its start. A later event that knows the end corrects this. `threadId` is the id of the T3 Code thread. With `privateWindow` the server stores no title and shows no site. The same event sent twice counts once.
 - `POST /api/events/close` — Close the active session (sleep/idle). With `bundleId` and `sessionStartedAt` the time can be before the session: then tracked time after it is taken back. Without them the end of a session with `maxSeconds` is not known, so it ends at `aliveAt`, when the tracker was last seen, or at the last new title.
 - `POST /api/events/no-input` — `startedAt` and `endedAt` of recorded time in which nobody touched the computer. The same start sent again makes it longer.
-- `POST /api/events/idle` — Record time away. It fills only the parts that no other time away covers.
+- `POST /api/events/idle` — Record time away. It fills only the parts that no other time away covers. `cause` is `input` when nothing but missing input ended the work.
 - `GET /api/tracking/state` — `lastEventAt`, `trackerSilentSeconds` and `openSession`. The Linux tracker sends something at least every 4 minutes and a few seconds, also while nobody uses the computer. Remote T3 Code work can be silent for longer. The silence counts from the start of the server at the earliest. `lastEventAt` and `trackerSilentSeconds` are null when no event was ever stored.
 - `GET /api/live` — A stream of server-sent events for an open app. `event: change` with `data: {"at":"<time>"}` says that what is recorded now has changed: a window, a title, a page, time away, work or focus, or a rule or block. It comes at most once per second and names nothing. A comment line every 25 seconds keeps the connection open.
-- `POST /api/events/browser` — Record a browser tab change. An empty `domain` says that the browser shows a page that is not reported. The website of a page counts until the next event or another window.
+- `POST /api/events/browser` — Record a browser tab change. An empty `domain` says that the browser shows a page that is not reported. The website of a page counts until the next event or another window, and only in windows of the same `browser`. `unknown` fits every browser.
 - `POST /api/events/title` — Record a title change inside the active app, with `threadId` as above
 - `GET /api/clients/rules` — List client rules
-- `POST /api/clients/rules` — Add or change client rules (a list). `scope` is `project` or `thread`, or absent for words. It answers 409 for a shared project.
+- `POST /api/clients/rules` — Add or change client rules (a list). `scope` is `project` or `thread`, or absent for words. It answers 409 for a shared project. Send the `dayStartHour` of the preview as a query parameter, here and in `PUT`.
 - `POST /api/clients/rules/preview` — How much time a rule would add, from which clients, and in which `folders`. `lostSeconds` is time that loses its client. `tie` has the time and the rules of other clients that match equally well. `shared` says why a project cannot belong to one client. `conflict` is the saved rule that makes the server refuse this one. It saves nothing.
-- `GET /api/clients/rules/use?today=` — Each rule with the time in the last 30 days that it decided, `lastMatch` in the last 90 days, `stale` if there was none, and `tie` with the time that nobody got because rules of other clients match equally well
+- `GET /api/clients/rules/use?today=` — Each rule with the time in the last 30 days that it decided, `lastMatch` in the last 90 days, `stale` if there was none, and `tie` with the time in the last 30 days that nobody got because rules of other clients match equally well. Time that was given to another client by hand is no match
 - `GET /api/clients/rules/test?text=&app=` — Which rule wins for a title, folder or address, and `why`, with the `choices` or the `others` that lose
 - `POST /api/clients/rules/offer` — After blocks were given to a client: a rule for this work, if the same folder, project, thread, site or title went to this client by hand on at least 3 of the last 60 days, or null. It is null when another client has any of it or when the rule would take time from another client. `PUT /api/clients/rules/offer/refused` stores or clears that the owner does not want it.
 - `PUT /api/clients/rules/{id}` — Replace a client rule. It answers 409 if another rule has the same keyword and app.
@@ -181,15 +192,16 @@ The backend listens on 127.0.0.1 only, because the API has no login. Set `PERSON
 - `PUT /api/clients/breaks/{id}` — Turn a break, or a part of it, into offline work. Without a title it is a break again. It returns the replaced blocks.
 - `PUT /api/clients/name` — Rename a client
 - `GET /api/clients/log?date=` — Everything recorded on a day, with the client and the `reason` of each entry, or a `suggestion`, `place`, `threadId` and `choices` as in the report. An entry with `point` is one action without a measured time: `seconds` is 0. `POST /api/clients/entries` turns it into a range
-- `GET /api/clients/no-input?from=&to=` — The times without input, with the longest activity and its client. `review` is true for at least 20 minutes that the owner did not answer yet. `PUT /api/clients/no-input/{id}` takes `answer`: `there`, `break` or null, and returns the answer before, for undo. A break is excluded time. In the log each entry has its parts as `noInput`
+- `GET /api/clients/no-input?from=&to=` — The times without input, with the longest activity and its client. `review` is true for at least 20 minutes that the owner did not answer yet. `PUT /api/clients/no-input/{id}` takes `answer`: `there`, `break` or null, and returns the answer before, for undo. A break is excluded time, without the parts that were excluded before. In the log each entry has its parts as `noInput`
+- `GET /api/clients/pauses?from=&to=` — One entry per day with short pauses that nobody answered: `count`, `seconds` and `parts`. A part has the work `before` and `after`, and a `client` when both have the same client and project. `PUT` takes a list of `id` and `answer`: `work` with a `client` counts the pause, `break` leaves it, null asks again. It is all or nothing. The answer is the list that takes the change back when it is sent
 - `GET /api/clients/activities?client=&from=&to=` — The activities of a client and the rule that matched each one
 - `GET /api/clients/days?from=&to=` — Time per day and client
 - `GET /api/clients/apps?from=&to=` — Time per app and website, with its category
 - `PUT /api/tracking-rules/browsers` — Stop or start the storage of pages from one browser (`brave`, `chrome` or `edge`)
 - `PUT /api/categories/assignments` — Set the category of apps and websites
-- `GET /api/clients/report?from=&to=` — Time per client, and the largest activities without a client. `folder` is the shortest name of the repository that is a keyword for no other recorded folder, like `acme-shop` or `acme/website`, or else the path of the folder. `suggestion` is the client that got the same repository, folder, title, title words or website in the last 60 days, with its days and seconds. It is there only when this client got at least 15 minutes and half of that time, and nine tenths of what has a client. Title words, T3 Code projects and folders that are no repository also need two days, and a word needs two titles. In a shared folder the thread, the title and its words can name the client too, if they did on two days in this folder. `almost “word”` names a rule whose word differs in one letter. `place` is the T3 Code project or folder, and if it is `shared`. `choices` are the rules of several clients that match equally well.
+- `GET /api/clients/report?from=&to=` — Time per client, and the largest activities without a client. `folder` is the shortest name of the repository that is a keyword for no other recorded folder, like `acme-shop` or `acme/website`, or else the path of the folder. `suggestion` is the client that got the same repository, folder, title, title words or website in the last 60 days, with its days and seconds. It is there only when this client got at least 15 minutes and half of that time, and nine tenths of what has a client. Title words, T3 Code projects and folders that are no repository also need two days, and a word needs two titles. In a shared folder the thread, the title and its words can name the client too, if they did on two days in this folder. `almost “word”` names a rule whose word differs in one letter. `place` is the T3 Code project or folder, and if it is `shared`. `choices` are the rules of several clients that match equally well. For one day, `openDays` says on how many of the last 14 days the same work had no client, if there are at least 5.
 - `GET /api/clients/search?text=&from=&to=` — Recorded activities that contain all words, with the last day of each
-- `GET /api/clients/current` — What is recorded now, in which `folder`, `since` when, for which client, the `reason` (`rule` with its keyword, `project`, `thread`, `block`, `focus` or `work`), and the running work for a client. For `focus` and `work` the client gets the time when the session or the work ends, so `client` is still empty.
+- `GET /api/clients/current` — What is recorded now, in which `folder`, `since` when, for which client, the `reason` (`rule` with its keyword, `project`, `thread`, `block`, `focus`, `work`, or `personale` for Personale itself), and the running work for a client. For `focus` and `work` the client gets the time when the session or the work ends, so `client` is still empty.
 - `GET /api/clients/work` — "I work for this client now", or null. `POST` starts it and ends a running one. `DELETE` ends it: time that no rule and no block gives to a client goes to this client, and the answer has the ranges. It ends by itself at the next day start.
 - `GET /api/clients/work/last` — The work that ended last, with the time it gave, or null. `POST /api/clients/work/{id}/undo` clears the given time that still belongs to that client. `POST /api/clients/work/{id}/resume` makes ended work run again from its start, or answers 409 while other work runs.
 - `GET /api/clients/projects` — Each client and project known from rules, exact times, rates and descriptions
@@ -219,6 +231,7 @@ The backend listens on 127.0.0.1 only, because the API has no login. Set `PERSON
 - `GET /api/stats/today` — Today's time-per-app stats
 - `GET /api/stats/day?date=` — Stats for a specific day
 - `GET /api/stats/timeline?date=` — Merged session blocks
+- `GET /api/stats/sessions?date=` — The sessions of a day. `work` says what a session was about: its longest client or project, or `place`, and the window with the longest title that says something. A single word like `htop` or a path does not
 - `GET /api/stats/categories?date=` — Time by category (enriched with browser data)
 - `GET /api/stats/range?from=&to=` — Per-day breakdown over a date range
 - `GET /api/stats/range/summary?from=&to=` — Aggregate stats for a range

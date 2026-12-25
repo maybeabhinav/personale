@@ -171,13 +171,11 @@ public class StatsService {
             ? s.getWindowTitle()
             : categoryResolver.categoryForBundle(s.getBundleId());
 
-        if (categoryResolver.isBrowserBundle(s.getBundleId()) && !browserEvents.isEmpty()) {
-            List<BrowserEvent> during = DomainTimeService.eventsInWindow(effStart, effEnd, browserEvents);
-            if (!during.isEmpty() && !during.getLast().getDomain().isEmpty()) {
-                BrowserEvent latest = during.getLast();
-                detail = latest.getDomain()
-                    + (latest.getTitle() != null ? " — " + latest.getTitle() : "");
-            }
+        List<BrowserEvent> during = DomainTimeService.eventsInWindow(effStart, effEnd, categoryResolver.pagesOf(s, browserEvents));
+        if (!during.isEmpty() && !during.getLast().getDomain().isEmpty()) {
+            BrowserEvent latest = during.getLast();
+            detail = latest.getDomain()
+                + (latest.getTitle() != null ? " — " + latest.getTitle() : "");
         }
 
         return new ActivityLogEntry(
@@ -335,9 +333,10 @@ public class StatsService {
             long seconds = Math.max(0, Duration.between(effStart, effEnd).getSeconds());
             if (seconds == 0) continue;
 
-            if (categoryResolver.isBrowserBundle(session.getBundleId()) && !browserEvents.isEmpty()) {
+            List<BrowserEvent> pages = categoryResolver.pagesOf(session, browserEvents);
+            if (!pages.isEmpty()) {
                 Map<String, Long> byCategory = domainTimeService.secondsPerDomainCategory(
-                    effStart, effEnd, browserEvents);
+                    effStart, effEnd, pages);
                 if (!byCategory.isEmpty()) {
                     long accounted = 0;
                     for (var entry : byCategory.entrySet()) {
@@ -498,9 +497,10 @@ public class StatsService {
             long seconds = Math.max(0, Duration.between(effStart, effEnd).getSeconds());
             if (seconds == 0) continue;
 
-            if (categoryResolver.isBrowserBundle(session.getBundleId()) && !browserEvents.isEmpty()) {
+            List<BrowserEvent> pages = categoryResolver.pagesOf(session, browserEvents);
+            if (!pages.isEmpty()) {
                 Map<String, Long> perDomain = domainTimeService.secondsPerDomain(
-                    effStart, effEnd, browserEvents);
+                    effStart, effEnd, pages);
                 long accounted = 0;
                 for (var entry : perDomain.entrySet()) {
                     String cat = categoryResolver.categoryForDomain(entry.getKey());

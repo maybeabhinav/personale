@@ -1,6 +1,7 @@
 package com.abhinavgpt.server.controller;
 
 import com.abhinavgpt.server.dto.*;
+import com.abhinavgpt.server.service.SessionWork;
 import com.abhinavgpt.server.service.StatsService;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -15,8 +16,10 @@ import java.util.List;
 public class StatsController {
 
     private final StatsService statsService;
+    private final SessionWork work;
 
-    public StatsController(StatsService statsService) {
+    public StatsController(StatsService statsService, SessionWork work) {
+        this.work = work;
         this.statsService = statsService;
     }
 
@@ -73,12 +76,13 @@ public class StatsController {
     }
 
     @GetMapping("/sessions")
-    public ResponseEntity<List<FocusSessionEntry>> getSessions(
+    public ResponseEntity<List<SessionAbout>> getSessions(
             @RequestParam String date,
             @RequestParam(defaultValue = "0") int dayStartHour) {
-        return ResponseEntity.ok(
-            statsService.getFocusSessions(LocalDate.parse(date),
-                ZoneId.systemDefault(), Instant.now(), dayStartHour));
+        LocalDate day = LocalDate.parse(date);
+        Instant now = Instant.now();
+        return ResponseEntity.ok(work.name(statsService.getFocusSessions(day, ZoneId.systemDefault(), now, dayStartHour),
+            day, ZoneId.systemDefault(), now, dayStartHour));
     }
 
     @GetMapping("/range")
