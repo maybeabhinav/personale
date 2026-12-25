@@ -318,7 +318,7 @@ Item {
             return review?.title || review?.aiTitle || ""
         const text = title(work)
         const isNamed = text.toLowerCase().includes((label(work.client) || work.place || "").toLowerCase())
-        return [isNamed && text ? "" : fullName(work.client, work.project) || work.place, text].filter(part => part).join(" · ")
+        return [isNamed && text ? "" : fullName(work.client, work.project) || work.place, text].filter(part => part).join(" · ") || appName(work)
     }
     /** A client that has no number yet has no color of its own, and never that of another one. */
     function clientColor(name) {

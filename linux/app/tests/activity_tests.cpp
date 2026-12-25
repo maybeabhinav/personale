@@ -567,6 +567,7 @@ private slots:
         QCOMPARE(nameOf("{ client: 'Acme', app: 'Zed', detail: 'acme cart' }"), "acme cart");
         QCOMPARE(nameOf("{ place: 'website' }"), "website");
         QCOMPARE(nameOf("{ client: 'Internal', app: 'Zed', detail: 'Tax letter' }"), QString::fromUtf8("Not client work · Tax letter"));
+        QCOMPARE(nameOf("{ app: 'Zed', bundleId: 'zed' }"), "Zed");
         QCOMPARE(nameOf("undefined"), "");
     }
 

@@ -26,12 +26,10 @@ import java.util.stream.Stream;
 @Service
 public class SessionWork {
 
-    /** A path, the prompt of a shell, or a single word like the name of a program. */
-    private static final Pattern SAYS_NOTHING = Pattern.compile("(?s)[~/].*|[\\w.-]+@[\\w.-]+:.*|\\S*|\\P{L}*");
+    /** A path, the prompt of a shell, or a single word without a separator, like the name of a program. */
+    private static final Pattern SAYS_NOTHING = Pattern.compile("(?s)[~/].*|[\\w.-]+@[\\w.-]+(:.*)?|-?[^\\s/._:\\\\-]*|\\P{L}*");
 
     private static final int MAX_DOMAINS = 8;
-
-    private record Subject(String client, String project, String place) {}
 
     private final ActivityTimeService activities;
     private final ClientOwners owners;
@@ -71,28 +69,59 @@ public class SessionWork {
             .map(domain -> new SessionAppBreakdown.DomainTime(domain.getKey(), categories.categoryForDomain(domain.getKey()), domain.getValue() / 1000)).toList();
     }
 
+    /** Unassigned time is an owner like a client. */
     private Work workIn(Map<Activity, Long> millis, Owners ownerOf) {
-        Subject subject = longest(millis, activity -> subjectOf(activity, ownerOf)).orElse(new Subject(null, null, null));
-        Optional<Activity> title = longest(millis, activity -> Optional.of(activity)
-            .filter(a -> saysSomething(a) && subject.equals(subjectOf(a, ownerOf).orElse(new Subject(null, null, null)))));
-        if (subject.client() == null && subject.place() == null && title.isEmpty()) return null;
-        return new Work(subject.client(), subject.project(), subject.place(), title.map(Activity::appName).orElse(null),
-            title.map(Activity::bundleId).orElse(null), title.map(Activity::domain).orElse(null), title.map(Activity::detail).orElse(null));
+        if (millis.isEmpty()) return null;
+        Map<Activity, Long> ofClient = longestPart(millis, activity -> ownerOf.apply(activity).map(ClientRule::client));
+        Map<Activity, Long> own = longestPart(ofClient, activity -> ownerOf.apply(activity).map(ClientRule::project));
+        return ownerOf.apply(own.keySet().iterator().next()).map(owner -> work(owner.client(), owner.project(), null, titleIn(own)))
+            .orElseGet(() -> openWorkIn(own));
     }
 
-    private Optional<Subject> subjectOf(Activity activity, Owners ownerOf) {
-        Optional<ClientRule> owner = ownerOf.apply(activity);
-        if (owner.isPresent()) return Optional.of(new Subject(owner.get().client(), owner.get().project(), null));
-        String place = activity.folder() != null ? folders.of(activity.folder()) : activity.threadProject();
-        return Optional.ofNullable(place).map(name -> new Subject(null, null, name));
+    private Work openWorkIn(Map<Activity, Long> millis) {
+        Optional<String> name = longest(millis, this::nameOf);
+        if (name.isEmpty()) return longest(millis, Optional::of).map(app -> new Work(null, null, null, app.appName(), app.bundleId(), app.domain(), null)).orElseThrow();
+        Map<Activity, Long> named = partOf(millis, this::nameOf, name);
+        return work(null, null, placeOf(named.keySet().iterator().next()), titleIn(named));
+    }
+
+    private static Work work(String client, String project, String place, Optional<Activity> title) {
+        return new Work(client, project, place, title.map(Activity::appName).orElse(null), title.map(Activity::bundleId).orElse(null),
+            title.map(Activity::domain).orElse(null), title.map(Activity::detail).orElse(null));
+    }
+
+    private static Optional<Activity> titleIn(Map<Activity, Long> millis) {
+        return longest(millis, activity -> Optional.of(activity).filter(SessionWork::saysSomething));
+    }
+
+    /** The folder or project, else the title. Empty when neither tells the work. */
+    private Optional<String> nameOf(Activity activity) {
+        return Optional.ofNullable(placeOf(activity)).or(() -> Optional.of(activity).filter(SessionWork::saysSomething).map(Activity::detail));
+    }
+
+    private String placeOf(Activity activity) {
+        ProjectFolder folder = activity.folder();
+        if (folder == null) return activity.threadProject();
+        return folder.repository() == null && ProjectFolder.isCommon(ClientMatcher.fold(folder.root())) ? null : folders.of(folder);
     }
 
     private static boolean saysSomething(Activity activity) {
         String title = activity.pageTitle() != null ? activity.pageTitle() : activity.title();
-        return title != null && !title.strip().equalsIgnoreCase(activity.appName()) && !ShortPauseService.TITLE.equals(title)
-            && !SAYS_NOTHING.matcher(title.strip()).matches();
+        return title != null && !title.strip().equalsIgnoreCase(activity.appName()) && !title.strip().equalsIgnoreCase(activity.bundleId())
+            && !ShortPauseService.TITLE.equals(title) && !SAYS_NOTHING.matcher(title.strip()).matches();
     }
 
+    private static <T> Map<Activity, Long> longestPart(Map<Activity, Long> millis, Function<Activity, T> group) {
+        return partOf(millis, group, longest(millis, activity -> Optional.of(group.apply(activity))).orElseThrow());
+    }
+
+    private static <T> Map<Activity, Long> partOf(Map<Activity, Long> millis, Function<Activity, T> group, T wanted) {
+        Map<Activity, Long> part = new LinkedHashMap<>(millis);
+        part.keySet().removeIf(activity -> !group.apply(activity).equals(wanted));
+        return part;
+    }
+
+    /** The first in the session when two are equal. */
     private static <T> Optional<T> longest(Map<Activity, Long> millis, Function<Activity, Optional<T>> group) {
         return largestFirst(millis, group).findFirst().map(Map.Entry::getKey);
     }

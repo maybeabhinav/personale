@@ -66,15 +66,52 @@ class PersonaleTimeIntegrationTest extends ApiIntegrationTest {
     @Test
     void aSessionIsNamedAfterItsLongestClientAndAUsefulTitle() throws Exception {
         window("10:00", "foot", "htop");
-        window("10:20", "editor", "Acme plan");
-        window("10:25", "editor", "acme");
+        window("10:10", "editor", "Acme plan");
+        window("10:18", "editor", "acme");
         window("10:40", "editor", "Budget draft");
-        call(200, "POST", "/api/events/close", "{\"timestamp\":\"%s\"}".formatted(at(day(1), 10, 50)));
-        call(204, "PUT", "/api/categories/assignments", "[{\"kind\":\"app\",\"name\":\"editor\",\"category\":\"Code\"},{\"kind\":\"app\",\"name\":\"foot\",\"category\":\"Code\"}]");
+        closeAt("10:50");
         call(200, "POST", "/api/clients/rules", "[{\"client\":\"Acme\",\"project\":\"Shop\",\"keyword\":\"acme\"}]");
         assertThat(sessionWork()).isEqualTo(Map.of("client", "Acme", "project", "Shop", "app", "editor", "bundleId", "editor", "detail", "Acme plan"));
         database.sql("DELETE FROM client_rules").update();
         assertThat(sessionWork()).isEqualTo(Map.of("app", "editor", "bundleId", "editor", "detail", "Budget draft"));
+    }
+
+    @Test
+    void aSessionWithOneMinuteOfAClientIsNamedAfterTheUnassignedWork() throws Exception {
+        window("11:08", "editor", "Weekly plan");
+        window("11:39", "editor", "Acme checkout");
+        closeAt("11:40");
+        call(200, "POST", "/api/clients/rules", "[{\"client\":\"Acme\",\"keyword\":\"acme\"}]");
+        assertThat(sessionWork()).isEqualTo(Map.of("app", "editor", "bundleId", "editor", "detail", "Weekly plan"));
+    }
+
+    @Test
+    void aClientWithTheMostTimeInAllItsProjectsNamesTheSession() throws Exception {
+        window("10:00", "editor", "Acme shop cart");
+        window("10:10", "editor", "Globex routes");
+        window("10:25", "editor", "Acme site header");
+        closeAt("10:37");
+        call(200, "POST", "/api/clients/rules", "[{\"client\":\"Acme\",\"project\":\"Shop\",\"keyword\":\"acme shop\"},"
+            + "{\"client\":\"Acme\",\"project\":\"Site\",\"keyword\":\"acme site\"},{\"client\":\"Globex\",\"keyword\":\"globex\"}]");
+        assertThat(sessionWork()).isEqualTo(Map.of("client", "Acme", "project", "Site", "app", "editor", "bundleId", "editor", "detail", "Acme site header"));
+    }
+
+    @Test
+    void aCommandIsNamedAfterItsFolderUnlessThatIsTheHomeFolder() throws Exception {
+        window("10:00", "foot", "htop", "~");
+        window("10:25", "foot", "htop", "website: ~/code/website");
+        window("10:45", "editor", "notes.md");
+        closeAt("10:55");
+        assertThat(sessionWork()).isEqualTo(Map.of("place", "website"));
+    }
+
+    @Test
+    void aSessionWithOnlyBareTitlesIsNamedAfterItsLongestApp() throws Exception {
+        window("10:00", "editor", "editor");
+        window("10:10", "foot", "htop");
+        window("10:30", "foot", "-zsh");
+        closeAt("10:35");
+        assertThat(sessionWork()).isEqualTo(Map.of("app", "foot", "bundleId", "foot"));
     }
 
     private Map<String, Object> sessionWork() throws Exception {
@@ -82,8 +119,21 @@ class PersonaleTimeIntegrationTest extends ApiIntegrationTest {
     }
 
     private void window(String time, String app, String title) throws Exception {
-        call(200, "POST", "/api/events", "{\"appName\":\"%s\",\"bundleId\":\"%s\",\"windowTitle\":\"%s\",\"timestamp\":\"%s\"}"
-            .formatted(app, app, title, at(day(1), Integer.parseInt(time.substring(0, 2)), Integer.parseInt(time.substring(3)))));
+        window(time, app, title, null);
+    }
+
+    private void window(String time, String app, String title, String context) throws Exception {
+        call(200, "POST", "/api/events", "{\"appName\":\"%s\",\"bundleId\":\"%s\",\"windowTitle\":\"%s\",\"enrichedContext\":%s,\"timestamp\":\"%s\"}"
+            .formatted(app, app, title, context == null ? null : "\"" + context + "\"", yesterdayAt(time)));
+    }
+
+    private void closeAt(String time) throws Exception {
+        call(200, "POST", "/api/events/close", "{\"timestamp\":\"%s\"}".formatted(yesterdayAt(time)));
+        call(204, "PUT", "/api/categories/assignments", "[{\"kind\":\"app\",\"name\":\"editor\",\"category\":\"Code\"},{\"kind\":\"app\",\"name\":\"foot\",\"category\":\"Code\"}]");
+    }
+
+    private static String yesterdayAt(String time) {
+        return at(day(1), Integer.parseInt(time.substring(0, 2)), Integer.parseInt(time.substring(3)));
     }
 
     private List<Map<String, Object>> openDays(int ago) throws Exception {

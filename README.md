@@ -231,7 +231,7 @@ The backend listens on 127.0.0.1 only, because the API has no login. Set `PERSON
 - `GET /api/stats/today` — Today's time-per-app stats
 - `GET /api/stats/day?date=` — Stats for a specific day
 - `GET /api/stats/timeline?date=` — Merged session blocks
-- `GET /api/stats/sessions?date=` — The sessions of a day. `work` says what a session was about: its longest client or project, or `place`, and the window with the longest title that says something. A single word like `htop` or a path does not
+- `GET /api/stats/sessions?date=` — The sessions of a day. `work` says what a session was about: the client with the most time in it, its longest project there, and the window with the longest title that says something. Unassigned time counts like a client: when it has the most, there is no `client`, but the longest work with a `place` (folder or project) or a title that says something, else only the app. The name of the app, a single word without a separator like `htop`, or a path says nothing
 - `GET /api/stats/categories?date=` — Time by category (enriched with browser data)
 - `GET /api/stats/range?from=&to=` — Per-day breakdown over a date range
 - `GET /api/stats/range/summary?from=&to=` — Aggregate stats for a range
