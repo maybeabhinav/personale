@@ -73,10 +73,11 @@ public class ClientRuleService {
         return saved.stream().filter(other -> rule.scope() != null && other.scope() == null && isSame(other, rule)).findFirst();
     }
 
-    /** A new rule takes the place of a rule of its kind, but not of the words of another client. A changed rule takes the place of no other rule. */
+    /** A new rule takes the place of a rule of its kind, but words and a whole project of two clients never replace each other. A changed rule takes the place of no other rule. */
     static Optional<ClientRule> refusedBy(ClientRule rule, List<ClientRule> saved, Long replaces) {
         if (replaces != null) return saved.stream().filter(other -> !other.id().equals(replaces) && isSame(other, rule)).findFirst();
-        return coveredBy(rule, saved).filter(other -> !other.client().equals(rule.client()) || !Objects.equals(other.project(), rule.project()));
+        return coveredBy(rule, saved).filter(other -> !other.client().equals(rule.client()) || !Objects.equals(other.project(), rule.project()))
+            .or(() -> saved.stream().filter(other -> rule.scope() == null && other.scope() != null && isSame(other, rule) && !other.client().equals(rule.client())).findFirst());
     }
 
     private static void rejectIfRefused(ClientRule rule, List<ClientRule> saved, Long replaces) {

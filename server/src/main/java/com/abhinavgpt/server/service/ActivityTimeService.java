@@ -294,7 +294,19 @@ public class ActivityTimeService {
         return millis;
     }
 
-    private List<Span> withBreaks(Recorded recorded, Instant start, Instant end, Instant now) {
+    static Map<Activity, Long> millisDuring(Instant from, Instant to, List<Span> spans) {
+        TimeRange time = new TimeRange(from, to);
+        Map<Activity, Long> millis = new LinkedHashMap<>();
+        for (Span span : spans) {
+            if (!span.from().isBefore(to)) break;
+            if (span.activity() != null && span.to().isAfter(from)) time.shared(new TimeRange(span.from(), span.to()))
+                .ifPresent(part -> millis.merge(span.activity(), Duration.between(part.from(), part.to()).toMillis(), Long::sum));
+        }
+        return millis;
+    }
+
+    /** The recorded time in order. A break has no activity. */
+    List<Span> withBreaks(Recorded recorded, Instant start, Instant end, Instant now) {
         Map<Activity, Activity> shared = new HashMap<>();
         List<Span> all = new ArrayList<>();
         for (Span span : spans(recorded, start, end, now)) {
@@ -424,28 +436,6 @@ public class ActivityTimeService {
         return parts;
     }
 
-    List<BrowserEvent> countedPages(Recorded recorded, Instant start, Instant end) {
-        return countedPages(between(recorded.pages(), BrowserEvent::getTimestamp, start, end), recorded.sessions(), recorded.exclusions());
-    }
-
-    /** A browser session that goes on after excluded time shows the same page again. */
-    List<BrowserEvent> countedPages(List<BrowserEvent> pages, List<AppSession> recorded, List<Exclusion> exclusions) {
-        if (exclusions.isEmpty()) return pages;
-        List<BrowserEvent> counted = new ArrayList<>();
-        for (AppSession session : recorded) {
-            List<BrowserEvent> own = categories.pagesOf(session, pages);
-            for (Exclusion exclusion : exclusions) {
-                Instant again = exclusion.endedAt();
-                if (session.getEndedAt() != null && !again.isBefore(session.getEndedAt())) continue;
-                List<BrowserEvent> before = between(own, BrowserEvent::getTimestamp, session.getStartedAt(), again);
-                if (!before.isEmpty()) counted.add(before.getLast().at(again));
-            }
-        }
-        counted.addAll(pages);
-        counted.sort(Comparator.comparing(BrowserEvent::getTimestamp));
-        return counted;
-    }
-
     List<Exclusion> exclusions(Instant start, Instant end) {
         return exclusions.findOverlapping(start, end);
     }
@@ -494,11 +484,27 @@ public class ActivityTimeService {
                 changes.add(new Change(e.timestamp(), a -> a.withTitle(e.title(), e.enrichedContext(), e.threadId())));
             }
         }
-        for (BrowserEvent e : categories.pagesOf(session, between(recorded.pages(), BrowserEvent::getTimestamp, from.minus(LONGEST_LOOK), to))) {
+        for (BrowserEvent e : ownEnds(categories.pagesOf(session, between(recorded.pages(), BrowserEvent::getTimestamp, from.minus(LONGEST_LOOK), to)), to)) {
             changes.add(new Change(latest(e.getTimestamp(), from), a -> a.withPage(e)));
         }
         changes.sort(Comparator.comparing(Change::at));
         return changes;
+    }
+
+    /** An end counts only for the page of its profile, and not when the next page or window follows at once. */
+    private static List<BrowserEvent> ownEnds(List<BrowserEvent> pages, Instant to) {
+        if (pages.stream().noneMatch(BrowserEvent::isEnded)) return pages;
+        List<BrowserEvent> known = new ArrayList<>();
+        BrowserEvent shown = null;
+        for (int i = 0; i < pages.size(); i++) {
+            BrowserEvent page = pages.get(i);
+            Instant next = pages.stream().skip(i + 1).filter(later -> !later.isEnded()).map(BrowserEvent::getTimestamp).findFirst().orElse(to);
+            boolean isOther = shown != null && !Objects.equals(shown.getProfile(), page.getProfile());
+            if (page.isEnded() && (isOther || !next.isAfter(page.getTimestamp().plus(LONGEST_LOOK)))) continue;
+            known.add(page);
+            if (!page.isEnded()) shown = page;
+        }
+        return known;
     }
 
     private static <T> List<T> between(List<T> sorted, Function<T, Instant> time, Instant from, Instant to) {

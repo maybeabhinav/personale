@@ -69,12 +69,17 @@ class StatsServiceTest {
     void setUp() {
         CategoryResolver categoryResolver = new CategoryResolver(
             categoryRepo, domainCategoryRepo, thresholdRepo);
-        DomainTimeService domainTimeService = new DomainTimeService(categoryResolver);
-        SessionMergeService mergeService = new SessionMergeService(categoryResolver, domainTimeService);
         ClosedDayCache closedDays = new ClosedDayCache();
-        statsService = new StatsService(
-            repository, browserEventRepo, categoryResolver, mergeService, domainTimeService, closedDays,
-            new ActivityTimeService(repository, browserEventRepo, titleRepo, blockRepo, billing, exclusionRepo, categoryResolver, closedDays));
+        ActivityTimeService activities = new ActivityTimeService(repository, browserEventRepo, titleRepo, blockRepo, billing, exclusionRepo, categoryResolver, closedDays);
+        statsService = new StatsService(categoryResolver, new SessionMergeService(categoryResolver, activities), closedDays, activities);
+    }
+
+    private long ids;
+
+    private AppSession recorded(String appName, String bundleId, String title, Instant startedAt) {
+        AppSession session = new AppSession(appName, bundleId, title, startedAt);
+        session.setId(++ids);
+        return session;
     }
 
     // ── Existing daily stats tests ──
@@ -85,7 +90,7 @@ class StatsServiceTest {
         Instant end = Instant.parse("2026-03-07T10:30:00Z");
         Instant now = Instant.parse("2026-03-07T12:00:00Z");
 
-        AppSession session = new AppSession("Safari", "com.apple.Safari", null, start);
+        AppSession session = recorded("Safari", "com.apple.Safari", null, start);
         session.setEndedAt(end);
 
         when(repository.findSessionsOverlapping(any(), any())).thenReturn(List.of(session));
@@ -103,7 +108,7 @@ class StatsServiceTest {
         Instant start = Instant.parse("2026-03-07T11:00:00Z");
         Instant now = Instant.parse("2026-03-07T11:15:00Z");
 
-        AppSession session = new AppSession("Terminal", "com.apple.Terminal", null, start);
+        AppSession session = recorded("Terminal", "com.apple.Terminal", null, start);
 
         when(repository.findSessionsOverlapping(any(), any())).thenReturn(List.of(session));
 
@@ -121,9 +126,9 @@ class StatsServiceTest {
         Instant s2End = Instant.parse("2026-03-07T10:40:00Z");
         Instant now = Instant.parse("2026-03-07T12:00:00Z");
 
-        AppSession s1 = new AppSession("Safari", "com.apple.Safari", null, s1Start);
+        AppSession s1 = recorded("Safari", "com.apple.Safari", null, s1Start);
         s1.setEndedAt(s1End);
-        AppSession s2 = new AppSession("Safari", "com.apple.Safari", null, s2Start);
+        AppSession s2 = recorded("Safari", "com.apple.Safari", null, s2Start);
         s2.setEndedAt(s2End);
 
         when(repository.findSessionsOverlapping(any(), any())).thenReturn(List.of(s1, s2));
@@ -138,15 +143,15 @@ class StatsServiceTest {
     void getTimePerAppToday_multipleApps_sortedByDurationDescending() {
         Instant now = Instant.parse("2026-03-07T12:00:00Z");
 
-        AppSession short1 = new AppSession("Finder", "com.apple.finder", null,
+        AppSession short1 = recorded("Finder", "com.apple.finder", null,
             Instant.parse("2026-03-07T09:00:00Z"));
         short1.setEndedAt(Instant.parse("2026-03-07T09:05:00Z"));
 
-        AppSession long1 = new AppSession("Safari", "com.apple.Safari", null,
+        AppSession long1 = recorded("Safari", "com.apple.Safari", null,
             Instant.parse("2026-03-07T10:00:00Z"));
         long1.setEndedAt(Instant.parse("2026-03-07T11:00:00Z"));
 
-        AppSession med1 = new AppSession("Terminal", "com.apple.Terminal", null,
+        AppSession med1 = recorded("Terminal", "com.apple.Terminal", null,
             Instant.parse("2026-03-07T11:00:00Z"));
         med1.setEndedAt(Instant.parse("2026-03-07T11:30:00Z"));
 
@@ -179,7 +184,7 @@ class StatsServiceTest {
         Instant end = Instant.parse("2026-03-07T02:00:00Z");
         Instant now = Instant.parse("2026-03-07T12:00:00Z");
 
-        AppSession session = new AppSession("Safari", "com.apple.Safari", null, start);
+        AppSession session = recorded("Safari", "com.apple.Safari", null, start);
         session.setEndedAt(end);
 
         when(repository.findSessionsOverlapping(any(), any())).thenReturn(List.of(session));
@@ -248,18 +253,18 @@ class StatsServiceTest {
         LocalDate date = LocalDate.of(2026, 4, 20);
 
         // Long session (5 min) — should be excluded
-        AppSession longSess = new AppSession("Xcode", "com.apple.dt.Xcode", null,
+        AppSession longSess = recorded("Xcode", "com.apple.dt.Xcode", null,
             Instant.parse("2026-04-20T09:00:00Z"));
         longSess.setEndedAt(Instant.parse("2026-04-20T09:05:00Z"));
 
         // 3 short Slack sessions (30s each)
-        AppSession short1 = new AppSession("Slack", "com.tinyspeck.slackmacgap", null,
+        AppSession short1 = recorded("Slack", "com.tinyspeck.slackmacgap", null,
             Instant.parse("2026-04-20T09:10:00Z"));
         short1.setEndedAt(Instant.parse("2026-04-20T09:10:30Z"));
-        AppSession short2 = new AppSession("Slack", "com.tinyspeck.slackmacgap", null,
+        AppSession short2 = recorded("Slack", "com.tinyspeck.slackmacgap", null,
             Instant.parse("2026-04-20T09:20:00Z"));
         short2.setEndedAt(Instant.parse("2026-04-20T09:20:30Z"));
-        AppSession short3 = new AppSession("Slack", "com.tinyspeck.slackmacgap", null,
+        AppSession short3 = recorded("Slack", "com.tinyspeck.slackmacgap", null,
             Instant.parse("2026-04-20T09:30:00Z"));
         short3.setEndedAt(Instant.parse("2026-04-20T09:30:30Z"));
 
@@ -280,11 +285,11 @@ class StatsServiceTest {
         LocalDate date = LocalDate.of(2026, 4, 20);
 
         // Exactly 120s — boundary excluded
-        AppSession boundary = new AppSession("Mail", "com.apple.mail", null,
+        AppSession boundary = recorded("Mail", "com.apple.mail", null,
             Instant.parse("2026-04-20T09:00:00Z"));
         boundary.setEndedAt(Instant.parse("2026-04-20T09:02:00Z"));
         // 119s — included
-        AppSession justUnder = new AppSession("Mail", "com.apple.mail", null,
+        AppSession justUnder = recorded("Mail", "com.apple.mail", null,
             Instant.parse("2026-04-20T10:00:00Z"));
         justUnder.setEndedAt(Instant.parse("2026-04-20T10:01:59Z"));
 
@@ -306,14 +311,14 @@ class StatsServiceTest {
         List<AppSession> all = new java.util.ArrayList<>();
         // App A: 5 short sessions
         for (int i = 0; i < 5; i++) {
-            AppSession s = new AppSession("AppA", "app.a", null,
+            AppSession s = recorded("AppA", "app.a", null,
                 Instant.parse("2026-04-20T09:00:00Z").plusSeconds(i * 60));
             s.setEndedAt(s.getStartedAt().plusSeconds(30));
             all.add(s);
         }
         // App B: 2 short sessions
         for (int i = 0; i < 2; i++) {
-            AppSession s = new AppSession("AppB", "app.b", null,
+            AppSession s = recorded("AppB", "app.b", null,
                 Instant.parse("2026-04-20T10:00:00Z").plusSeconds(i * 60));
             s.setEndedAt(s.getStartedAt().plusSeconds(30));
             all.add(s);
@@ -350,11 +355,11 @@ class StatsServiceTest {
         Instant now = Instant.parse("2026-03-07T12:00:00Z");
         LocalDate date = LocalDate.of(2026, 3, 7);
 
-        AppSession s1 = new AppSession("Xcode", "com.apple.dt.Xcode", null,
+        AppSession s1 = recorded("Xcode", "com.apple.dt.Xcode", null,
             Instant.parse("2026-03-07T09:00:00Z"));
         s1.setEndedAt(Instant.parse("2026-03-07T10:00:00Z"));
 
-        AppSession s2 = new AppSession("Safari", "com.apple.Safari", null,
+        AppSession s2 = recorded("Safari", "com.apple.Safari", null,
             Instant.parse("2026-03-07T10:00:00Z"));
         s2.setEndedAt(Instant.parse("2026-03-07T10:30:00Z"));
 
@@ -380,12 +385,12 @@ class StatsServiceTest {
         Instant now = Instant.parse("2026-03-07T12:00:00Z");
         LocalDate date = LocalDate.of(2026, 3, 7);
 
-        AppSession real = new AppSession("Xcode", "com.apple.dt.Xcode", null,
+        AppSession real = recorded("Xcode", "com.apple.dt.Xcode", null,
             Instant.parse("2026-03-07T09:00:00Z"));
         real.setEndedAt(Instant.parse("2026-03-07T10:00:00Z"));
 
         // Idle session (ended_at == started_at)
-        AppSession idle = new AppSession("idle", null, null,
+        AppSession idle = recorded("idle", null, null,
             Instant.parse("2026-03-07T10:00:00Z"));
         idle.setEndedAt(Instant.parse("2026-03-07T10:00:00Z"));
 
@@ -417,11 +422,11 @@ class StatsServiceTest {
         Instant now = Instant.parse("2026-03-07T12:00:00Z");
         LocalDate date = LocalDate.of(2026, 3, 7);
 
-        AppSession s1 = new AppSession("Terminal", "com.apple.Terminal", "zsh",
+        AppSession s1 = recorded("Terminal", "com.apple.Terminal", "zsh",
             Instant.parse("2026-03-07T09:00:00Z"));
         s1.setEndedAt(Instant.parse("2026-03-07T09:30:00Z"));
 
-        AppSession s2 = new AppSession("Safari", "com.apple.Safari", "GitHub",
+        AppSession s2 = recorded("Safari", "com.apple.Safari", "GitHub",
             Instant.parse("2026-03-07T09:30:00Z"));
         s2.setEndedAt(Instant.parse("2026-03-07T10:00:00Z"));
 
@@ -442,7 +447,7 @@ class StatsServiceTest {
         Instant now = Instant.parse("2026-03-07T12:00:00Z");
         LocalDate date = LocalDate.of(2026, 3, 7);
 
-        AppSession s1 = new AppSession("Safari", "com.apple.Safari", null,
+        AppSession s1 = recorded("Safari", "com.apple.Safari", null,
             Instant.parse("2026-03-07T09:00:00Z"));
         s1.setEndedAt(Instant.parse("2026-03-07T09:30:00Z"));
 
@@ -464,15 +469,15 @@ class StatsServiceTest {
         Instant now = Instant.parse("2026-03-07T12:00:00Z");
         LocalDate date = LocalDate.of(2026, 3, 7);
 
-        AppSession xcode = new AppSession("Xcode", "com.apple.dt.Xcode", null,
+        AppSession xcode = recorded("Xcode", "com.apple.dt.Xcode", null,
             Instant.parse("2026-03-07T09:00:00Z"));
         xcode.setEndedAt(Instant.parse("2026-03-07T10:00:00Z")); // 1h
 
-        AppSession terminal = new AppSession("Terminal", "com.apple.Terminal", null,
+        AppSession terminal = recorded("Terminal", "com.apple.Terminal", null,
             Instant.parse("2026-03-07T10:00:00Z"));
         terminal.setEndedAt(Instant.parse("2026-03-07T10:30:00Z")); // 30m
 
-        AppSession safari = new AppSession("Safari", "com.apple.Safari", null,
+        AppSession safari = recorded("Safari", "com.apple.Safari", null,
             Instant.parse("2026-03-07T10:30:00Z"));
         safari.setEndedAt(Instant.parse("2026-03-07T11:00:00Z")); // 30m
 
@@ -500,7 +505,7 @@ class StatsServiceTest {
         Instant now = Instant.parse("2026-03-07T12:00:00Z");
         LocalDate date = LocalDate.of(2026, 3, 7);
 
-        AppSession unknown = new AppSession("MyApp", "com.unknown.app", null,
+        AppSession unknown = recorded("MyApp", "com.unknown.app", null,
             Instant.parse("2026-03-07T09:00:00Z"));
         unknown.setEndedAt(Instant.parse("2026-03-07T10:00:00Z"));
 
@@ -534,16 +539,16 @@ class StatsServiceTest {
         LocalDate date = LocalDate.of(2026, 3, 7);
 
         // Xcode then Terminal — both "Code" — should merge into one block
-        AppSession xcode = new AppSession("Xcode", "com.apple.dt.Xcode", null,
+        AppSession xcode = recorded("Xcode", "com.apple.dt.Xcode", null,
             Instant.parse("2026-03-07T09:00:00Z"));
         xcode.setEndedAt(Instant.parse("2026-03-07T10:00:00Z")); // 1h
 
-        AppSession terminal = new AppSession("Terminal", "com.apple.Terminal", null,
+        AppSession terminal = recorded("Terminal", "com.apple.Terminal", null,
             Instant.parse("2026-03-07T10:00:00Z"));
         terminal.setEndedAt(Instant.parse("2026-03-07T10:30:00Z")); // 30m
 
         // Safari — "Browsing" — separate block
-        AppSession safari = new AppSession("Safari", "com.apple.Safari", null,
+        AppSession safari = recorded("Safari", "com.apple.Safari", null,
             Instant.parse("2026-03-07T10:30:00Z"));
         safari.setEndedAt(Instant.parse("2026-03-07T11:00:00Z")); // 30m
 
@@ -570,16 +575,16 @@ class StatsServiceTest {
         Instant now = Instant.parse("2026-03-07T12:00:00Z");
         LocalDate date = LocalDate.of(2026, 3, 7);
 
-        AppSession code1 = new AppSession("Xcode", "com.apple.dt.Xcode", null,
+        AppSession code1 = recorded("Xcode", "com.apple.dt.Xcode", null,
             Instant.parse("2026-03-07T09:00:00Z"));
         code1.setEndedAt(Instant.parse("2026-03-07T09:30:00Z"));
 
         // 15-minute Slack — above 5-min threshold, stays separate
-        AppSession slack = new AppSession("Slack", "com.tinyspeck.slackmacgap", null,
+        AppSession slack = recorded("Slack", "com.tinyspeck.slackmacgap", null,
             Instant.parse("2026-03-07T09:30:00Z"));
         slack.setEndedAt(Instant.parse("2026-03-07T09:45:00Z"));
 
-        AppSession code2 = new AppSession("Xcode", "com.apple.dt.Xcode", null,
+        AppSession code2 = recorded("Xcode", "com.apple.dt.Xcode", null,
             Instant.parse("2026-03-07T09:45:00Z"));
         code2.setEndedAt(Instant.parse("2026-03-07T10:30:00Z"));
 
@@ -603,17 +608,17 @@ class StatsServiceTest {
         LocalDate date = LocalDate.of(2026, 3, 7);
 
         // 30-min coding
-        AppSession code1 = new AppSession("Xcode", "com.apple.dt.Xcode", null,
+        AppSession code1 = recorded("Xcode", "com.apple.dt.Xcode", null,
             Instant.parse("2026-03-07T09:00:00Z"));
         code1.setEndedAt(Instant.parse("2026-03-07T09:30:00Z"));
 
         // 2-min Slack check — below 5-min threshold, should be absorbed into Code
-        AppSession slack = new AppSession("Slack", "com.tinyspeck.slackmacgap", null,
+        AppSession slack = recorded("Slack", "com.tinyspeck.slackmacgap", null,
             Instant.parse("2026-03-07T09:30:00Z"));
         slack.setEndedAt(Instant.parse("2026-03-07T09:32:00Z"));
 
         // 45-min more coding
-        AppSession code2 = new AppSession("Xcode", "com.apple.dt.Xcode", null,
+        AppSession code2 = recorded("Xcode", "com.apple.dt.Xcode", null,
             Instant.parse("2026-03-07T09:32:00Z"));
         code2.setEndedAt(Instant.parse("2026-03-07T10:17:00Z"));
 
@@ -638,17 +643,17 @@ class StatsServiceTest {
         LocalDate date = LocalDate.of(2026, 3, 7);
 
         // 1-hour coding
-        AppSession code = new AppSession("Xcode", "com.apple.dt.Xcode", null,
+        AppSession code = recorded("Xcode", "com.apple.dt.Xcode", null,
             Instant.parse("2026-03-07T09:00:00Z"));
         code.setEndedAt(Instant.parse("2026-03-07T10:00:00Z"));
 
         // 3-min Finder (below threshold)
-        AppSession finder = new AppSession("Finder", "com.apple.finder", null,
+        AppSession finder = recorded("Finder", "com.apple.finder", null,
             Instant.parse("2026-03-07T10:00:00Z"));
         finder.setEndedAt(Instant.parse("2026-03-07T10:03:00Z"));
 
         // 30-min browsing
-        AppSession safari = new AppSession("Safari", "com.apple.Safari", null,
+        AppSession safari = recorded("Safari", "com.apple.Safari", null,
             Instant.parse("2026-03-07T10:03:00Z"));
         safari.setEndedAt(Instant.parse("2026-03-07T10:33:00Z"));
 
@@ -687,12 +692,12 @@ class StatsServiceTest {
         LocalDate date = LocalDate.of(2026, 3, 7);
 
         // Slack session at 1:13 AM, user goes idle
-        AppSession slack1 = new AppSession("Slack", "com.tinyspeck.slackmacgap", null,
+        AppSession slack1 = recorded("Slack", "com.tinyspeck.slackmacgap", null,
             Instant.parse("2026-03-07T01:13:00Z"));
         slack1.setEndedAt(Instant.parse("2026-03-07T01:20:00Z")); // 7 min
 
         // User returns hours later, still on Slack — 5-hour idle gap
-        AppSession slack2 = new AppSession("Slack", "com.tinyspeck.slackmacgap", null,
+        AppSession slack2 = recorded("Slack", "com.tinyspeck.slackmacgap", null,
             Instant.parse("2026-03-07T06:30:00Z"));
         slack2.setEndedAt(Instant.parse("2026-03-07T06:45:00Z")); // 15 min
 
@@ -719,11 +724,11 @@ class StatsServiceTest {
         LocalDate date = LocalDate.of(2026, 3, 7);
 
         // Two Xcode sessions with a 1-minute gap (< 3 min threshold)
-        AppSession code1 = new AppSession("Xcode", "com.apple.dt.Xcode", null,
+        AppSession code1 = recorded("Xcode", "com.apple.dt.Xcode", null,
             Instant.parse("2026-03-07T09:00:00Z"));
         code1.setEndedAt(Instant.parse("2026-03-07T09:30:00Z"));
 
-        AppSession code2 = new AppSession("Xcode", "com.apple.dt.Xcode", null,
+        AppSession code2 = recorded("Xcode", "com.apple.dt.Xcode", null,
             Instant.parse("2026-03-07T09:31:00Z")); // 1-min gap
         code2.setEndedAt(Instant.parse("2026-03-07T10:00:00Z"));
 
@@ -748,15 +753,15 @@ class StatsServiceTest {
         LocalDate date = LocalDate.of(2026, 3, 7);
 
         // Xcode 1h, Terminal 30m (both Code), Safari 30m (Browsing)
-        AppSession xcode = new AppSession("Xcode", "com.apple.dt.Xcode", null,
+        AppSession xcode = recorded("Xcode", "com.apple.dt.Xcode", null,
             Instant.parse("2026-03-07T09:00:00Z"));
         xcode.setEndedAt(Instant.parse("2026-03-07T10:00:00Z"));
 
-        AppSession terminal = new AppSession("Terminal", "com.apple.Terminal", null,
+        AppSession terminal = recorded("Terminal", "com.apple.Terminal", null,
             Instant.parse("2026-03-07T10:00:00Z"));
         terminal.setEndedAt(Instant.parse("2026-03-07T10:30:00Z"));
 
-        AppSession safari = new AppSession("Safari", "com.apple.Safari", null,
+        AppSession safari = recorded("Safari", "com.apple.Safari", null,
             Instant.parse("2026-03-07T10:30:00Z"));
         safari.setEndedAt(Instant.parse("2026-03-07T11:00:00Z"));
 
@@ -799,15 +804,15 @@ class StatsServiceTest {
         LocalDate date = LocalDate.of(2026, 3, 7);
 
         // Coding with a brief Slack check absorbed
-        AppSession code1 = new AppSession("Xcode", "com.apple.dt.Xcode", null,
+        AppSession code1 = recorded("Xcode", "com.apple.dt.Xcode", null,
             Instant.parse("2026-03-07T09:00:00Z"));
         code1.setEndedAt(Instant.parse("2026-03-07T09:30:00Z"));
 
-        AppSession slack = new AppSession("Slack", "com.tinyspeck.slackmacgap", null,
+        AppSession slack = recorded("Slack", "com.tinyspeck.slackmacgap", null,
             Instant.parse("2026-03-07T09:30:00Z"));
         slack.setEndedAt(Instant.parse("2026-03-07T09:32:00Z")); // 2 min < threshold
 
-        AppSession code2 = new AppSession("Xcode", "com.apple.dt.Xcode", null,
+        AppSession code2 = recorded("Xcode", "com.apple.dt.Xcode", null,
             Instant.parse("2026-03-07T09:32:00Z"));
         code2.setEndedAt(Instant.parse("2026-03-07T10:17:00Z"));
 
@@ -853,12 +858,12 @@ class StatsServiceTest {
         LocalDate to = LocalDate.of(2026, 3, 8);
 
         // Day 1: Xcode 1h
-        AppSession xcode = new AppSession("Xcode", "com.apple.dt.Xcode", null,
+        AppSession xcode = recorded("Xcode", "com.apple.dt.Xcode", null,
             Instant.parse("2026-03-07T09:00:00Z"));
         xcode.setEndedAt(Instant.parse("2026-03-07T10:00:00Z"));
 
         // Day 2: Safari 30m
-        AppSession safari = new AppSession("Safari", "com.apple.Safari", null,
+        AppSession safari = recorded("Safari", "com.apple.Safari", null,
             Instant.parse("2026-03-08T14:00:00Z"));
         safari.setEndedAt(Instant.parse("2026-03-08T14:30:00Z"));
 
@@ -905,13 +910,13 @@ class StatsServiceTest {
         LocalDate to = LocalDate.of(2026, 3, 9);  // 3 days, but only 2 have data
 
         // Day 1: 2h Code
-        AppSession d1 = new AppSession("Xcode", "com.apple.dt.Xcode", null,
+        AppSession d1 = recorded("Xcode", "com.apple.dt.Xcode", null,
             Instant.parse("2026-03-07T09:00:00Z"));
         d1.setEndedAt(Instant.parse("2026-03-07T11:00:00Z"));
 
         // Day 2: empty
         // Day 3: 1h Browsing
-        AppSession d3 = new AppSession("Safari", "com.apple.Safari", null,
+        AppSession d3 = recorded("Safari", "com.apple.Safari", null,
             Instant.parse("2026-03-09T10:00:00Z"));
         d3.setEndedAt(Instant.parse("2026-03-09T11:00:00Z"));
 
@@ -938,7 +943,7 @@ class StatsServiceTest {
     @Test
     void getCategoryBreakdown_browserSession_splitsByDomainCategory() {
         // A browser session from 10:00 to 10:30
-        AppSession browser = new AppSession("Brave Browser", "com.brave.Browser", null,
+        AppSession browser = recorded("Brave Browser", "com.brave.Browser", null,
             Instant.parse("2026-04-09T10:00:00Z"));
         browser.setEndedAt(Instant.parse("2026-04-09T10:30:00Z"));
 
@@ -970,7 +975,7 @@ class StatsServiceTest {
 
     @Test
     void getCategoryBreakdown_browserSessionKeepsItsPageAfterExcludedTime() {
-        AppSession brave = new AppSession("Brave Browser", "com.brave.Browser", null, Instant.parse("2026-03-07T10:00:00Z"));
+        AppSession brave = recorded("Brave Browser", "com.brave.Browser", null, Instant.parse("2026-03-07T10:00:00Z"));
         brave.setEndedAt(Instant.parse("2026-03-07T11:00:00Z"));
         when(repository.findSessionsOverlapping(any(), any())).thenReturn(List.of(brave));
         when(browserEventRepo.findByStartedAtBetween(any(), any())).thenReturn(List.of(
@@ -985,7 +990,7 @@ class StatsServiceTest {
 
     @Test
     void getCategoryBreakdown_browserSessionWithNoBrowserEvents_staysAsBrowsing() {
-        AppSession browser = new AppSession("Chrome", "com.google.Chrome", null,
+        AppSession browser = recorded("Chrome", "com.google.Chrome", null,
             Instant.parse("2026-04-09T10:00:00Z"));
         browser.setEndedAt(Instant.parse("2026-04-09T10:30:00Z"));
 
@@ -1006,7 +1011,7 @@ class StatsServiceTest {
 
     @Test
     void getActivityLog_browserSession_enrichedWithDomainTitle() {
-        AppSession browser = new AppSession("Brave Browser", "com.brave.Browser", null,
+        AppSession browser = recorded("Brave Browser", "com.brave.Browser", null,
             Instant.parse("2026-04-09T10:00:00Z"));
         browser.setEndedAt(Instant.parse("2026-04-09T10:30:00Z"));
 
@@ -1017,7 +1022,7 @@ class StatsServiceTest {
 
         BrowserEvent event = new BrowserEvent("github.com", "PR #42", "https://github.com/pull/42", "brave",
             Instant.parse("2026-04-09T10:15:00Z"));
-        when(browserEventRepo.findByTimestampBetween(any(), any())).thenReturn(List.of(event));
+        when(browserEventRepo.findByStartedAtBetween(any(), any())).thenReturn(List.of(event));
 
         LocalDate date = LocalDate.of(2026, 4, 9);
         Instant now = Instant.parse("2026-04-09T12:00:00Z");
@@ -1030,7 +1035,7 @@ class StatsServiceTest {
     @Test
     void getCategoryBreakdown_subdomainResolvesToParentDomain() {
         // www.github.com should resolve via github.com mapping
-        AppSession browser = new AppSession("Chrome", "com.google.Chrome", null,
+        AppSession browser = recorded("Chrome", "com.google.Chrome", null,
             Instant.parse("2026-04-09T10:00:00Z"));
         browser.setEndedAt(Instant.parse("2026-04-09T10:30:00Z"));
 
@@ -1054,7 +1059,7 @@ class StatsServiceTest {
 
     @Test
     void getCategoryBreakdown_unmappedDomainFallsToBrowsing() {
-        AppSession browser = new AppSession("Chrome", "com.google.Chrome", null,
+        AppSession browser = recorded("Chrome", "com.google.Chrome", null,
             Instant.parse("2026-04-09T10:00:00Z"));
         browser.setEndedAt(Instant.parse("2026-04-09T10:30:00Z"));
 

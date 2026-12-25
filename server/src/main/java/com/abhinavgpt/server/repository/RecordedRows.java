@@ -38,6 +38,9 @@ final class RecordedRows {
             BrowserEvent page = new BrowserEvent(row.getString("domain"), row.getString("title"), row.getString("url"),
                 row.getString("browser"), instant(row, "timestamp"));
             page.setId(row.getLong("id"));
+            page.setVersion(row.getString("version"));
+            page.setProfile(row.getString("profile"));
+            page.setEnded(row.getBoolean("ended"));
             return page;
         }
     }

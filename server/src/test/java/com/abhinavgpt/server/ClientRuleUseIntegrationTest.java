@@ -77,7 +77,7 @@ class ClientRuleUseIntegrationTest extends ApiIntegrationTest {
             assertThat(test(text)).as(text).containsEntry("client", "Globex").containsEntry("why", "The rule for all of “acme-shop” wins against words.");
         }
         assertThat(test("https://docs.initech.test/start?x=1")).containsEntry("as", "address").containsEntry("client", "Initech");
-        assertThat(test("Umbra and Hooli")).containsEntry("client", null).containsEntry("why", "Rules of 2 clients match equally well, so nobody gets the time.");
+        assertThat(test("Umbra and Hooli")).containsEntry("client", null).containsEntry("why", "Rules of 2 clients match, so nobody gets the time.");
         assertThat(test("holiday")).containsEntry("client", null).containsEntry("why", "No rule matches.");
         call(400, "GET", "/api/clients/rules/test?text= ", "");
     }

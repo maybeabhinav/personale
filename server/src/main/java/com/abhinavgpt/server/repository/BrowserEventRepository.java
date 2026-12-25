@@ -11,7 +11,11 @@ import java.util.List;
 
 public interface BrowserEventRepository extends CrudRepository<BrowserEvent, Long> {
 
-    @Query("SELECT browser, MAX(timestamp) AS last_at FROM browser_events WHERE browser IS NOT NULL GROUP BY browser ORDER BY browser")
+    @Query("""
+        SELECT browser, MAX(timestamp) AS last_at, COALESCE(MAX(timestamp) FILTER (WHERE version IS NULL)
+            > (SELECT COALESCE(MAX(timestamp), '-infinity') FROM browser_events WHERE version IS NOT NULL), FALSE) AS old
+        FROM browser_events WHERE browser IS NOT NULL GROUP BY browser ORDER BY browser
+        """)
     List<BrowserStatus> findLastPerBrowser();
 
     @Query(value = "SELECT * FROM browser_events WHERE timestamp >= :start AND timestamp < :end ORDER BY timestamp LIMIT 10000",
@@ -21,7 +25,7 @@ public interface BrowserEventRepository extends CrudRepository<BrowserEvent, Lon
     @Query(value = """
         SELECT * FROM browser_events
         WHERE timestamp >= :start AND timestamp < :end
-        ORDER BY timestamp
+        ORDER BY timestamp, id
         """, rowMapperClass = RecordedRows.Pages.class)
     List<BrowserEvent> findByStartedAtBetween(@Param("start") Instant start, @Param("end") Instant end);
 }

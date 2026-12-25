@@ -5,8 +5,8 @@ import io
 import json
 import os
 import pty
-import signal
 import socket
+import subprocess
 import sys
 import tempfile
 import threading
@@ -198,7 +198,7 @@ class CaptureTest(unittest.TestCase):
 class Answers:
     """A server for one kind of answer. None never answers."""
 
-    def __init__(self, answer, refused=()):
+    def __init__(self, answer, refused=(), refusal=500):
         self.got = []
         test = self
 
@@ -210,7 +210,7 @@ class Answers:
                 elif isinstance(answer, bytes):
                     self.wfile.write(answer)
                 else:
-                    self.send_response(500 if test.got[-1].get("number") in refused else answer)
+                    self.send_response(refusal if test.got[-1].get("number") in refused else answer)
                     self.end_headers()
 
             def do_GET(self):
@@ -235,6 +235,12 @@ class Answers:
 
 
 class SendingTest(unittest.TestCase):
+    def outbox(self, folder, url):
+        for quiet in (contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()),
+                      mock.patch.object(pt.time, "monotonic", side_effect=lambda: self.now)):
+            self.enterContext(quiet)
+        return pt.Outbox(url, f"{folder}/unsent.jsonl")
+
     def left_after(self, answer):
         with Answers(answer) as server, contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             outbox = pt.Outbox(server.url)
@@ -242,8 +248,8 @@ class SendingTest(unittest.TestCase):
             outbox.flush()
             return len(outbox.pending)
 
-    def test_only_an_event_that_the_server_can_never_take_is_dropped(self):
-        for answer, left in ((200, 0), (400, 0), (500, 1), (404, 1), (403, 1), (b"not http\r\n\r\n", 1)):
+    def test_no_event_is_dropped_while_the_server_takes_nothing(self):
+        for answer, left in ((200, 0), (400, 1), (500, 1), (404, 1), (403, 1), (b"not http\r\n\r\n", 1)):
             with self.subTest(answer=answer):
                 self.assertEqual(self.left_after(answer), left)
 
@@ -267,7 +273,7 @@ class SendingTest(unittest.TestCase):
 
     def test_an_event_that_a_healthy_server_refuses_for_minutes_is_set_aside_and_the_others_go_on(self):
         with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()), \
-                Answers(200, refused=(1,)) as server, mock.patch.object(pt.time, "monotonic", side_effect=lambda: self.now):
+                Answers(200, refused={1}) as server, mock.patch.object(pt.time, "monotonic", side_effect=lambda: self.now):
             path = Path(folder, "unsent.jsonl")
             outbox = pt.Outbox(server.url, str(path))
             for number in range(3):
@@ -278,7 +284,41 @@ class SendingTest(unittest.TestCase):
             refused = Path(folder, "unsent.jsonl.refused")
             self.assertEqual([json.loads(line) for line in refused.read_text().splitlines()], [["/api/events", '{"number": 1}']])
             self.assertEqual(refused.stat().st_mode & 0o777, 0o600)
-            self.assertEqual([event["number"] for event in server.got], [0, 1, 1, 1, 2])
+            self.assertEqual([event["number"] for event in server.got], [0, 1, 1, 1, 1, 2, 1])
+
+    def test_two_hours_without_a_working_database_set_nothing_aside(self):
+        everything = set(range(30))
+        with tempfile.TemporaryDirectory() as folder, Answers(200, refused=everything) as server:
+            outbox = self.outbox(folder, server.url)
+            for number in range(30):
+                self.now = 5000 + 240 * number
+                outbox.add("/api/events", {"number": number})
+                outbox.flush()
+            self.assertEqual([len(outbox.pending), os.listdir(folder)], [30, ["unsent.jsonl"]])
+            everything.clear()
+            server.got.clear()
+            outbox.flush()
+            self.assertEqual([event["number"] for event in server.got], list(range(30)))
+            self.assertEqual(os.listdir(folder), [])
+
+    def test_several_bad_events_in_a_row_are_kept_and_go_first_when_the_app_asks_again(self):
+        bad = {1, 2}
+        with tempfile.TemporaryDirectory() as folder, Answers(200, refused=bad, refusal=400) as server:
+            self.now = 5000
+            outbox = self.outbox(folder, server.url)
+            for number in range(5):
+                outbox.add("/api/events", {"number": number})
+            outbox.flush()
+            refused = Path(folder, "unsent.jsonl.refused")
+            self.assertEqual([json.loads(json.loads(line)[1])["number"] for line in refused.read_text().splitlines()], [1, 2])
+            self.assertEqual(len(outbox.pending), 0)
+            bad.clear()
+            server.got.clear()
+            outbox.add("/api/events", {"number": 5})
+            Path(folder, "unsent.jsonl.retry").touch()
+            outbox.flush()
+            self.assertEqual([event["number"] for event in server.got], [1, 2, 5])
+            self.assertEqual(os.listdir(folder), [])
 
     def test_a_second_tracker_waits_for_the_first(self):
         with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()):
@@ -304,16 +344,15 @@ class FolderTest(unittest.TestCase):
 
     def shell(self, folder, command="exec sleep 60"):
         os.makedirs(f"{self.home}/{folder}", exist_ok=True)
-        pid, terminal = pty.fork()
-        if pid == 0:
-            os.chdir(f"{self.home}/{folder}")
-            os.execvp("sh", ["sh", "-c", command])
+        terminal, name = pty.openpty()
         self.addCleanup(os.close, terminal)
-        self.addCleanup(os.waitpid, pid, 0)
-        self.addCleanup(os.kill, pid, signal.SIGKILL)
-        while pt.process_name(pid) not in ("sh", "sleep"):
-            time.sleep(0.01)
-        return pid
+        shell = subprocess.Popen(["sh", "-c", f"exec <{os.ttyname(name)}; echo; {command}"], cwd=f"{self.home}/{folder}", start_new_session=True, stdout=subprocess.PIPE)
+        os.close(name)
+        self.addCleanup(shell.stdout.close)
+        self.addCleanup(shell.wait)
+        self.addCleanup(shell.kill)
+        shell.stdout.readline()
+        return shell.pid
 
     def folder(self, title):
         return self.folders.of({"pid": os.getpid()}, title)
@@ -443,7 +482,8 @@ class WindowTest(unittest.TestCase):
         desktop = pt.Hyprland()
         private = [("firefox", "Acme — Mozilla Firefox Private Browsing"), ("firefox", "Mozilla Firefox Privater Modus"),
                    ("Mullvad Browser", "Acme — Mullvad Browser Private Browsing"), ("chromium", "New Incognito Tab - Chromium"),
-                   ("brave-origin", "New Private Tab - Brave Origin")]
+                   ("brave-origin", "New Private Tab - Brave Origin"), ("microsoft-edge", "New InPrivate tab - Microsoft\u200b Edge"),
+                   ("microsoft-edge", "Acme - [InPrivate] - Microsoft Edge")]
         for name, title in private:
             self.assertEqual(self.seen(desktop, name, title), (name, pt.PRIVATE, None), title)
         for name, title in (("firefox", "Mozilla Firefox Private Browsing explained — Mozilla Firefox"), ("Mullvad Browser", "Acme — Mullvad Browser"),
@@ -466,6 +506,10 @@ class WindowTest(unittest.TestCase):
             theirs.sendall(b"closewindow>>a1\n")
             desktop.window_changed()
             self.assertEqual(desktop.private, set())
+            for part, is_change in ((b"workspace>>2\nwindowtitlev2>>c3,New Priv", False), (b"ate Tab - Brave Origin\nactivew", True), (b"indow>>,\n", True)):
+                theirs.sendall(part)
+                self.assertEqual(desktop.window_changed(), is_change)
+            self.assertEqual(desktop.private, {"c3"})
 
     def test_a_title_that_is_not_valid_text_still_counts(self):
         self.assertEqual(self.window(b'{"class": "foot", "title": "caf\xe9"}')[0], "foot")

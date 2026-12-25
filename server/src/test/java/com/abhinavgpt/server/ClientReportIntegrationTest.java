@@ -109,8 +109,9 @@ class ClientReportIntegrationTest {
               {"client":"Globex","keyword":"notes"},{"client":"Acme","keyword":"website"}]}
             """)
             .andExpect(status().isOk())
-            .andExpect(jsonPath("$[0].seconds").value(600))
-            .andExpect(jsonPath("$[0].movedFrom[0]").value("Acme"))
+            .andExpect(jsonPath("$[0].seconds").value(0))
+            .andExpect(jsonPath("$[0].tie.seconds").value(600))
+            .andExpect(jsonPath("$[0].tie.rules[0].client").value("Acme"))
             .andExpect(jsonPath("$[1].seconds").value(1800))
             .andExpect(jsonPath("$[1].movedSeconds").value(1800))
             .andExpect(jsonPath("$[2].seconds").value(1800))

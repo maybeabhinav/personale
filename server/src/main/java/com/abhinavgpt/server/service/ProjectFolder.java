@@ -29,8 +29,11 @@ record ProjectFolder(String repository, String root, String path) {
     /** The keyword is a word of the name of the project, or the end of its path. */
     boolean isNamed(String keyword) {
         if (keyword.contains("/")) return ("/" + ClientMatcher.fold(root) + "/").endsWith(asPart(keyword));
-        String name = ClientMatcher.fold(repository != null ? repository : root.substring(root.lastIndexOf('/') + 1));
-        return (repository != null || !COMMON.contains(name)) && ClientMatcher.containsWord(name, keyword);
+        return (repository != null || !COMMON.contains(name())) && ClientMatcher.containsWord(name(), keyword);
+    }
+
+    String name() {
+        return ClientMatcher.fold(repository != null ? repository : root.substring(root.lastIndexOf('/') + 1));
     }
 
     /** The name is the end of the path of the project. */

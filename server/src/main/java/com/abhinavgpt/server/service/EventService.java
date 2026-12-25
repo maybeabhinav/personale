@@ -130,6 +130,8 @@ public class EventService {
             if (isNamed && !(bundleId.equals(active.getBundleId()) && sessionStartedAt.equals(active.getStartedAt()))) {
                 log.info("Rejecting stale close for {} (started {}), active is {} (started {})",
                     bundleId, sessionStartedAt, active.getBundleId(), active.getStartedAt());
+                repository.findGuessedBefore(closedAt).filter(late -> bundleId.equals(late.getBundleId()) && sessionStartedAt.equals(late.getStartedAt()))
+                    .ifPresent(late -> end(late, closedAt));
                 return;
             }
             if (closedAt.isBefore(active.getStartedAt())) {
@@ -189,9 +191,11 @@ public class EventService {
             boolean tooClose = Math.abs(Duration.between(active.getStartedAt(), eventTime).getSeconds()) <= DEDUPE_WINDOW_SECONDS;
             if (isSameWindow && tooClose) return active;
             boolean isLate = eventTime.isBefore(active.getStartedAt());
-            if (isLate && active.getEndedAt() == null) return saveLate(event, eventTime);
-            if (!isLate) end(active, eventTime);
+            if (isLate) return saveLate(event, eventTime);
+            end(active, eventTime);
         }
+        boolean isOver = event.maxSeconds() != null && repository.findNextStart(eventTime).filter(next -> !next.isAfter(Instant.now())).isPresent();
+        if (isOver) return saveLate(event, eventTime);
 
         return repository.save(sessionOf(event, eventTime));
     }
@@ -202,11 +206,15 @@ public class EventService {
         return repository.save(point);
     }
 
-    /** An event from before the newest session ends where the next one begins. */
+    /** An event from before the newest session ends where the next one begins. When that is too long, the end is a guess until the next late event tells it. */
     private AppSession saveLate(AppSwitchEvent event, Instant eventTime) {
+        repository.findGuessedBefore(eventTime).ifPresent(before -> end(before, eventTime));
         AppSession session = sessionOf(event, eventTime);
-        end(session, repository.findNextStart(eventTime).orElse(eventTime));
-        return session;
+        Instant next = repository.findNextStart(eventTime).orElse(eventTime);
+        end(session, next);
+        if (!isTooLong(session, next)) return session;
+        session.setEndGuessed(true);
+        return repository.save(session);
     }
 
     private AppSession sessionOf(AppSwitchEvent event, Instant eventTime) {

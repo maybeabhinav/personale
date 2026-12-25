@@ -130,7 +130,7 @@ public class ClientRuleUse {
     }
 
     private static String why(Activity activity, Optional<ClientRule> winner, List<Choice> choices, List<ClientRule> others) {
-        if (!choices.isEmpty()) return "Rules of " + choices.size() + " clients match equally well, so nobody gets the time.";
+        if (!choices.isEmpty()) return "Rules of " + choices.size() + " clients match, so nobody gets the time.";
         if (winner.isEmpty()) return "No rule matches.";
         ClientRule best = winner.get();
         List<ClientRule> rivals = new ArrayList<>(others);
@@ -138,6 +138,7 @@ public class ClientRuleUse {
         String name = "“" + best.keyword() + "”";
         if (best.scope() != null) return "The rule for all of " + name + (others.isEmpty() ? " matches."
             : others.stream().anyMatch(rule -> best.scope().equals(rule.scope())) ? " names the longest part of the path." : " wins against words.");
+        if (ClientMatcher.isNeverClientWork(best)) return "All of " + name + " is not client work.";
         if (others.isEmpty()) return name + " is the only rule that matches.";
         if (rivals.isEmpty()) return name + " is the longest match.";
         if (rivals.stream().allMatch(rule -> rule.client().equalsIgnoreCase(best.client()))) return name + " matches first, the others name the same client.";

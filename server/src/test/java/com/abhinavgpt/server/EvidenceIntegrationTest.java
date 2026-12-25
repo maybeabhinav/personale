@@ -344,6 +344,17 @@ class EvidenceIntegrationTest extends ApiIntegrationTest {
         return rows.stream().collect(Collectors.toMap(row -> (String) row.get("client"), row -> (Integer) row.get("seconds")));
     }
 
+    @Test
+    void aWordRuleNeverReplacesTheProjectRuleOfAnotherClient() throws Exception {
+        rule("Acme", "website", "project");
+        String word = "{\"client\":\"Globex\",\"keyword\":\"Website\"}";
+        assertThat(ApiIntegrationTest.<String>value(call(200, "POST", "/api/clients/rules/preview",
+            "{\"from\":\"2026-03-07\",\"to\":\"2026-03-07\",\"dayStartHour\":0,\"rules\":[" + word + "]}"), "$[0].conflict.client")).isEqualTo("Acme");
+        assertThat(call(409, "POST", "/api/clients/rules", "[" + word + "]")).contains("already counts for Acme");
+        call(200, "POST", "/api/clients/rules", "[" + word.replace("Globex", "Acme") + "]");
+        assertThat(ApiIntegrationTest.<List<String>>value(read("/api/clients/rules"), "$[*].client")).containsExactly("Acme");
+    }
+
     private void rule(String client, String keyword, String scope) throws Exception {
         call(200, "POST", "/api/clients/rules", "[{\"client\":\"%s\",\"keyword\":\"%s\",\"scope\":%s}]".formatted(client, keyword, quoted(scope)));
     }

@@ -4,7 +4,6 @@ import com.abhinavgpt.server.dto.CategoryBreakdownEntry;
 import com.abhinavgpt.server.dto.InsightsOverviewResponse;
 import com.abhinavgpt.server.dto.InsightsOverviewResponse.*;
 import com.abhinavgpt.server.entity.AppSession;
-import com.abhinavgpt.server.entity.BrowserEvent;
 import com.abhinavgpt.server.entity.CategoryThreshold;
 import com.abhinavgpt.server.repository.CategoryThresholdRepository;
 import org.springframework.stereotype.Service;
@@ -117,7 +116,7 @@ public class InsightsService {
 
     private Day summarize(LocalDate date, ZoneId zone, Instant now, ActivityTimeService.Recorded recorded, Instant start, Instant end) {
         List<AppSession> sessions = recorded.countedSessions();
-        List<BrowserEvent> pages = activities.countedPages(recorded, start, end);
+        List<ActivityTimeService.Span> spans = activities.withBreaks(recorded, start, end, now);
 
         int switches = 0;
         int sessionCount = 0;
@@ -135,7 +134,8 @@ public class InsightsService {
         Map<String, Long> categories = new LinkedHashMap<>();
         Map<HourSlot, Long> slots = new LinkedHashMap<>();
         Map<String, AppTotal> apps = new LinkedHashMap<>();
-        for (ActivityTimeService.Span span : activities.spans(recorded, start, end, now)) {
+        for (ActivityTimeService.Span span : spans) {
+            if (span.activity() == null) continue;
             ActivityTimeService.Activity activity = span.activity();
             String category = activities.categoryOf(activity);
             String name = activity.domain() != null ? activity.domain() : activity.appName();
@@ -152,7 +152,7 @@ public class InsightsService {
             .toList();
 
         DateTimeFormatter time = DateTimeFormatter.ofPattern("HH:mm").withZone(zone);
-        List<LongestFocusEntry> blocks = mergeService.buildMergedBlocks(sessions, start, end, now, pages).stream()
+        List<LongestFocusEntry> blocks = mergeService.buildMergedBlocks(spans).stream()
             .map(block -> new LongestFocusEntry(date.toString(), time.format(block.start()), time.format(block.end()),
                 block.seconds(), block.category(), block.label()))
             .toList();

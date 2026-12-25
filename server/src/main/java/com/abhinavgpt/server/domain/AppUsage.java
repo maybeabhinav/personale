@@ -13,10 +13,4 @@ public record AppUsage(
     Instant start,
     Instant end,
     long seconds
-) {
-    public static AppUsage of(String appName, String bundleId, String category,
-                              Instant start, Instant end) {
-        long secs = Math.max(0, java.time.Duration.between(start, end).getSeconds());
-        return new AppUsage(appName, bundleId, category, start, end, secs);
-    }
-}
+) {}

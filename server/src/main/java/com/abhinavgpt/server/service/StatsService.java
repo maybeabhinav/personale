@@ -1,83 +1,65 @@
 package com.abhinavgpt.server.service;
 
 import com.abhinavgpt.server.domain.AppUsage;
-import com.abhinavgpt.server.domain.DomainUsage;
 import com.abhinavgpt.server.domain.MergedBlock;
 import com.abhinavgpt.server.dto.*;
 import com.abhinavgpt.server.entity.AppSession;
 import com.abhinavgpt.server.entity.BrowserEvent;
-import com.abhinavgpt.server.entity.Exclusion;
-import com.abhinavgpt.server.repository.AppSessionRepository;
-import com.abhinavgpt.server.repository.BrowserEventRepository;
+import com.abhinavgpt.server.service.ActivityTimeService.Activity;
+import com.abhinavgpt.server.service.ActivityTimeService.Recorded;
+import com.abhinavgpt.server.service.ActivityTimeService.Span;
 import org.springframework.stereotype.Service;
 
 import java.time.*;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
+import java.util.stream.Collectors;
 
 /**
  * Thin orchestration layer: fetches raw data, hands it to the focused
- * services (merge, domain-time, category resolver) and shapes the result
+ * services (merge, activity time, category resolver) and shapes the result
  * into DTOs for the controller. No algorithm lives here.
  */
 @Service
 public class StatsService {
 
-    private final AppSessionRepository sessionRepo;
-    private final BrowserEventRepository browserEventRepo;
+    private static final int MAX_DOMAINS = 8;
+
     private final CategoryResolver categoryResolver;
     private final SessionMergeService mergeService;
-    private final DomainTimeService domainTimeService;
     private final ClosedDayCache closedDays;
     private final ActivityTimeService activities;
 
-    public StatsService(AppSessionRepository sessionRepo,
-                        BrowserEventRepository browserEventRepo,
-                        CategoryResolver categoryResolver,
-                        SessionMergeService mergeService,
-                        DomainTimeService domainTimeService,
-                        ClosedDayCache closedDays,
-                        ActivityTimeService activities) {
-        this.sessionRepo = sessionRepo;
-        this.browserEventRepo = browserEventRepo;
+    public StatsService(CategoryResolver categoryResolver, SessionMergeService mergeService,
+                        ClosedDayCache closedDays, ActivityTimeService activities) {
         this.categoryResolver = categoryResolver;
         this.mergeService = mergeService;
-        this.domainTimeService = domainTimeService;
         this.closedDays = closedDays;
         this.activities = activities;
     }
 
     // ── Day context ──
 
-    private record DayContext(LocalDate date, Instant startOfDay, Instant endOfDay,
-                              List<Exclusion> exclusions, List<AppSession> sessions, List<BrowserEvent> pages) {}
+    private record DayContext(LocalDate date, Instant startOfDay, Instant endOfDay, Recorded recorded,
+                              List<AppSession> sessions, List<Span> spans) {}
 
     private record DaySignals(List<CategoryBreakdownEntry> categories, List<ContextSwitchHour> switches,
                               List<InterruptorEntry> interruptors) {}
 
-    private DayContext loadDay(LocalDate date, ZoneId zone, int dayStartHour) {
-        Instant startOfDay = ActivityTimeService.startOf(date, zone, dayStartHour);
-        Instant endOfDay = ActivityTimeService.startOf(date.plusDays(1), zone, dayStartHour);
-        List<Exclusion> exclusions = activities.exclusions(startOfDay, endOfDay);
-        List<AppSession> recorded = sessionRepo.findSessionsOverlapping(startOfDay, endOfDay);
-        return new DayContext(date, startOfDay, endOfDay, exclusions, ActivityTimeService.counted(ActivityTimeService.withoutOverlaps(recorded, startOfDay, sessionRepo), exclusions),
-            activities.countedPages(browserEventRepo.findByTimestampBetween(startOfDay, endOfDay), recorded, exclusions));
+    private DayContext loadDay(LocalDate date, ZoneId zone, Instant now, int dayStartHour) {
+        Instant start = ActivityTimeService.startOf(date, zone, dayStartHour);
+        Instant end = ActivityTimeService.startOf(date.plusDays(1), zone, dayStartHour);
+        return dayOf(date, activities.load(start, end), start, end, now);
     }
 
-    private DayContext dayOf(LocalDate date, ActivityTimeService.Recorded recorded, Instant start, Instant end) {
-        return new DayContext(date, start, end, recorded.exclusions(), recorded.countedSessions(),
-            activities.countedPages(recorded, start, end));
-    }
-
-    private List<MergedBlock> mergedBlocks(DayContext ctx, Instant now) {
-        return mergeService.buildMergedBlocks(
-            ctx.sessions(), ctx.startOfDay(), ctx.endOfDay(), now, ctx.pages());
+    private DayContext dayOf(LocalDate date, Recorded recorded, Instant start, Instant end, Instant now) {
+        return new DayContext(date, start, end, recorded, recorded.countedSessions(), activities.withBreaks(recorded, start, end, now));
     }
 
     // ── Daily per-app totals ──
 
     public DailyStatsResponse getTimePerApp(LocalDate date, ZoneId zone, Instant now, int dayStartHour) {
-        DayContext ctx = loadDay(date, zone, dayStartHour);
+        DayContext ctx = loadDay(date, zone, now, dayStartHour);
 
         Map<String, long[]> timeByBundle = new LinkedHashMap<>();
         Map<String, String> nameByBundle = new LinkedHashMap<>();
@@ -96,7 +78,8 @@ public class StatsService {
         // Suppress browser apps that already emit per-domain events via the
         // extension — avoids double counting (Firefox stays because no
         // extension exists for it yet; domain rows replace the browser entry).
-        java.util.Set<String> trackedBrowserNames = ctx.pages().stream()
+        java.util.Set<String> trackedBrowserNames = ctx.recorded().pages().stream()
+            .filter(page -> !page.getTimestamp().isBefore(ctx.startOfDay()))
             .map(BrowserEvent::getBrowser)
             .filter(java.util.Objects::nonNull)
             .map(String::toLowerCase)
@@ -131,10 +114,10 @@ public class StatsService {
     // ── Timeline ──
 
     public List<TimelineEntry> getTimeline(LocalDate date, ZoneId zone, Instant now, int dayStartHour) {
-        DayContext ctx = loadDay(date, zone, dayStartHour);
+        DayContext ctx = loadDay(date, zone, now, dayStartHour);
         DateTimeFormatter timeFmt = DateTimeFormatter.ofPattern("HH:mm").withZone(zone);
 
-        return mergedBlocks(ctx, now).stream()
+        return mergeService.buildMergedBlocks(ctx.spans()).stream()
             .map(block -> new TimelineEntry(
                 timeFmt.format(block.start()),
                 timeFmt.format(block.end()),
@@ -147,9 +130,10 @@ public class StatsService {
     // ── Activity log ──
 
     public List<ActivityLogEntry> getActivityLog(LocalDate date, ZoneId zone, Instant now, int dayStartHour) {
-        DayContext ctx = loadDay(date, zone, dayStartHour);
+        DayContext ctx = loadDay(date, zone, now, dayStartHour);
         DateTimeFormatter timeFmt = DateTimeFormatter.ofPattern("HH:mm:ss").withZone(zone);
 
+        Map<Long, List<Span>> spans = ctx.spans().stream().filter(span -> span.sessionId() != null).collect(Collectors.groupingBy(Span::sessionId));
         return ctx.sessions().stream()
             .filter(s -> {
                 Instant effEnd = SessionMergeService.effectiveEnd(s, ctx.endOfDay(), now);
@@ -157,13 +141,13 @@ public class StatsService {
                     SessionMergeService.effectiveStart(s, ctx.startOfDay()), effEnd).getSeconds() > 0;
             })
             .sorted(Comparator.comparing(AppSession::getStartedAt))
-            .map(s -> toActivityEntry(s, ctx, now, timeFmt, ctx.pages()))
+            .map(s -> toActivityEntry(s, ctx, now, timeFmt, spans.getOrDefault(s.getId(), List.of())))
             .toList();
     }
 
     private ActivityLogEntry toActivityEntry(AppSession s, DayContext ctx, Instant now,
                                              DateTimeFormatter timeFmt,
-                                             List<BrowserEvent> browserEvents) {
+                                             List<Span> spans) {
         Instant effStart = SessionMergeService.effectiveStart(s, ctx.startOfDay());
         Instant effEnd = SessionMergeService.effectiveEnd(s, ctx.endOfDay(), now);
         long secs = Duration.between(effStart, effEnd).getSeconds();
@@ -171,11 +155,9 @@ public class StatsService {
             ? s.getWindowTitle()
             : categoryResolver.categoryForBundle(s.getBundleId());
 
-        List<BrowserEvent> during = DomainTimeService.eventsInWindow(effStart, effEnd, categoryResolver.pagesOf(s, browserEvents));
-        if (!during.isEmpty() && !during.getLast().getDomain().isEmpty()) {
-            BrowserEvent latest = during.getLast();
-            detail = latest.getDomain()
-                + (latest.getTitle() != null ? " — " + latest.getTitle() : "");
+        Activity last = spans.stream().filter(span -> span.activity() != null && span.from().isBefore(effEnd)).map(Span::activity).reduce((first, next) -> next).orElse(null);
+        if (last != null && last.domain() != null) {
+            detail = last.domain() + (last.pageTitle() != null ? " — " + last.pageTitle() : "");
         }
 
         return new ActivityLogEntry(
@@ -185,10 +167,10 @@ public class StatsService {
     // ── Workblocks ──
 
     public List<WorkblockEntry> getWorkblocks(LocalDate date, ZoneId zone, Instant now, int dayStartHour) {
-        DayContext ctx = loadDay(date, zone, dayStartHour);
+        DayContext ctx = loadDay(date, zone, now, dayStartHour);
         DateTimeFormatter timeFmt = DateTimeFormatter.ofPattern("H:mm").withZone(zone);
 
-        return mergedBlocks(ctx, now).stream()
+        return mergeService.buildMergedBlocks(ctx.spans()).stream()
             .map(block -> new WorkblockEntry(
                 timeFmt.format(block.start()),
                 block.category(),
@@ -206,32 +188,34 @@ public class StatsService {
     Map<LocalDate, List<FocusSessionEntry>> getFocusSessions(List<LocalDate> dates, ZoneId zone, Instant now, int dayStartHour) {
         DateTimeFormatter timeFmt = DateTimeFormatter.ofPattern("HH:mm").withZone(zone);
         return activities.perDay("focus", dates, zone, now, dayStartHour, (date, recorded, start, end) -> {
-            DayContext ctx = dayOf(date, recorded, start, end);
-            List<ActivityTimeService.Span> spans = activities.spans(recorded, start, end, now);
-            return mergedBlocks(ctx, now).stream()
-                .map(block -> toFocusSession(block, timeFmt, ctx.pages(), ctx.exclusions(), mainActivity(block, spans)))
+            List<Span> spans = activities.withBreaks(recorded, start, end, now);
+            return mergeService.buildMergedBlocks(spans).stream()
+                .map(block -> toFocusSession(block, timeFmt, ActivityTimeService.millisDuring(block.start(), block.end(), spans)))
                 .toList();
         });
     }
 
-    private FocusSessionEntry.MainActivity mainActivity(MergedBlock block, List<ActivityTimeService.Span> spans) {
+    private FocusSessionEntry.MainActivity mainActivity(MergedBlock block, Map<Activity, Long> time) {
         Map<FocusSessionEntry.MainActivity, Long> millis = new HashMap<>();
-        for (ActivityTimeService.Span span : spans) {
-            Instant from = span.from().isBefore(block.start()) ? block.start() : span.from();
-            Instant to = span.to().isAfter(block.end()) ? block.end() : span.to();
-            ActivityTimeService.Activity activity = span.activity();
-            if (!from.isBefore(to) || !block.category().equals(activities.categoryOf(activity))) continue;
-            millis.merge(new FocusSessionEntry.MainActivity(activity.appName(), activity.bundleId(), activity.domain(),
-                activity.detail()), Duration.between(from, to).toMillis(), Long::sum);
-        }
+        time.forEach((activity, ms) -> {
+            if (block.category().equals(activities.categoryOf(activity))) millis.merge(new FocusSessionEntry.MainActivity(activity.appName(),
+                activity.bundleId(), activity.domain(), activity.detail()), ms, Long::sum);
+        });
         return millis.entrySet().stream().max(Map.Entry.comparingByValue()).map(Map.Entry::getKey).orElse(null);
+    }
+
+    private List<SessionAppBreakdown.DomainTime> topDomains(Map<Activity, Long> time) {
+        Map<String, Long> millis = new LinkedHashMap<>();
+        time.forEach((activity, ms) -> {
+            if (activity.domain() != null) millis.merge(activity.domain(), ms, Long::sum);
+        });
+        return millis.entrySet().stream().sorted(Map.Entry.<String, Long>comparingByValue().reversed()).limit(MAX_DOMAINS)
+            .map(e -> new SessionAppBreakdown.DomainTime(e.getKey(), categoryResolver.categoryForDomain(e.getKey()), e.getValue() / 1000)).toList();
     }
 
     private FocusSessionEntry toFocusSession(MergedBlock block,
                                              DateTimeFormatter timeFmt,
-                                             List<BrowserEvent> dayBrowserEvents,
-                                             List<Exclusion> exclusions,
-                                             FocusSessionEntry.MainActivity main) {
+                                             Map<Activity, Long> millis) {
         // Aggregate constituents by bundle id (or app name if no bundle)
         Map<String, long[]> appTime = new LinkedHashMap<>();
         Map<String, String> appBundle = new LinkedHashMap<>();
@@ -271,17 +255,6 @@ public class StatsService {
                 block.seconds() > 0 ? (int) Math.round(e.getValue() * 100.0 / block.seconds()) : 0))
             .toList();
 
-        // Top domains once per session (only if a browser was involved)
-        List<SessionAppBreakdown.DomainTime> topDomains = List.of();
-        boolean hasBrowser = apps.stream().anyMatch(a -> categoryResolver.isBrowserBundle(a.bundleId()));
-        if (hasBrowser && !dayBrowserEvents.isEmpty()) {
-            topDomains = domainTimeService
-                .topDomainsInWindows(ActivityTimeService.countedParts(block.start(), block.end(), exclusions), dayBrowserEvents, 8)
-                .stream()
-                .map(d -> new SessionAppBreakdown.DomainTime(d.domain(), categoryResolver.categoryForDomain(d.domain()), d.seconds()))
-                .toList();
-        }
-
         return new FocusSessionEntry(
             block.category(),
             timeFmt.format(block.start()),
@@ -290,10 +263,10 @@ public class StatsService {
             formatDuration(block.seconds()),
             apps,
             categories,
-            topDomains,
+            topDomains(millis),
             block.start(),
             block.end(),
-            main);
+            mainActivity(block, millis));
     }
 
     // ── Category breakdown ──
@@ -314,54 +287,24 @@ public class StatsService {
     private Map<LocalDate, DaySignals> signals(LocalDate from, LocalDate to, ZoneId zone, Instant now, int dayStartHour) {
         List<LocalDate> dates = from.isAfter(to) ? List.of() : from.datesUntil(to.plusDays(1)).toList();
         return activities.perDay("signals", dates, zone, now, dayStartHour,
-            (date, recorded, start, end) -> signals(dayOf(date, recorded, start, end), zone, now, dayStartHour));
+            (date, recorded, start, end) -> signals(dayOf(date, recorded, start, end, now), zone, now, dayStartHour));
     }
 
     private DaySignals signals(DayContext ctx, ZoneId zone, Instant now, int dayStartHour) {
-        return new DaySignals(categories(ctx, now), switches(ctx, zone, dayStartHour), interruptors(ctx, now));
+        return new DaySignals(categories(ctx.spans()), switches(ctx, zone, dayStartHour), interruptors(ctx, now));
     }
 
-    private List<CategoryBreakdownEntry> categories(DayContext ctx, Instant now) {
-        List<BrowserEvent> browserEvents = ctx.pages();
-
-        Map<String, Long> timeByCategory = new LinkedHashMap<>();
-
-        for (AppSession session : ctx.sessions()) {
-            if (isIdle(session)) continue;
-            Instant effStart = SessionMergeService.effectiveStart(session, ctx.startOfDay());
-            Instant effEnd = SessionMergeService.effectiveEnd(session, ctx.endOfDay(), now);
-            long seconds = Math.max(0, Duration.between(effStart, effEnd).getSeconds());
-            if (seconds == 0) continue;
-
-            List<BrowserEvent> pages = categoryResolver.pagesOf(session, browserEvents);
-            if (!pages.isEmpty()) {
-                Map<String, Long> byCategory = domainTimeService.secondsPerDomainCategory(
-                    effStart, effEnd, pages);
-                if (!byCategory.isEmpty()) {
-                    long accounted = 0;
-                    for (var entry : byCategory.entrySet()) {
-                        timeByCategory.merge(entry.getKey(), entry.getValue(), Long::sum);
-                        accounted += entry.getValue();
-                    }
-                    long remainder = seconds - accounted;
-                    if (remainder > 0) {
-                        timeByCategory.merge(categoryResolver.categoryForBundle(session.getBundleId()), remainder, Long::sum);
-                    }
-                } else {
-                    timeByCategory.merge(categoryResolver.categoryForBundle(session.getBundleId()), seconds, Long::sum);
-                }
-            } else {
-                String category = categoryResolver.categoryForBundle(session.getBundleId());
-                timeByCategory.merge(category, seconds, Long::sum);
-            }
+    private List<CategoryBreakdownEntry> categories(List<Span> spans) {
+        Map<String, Long> millis = new LinkedHashMap<>();
+        for (Span span : spans) {
+            if (span.activity() != null) millis.merge(activities.categoryOf(span.activity()), Duration.between(span.from(), span.to()).toMillis(), Long::sum);
         }
-
-        long total = timeByCategory.values().stream().mapToLong(Long::longValue).sum();
-        return timeByCategory.entrySet().stream()
+        millis.values().removeIf(ms -> ms < 1000);
+        long total = millis.values().stream().mapToLong(ms -> ms / 1000).sum();
+        return millis.entrySet().stream()
             .sorted(Map.Entry.<String, Long>comparingByValue().reversed())
             .map(e -> new CategoryBreakdownEntry(
-                e.getKey(), e.getValue(),
-                total > 0 ? (int) Math.round(e.getValue() * 100.0 / total) : 0))
+                e.getKey(), e.getValue() / 1000, (int) Math.round(e.getValue() / 1000 * 100.0 / total)))
             .toList();
     }
 
@@ -484,72 +427,21 @@ public class StatsService {
     // ── Domain stats: per-category with app + domain sources ──
 
     public DomainStatsResponse getDomainStats(LocalDate date, ZoneId zone, Instant now, int dayStartHour) {
-        DayContext ctx = loadDay(date, zone, dayStartHour);
-        List<BrowserEvent> browserEvents = ctx.pages();
-
-        Map<String, Map<String, long[]>> catSources = new LinkedHashMap<>();
-        Map<String, Map<String, String>> catSourceTypes = new LinkedHashMap<>();
-
-        for (AppSession session : ctx.sessions()) {
-            if (isIdle(session)) continue;
-            Instant effStart = SessionMergeService.effectiveStart(session, ctx.startOfDay());
-            Instant effEnd = SessionMergeService.effectiveEnd(session, ctx.endOfDay(), now);
-            long seconds = Math.max(0, Duration.between(effStart, effEnd).getSeconds());
-            if (seconds == 0) continue;
-
-            List<BrowserEvent> pages = categoryResolver.pagesOf(session, browserEvents);
-            if (!pages.isEmpty()) {
-                Map<String, Long> perDomain = domainTimeService.secondsPerDomain(
-                    effStart, effEnd, pages);
-                long accounted = 0;
-                for (var entry : perDomain.entrySet()) {
-                    String cat = categoryResolver.categoryForDomain(entry.getKey());
-                    catSources.computeIfAbsent(cat, k -> new LinkedHashMap<>())
-                        .computeIfAbsent(entry.getKey(), k -> new long[1])[0] += entry.getValue();
-                    catSourceTypes.computeIfAbsent(cat, k -> new LinkedHashMap<>())
-                        .putIfAbsent(entry.getKey(), "domain");
-                    accounted += entry.getValue();
-                }
-                long remainder = seconds - accounted;
-                if (remainder > 0) {
-                    String cat = categoryResolver.categoryForBundle(session.getBundleId());
-                    catSources.computeIfAbsent(cat, k -> new LinkedHashMap<>())
-                        .computeIfAbsent("(other browsing)", k -> new long[1])[0] += remainder;
-                    catSourceTypes.computeIfAbsent(cat, k -> new LinkedHashMap<>())
-                        .putIfAbsent("(other browsing)", "domain");
-                }
-            } else {
-                String cat = categoryResolver.categoryForBundle(session.getBundleId());
-                String appName = session.getAppName();
-                catSources.computeIfAbsent(cat, k -> new LinkedHashMap<>())
-                    .computeIfAbsent(appName, k -> new long[1])[0] += seconds;
-                catSourceTypes.computeIfAbsent(cat, k -> new LinkedHashMap<>())
-                    .putIfAbsent(appName, "app");
-            }
-        }
-
-        List<DomainStatsResponse.CategoryDetail> details = catSources.entrySet().stream()
-            .sorted((a, b) -> {
-                long aTotal = a.getValue().values().stream().mapToLong(v -> v[0]).sum();
-                long bTotal = b.getValue().values().stream().mapToLong(v -> v[0]).sum();
-                return Long.compare(bTotal, aTotal);
-            })
-            .map(catEntry -> {
-                String cat = catEntry.getKey();
-                long catTotal = catEntry.getValue().values().stream().mapToLong(v -> v[0]).sum();
-                List<DomainStatsResponse.Source> sources = catEntry.getValue().entrySet().stream()
-                    .sorted((a, b) -> Long.compare(b.getValue()[0], a.getValue()[0]))
-                    .map(e -> new DomainStatsResponse.Source(
-                        e.getKey(),
-                        catSourceTypes.getOrDefault(cat, Map.of()).getOrDefault(e.getKey(), "app"),
-                        e.getValue()[0]))
-                    .toList();
-                return new DomainStatsResponse.CategoryDetail(cat, catTotal, sources);
-            })
-            .toList();
-
-        return new DomainStatsResponse(details);
+        Map<String, Map<Source, Long>> millis = new LinkedHashMap<>();
+        activities.millisPerDay(date, date, zone, now, dayStartHour).get(date).forEach((activity, ms) ->
+            millis.computeIfAbsent(activities.categoryOf(activity), k -> new LinkedHashMap<>())
+                .merge(activity.domain() != null ? new Source(activity.domain(), "domain") : new Source(activity.appName(), "app"), ms, Long::sum));
+        return new DomainStatsResponse(millis.entrySet().stream().map(category -> {
+            List<DomainStatsResponse.Source> sources = category.getValue().entrySet().stream()
+                .map(e -> new DomainStatsResponse.Source(e.getKey().name(), e.getKey().type(), e.getValue() / 1000))
+                .filter(source -> source.seconds() > 0)
+                .sorted(Comparator.comparingLong(DomainStatsResponse.Source::seconds).reversed()).toList();
+            return new DomainStatsResponse.CategoryDetail(category.getKey(), sources.stream().mapToLong(DomainStatsResponse.Source::seconds).sum(), sources);
+        }).filter(category -> category.totalSeconds() > 0)
+            .sorted(Comparator.comparingLong(DomainStatsResponse.CategoryDetail::totalSeconds).reversed()).toList());
     }
+
+    private record Source(String name, String type) {}
 
     // ── Range queries ──
 

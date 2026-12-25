@@ -188,6 +188,22 @@ class CaptureIntegrationTest {
     }
 
     @Test
+    void aLateEventIsNeverOpen() throws Exception {
+        openFor(300, "editor", at(10, 20));
+        events.closeOrphanedSessions();
+        openFor(300, "chat", at(10, 0));
+        openFor(300, "chat", at(10, 4));
+        openFor(300, "browser", at(10, 8));
+        assertThat(JsonPath.<Boolean>read(get("/api/tracking/state"), "$.openSession")).isFalse();
+        assertThat(totalSeconds()).isEqualTo(480);
+        closeOf("editor", at(10, 20), at(10, 24));
+        closeOf("browser", at(10, 8), at(10, 10));
+        assertThat(totalSeconds()).as("the close of a late session").isEqualTo(600 + 240);
+        openFor(300, "chat", at(10, 15));
+        assertThat(JsonPath.<Boolean>read(get("/api/tracking/state"), "$.openSession")).as("no session waits for its end").isFalse();
+    }
+
+    @Test
     void aDeadSessionEndsBeforeTheFirstRead() throws Exception {
         openFor(300, "editor", at(10, 0));
         titleIn("editor", "y", null, at(10, 2));

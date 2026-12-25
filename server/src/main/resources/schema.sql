@@ -477,6 +477,9 @@ CREATE TABLE IF NOT EXISTS browser_events (
     created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS idx_browser_events_timestamp ON browser_events (timestamp);
+ALTER TABLE browser_events ADD COLUMN IF NOT EXISTS version TEXT;
+ALTER TABLE browser_events ADD COLUMN IF NOT EXISTS profile TEXT;
+ALTER TABLE browser_events ADD COLUMN IF NOT EXISTS ended BOOLEAN NOT NULL DEFAULT FALSE;
 
 -- Domain → category mapping for browser enrichment
 CREATE TABLE IF NOT EXISTS domain_category_mappings (

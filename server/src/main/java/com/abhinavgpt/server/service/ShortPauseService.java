@@ -25,6 +25,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.stream.Stream;
 
 /** Pauses at the computer that are too short for a question of their own. Only the owner can say that one was work. */
 @Service
@@ -74,7 +75,7 @@ public class ShortPauseService {
         return length.compareTo(SHORTEST) >= 0 && length.compareTo(LONGEST) < 0;
     }
 
-    /** Empty when no counted time touches the pause on both sides, or when that time is billed. */
+    /** Empty when no counted time touches the pause on both sides, or when that time is billed or not client work. */
     private static Optional<Part> partOf(AppSession pause, List<Span> spans, Owners ownerOf) {
         List<Span> work = spans.stream().filter(span -> span.activity() != null).toList();
         Optional<Span> before = work.stream().filter(span -> isAt(span.to(), pause.getStartedAt())).reduce((first, last) -> last);
@@ -83,6 +84,7 @@ public class ShortPauseService {
         Side one = sideOf(before.get(), ownerOf);
         Side other = sideOf(after.get(), ownerOf);
         boolean isSame = one.client() != null && one.client().equals(other.client()) && Objects.equals(one.project(), other.project());
+        if (Stream.of(one, other).allMatch(side -> ClientNames.NOT_CLIENT_WORK.equals(side.client()))) return Optional.empty();
         if (isSame && before.get().activity().isBilled(one.client(), one.project())) return Optional.empty();
         return Optional.of(new Part(pause.getId(), pause.getStartedAt(), pause.getEndedAt(), Duration.between(pause.getStartedAt(), pause.getEndedAt()).toSeconds(),
             isSame ? one.client() : null, isSame ? one.project() : null, one, other));

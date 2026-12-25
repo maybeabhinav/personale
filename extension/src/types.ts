@@ -5,6 +5,9 @@ export interface PendingBrowserEvent {
   url: string;
   timestamp: string;
   browser: string;
+  version: string;
+  profile: string;
+  ended: boolean;
   synced: number; // 0 = unsynced, 1 = synced (IDB keys must be numbers, not booleans)
 }
 

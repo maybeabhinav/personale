@@ -12,7 +12,7 @@ public record ClientRulePreview(String keyword, long seconds, long movedSeconds,
                                 @JsonInclude(JsonInclude.Include.NON_NULL) Shared shared,
                                 @JsonInclude(JsonInclude.Include.NON_NULL) Evidence.Choice conflict) {
 
-    /** Time that nobody gets, because these rules of other clients match equally well. */
+    /** Time that nobody gets, because these rules of other clients match too. */
     public record Tie(long seconds, List<Evidence.Choice> rules) {}
 
     /** Why this project or folder cannot belong to one client. */

@@ -19,6 +19,9 @@ public interface AppSessionRepository extends CrudRepository<AppSession, Long> {
         """)
     Optional<AppSession> findActiveSession();
 
+    @Query("SELECT * FROM app_sessions WHERE end_guessed AND started_at < :at ORDER BY started_at DESC LIMIT 1")
+    Optional<AppSession> findGuessedBefore(@Param("at") Instant at);
+
     @Query("SELECT * FROM app_sessions WHERE ended_at IS NULL ORDER BY started_at DESC LIMIT 1")
     Optional<AppSession> readActiveSession();
 

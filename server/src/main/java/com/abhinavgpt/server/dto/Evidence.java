@@ -4,7 +4,7 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 
 import java.util.List;
 
-/** What can name the client: the project or folder, the T3 Code thread, and the rules of several clients that match equally well. */
+/** What can name the client: the project or folder, the T3 Code thread, and the rules of several clients that match. */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record Evidence(Place place, String threadId, List<Choice> choices) {
 

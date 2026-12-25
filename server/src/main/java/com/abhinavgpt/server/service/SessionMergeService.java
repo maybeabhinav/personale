@@ -3,20 +3,21 @@ package com.abhinavgpt.server.service;
 import com.abhinavgpt.server.domain.AppUsage;
 import com.abhinavgpt.server.domain.MergedBlock;
 import com.abhinavgpt.server.entity.AppSession;
-import com.abhinavgpt.server.entity.BrowserEvent;
+import com.abhinavgpt.server.service.ActivityTimeService.Activity;
+import com.abhinavgpt.server.service.ActivityTimeService.Span;
 import org.springframework.stereotype.Service;
 
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 /**
- * Builds focus blocks from raw app sessions. The algorithm:
- *   1. Clamp each session to the day window and resolve its category.
+ * Builds focus blocks from the spans of the recorded time. The algorithm:
+ *   1. Join the spans of each session and resolve its category.
  *      Browser sessions pick the dominant domain category (GitHub-heavy
  *      session becomes "Code", not "Browsing").
  *   2. Merge adjacent blocks of the same category if the gap between them
@@ -31,72 +32,61 @@ public class SessionMergeService {
     private static final long MERGE_THRESHOLD_SECONDS = 300; // 5 min
 
     private final CategoryResolver categoryResolver;
-    private final DomainTimeService domainTimeService;
+    private final ActivityTimeService activities;
 
     public SessionMergeService(CategoryResolver categoryResolver,
-                               DomainTimeService domainTimeService) {
+                               ActivityTimeService activities) {
         this.categoryResolver = categoryResolver;
-        this.domainTimeService = domainTimeService;
+        this.activities = activities;
     }
 
-    public List<MergedBlock> buildMergedBlocks(List<AppSession> sessions,
-                                               Instant startOfDay,
-                                               Instant endOfDay,
-                                               Instant now,
-                                               List<BrowserEvent> browserEvents) {
-        List<IdleInterval> idleIntervals = loadIdleIntervals(sessions, startOfDay, endOfDay, now);
-        List<MergedBlock> raw = sessions.stream()
-            .filter(s -> !isIdle(s))
-            .filter(s -> sessionDurationSeconds(s, startOfDay, endOfDay, now) > 0)
-            .sorted(Comparator.comparing(AppSession::getStartedAt))
-            .map(s -> toInitialBlock(s, startOfDay, endOfDay, now, browserEvents))
-            .toList();
+    /** The spans of the recorded time in order. A break has no activity. */
+    public List<MergedBlock> buildMergedBlocks(List<Span> spans) {
+        List<Span> breaks = spans.stream().filter(span -> span.activity() == null && secondsOf(span.from(), span.to()) > 0).toList();
+        List<MergedBlock> raw = visits(spans).stream().map(this::toInitialBlock).filter(block -> block.seconds() > 0).toList();
 
         if (raw.size() <= 1) return raw;
 
-        List<MergedBlock> merged = mergeAdjacentSameCategory(raw, idleIntervals);
+        List<MergedBlock> merged = mergeAdjacentSameCategory(raw, breaks);
         merged = absorbSmallBlocks(merged);
-        return mergeAdjacentSameCategory(merged, idleIntervals);
+        return mergeAdjacentSameCategory(merged, breaks);
     }
 
     // ── Block construction ──
 
-    private long sessionDurationSeconds(AppSession s, Instant startOfDay, Instant endOfDay, Instant now) {
-        Instant effStart = effectiveStart(s, startOfDay);
-        Instant effEnd = effectiveEnd(s, endOfDay, now);
-        return Duration.between(effStart, effEnd).getSeconds();
+    /** The spans of one session that follow each other without a gap. */
+    private static List<List<Span>> visits(List<Span> spans) {
+        List<List<Span>> visits = new ArrayList<>();
+        for (Span span : spans) {
+            if (span.activity() == null) continue;
+            Span last = visits.isEmpty() ? null : visits.getLast().getLast();
+            boolean goesOn = last != null && Objects.equals(last.sessionId(), span.sessionId()) && last.to().equals(span.from());
+            if (!goesOn) visits.add(new ArrayList<>());
+            visits.getLast().add(span);
+        }
+        return visits;
     }
 
-    private MergedBlock toInitialBlock(AppSession s, Instant startOfDay, Instant endOfDay,
-                                       Instant now, List<BrowserEvent> browserEvents) {
-        Instant effStart = effectiveStart(s, startOfDay);
-        Instant effEnd = effectiveEnd(s, endOfDay, now);
-        long secs = Duration.between(effStart, effEnd).getSeconds();
+    /** A browser session has the category of the sites that it showed for the longest time. */
+    private MergedBlock toInitialBlock(List<Span> visit) {
+        Map<String, Long> byCategory = new LinkedHashMap<>();
+        visit.forEach(span -> byCategory.merge(activities.categoryOf(span.activity()), Duration.between(span.from(), span.to()).toMillis(), Long::sum));
+        String category = longest(byCategory);
+        Instant start = visit.getFirst().from();
+        Instant end = visit.getLast().to();
+        Activity activity = visit.getFirst().activity();
+        AppUsage usage = new AppUsage(activity.appName(), activity.bundleId(), category, start, end, secondsOf(start, end));
+        return new MergedBlock(category, start, end, usage.seconds(), activity.appName(), List.of(usage));
+    }
 
-        String category = categoryResolver.categoryForBundle(s.getBundleId());
-
-        // Browser sessions: use dominant domain category as the block category
-        List<BrowserEvent> pages = categoryResolver.pagesOf(s, browserEvents);
-        if (!pages.isEmpty()) {
-            Map<String, Long> byCategory = domainTimeService.secondsPerDomainCategory(
-                effStart, effEnd, pages);
-            if (!byCategory.isEmpty()) {
-                category = byCategory.entrySet().stream()
-                    .max(Map.Entry.comparingByValue())
-                    .map(Map.Entry::getKey)
-                    .orElse(category);
-            }
-        }
-
-        AppUsage usage = new AppUsage(
-            s.getAppName(), s.getBundleId(), category, effStart, effEnd, secs);
-        return new MergedBlock(category, effStart, effEnd, secs, s.getAppName(), List.of(usage));
+    private static long secondsOf(Instant from, Instant to) {
+        return Duration.between(from, to).getSeconds();
     }
 
     // ── Merging ──
 
     private List<MergedBlock> mergeAdjacentSameCategory(List<MergedBlock> blocks,
-                                                        List<IdleInterval> idleIntervals) {
+                                                        List<Span> breaks) {
         if (blocks.isEmpty()) return blocks;
         List<MergedBlock> result = new ArrayList<>();
         MergedBlock current = blocks.getFirst();
@@ -106,7 +96,7 @@ public class SessionMergeService {
             long threshold = categoryResolver.idleThresholdSeconds(current.category());
             if (next.category().equals(current.category())
                 && gap < threshold
-                && !hasIdleInGap(current.end(), next.start(), idleIntervals)) {
+                && !hasIdleInGap(current.end(), next.start(), breaks)) {
                 List<AppUsage> combined = new ArrayList<>(current.constituents());
                 combined.addAll(next.constituents());
                 current = new MergedBlock(
@@ -121,9 +111,9 @@ public class SessionMergeService {
         return result;
     }
 
-    private boolean hasIdleInGap(Instant gapStart, Instant gapEnd, List<IdleInterval> idleIntervals) {
-        for (IdleInterval idle : idleIntervals) {
-            if (!idle.start().isAfter(gapEnd) && !idle.end().isBefore(gapStart)) {
+    private boolean hasIdleInGap(Instant gapStart, Instant gapEnd, List<Span> breaks) {
+        for (Span idle : breaks) {
+            if (!idle.from().isAfter(gapEnd) && !idle.to().isBefore(gapStart)) {
                 return true;
             }
         }
@@ -192,10 +182,11 @@ public class SessionMergeService {
         for (AppUsage u : constituents) {
             byCategory.merge(u.category(), u.seconds(), Long::sum);
         }
-        return byCategory.entrySet().stream()
-            .max(Map.Entry.comparingByValue())
-            .map(Map.Entry::getKey)
-            .orElse("Other");
+        return longest(byCategory);
+    }
+
+    private static String longest(Map<String, Long> byCategory) {
+        return byCategory.entrySet().stream().max(Map.Entry.comparingByValue()).map(Map.Entry::getKey).orElse("Other");
     }
 
     // ── Day boundary helpers ──
@@ -208,21 +199,4 @@ public class SessionMergeService {
         Instant end = session.getEndedAt() != null ? session.getEndedAt() : now;
         return end.isAfter(endOfDay) ? endOfDay : end;
     }
-
-    private List<IdleInterval> loadIdleIntervals(List<AppSession> sessions,
-                                                 Instant startOfDay,
-                                                 Instant endOfDay,
-                                                 Instant now) {
-        return sessions.stream()
-            .filter(SessionMergeService::isIdle)
-            .map(s -> new IdleInterval(effectiveStart(s, startOfDay), effectiveEnd(s, endOfDay, now)))
-            .filter(i -> Duration.between(i.start(), i.end()).getSeconds() > 0)
-            .toList();
-    }
-
-    private static boolean isIdle(AppSession session) {
-        return "idle".equals(session.getKind());
-    }
-
-    private record IdleInterval(Instant start, Instant end) {}
 }

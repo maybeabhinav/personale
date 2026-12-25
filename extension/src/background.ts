@@ -53,6 +53,13 @@ async function detectBrowser(): Promise<string> {
   return "unknown";
 }
 
+/** A random name for this browser profile, so that one profile never ends the page of another. */
+const profile = chrome.storage.local.get("profile").then(async stored => {
+  const name = stored.profile ?? crypto.randomUUID();
+  if (!stored.profile) await chrome.storage.local.set({ profile: name });
+  return name as string;
+});
+
 // ── IndexedDB ──
 
 const DB_NAME = "personale_browser_events";
@@ -166,6 +173,9 @@ async function flushNext(): Promise<void> {
         url: event.url,
         browser: event.browser,
         timestamp: event.timestamp,
+        version: event.version,
+        profile: event.profile,
+        ended: event.ended,
       }),
     });
 
@@ -203,7 +213,19 @@ chrome.windows.onFocusChanged.addListener((windowId) => {
   browserHasOSFocus = windowId !== chrome.windows.WINDOW_ID_NONE;
   lastPage = null;
   if (browserHasOSFocus) captureActiveTab(windowId);
+  else endPage(new Date().toISOString());
 });
+
+async function endPage(timestamp: string): Promise<void> {
+  await settingsLoaded;
+  if (settings.enabled) await record({ domain: "", title: "", url: "" }, timestamp, true);
+}
+
+async function record(page: { domain: string; title: string; url: string }, timestamp: string, ended: boolean): Promise<void> {
+  const version = chrome.runtime.getManifest().version;
+  await insertEvent({ ...page, timestamp, browser: await detectBrowser(), version, profile: await profile, ended, synced: 0 });
+  triggerFlush();
+}
 
 async function captureActiveTab(windowId: number): Promise<void> {
   try {
@@ -237,15 +259,7 @@ async function handleTabChange(tab: chrome.tabs.Tab): Promise<void> {
   if (JSON.stringify(page) === lastPage) return;
   lastPage = JSON.stringify(page);
 
-  const event: Omit<PendingBrowserEvent, "id"> = {
-    ...page,
-    timestamp: new Date().toISOString(),
-    browser: await detectBrowser(),
-    synced: 0,
-  };
-
-  await insertEvent(event);
-  triggerFlush();
+  await record(page, new Date().toISOString(), false);
 }
 
 // ── Event Listeners ──

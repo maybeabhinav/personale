@@ -51,7 +51,7 @@ final class Owners implements Function<Activity, Optional<ClientRule>> {
         return found.size() == 1 ? Optional.of(found.getFirst()) : Optional.empty();
     }
 
-    /** The rules of the clients that match equally well, so none of them gets the time. */
+    /** The rules of the clients that match, so none of them gets the time. */
     List<Choice> choices(Activity activity) {
         List<ClientRule> found = find(activity);
         return found.size() < 2 ? List.of() : found.stream().map(Owners::choiceOf).toList();

@@ -57,8 +57,7 @@ public class CategoryResolver {
     /** Every other browser of the Chromium family calls itself Chrome. */
     private static final List<String> NAMED_BROWSERS = List.of("brave", "edge", "firefox", "mullvad", "librewolf", "zen", "safari");
     private static final String CHROME = "chrome";
-    /** The extension called Brave "chrome" until this day. */
-    private static final Instant BRAVE_HAS_ITS_NAME = Instant.parse("2026-12-26T00:00:00Z");
+    private static final Pattern NAME_OF_A_BROWSER = Pattern.compile("(?:^|[^a-z])(?:browser|brave|chrome|chromium|edge|firefox|mullvad|librewolf|zen|safari|vivaldi|opera)(?:[^a-z]|$)");
     private static final int DEFAULT_IDLE_THRESHOLD_SECONDS = 300; // 5 min fallback
 
     private record Snapshot<V>(Map<String, V> data, Instant loadedAt) {
@@ -153,17 +152,25 @@ public class CategoryResolver {
         return BROWSERS.contains(bundleId.toLowerCase(Locale.ROOT)) || BROWSER_CATEGORY.equals(categoryForBundle(bundleId));
     }
 
+    /** The owner can put any app into the category of browsers, and only a browser has pages. */
+    private boolean hasPages(String bundleId) {
+        if (!isBrowserBundle(bundleId)) return false;
+        String id = bundleId.toLowerCase(Locale.ROOT);
+        return BROWSERS.contains(id) || isWebApp(id) || NAME_OF_A_BROWSER.matcher(id).find();
+    }
+
     /** The pages of the browser in this session. An extension that does not know its browser can speak for each one. A private window has none. */
     List<BrowserEvent> pagesOf(AppSession session, List<BrowserEvent> pages) {
-        if (pages.isEmpty() || session.isPrivateWindow() || !isBrowserBundle(session.getBundleId())) return List.of();
+        if (pages.isEmpty() || session.isPrivateWindow() || !hasPages(session.getBundleId())) return List.of();
         String browser = browserOf(session.getBundleId());
         return pages.stream().filter(page -> isFrom(browser, page)).toList();
     }
 
+    /** An old extension sends no version and calls Brave "chrome". */
     private static boolean isFrom(String browser, BrowserEvent page) {
         if (page.getBrowser() == null || page.getBrowser().isBlank() || page.getBrowser().equals("unknown")) return true;
         String name = browserOf(page.getBrowser());
-        return name.equals(browser) || name.equals(CHROME) && browser.equals("brave") && page.getTimestamp().isBefore(BRAVE_HAS_ITS_NAME);
+        return name.equals(browser) || name.equals(CHROME) && browser.equals("brave") && page.getVersion() == null;
     }
 
     private static String browserOf(String name) {

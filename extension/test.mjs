@@ -15,6 +15,12 @@ const page = { url: "https://acme.example/plan?x=1", title: "Plan", active: true
 const rest = () => new Promise(done => setTimeout(done, 20));
 let loads = 0;
 
+const setLongTimeout = globalThis.setTimeout;
+globalThis.setTimeout = (work, wait) => {
+  const timer = setLongTimeout(work, wait);
+  return wait > 1000 ? timer.unref() : timer;
+};
+
 function indexedDB(rows) {
   const later = (request, result) => {
     queueMicrotask(() => { request.result = result; request.onsuccess?.(); });
@@ -35,13 +41,14 @@ function indexedDB(rows) {
   return { open: () => later({}, { transaction }) };
 }
 
-async function worker({ stored = {}, delay = 0, brave, answer = () => 200, rows = [] } = {}) {
+async function worker({ stored = {}, delay = 0, brave, answer = () => 200, rows = [], local = {} } = {}) {
   const on = {}, sent = [];
   const event = name => ({ addListener: listener => { on[name] = listener; } });
   const tab = { ...page };
   Object.assign(globalThis, {
     chrome: {
-      storage: { sync: { get: () => new Promise(done => setTimeout(() => done(stored), delay)) }, onChanged: event("settings") },
+      runtime: { getManifest: () => ({ version: "1.1.0" }) },
+      storage: { local: { get: async () => local, set: async values => Object.assign(local, values) }, sync: { get: () => new Promise(done => setTimeout(() => done(stored), delay)) }, onChanged: event("settings") },
       windows: { onFocusChanged: event("focus"), WINDOW_ID_NONE: -1, get: async () => ({ focused: true }), getLastFocused: async () => ({ focused: true }) },
       tabs: { onActivated: event("activated"), onUpdated: event("updated"), get: async () => tab, query: async () => [tab] },
       alarms: { create() {}, onAlarm: event("alarm") },
@@ -57,7 +64,7 @@ async function worker({ stored = {}, delay = 0, brave, answer = () => 200, rows 
   });
   Object.defineProperty(globalThis, "navigator", { configurable: true, value: { userAgent: "Chrome/140.0.0.0 Safari/537.36", brave } });
   await import(`${pathToFileURL(join(target, "dist/background.js"))}?${loads++}`);
-  return { on, sent, tab, rows };
+  return { on, sent, tab, rows, local };
 }
 
 test("Brave has the user agent of Chrome and still says its own name", async () => {
@@ -66,6 +73,24 @@ test("Brave has the user agent of Chrome and still says its own name", async () 
     await rest();
     assert.deepEqual(sent.map(event => [event.browser, event.domain, event.url]), [[name, "acme.example", "https://acme.example/plan"]]);
   }
+});
+
+test("the page ends when the focus leaves the browser, under the name of its profile", async () => {
+  const { on, sent, local } = await worker();
+  await rest();
+  on.focus(-1);
+  await rest();
+  on.focus(1);
+  await rest();
+  assert.deepEqual(sent.map(event => [event.domain, event.ended, event.version]), [["acme.example", false, "1.1.0"], ["", true, "1.1.0"], ["acme.example", false, "1.1.0"]]);
+  assert.deepEqual([...new Set(sent.map(event => event.profile))], [local.profile]);
+  const again = await worker({ local });
+  await rest();
+  assert.equal(again.sent[0].profile, local.profile);
+  const off = await worker({ stored: { enabled: false } });
+  off.on.focus(-1);
+  await rest();
+  assert.equal(off.rows.length, 0);
 });
 
 test("an event that wakes the worker waits for the settings", async () => {

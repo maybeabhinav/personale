@@ -103,13 +103,13 @@ EDITORS = frozenset(("code", "code-oss", "codium", "cursor", "windsurf", "zed", 
 MULTIPLEXERS = ("zellij", "screen")
 PRIVATE = "\0private"
 PRIVATE_TABS = ("New Incognito Tab", "New Private Tab", "Neuer Inkognitotab", "Neuer privater Tab", "Nouvel onglet de navigation privée",
-                "Nueva pestaña de incógnito", "Nueva pestaña privada", "Nieuw incognitotabblad", "Nowa karta incognito", "Nowa karta prywatna",
+                "Nueva pestaña de incógnito", "Nueva pestaña privada", "Nieuw incognitotabblad", "New InPrivate tab", "Nowa karta incognito", "Nowa karta prywatna",
                 "Novo separador anónimo", "Nova guia privada")
 
 REVERSE_DNS = re.compile(r"^(?:com|org|net|io|dev|app)\.(?:[^.]+\.)*?([^.]+)(?:\.(?i:desktop|client|app))?$")
 WEB_APP = re.compile(r"^(?:brave|chrome|chromium|msedge)-(.+?)__")
-CHROMIUM = re.compile(r"^(?:brave|chromium|google-chrome)", re.IGNORECASE)
-PRIVATE_TAB = re.compile(rf"^(?:{'|'.join(PRIVATE_TABS)})\s+- (?:Brave|Chromium|Google Chrome)")
+CHROMIUM = re.compile(r"^(?:brave|chromium|google-chrome|microsoft-edge)", re.IGNORECASE)
+PRIVATE_TAB = re.compile(rf"^(?:{'|'.join(PRIVATE_TABS)})\s+- (?:Brave|Chromium|Google Chrome|Microsoft\W+Edge)|.*\[InPrivate\](?: - Microsoft\W+Edge)?$")
 PRIVATE_FIREFOX = re.compile(r"(?:^|— )(?:Mozilla Firefox|Firefox Nightly|Firefox Developer Edition|LibreWolf|Zen Browser|Mullvad Browser)\s[^—]*\S$")
 TITLE_COUNTER = re.compile(r"\d{1,2}(?::\d{2}){1,2}|\d{1,3}(?:[.,]\d+)?\s?%")
 TITLE_NOISE = re.compile(r"^(?:[^\w#@\"'(\[]+|\(\d+\+?\)\s*)+")
@@ -389,22 +389,23 @@ class Outbox:
         self.base_url = base_url
         self.path = path
         self.http = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-        self.pending = collections.deque(self.load(), maxlen=MAX_PENDING_EVENTS)
+        self.pending = collections.deque(self.load(path), maxlen=MAX_PENDING_EVENTS)
         self.on_disk = bool(self.pending)
         self.changed = False
         self.online = True
         self.failing = None
-        self.failing_since = 0
+        self.next_try = 0
         self.flushing = threading.Lock()
         self.wake = threading.Event()
 
-    def load(self):
-        if self.path is None:
+    @staticmethod
+    def load(name):
+        if name is None:
             return []
         events = []
         damaged = False
         try:
-            with open(self.path, encoding="utf-8", errors="replace") as file:
+            with open(name, encoding="utf-8", errors="replace") as file:
                 for line in file:
                     try:
                         path, body = json.loads(line)
@@ -412,8 +413,8 @@ class Outbox:
                     except (ValueError, TypeError, AttributeError):
                         damaged = True
             if damaged:
-                print(f"some unsent events are damaged, see {self.path}.damaged", file=sys.stderr, flush=True)
-                shutil.copy2(self.path, self.path + ".damaged")
+                print(f"some unsent events are damaged, see {name}.damaged", file=sys.stderr, flush=True)
+                shutil.copy2(name, name + ".damaged")
         except FileNotFoundError:
             pass
         except OSError as error:
@@ -452,32 +453,70 @@ class Outbox:
             self.save()
 
     def send(self, limit):
-        for _ in range(min(limit, len(self.pending))):
-            event = path, body = self.pending[0]
-            request = urllib.request.Request(self.base_url + path, body, {"Content-Type": "application/json"})
-            try:
-                self.http.open(request, timeout=2).close()
-            except urllib.error.HTTPError as error:
-                if error.code != 400 and not self.set_aside(event):
-                    return self.report(False)
-                print(f"backend rejected {path}: HTTP {error.code}", file=sys.stderr, flush=True)
-            except (OSError, http.client.HTTPException):
-                self.failing = None
+        self.take_refused_back()
+        for _ in range(limit):
+            if not self.pending:
+                return
+            event = self.pending[0]
+            status = self.post(event)
+            if status == 200:
+                self.drop(event)
+            elif status is None or not self.may_pass(event, status) or not self.pass_refused():
+                self.failing = self.failing if status else None
                 return self.report(False)
-            if self.pending[0] is event:
-                self.pending.popleft()
-            self.changed = True
             self.report(True)
 
-    def set_aside(self, event):
-        """An event that a healthy server refuses for minutes would hold all others for ever. It stays in a file of its own, one line per event."""
+    def post(self, event):
+        """The status of the answer, or None when no answer came."""
+        path, body = event
+        request = urllib.request.Request(self.base_url + path, body, {"Content-Type": "application/json"})
+        try:
+            self.http.open(request, timeout=2).close()
+            return 200
+        except urllib.error.HTTPError as error:
+            return error.code
+        except (OSError, http.client.HTTPException):
+            return None
+
+    def drop(self, event):
+        with contextlib.suppress(ValueError):
+            self.pending.remove(event)
+        self.changed = True
+
+    def may_pass(self, event, status):
+        """A server that calls the event a bad request will not change its mind. Every other refusal can be the fault of the server for a while."""
         if self.failing is not event:
-            self.failing, self.failing_since = event, time.monotonic()
-        if time.monotonic() - self.failing_since < REFUSED_SECONDS or not self.is_healthy():
+            self.failing, self.next_try = event, time.monotonic() + (0 if status == 400 else REFUSED_SECONDS)
+        if time.monotonic() < self.next_try or len(self.pending) < 2:
             return False
+        self.next_try = time.monotonic() + REFUSED_SECONDS
+        return True
+
+    def pass_refused(self):
+        """An event is at fault only when a later one is stored while it still fails. Until then all of them wait in order."""
+        refused = []
+        for event in list(self.pending)[:MAX_EVENTS_PER_FLUSH]:
+            status = self.post(event)
+            if status is None:
+                return False
+            if status == 200:
+                break
+            refused.append(event)
+        else:
+            return False
+        self.drop(event)
+        for event in refused:
+            status = self.post(event)
+            if status is None or status != 200 and not self.set_aside(event, status):
+                return False
+            self.drop(event)
+        return True
+
+    def set_aside(self, event, status):
+        path, body = event
+        print(f"backend rejected {path}: HTTP {status}", file=sys.stderr, flush=True)
         if self.path is None:
             return True
-        path, body = event
         try:
             with open(os.open(f"{self.path}.refused", os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600), "a", encoding="utf-8") as file:
                 file.write(json.dumps([path, body.decode()]) + "\n")
@@ -486,12 +525,22 @@ class Outbox:
             return False
         return True
 
-    def is_healthy(self):
+    def take_refused_back(self):
+        """The app asks with an empty file. The refused events are older than all others, so they go first."""
+        if self.path is None or not os.path.exists(f"{self.path}.retry"):
+            return
+        refused = self.load(f"{self.path}.refused")
+        if len(refused) + len(self.pending) > MAX_PENDING_EVENTS:
+            return
         try:
-            self.http.open(self.base_url + "/api/health", timeout=2).close()
-            return True
-        except (OSError, http.client.HTTPException):
-            return False
+            os.unlink(f"{self.path}.retry")
+            self.pending.extendleft(reversed(refused))
+            self.changed = True
+            self.save()
+            if refused and not self.changed:
+                os.unlink(f"{self.path}.refused")
+        except OSError as error:
+            print(f"cannot take the refused events back: {error}", file=sys.stderr, flush=True)
 
     def open_seconds(self, date):
         path = f"/api/clients/report?from={date}&to={date}&dayStartHour={DAY_START_HOUR}&unmatchedLimit=0"
@@ -500,7 +549,7 @@ class Outbox:
 
     def report(self, online):
         if online != self.online:
-            print("backend reachable" if online else "backend unreachable, keeping events", flush=True)
+            print("backend reachable" if online else "backend stores nothing, keeping events", flush=True)
         self.online = online
 
 
@@ -671,6 +720,7 @@ class Hyprland:
 
     def __init__(self):
         self.events = None
+        self.unread = b""
         self.private = set()
         self.folders = Folders()
 
@@ -709,8 +759,9 @@ class Hyprland:
         if not data:
             self.events.close()
             self.events = None
+            self.unread = b""
             return True
-        lines = data.split(b"\n")
+        *lines, self.unread = (self.unread + data).split(b"\n")
         self.learn_private(lines)
         return any(line.startswith(self.WINDOW_EVENTS) for line in lines)
 

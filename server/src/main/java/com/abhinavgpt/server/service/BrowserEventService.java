@@ -44,6 +44,9 @@ public class BrowserEventService {
             request.browser(),
             timestamp
         );
+        event.setVersion(request.version());
+        event.setProfile(request.profile());
+        event.setEnded(Boolean.TRUE.equals(request.ended()));
 
         BrowserEvent saved = repository.save(event);
         log.info("[{}] Browser event: {}", request.timestamp(), request.domain());

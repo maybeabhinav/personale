@@ -54,8 +54,34 @@ class ClientMatcherTest {
         ClientRule hooli = rule(4, "Hooli", "hooli", null);
         assertThat(match("umbra and hooli", "Browser", umbra, hooli)).isEqualTo("Umbra or Hooli");
         assertThat(match("acme labs", "Browser", acme, labs)).isEqualTo("Acme");
-        assertThat(match("acme for umbra", "Browser", acme, umbra)).isEqualTo("Umbra");
+        assertThat(match("acme for umbra", "Browser", acme, umbra)).isEqualTo("Umbra or Acme");
+        assertThat(match("acme for umbra", "Slack", acme, rule(6, "Umbra", "umbra", "slack"))).as("a rule of one app keeps its order").isEqualTo("Umbra");
         assertThat(match("umbra and hooli", "Slack", umbra, rule(5, "Hooli", "hooli", "slack"))).isEqualTo("Hooli");
+    }
+
+    @Test
+    void aLongerNameWinsOnlyOverTheShorterOneInsideIt() {
+        ClientRule acme = rule(1, "Acme", "acme", null);
+        ClientRule shop = rule(2, "Globex", "acme-shop", null);
+        assertThat(match("acme-shop / cart, acme-shop", "Browser", acme, shop)).isEqualTo("Globex");
+        assertThat(match("acme-shop, mail to acme", "Browser", acme, shop)).isEqualTo("Globex or Acme");
+        assertThat(both("acme-shop: ~/clients/acme/acme-shop", "zsh", acme, shop)).containsExactly("Globex");
+        assertThat(both("acme-shop: ~/code/acme-shop", "umbra notes", shop, rule(3, "Umbra", "umbra", null))).containsExactly("Globex", "Umbra");
+        assertThat(both("website: ~/clients/acme/website", "zsh", rule(4, "Umbra", "website", null), rule(5, "Acme", "acme/website", null))).containsExactly("Acme");
+    }
+
+    @Test
+    void anAppThatIsNeverClientWorkKeepsItsTitles() {
+        ClientRule never = rule(1, "Internal", "slack", "Slack");
+        ClientRule globex = rule(2, "Globex", "globex-api", null);
+        ClientRule umbra = rule(3, "Umbra", "umbra", "slack");
+        assertThat(match("Slack\nglobex-api and umbra", "Slack", never, globex, umbra)).isEqualTo("Internal");
+        assertThat(match("Browser\nglobex-api on slack", "Browser", never, globex, umbra)).isEqualTo("Globex");
+        assertThat(match("Slack\nglobex-api", "Slack", rule(1, "Acme", "slack", "Slack"), globex)).isEqualTo("Globex");
+    }
+
+    private static List<String> both(String context, String title, ClientRule... rules) {
+        return new ClientMatcher(List.of(rules)).match("foot\n" + title, ProjectFolder.of(context), List.of("foot")).stream().map(ClientRule::client).toList();
     }
 
     @Test

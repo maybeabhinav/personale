@@ -83,6 +83,13 @@ class ShortPauseIntegrationTest extends ApiIntegrationTest {
         assertThat(read(LIST)).as("all or nothing").isEqualTo(list);
     }
 
+    @Test
+    void aPauseBetweenWorkThatIsNotForAClientIsNotOffered() throws Exception {
+        call(200, "PUT", "/api/clients/blocks", "[{\"from\":\"%s\",\"to\":\"%s\",\"client\":\"Internal\"}]".formatted(at(DAY, 9, 0), at(DAY, 9, 30)));
+        assertThat(ApiIntegrationTest.<List<Object>>value(read(LIST), "$[*]['count','seconds']")).containsExactly(Map.of("count", 1, "seconds", 360));
+        assertThat(ApiIntegrationTest.<List<String>>value(read(LIST), "$[0].parts[0]['before','after'].client")).containsExactly("Internal", "Globex");
+    }
+
     private String answer(String answers) throws Exception {
         return call(200, "PUT", "/api/clients/pauses", answers);
     }

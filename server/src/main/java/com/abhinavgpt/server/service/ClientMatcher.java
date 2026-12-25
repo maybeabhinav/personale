@@ -23,7 +23,11 @@ public final class ClientMatcher {
 
     private record Entry(String keyword, String app, ClientRule rule) {
         boolean isAsGoodAs(Entry other) {
-            return keyword.length() == other.keyword.length() && (app == null) == (other.app == null);
+            return !isWholeApp() && !other.isWholeApp() && keyword.length() == other.keyword.length() && (app == null) == (other.app == null);
+        }
+
+        boolean isWholeApp() {
+            return isNeverClientWork(rule);
         }
     }
 
@@ -34,7 +38,7 @@ public final class ClientMatcher {
     public ClientMatcher(Collection<ClientRule> rules) {
         List<Entry> entries = rules.stream()
             .map(r -> new Entry(fold(r.keyword()), r.app() == null ? null : fold(r.app()), r))
-            .sorted(Comparator.<Entry>comparingInt(e -> -e.keyword().length())
+            .sorted(Comparator.comparing((Entry e) -> !e.isWholeApp()).thenComparing(e -> -e.keyword().length())
                 .thenComparing(e -> e.app() == null)
                 .thenComparing(e -> e.rule().id()))
             .toList();
@@ -43,11 +47,16 @@ public final class ClientMatcher {
         rules.stream().filter(r -> r.isFor(ClientRule.THREAD)).forEach(r -> threads.put(r.keyword(), r));
     }
 
+    /** The owner said this of a whole app or website, so no word in its titles changes it. */
+    static boolean isNeverClientWork(ClientRule rule) {
+        return rule.scope() == null && rule.app() != null && rule.app().equalsIgnoreCase(rule.keyword()) && ClientNames.NOT_CLIENT_WORK.equals(rule.client());
+    }
+
     /** The rule that decides, or one rule of each client when several match equally well. */
     List<ClientRule> match(Activity activity) {
         ClientRule thread = activity.threadId() == null ? null : threads.get(activity.threadId());
         if (thread != null) return List.of(thread);
-        List<ClientRule> place = first(places, List.of(), activity::isIn);
+        List<ClientRule> place = first(places, List.of(), "", activity::isIn);
         if (!place.isEmpty()) return place;
         List<ClientRule> exact = matchWholeWords(activity);
         return exact.isEmpty() ? matchParts(activity.names(), activity.apps()) : exact;
@@ -61,26 +70,32 @@ public final class ClientMatcher {
     /** A match in the text or in the name of the project wins against a longer one that is only in the folders around it, also when the title shows the path. */
     List<ClientRule> match(String text, ProjectFolder folder, Collection<String> apps) {
         String folded = fold(text);
-        if (folder == null) return first(words, apps, keyword -> containsWord(folded, keyword));
+        if (folder == null) return first(words, apps, folded, keyword -> containsWord(folded, keyword));
         String withoutPath = folded.replace(fold(folder.path()), "");
-        List<ClientRule> named = first(words, apps, keyword -> containsWord(withoutPath, keyword) || folder.isNamed(keyword));
-        return named.isEmpty() ? first(words, apps, keyword -> containsWord(folded, keyword) || folder.isInside(keyword)) : named;
+        List<ClientRule> named = first(words, apps, withoutPath + "\n" + folder.name(), keyword -> containsWord(withoutPath, keyword) || folder.isNamed(keyword));
+        return named.isEmpty() ? first(words, apps, "", keyword -> containsWord(folded, keyword) || folder.isInside(keyword)) : named;
     }
 
     /** `telegram` is a word of `TelegramDesktop`. */
     List<ClientRule> matchParts(String names, Collection<String> apps) {
         String parts = fold(CAMEL_CASE.matcher(names).replaceAll(" "));
-        return first(words, apps, keyword -> containsWord(parts, keyword));
+        return first(words, apps, parts, keyword -> containsWord(parts, keyword));
     }
 
-    private static List<ClientRule> first(List<Entry> entries, Collection<String> apps, Predicate<String> isFound) {
+    /** The longest keyword wins. In the names of a window a shorter one of another client counts too, if it stands there outside of the longer ones. */
+    private static List<ClientRule> first(List<Entry> entries, Collection<String> apps, String names, Predicate<String> isFound) {
         List<String> foldedApps = apps.stream().map(ClientMatcher::fold).toList();
         List<Entry> best = new ArrayList<>();
+        String rest = names;
         for (Entry entry : entries) {
-            if (!best.isEmpty() && !entry.isAsGoodAs(best.getFirst())) break;
+            boolean isRival = best.isEmpty() || entry.isAsGoodAs(best.getFirst())
+                || entry.app() == null && best.getFirst().app() == null && containsWord(rest, entry.keyword());
+            if (!isRival) continue;
             boolean isKnown = best.stream().anyMatch(other -> other.rule().client().equalsIgnoreCase(entry.rule().client()));
             boolean isApp = entry.app() == null || foldedApps.stream().anyMatch(app -> isSameApp(app, entry.app()));
-            if (!isKnown && isApp && isFound.test(entry.keyword())) best.add(entry);
+            if (!isApp || !isFound.test(entry.keyword())) continue;
+            if (!isKnown) best.add(entry);
+            for (String part : entry.keyword().split("/")) rest = part.isEmpty() ? rest : rest.replace(part, "\n");
         }
         return best.stream().map(Entry::rule).toList();
     }

@@ -34,17 +34,76 @@ class BrowserWindowIntegrationTest extends ApiIntegrationTest {
         close(10, 50);
         assertThat(rows("domain")).containsExactly("acme.example", null, null, "docs.example", "any.example");
         assertThat(ApiIntegrationTest.<List<String>>value(read("/api/stats/domains?date=" + DAY), "$..sources[*].name"))
-            .containsExactlyInAnyOrder("acme.example", "docs.example", "any.example", "(other browsing)", "(other browsing)");
+            .containsExactlyInAnyOrder("acme.example", "docs.example", "any.example", "Mullvad Browser", "Microsoft-edge");
         assertThat(ApiIntegrationTest.<List<Integer>>value(read("/api/stats/sessions?date=" + DAY), "$..topDomains[?(@.domain == 'acme.example')].seconds")).containsExactly(600);
     }
 
     @Test
-    void braveHadTheNameOfChromeBeforeItSaidItsOwn() throws Exception {
-        database.sql("INSERT INTO app_sessions (app_name, bundle_id, started_at, ended_at) SELECT 'brave', 'brave-browser', at, at + interval '9 minutes' "
-            + "FROM (VALUES ('2026-03-07T10:00:00Z'::timestamptz), ('2027-03-08T10:00:00Z'::timestamptz)) times (at)").update();
-        database.sql("INSERT INTO browser_events (domain, browser, timestamp) SELECT 'acme.example', 'chrome', started_at FROM app_sessions").update();
-        assertThat(ApiIntegrationTest.<List<String>>value(read("/api/clients/log?date=2026-03-07"), "$[*].domain")).containsExactly("acme.example");
-        assertThat(rows("domain")).containsExactly((String) null);
+    void anOldExtensionCallsBraveChromeUntilItIsReloaded() throws Exception {
+        window("brave-origin", "Plan", 10, 0);
+        page("chrome", "old.example", 10, 0);
+        assertThat(ApiIntegrationTest.<List<Object>>value(read("/api/events/browsers"), "$[*]['browser','old']")).containsExactly(Map.of("browser", "chrome", "old", true));
+        event("chrome", "chrome.example", "a", false, 10, 10);
+        event("brave", "brave.example", "b", false, 10, 20);
+        close(10, 30);
+        assertThat(rows("domain")).containsExactly("old.example", "brave.example");
+        assertThat(ApiIntegrationTest.<List<Boolean>>value(read("/api/events/browsers"), "$[*].old")).containsExactly(false, false);
+    }
+
+    /** The browser and the tracker see the change of the window at the same time, in any order. */
+    @Test
+    void aPageEndsWhenTheFocusGoesToAProfileWithoutTheExtension() throws Exception {
+        for (int second : new int[]{0, 1}) {
+            setUp();
+            window("brave-origin", "Plan", 10, 0);
+            event("brave", "acme.example", "a", false, 10, 0);
+            ended("a", 10, 5, 1 - second);
+            title("Mail", 10, 5, second);
+            close(10, 20);
+            assertThat(rows("domain")).as("end %d s after the title", 1 - 2 * second).startsWith("acme.example").endsWith((String) null);
+            assertThat(seconds("acme.example")).isBetween(300, 301);
+        }
+    }
+
+    @Test
+    void theEndOfOneProfileLeavesThePageOfAnotherAlone() throws Exception {
+        window("brave-origin", "Plan", 10, 0);
+        event("brave", "acme.example", "a", false, 10, 0);
+        event("brave", "globex.example", "b", false, 10, 5);
+        ended("a", 10, 5, 1);
+        ended("b", 10, 9, 59);
+        window("foot", "zsh", 10, 10);
+        window("brave-origin", "Plan", 10, 20);
+        event("brave", "globex.example", "b", false, 10, 20);
+        close(10, 30);
+        assertThat(rows("domain")).containsExactly("acme.example", "globex.example", null, "globex.example");
+    }
+
+    @Test
+    void aPageStaysWhenTheTrackerReportsTheSameWindowAgain() throws Exception {
+        call(204, "PUT", "/api/categories/assignments", "[{\"kind\":\"website\",\"name\":\"acme.example\",\"category\":\"Code\"}]");
+        for (int minute = 0; minute < 20; minute += 4) window("brave-origin", "Page - Brave", 10, minute);
+        page("brave", "acme.example", 10, 0);
+        close(10, 20);
+        String query = "?date=" + DAY;
+        assertThat(ApiIntegrationTest.<List<Integer>>value(read("/api/stats/categories" + query), "$[?(@.category == 'Code')].totalSeconds")).containsExactly(1200);
+        assertThat(ApiIntegrationTest.<List<Integer>>value(read("/api/stats/domains" + query), "$..sources[?(@.name == 'acme.example')].seconds")).containsExactly(1200);
+        assertThat(ApiIntegrationTest.<List<String>>value(read("/api/stats/timeline" + query), "$[*].category")).containsExactly("Code");
+        assertThat(ApiIntegrationTest.<List<Integer>>value(read("/api/reviews" + query), "$[*].topDomains[*].seconds")).containsExactly(1200);
+        assertThat(ApiIntegrationTest.<List<String>>value(read("/api/stats/activity" + query), "$[*].detail")).containsOnly("acme.example — Page");
+        assertThat(ApiIntegrationTest.<List<Integer>>value(read("/api/insights/overview?from=" + DAY + "&to=" + DAY), "$.longestFocusSessions[*].durationSeconds")).containsExactly(1200);
+        call(204, "PUT", "/api/categories/assignments", "[{\"kind\":\"website\",\"name\":\"acme.example\",\"category\":\"Browsing\"}]");
+    }
+
+    @Test
+    void anAppInTheCategoryOfBrowsersHasNoPages() throws Exception {
+        call(204, "PUT", "/api/categories/assignments", "[{\"kind\":\"app\",\"name\":\"zotero\",\"category\":\"Browsing\"},{\"kind\":\"app\",\"name\":\"thorium-browser\",\"category\":\"Browsing\"}]");
+        window("zotero", "Paper", 10, 0);
+        page("chrome", "acme.example", 10, 0);
+        window("thorium-browser", "Plan", 10, 10);
+        page("chrome", "acme.example", 10, 10);
+        close(10, 20);
+        assertThat(rows("domain")).containsExactly(null, "acme.example");
     }
 
     @Test
@@ -83,6 +142,28 @@ class BrowserWindowIntegrationTest extends ApiIntegrationTest {
     private void page(String browser, String domain, int hour, int minute) throws Exception {
         call(200, "POST", "/api/events/browser", "{\"domain\":\"%s\",\"title\":\"Page\",\"url\":\"https://%s/\",\"browser\":\"%s\",\"timestamp\":\"%s\"}"
             .formatted(domain, domain, browser, at(DAY, hour, minute)));
+    }
+
+    private void event(String browser, String domain, String profile, boolean ended, int hour, int minute) throws Exception {
+        event(browser, domain, profile, ended, at(DAY, hour, minute));
+    }
+
+    private void event(String browser, String domain, String profile, boolean ended, String at) throws Exception {
+        call(200, "POST", "/api/events/browser", "{\"domain\":\"%s\",\"title\":\"Page\",\"url\":\"\",\"browser\":\"%s\",\"version\":\"1.1.0\",\"profile\":\"%s\",\"ended\":%b,\"timestamp\":\"%s\"}"
+            .formatted(domain, browser, profile, ended, at));
+    }
+
+    private void ended(String profile, int hour, int minute, int second) throws Exception {
+        event("brave", "", profile, true, at(DAY, hour, minute).replace(":00Z", ":%02dZ".formatted(second)));
+    }
+
+    private void title(String title, int hour, int minute, int second) throws Exception {
+        call(200, "POST", "/api/events/title", "{\"bundleId\":\"brave-origin\",\"windowTitle\":\"%s\",\"timestamp\":\"%s\"}"
+            .formatted(title, at(DAY, hour, minute).replace(":00Z", ":%02dZ".formatted(second))));
+    }
+
+    private int seconds(String domain) throws Exception {
+        return ApiIntegrationTest.<List<Integer>>value(read(LOG), "$[?(@.domain == '" + domain + "')].seconds").stream().mapToInt(Integer::intValue).sum();
     }
 
     private void close(int hour, int minute) throws Exception {
