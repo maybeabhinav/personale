@@ -556,6 +556,20 @@ private slots:
         QCOMPARE(evaluate("list.marks.items.length").toInt(), 0);
     }
 
+    void aSessionHasTheNameOfItsWorkUnlessTheOwnerWroteOne() {
+        m_server.sessionWork = {{"client", "Acme"}, {"project", "Shop"}, {"app", "Zed"}, {"bundleId", "zed"}, {"detail", "Checkout with vouchers"}};
+        openLog();
+        evaluate("Api.changed()");
+        const QString own = QString::fromUtf8("Acme · Shop · Checkout with vouchers");
+        QTRY_COMPARE(evaluate("Session.headingOf(view.sessions[0], [])").toString(), own);
+        QVERIFY(shownTexts().contains("Cart fix") && !shownTexts().contains(own));
+        const auto nameOf = [this](const char *work) { return evaluate(QString("Session.headingOf({ work: %1 }, [])").arg(work)).toString(); };
+        QCOMPARE(nameOf("{ client: 'Acme', app: 'Zed', detail: 'acme cart' }"), "acme cart");
+        QCOMPARE(nameOf("{ place: 'website' }"), "website");
+        QCOMPARE(nameOf("{ client: 'Internal', app: 'Zed', detail: 'Tax letter' }"), QString::fromUtf8("Not client work · Tax letter"));
+        QCOMPARE(nameOf("undefined"), "");
+    }
+
     void aRefusedTitleShowsTheReasonAndTheSavedTitle() {
         openLog();
         evaluate("view.selected = '09:00'");

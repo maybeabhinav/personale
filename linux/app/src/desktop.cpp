@@ -225,6 +225,17 @@ void Desktop::readTextSize() {
     emit textSizeChanged();
 }
 
+void Desktop::countRefused() {
+    QFile file(QStandardPaths::writableLocation(QStandardPaths::GenericStateLocation) + "/personale/unsent.jsonl.refused");
+    const QFileInfo info(file);
+    const qint64 at = info.exists() ? info.lastModified().toMSecsSinceEpoch() : 0;
+    if (at == m_refusedAt)
+        return;
+    m_refusedAt = at;
+    m_refusedEvents = file.open(QIODevice::ReadOnly) ? int(file.readAll().count('\n')) : 0;
+    emit refusedChanged();
+}
+
 void Desktop::readColors() {
     const QString folder = QStandardPaths::writableLocation(QStandardPaths::GenericStateLocation) + "/omarchy/current";
     watch({folder, folder + "/theme", folder + "/theme/colors.toml"});

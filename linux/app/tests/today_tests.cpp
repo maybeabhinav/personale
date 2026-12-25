@@ -385,6 +385,32 @@ private slots:
         QTRY_VERIFY(evaluate("Settings.setupDone").toBool() && !shownTexts().contains("Get started"));
     }
 
+    void theSetupOffersTheLargestFoldersWithTheirEffect() {
+        const auto place = [](const char *name, const char *state, int open) {
+            return QJsonObject{{"name", name}, {"state", state}, {"client", QJsonValue()}, {"project", QJsonValue()}, {"ruleId", QJsonValue()}, {"seconds", 9000}, {"openSeconds", open}, {"clients", QJsonArray()}};
+        };
+        m_server.places = {place("small", "open", 600), place("known", "mapped", 0), place("website", "open", 5400), place("dotfiles", "shared", 9000)};
+        evaluate("Settings.setupStarted = true");
+        serverChanged();
+        QTRY_VERIFY(shownTexts().contains("website"));
+        settle();
+        const QStringList shown = shownTexts();
+        QVERIFY(shown.indexOf("website") < shown.indexOf("small") && !shown.contains("dotfiles") && !shown.contains("known"));
+        QCOMPARE(shown.count("50m on 31 days in 12 months"), 2);
+        click("Globex", "(() => { const find = item => { if (item.effect && item.modelData?.name === 'website') return item; for (const child of item.children) { const found = find(child); if (found) return found } return null }; return find(view) })()");
+        QTRY_COMPARE(m_server.writes.size(), 1);
+        QCOMPARE(m_server.writes[0].path, "/api/clients/rules?dayStartHour=4");
+        const QJsonValue rule = QJsonDocument::fromJson(m_server.writes[0].body)[0];
+        QCOMPARE(rule["client"].toString() + ' ' + rule["keyword"].toString() + ' ' + rule["scope"].toString(), "Globex website project");
+        m_server.places[2] = QJsonObject{{"name", "website"}, {"state", "mapped"}, {"client", "Globex"}, {"project", QJsonValue()}, {"seconds", 9000}, {"openSeconds", 0}, {"clients", QJsonArray()}};
+        serverChanged();
+        QTRY_VERIFY(shownTexts().contains("Counts for Globex") && shownTexts().contains("website"));
+        press(Qt::Key_Z, Qt::ControlModifier);
+        QTRY_COMPARE(m_server.writes.size(), 2);
+        QCOMPARE(m_server.writes[1].method, "DELETE");
+        QVERIFY(!evaluate("Settings.setupDone").toBool());
+    }
+
     /** The first item has two parts. Both are given and corrected, and one undo takes all of it back. */
     void thePartsOfAnItemGetTheirOwnClientsWithOneUndo() {
         evaluate("Settings.clientOrder = ['Globex', 'Acme']");

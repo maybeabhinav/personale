@@ -15,7 +15,7 @@ private slots:
         QVERIFY(m_server.writes.isEmpty());
         press(Qt::Key_1);
         QTRY_COMPARE(m_server.writes.size(), 1);
-        QCOMPARE(m_server.writes[0].path, "/api/clients/rules");
+        QCOMPARE(m_server.writes[0].path, "/api/clients/rules?dayStartHour=4");
         QCOMPARE(QJsonDocument::fromJson(m_server.writes[0].body).array().first()["keyword"].toString(), "Q3 plan");
         settle();
         press(Qt::Key_Z, Qt::ControlModifier);

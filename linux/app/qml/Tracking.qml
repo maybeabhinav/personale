@@ -9,8 +9,10 @@ Item {
     /** The window before Personale stays the subject while you look at Personale. */
     readonly property bool isSelf: isPersonale(current)
     readonly property var before: (beforeQuery.data ?? []).filter(row => !row.away && !row.excluded && !row.point && row.app && !isPersonale(row)).pop() ?? null
-    readonly property var shown: isSelf ? before : current?.app ? current : null
-    readonly property string shownName: !shown ? "" : (isSelf ? "Before: " : "") + Session.appName(shown) + (shown.folder ? " · " + shown.folder : "")
+    /** Before the first other window of the day, and not while the log is on its way, it is the subject itself. */
+    readonly property bool isBefore: isSelf && (!!before || !beforeQuery.ready)
+    readonly property var shown: isBefore ? before : current?.app ? current : null
+    readonly property string shownName: !shown ? "" : (isBefore ? "Before: " : "") + Session.appName(shown) + (shown.folder ? " · " + shown.folder : "")
 
     /** The tracker reports every 10 minutes. For work on another device it also waits for the next action. */
     readonly property int longestSilence: 720 + (current?.bundleId === "t3code-remote" ? Settings.remoteGapMinutes * 60 : 0)
@@ -84,7 +86,7 @@ Item {
         })[kind] ?? ""
 
     /** Unassigned time since the start of the work goes to its client. */
-    readonly property var reason: !isSelf ? current?.reason ?? null : before?.reason ?? (before && !before.client && Date.parse(before.to) > Date.parse(Work.running?.startedAt) ? {
+    readonly property var reason: !isBefore ? current?.reason ?? null : before?.reason ?? (before && !before.client && Date.parse(before.to) > Date.parse(Work.running?.startedAt) ? {
             kind: "work"
         } : null)
     readonly property var owner: reason?.kind === "work" ? Work.running : reason?.kind === "focus" ? FocusTimer.running : shown

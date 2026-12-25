@@ -251,6 +251,26 @@ class RealServerTest(unittest.TestCase):
         self.undo("review", "Shift+Return")
         self.check("review", "Shift+Return", lambda before, after: after[0]["Acme"] == before[0]["Acme"] + 180 and after[0]["Globex"] == before[0]["Globex"] + 180 and after[2] == before[2])
 
+    def test_short_pauses_count_only_by_a_key(self):
+        stamp = lambda at: (datetime.datetime.combine(TODAY, datetime.time(0, at)).astimezone(datetime.timezone.utc)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        for start, end, title in ((30, 34, "acme cart"), (39, 42, "acme checkout"), (46, 48, "globex api")):
+            self.request("POST", "/api/events", {"appName": "editor", "bundleId": "editor", "windowTitle": title, "timestamp": stamp(start)})
+            self.request("POST", "/api/events/close", {"timestamp": stamp(end)})
+        for start, end in ((34, 39), (42, 46)):
+            self.request("POST", "/api/events/idle", {"startedAt": stamp(start), "endedAt": stamp(end), "cause": "input"})
+        pauses = lambda: [day["count"] for day in self.get(f"/api/clients/pauses?from={TODAY}&to={TODAY}")]
+        self.assertEqual(pauses(), [2])
+        for keys in ("S S Return", "S S P Return 2"):
+            self.undo("review", keys)
+            self.assertEqual(pauses(), [2])
+        before = self.state()
+        self.press("review", "S S 0 F5 Ctrl+Z F5")
+        self.assertEqual((self.state(), pauses()), (before, [2]))
+        self.check("review", "S S Return", lambda before, after: after[0]["Acme"] == before[0]["Acme"] + 300 and after[0]["Globex"] == before[0]["Globex"])
+        self.assertEqual(pauses(), [1])
+        self.check("review", "S S P 0 F5", lambda before, after: after == before)
+        self.assertEqual(pauses(), [])
+
     def test_a_rule_in_the_review(self):
         self.undo("review", "A 1")
         self.check("review", "A 1", lambda before, after: after[0]["Acme"] == before[0]["Acme"] + 480 and len(after[2]) == len(before[2]) + 1)

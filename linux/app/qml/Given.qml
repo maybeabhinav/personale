@@ -19,12 +19,13 @@ Item {
         }
     }
 
-    /** Shows the moves at once and sends them. A change that fails is not shown any more. */
-    function put(moves, send, done, kind) {
+    /** Shows the moves at once and sends them. A change that fails is not shown any more. The answers are what the owner said about times that are in no list of work. */
+    function put(moves, send, done, kind, answers) {
         const change = {
             date: Session.date,
             moves: moves,
             kind: kind,
+            answers: answers ?? {},
             isRule: kind === "rule",
             revision: Infinity,
             problem: "",
@@ -82,8 +83,13 @@ Item {
         return changes.some(change => change.date === date && change.revision > revision)
     }
 
-    function isAnswered(id, revision) {
-        return changes.some(change => change.kind === "input" + id && !change.isTakenBack && change.revision > revision)
+    /** The last answer that the owner gave here, also when the server holds it already. */
+    function answerTo(key) {
+        return [...changes].reverse().find(change => change.answers[key] && !change.isTakenBack && change.revision > 0)?.answers[key]
+    }
+
+    function isAnswered(key, revision) {
+        return changes.some(change => change.answers[key] && !change.isTakenBack && change.revision > revision)
     }
 
     function movesSince(revision) {

@@ -28,6 +28,15 @@ Rectangle {
                 action: "Open file",
                 run: () => Desktop.openUrl("file://" + Settings.path)
             }
+        if (Desktop.refusedEvents > 0 && Desktop.refusedAt > (Settings.refusedSeen.at ?? 0))
+            return {
+                text: Format.plural(Desktop.refusedEvents, "event", "events") + " could not be stored. The server refused " + (Desktop.refusedEvents === 1 ? "it" : "them") + ", so some time can be missing.",
+                action: "Dismiss",
+                run: () => Settings.refusedSeen = {
+                    at: Desktop.refusedAt,
+                    count: Desktop.refusedEvents
+                }
+            }
         if (problem)
             return {
                 text: "This page could not refresh and shows older numbers. " + problem,

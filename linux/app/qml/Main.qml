@@ -132,6 +132,7 @@ T.ApplicationWindow {
         Session.tick()
         Settings.reload()
         Desktop.refresh()
+        Desktop.countRefused()
         Api.refresh()
     }
 
@@ -338,7 +339,7 @@ T.ApplicationWindow {
                                 detail: ""
                             })
                     },
-                    go("Keyboard shortcuts", "shortcuts", "?", "keyboard")]), ...inGroup("Settings", [["Tracking", "idle away breaks remind t3 code remote"], ["Privacy", "do not record hide titles ignore exclude private"], ["Rules", "clients keywords projects folders"], ["Day", "day starts target goal"], ["System", "backup extension browser login autostart colors theme dark light server address"], ["Billing", "money rates invoices tax rounding currency"]].map(([name, words]) => ({
+                    go("Keyboard shortcuts", "shortcuts", "?", "keyboard")]), ...inGroup("Settings", [["Tracking", "idle away breaks remind t3 code remote"], ["Privacy", "do not record hide titles ignore exclude private incognito windows"], ["Rules", "clients keywords projects folders"], ["Day", "day starts target goal"], ["System", "backup extension browser login autostart colors theme dark light server address"], ["Billing", "money rates invoices tax rounding currency"]].map(([name, words]) => ({
                             label: "Settings: " + name,
                             also: words,
                             glyph: "settings",
@@ -492,6 +493,10 @@ T.ApplicationWindow {
         function onPointRequested(point) {
             breakDialog.get().addPoint(point)
         }
+        function onPausesRequested() {
+            Session.show("review")
+            win.view.openPauses()
+        }
         function onExclusionRequested(range) {
             excludeDialog.get().show(range)
         }
@@ -611,6 +616,7 @@ T.ApplicationWindow {
         enabled: !Session.isDrawn
         function onFrameSwapped() {
             Session.isDrawn = true
+            Desktop.countRefused()
         }
     }
     Connections {
@@ -655,6 +661,8 @@ T.ApplicationWindow {
         onTriggered: {
             Session.tick()
             Settings.reload()
+            if (win.visible)
+                Desktop.countRefused()
             Api.poll()
         }
     }

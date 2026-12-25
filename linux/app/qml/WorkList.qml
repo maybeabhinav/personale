@@ -88,7 +88,7 @@ Card {
         return root.client !== "" && !row?.ruleId
     }
     function isOther(row) {
-        return !!(row?.away || row?.point || row?.untouched)
+        return !!(row?.away || row?.point || row?.untouched || row?.pauses)
     }
     function keyOf(row) {
         return !row ? "" : isOther(row) ? dayWork?.keyOf(row) ?? "" : Rules.itemKey(row)
@@ -205,7 +205,7 @@ Card {
     Repeater {
         id: repeater
         model: Rows {
-            keys: ["app", "bundleId", "domain", "detail", "folder", "threadId", "ruleId", "from", "untouched"]
+            keys: ["app", "bundleId", "domain", "detail", "folder", "threadId", "ruleId", "from", "untouched", "pauses"]
             items: root.entries
         }
         ItemRow {
@@ -220,11 +220,11 @@ Card {
                 width: parent.width - 2 * Theme.snug
             }
             heading: isOther ? root.dayWork?.nameOf(modelData) ?? "" : Session.nameOf(modelData)
-            subheading: modelData.away ? "Not in recorded time" : modelData.untouched ? "Counts for " + (Session.label(modelData.client) || "nobody yet") + "  ·  " + Session.nameOf(modelData) : modelData.point ? "Activity at " + Format.timeOf(modelData.from) + ", time not measured" : Session.appName(modelData) + (modelData.ruleId ? "  ·  " + root.ruleText(modelData) + (modelData.project ? " → " + modelData.project : "") : Session.isBilled(modelData) ? "  ·  billed" : root.client ? "  ·  assigned by hand" : suggestion ? "  ·  " + suggestion : "")
+            subheading: modelData.away || modelData.pauses ? "Not in recorded time" : modelData.untouched ? "Counts for " + (Session.label(modelData.client) || "nobody yet") + "  ·  " + Session.nameOf(modelData) : modelData.point ? "Activity at " + Format.timeOf(modelData.from) + ", time not measured" : Session.appName(modelData) + (modelData.ruleId ? "  ·  " + root.ruleText(modelData) + (modelData.project ? " → " + modelData.project : "") : Session.isBilled(modelData) ? "  ·  billed" : root.client ? "  ·  assigned by hand" : suggestion ? "  ·  " + suggestion : "")
             trailing: modelData.point ? "–" : Format.duration(modelData.seconds)
-            glyph: modelData.away ? "timer" : modelData.untouched ? "keyboard" : ""
+            glyph: modelData.away || modelData.pauses ? "timer" : modelData.untouched ? "keyboard" : ""
             readonly property string suggestion: isOther ? "" : Rules.evidence(modelData)
-            verb: modelData.away ? "Check" : modelData.untouched ? "I was there" : modelData.point ? "Add time" : root.isByHand(modelData) ? "Show" : root.client ? "Change" : Rules.suggested(modelData) && modelData.times?.length ? "Assign to " + Rules.offerOf(modelData).client : "Assign"
+            verb: modelData.away ? "Check" : modelData.untouched ? "I was there" : modelData.point ? "Add time" : modelData.pauses ? (Entries.pausesOfOne(modelData).length ? "Count" : "Show") : root.isByHand(modelData) ? "Show" : root.client ? "Change" : Rules.suggested(modelData) && modelData.times?.length ? "Assign to " + Rules.offerOf(modelData).client : "Assign"
             tint: Theme.muted
             assignable: true
             current: root.index === index

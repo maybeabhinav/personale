@@ -74,10 +74,10 @@ Page {
         id: choice
         property var choices: []
         property var nameOf: minutes => minutes ? minutes + " min" : "Never"
-        required property int value
-        signal picked(int value)
+        required property var value
+        signal picked(var value)
         Picker {
-            implicitWidth: 150
+            implicitWidth: Theme.sized(172)
             model: choice.choices.map(value => ({
                         label: choice.nameOf(value),
                         value: value
@@ -286,6 +286,15 @@ Page {
                                 bundleId: rule.appName
                             })
                         onReleased: item => Apps.recordTitles(item, true)
+                    }
+                    ChoiceRow {
+                        label: "Private windows"
+                        help: "Browser windows in private mode, from now on. The tracker cannot recognize all of them."
+                        also: "incognito"
+                        choices: ["count", "skip"]
+                        nameOf: value => value === "skip" ? "Do not record" : "Count without title"
+                        value: Settings.privateWindows
+                        onPicked: value => Settings.privateWindows = value
                     }
                 }
             }

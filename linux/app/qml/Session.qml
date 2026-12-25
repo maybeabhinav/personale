@@ -58,6 +58,7 @@ Item {
     signal menuRequested(var item)
     signal breakRequested(var entry)
     signal pointRequested(var point)
+    signal pausesRequested
     signal ruleOpened(var rule)
     signal entryOpened(var item)
     signal privacyRequested(string question, string label, var options, var named)
@@ -312,8 +313,12 @@ Item {
     }
     function headingOf(block, reviews) {
         const review = (reviews ?? []).find(review => review.startTime === block.startTime && review.endTime === block.endTime)
-        const main = block.main
-        return review?.title || review?.aiTitle || (main ? title(main) || appName(main) : "")
+        const work = block.work
+        if (review?.title || review?.aiTitle || !work)
+            return review?.title || review?.aiTitle || ""
+        const text = title(work)
+        const isNamed = text.toLowerCase().includes((label(work.client) || work.place || "").toLowerCase())
+        return [isNamed && text ? "" : fullName(work.client, work.project) || work.place, text].filter(part => part).join(" · ")
     }
     /** A client that has no number yet has no color of its own, and never that of another one. */
     function clientColor(name) {
@@ -389,7 +394,7 @@ Item {
         problemFound((count > 1 ? count + " changes are not saved: " : "Not saved: " + what + ". ") + reason + ". " + (answer.unsure ? "Look at the day first. Enter on the item tries again." : count > 1 ? "The items are back in the list. Enter on each tries again." : "It is back in the list. Enter on it tries again."))
     }
 
-    readonly property var subjects: [["/api/clients/rules/preview", "The time of a rule could not be calculated"], ["/api/clients/rules/offer", "The answer was not saved"], ["/api/clients/rules", "The rule was not changed"], ["/api/clients/blocks", "The time was not assigned"], ["/api/clients/places", "The place was not changed"], ["/api/clients/work", "The work for a client was not changed"], ["/api/clients/entries", "The added time was not changed"], ["/api/clients/exclusions", "The excluded time was not changed"], ["/api/clients/no-input", "The time without input was not changed"], ["/api/clients/breaks", "The break was not changed"], ["/api/clients/name", "The name was not changed"], ["/api/clients/profiles", "The client was not saved"], ["/api/clients/timesheet", "The description was not saved"], ["/api/categories", "The category was not changed"], ["/api/tracking-rules", "The privacy setting was not changed"], ["/api/pomodoro", "The focus session was not changed"], ["/api/reviews", "The session was not saved"], ["/api/insights/narrative", "The summary was not written"], ["/api/clients/search", "The search did not work"], ["/api/backup", "The backup was not made"], ["/api/invoices", "The invoice was not changed"]]
+    readonly property var subjects: [["/api/clients/rules/preview", "The time of a rule could not be calculated"], ["/api/clients/rules/offer", "The answer was not saved"], ["/api/clients/rules", "The rule was not changed"], ["/api/clients/blocks", "The time was not assigned"], ["/api/clients/places", "The place was not changed"], ["/api/clients/work", "The work for a client was not changed"], ["/api/clients/entries", "The added time was not changed"], ["/api/clients/exclusions", "The excluded time was not changed"], ["/api/clients/no-input", "The time without input was not changed"], ["/api/clients/pauses", "The short pauses were not changed"], ["/api/clients/breaks", "The break was not changed"], ["/api/clients/name", "The name was not changed"], ["/api/clients/profiles", "The client was not saved"], ["/api/clients/timesheet", "The description was not saved"], ["/api/categories", "The category was not changed"], ["/api/tracking-rules", "The privacy setting was not changed"], ["/api/pomodoro", "The focus session was not changed"], ["/api/reviews", "The session was not saved"], ["/api/insights/narrative", "The summary was not written"], ["/api/clients/search", "The search did not work"], ["/api/backup", "The backup was not made"], ["/api/invoices", "The invoice was not changed"]]
 
     function failureText(path, isWrite, answer) {
         if (answer.lost)

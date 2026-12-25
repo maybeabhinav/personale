@@ -152,7 +152,18 @@ function reasonText(current, t) {
   if (reason?.kind === "project") return t("byProject").arg(oneLine(reason.keyword, 40))
   if (reason?.kind === "thread") return t("byThread")
   if (reason?.kind === "work") return t("byWork").arg(oneLine(current.work?.client ?? "", 40))
+  if (reason?.kind === "personale") return t("byPersonale")
   return reason?.kind === "block" ? t("byHand") : reason?.kind === "focus" ? t("byFocus") : ""
+}
+
+/** Each event has one line. */
+function eventsIn(text) {
+  return text.split("\n").length - 1
+}
+
+/** The events that the server refused, until the owner dismisses them in the app. */
+function refusedEvents(count, seen) {
+  return count > (seen?.count ?? 0) ? count : 0
 }
 
 function barText(view, t) {

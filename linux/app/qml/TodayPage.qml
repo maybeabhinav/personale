@@ -23,6 +23,11 @@ Page {
         marks: work.marks
         dayWork: day
         nearby: Entries.nearTo(work.current, day.log)
+        onOpened: root.toggleParts()
+    }
+    readonly property bool hasParts: !!work.selected?.pauses
+    function toggleParts() {
+        Session.pausesRequested()
     }
     isBlank: !day.ready
     readonly property string problem: day.error || appsQuery.error

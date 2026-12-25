@@ -63,12 +63,38 @@ Card {
         help: "",
         actions: []
     }
+    /** The largest places without a client when the card opened. They stay in their order while they get one. */
+    property var offered: []
+    readonly property var folders: offered.map(name => (openPlaces.data ?? []).find(place => place.name === name)).filter(place => place && place.state !== "shared")
+    /** What a rule for each of them covers. */
+    property var effects: ({})
+    function offerFolders() {
+        if (offered.length || !openPlaces.ready)
+            return
+        offered = openPlaces.data.filter(place => place.state === "open" && place.openSeconds > 0).sort((a, b) => b.openSeconds - a.openSeconds).slice(0, 5).map(place => place.name)
+        if (offered.length)
+            Rules.preview(offered.map(name => Rules.bodyOf({
+                    client: "?",
+                    keyword: name,
+                    scope: "project"
+                })), null, answers => effects = Object.assign({}, ...answers.map(answer => ({
+                        [answer.keyword]: answer
+                    }))))
+    }
+
     readonly property var steps: [...(Session.hasNoRules ? [] : [
                 {
                     done: true,
                     title: "You work for " + Format.list(Session.clients)
                 }
-            ]),
+            ]), ...(folders.length ? [
+                {
+                    done: folders.every(place => place.state === "mapped"),
+                    title: "Your largest unassigned folders, optional",
+                    help: "All work in a folder then counts for its client, in the past too.",
+                    folders: folders
+                }
+            ] : []),
         {
             done: Api.online && Tracking.hasReported && (Desktop.trackerRunning || !Desktop.installed),
             title: "Recording runs",
@@ -107,7 +133,7 @@ Card {
     /** The clients that were added just now. Their rates are asked once. */
     property var added: []
     readonly property bool asksRates: Settings.billing && added.length > 0 && !Session.hasNoRules
-    readonly property bool isDone: !Session.hasNoRules && !asksRates && steps.every(step => step.done)
+    readonly property bool isDone: !Session.hasNoRules && !asksRates && openPlaces.ready && steps.every(step => step.done)
     onIsDoneChanged: Qt.callLater(() => Settings.setupDone = Settings.setupDone || isDone)
     /** After the first client the card comes back at the next start, until its steps are done. */
     readonly property bool hasNoClient: Session.hasNoRules
@@ -135,6 +161,14 @@ Card {
         id: places
         snapshot: false
         path: root.visible && Session.hasNoRules ? Session.range("/api/clients/names/suggestions", Session.lastMonth().from, Session.today) : ""
+    }
+
+    Query {
+        id: openPlaces
+        snapshot: false
+        waits: !Session.hasStarted
+        path: root.visible && Session.hasRulesAnswer && !Session.hasNoRules ? Session.range("/api/clients/places", Session.lastMonth().from, Session.today) : ""
+        onDataChanged: root.offerFolders()
     }
 
     ColumnLayout {
@@ -229,6 +263,51 @@ Card {
                     text: step.modelData.help ?? ""
                     color: Theme.muted
                     font.pixelSize: Theme.small
+                }
+                Repeater {
+                    model: step.modelData.folders ?? []
+                    GridLayout {
+                        id: folder
+                        required property var modelData
+                        readonly property var effect: root.effects[modelData.name]
+                        readonly property bool isMapped: modelData.state === "mapped"
+                        Layout.fillWidth: true
+                        Layout.topMargin: Theme.snug
+                        columns: root.width > Theme.sized(640) ? 2 : 1
+                        columnSpacing: Theme.gap
+                        rowSpacing: Theme.tight
+                        ColumnLayout {
+                            Layout.preferredWidth: Theme.sized(240)
+                            Layout.fillWidth: folder.columns === 1
+                            spacing: 0
+                            Label {
+                                Layout.fillWidth: true
+                                text: folder.modelData.name
+                            }
+                            Label {
+                                Layout.fillWidth: true
+                                text: folder.isMapped ? "Counts for " + Session.fullName(folder.modelData.client, folder.modelData.project) : folder.effect ? Rules.refusalText(folder.effect) || Rules.figures(folder.effect) + " in 12 months" : Format.duration(folder.modelData.openSeconds) + " in 30 days"
+                                color: Theme.muted
+                                font.pixelSize: Theme.small
+                            }
+                        }
+                        Flow {
+                            visible: !folder.isMapped
+                            Layout.fillWidth: true
+                            spacing: Theme.snug
+                            Repeater {
+                                model: [...Session.quickClients.slice(0, 5), Session.internalClient]
+                                AppButton {
+                                    required property string modelData
+                                    text: Session.label(modelData)
+                                    hint: "Everything in “" + folder.modelData.name + "”"
+                                    enabled: Api.online && !!folder.effect && Rules.isFree(folder.effect)
+                                    compact: true
+                                    onClicked: Rules.assignAlways(Rules.wholePlace(folder.modelData.name), modelData, folder.effect, "")
+                                }
+                            }
+                        }
+                    }
                 }
                 Flow {
                     visible: !step.modelData.done && step.modelData.actions?.length > 0

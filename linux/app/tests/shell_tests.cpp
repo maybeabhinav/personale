@@ -170,7 +170,7 @@ private slots:
         QCOMPARE(found(), "Day starts at|Daily target");
         QCOMPARE(search("THEME"), "Colors");
         QCOMPARE(search("break notification"), "Ask about breaks");
-        QCOMPARE(search("privacy"), "Do not record|Hide titles");
+        QCOMPARE(search("privacy"), "Do not record|Hide titles|Private windows");
         QCOMPARE(search("currency"), "");
         evaluate("Settings.billing = true");
         settle();

@@ -44,6 +44,8 @@ BarWidget {
   readonly property bool busy: command.running || writeRequest.isBusy || workRequest.isBusy
   readonly property var work: Logic.readWork(current)
   property var lastWork: null
+  property int refusedInFile: 0
+  readonly property int refusedEvents: Logic.refusedEvents(refusedInFile, sharedSettings.refusedSeen)
   /** The client of a stop that gave no time. */
   property string emptyStop: ""
   property var names: null
@@ -187,6 +189,7 @@ BarWidget {
     emptyStop = ""
     if (!popupOpen) return
     refresh()
+    refusedFile.reload()
     namesRequest.send("GET", "/api/clients/names")
     profilesRequest.send("GET", "/api/clients/profiles")
   }
@@ -204,6 +207,14 @@ BarWidget {
     onLoaded: {
       try { root.sharedSettings = JSON.parse(text()) ?? {} } catch (error) { root.sharedSettings = {} }
     }
+  }
+
+  FileView {
+    id: refusedFile
+    path: (Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state") + "/personale/unsent.jsonl.refused"
+    printErrors: false
+    onLoaded: root.refusedInFile = Logic.eventsIn(text())
+    onLoadFailed: root.refusedInFile = 0
   }
 
   Commons.Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
@@ -459,6 +470,12 @@ BarWidget {
             onClicked: root.pause(modelData)
           }
         }
+      }
+
+      ActionRow {
+        visible: root.refusedEvents > 0
+        title: root.refusedEvents === 1 ? strings.t("refusedOne") : strings.t("refused").arg(root.refusedEvents)
+        detail: strings.t("refusedHint")
       }
 
       ActionRow {

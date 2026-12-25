@@ -90,6 +90,10 @@ struct Answers {
     QJsonArray places;
     /** A time without input, as the server lists it, and whose answer it keeps. */
     QJsonObject untouched;
+    /** The short pauses of the day, and what was answered to them by their id. */
+    QJsonArray pauses;
+    QMap<int, QJsonObject> pauseAnswers;
+    QJsonObject sessionWork;
     /** The rule that the server offers after a change by hand, and what it was asked and told about it. */
     QJsonObject offer;
     QJsonArray browsers;
@@ -332,6 +336,8 @@ private:
             untouched["review"] = untouched["answer"].isNull();
             return QJsonDocument(before).toJson();
         }
+        if (path == "/api/clients/pauses")
+            return request.method == "PUT" ? answerPauses(QJsonDocument::fromJson(request.body).array()) : openPauses();
         if (path == "/api/clients/blocks/preview")
             return QJsonDocument(rangePreview).toJson();
         if (path == "/api/clients/places")
@@ -358,7 +364,7 @@ private:
             return R"([{"app":"firefox","bundleId":"firefox","domain":"github.com","category":"Code","seconds":3600},
                 {"app":"foot","bundleId":"foot","domain":null,"category":"Other","seconds":3600}])";
         if (path == "/api/stats/sessions")
-            return R"([{"name":"Code","startTime":"09:00","endTime":"10:30","startedAt":"2026-01-05T09:00:00Z","endedAt":"2026-01-05T10:30:00Z","durationSeconds":5400,"apps":[
+            return R"([{"work":)" + (sessionWork.isEmpty() ? QByteArray("null") : QJsonDocument(sessionWork).toJson()) + R"(,"name":"Code","startTime":"09:00","endTime":"10:30","startedAt":"2026-01-05T09:00:00Z","endedAt":"2026-01-05T10:30:00Z","durationSeconds":5400,"apps":[
                 {"appName":"foot","bundleId":"foot","category":"Code","totalSeconds":5400,"percent":100}],
                 "categories":[],"topDomains":[{"domain":"github.com","seconds":60}]}])";
         if (path == "/api/clients/current")
@@ -493,6 +499,30 @@ private:
                 "categoryBreakdown":[{"category":"Code","totalSeconds":3600,"percent":50}],
                 "categoryBreakdownPriorPeriod":[{"category":"Code","totalSeconds":3600,"percent":40}]})";
         return "[]";
+    }
+
+    QByteArray openPauses() const {
+        QJsonArray parts;
+        int seconds = 0;
+        for (const QJsonValue &pause : pauses)
+            if (!pauseAnswers.contains(pause["id"].toInt())) {
+                parts << pause;
+                seconds += pause["seconds"].toInt();
+            }
+        return parts.isEmpty() ? QByteArray("[]") : QJsonDocument(QJsonArray{QJsonObject{{"date", "2026-01-05"}, {"count", parts.size()}, {"seconds", seconds}, {"parts", parts}}}).toJson();
+    }
+
+    QByteArray answerPauses(const QJsonArray &answers) {
+        QJsonArray before;
+        for (const QJsonValue &answer : answers) {
+            const int id = answer["id"].toInt();
+            before << pauseAnswers.value(id, QJsonObject{{"id", id}, {"answer", QJsonValue()}, {"blocks", QJsonArray()}});
+            if (answer["answer"].isString())
+                pauseAnswers[id] = answer.toObject();
+            else
+                pauseAnswers.remove(id);
+        }
+        return QJsonDocument(before).toJson();
     }
 
     QByteArray changeWork(const Request &request) {

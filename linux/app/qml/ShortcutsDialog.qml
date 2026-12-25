@@ -16,7 +16,7 @@ Dialog {
         },
         {
             title: "Time",
-            keys: [["N", "Add time"], ["R", "Review the day"], ["S", "Skip in the review, also J"], ["K", "Back to the skipped item"], ["P", "Parts of an item in the review"], ["Enter 0", "No input: I was there, or a break"], ["Shift Enter", "Accept all suggestions"], ["Ctrl Enter", "Start or end a focus session"], ["Ctrl Shift Enter", "Work for a client, or stop"]]
+            keys: [["N", "Add time"], ["R", "Review the day"], ["S", "Skip in the review, also J"], ["K", "Back to the skipped item"], ["P", "Parts of an item or of pauses"], ["Enter 0", "Pauses, no input: work, or a break"], ["Shift Enter", "Accept all suggestions"], ["Ctrl Enter", "Start or end a focus session"], ["Ctrl Shift Enter", "Work for a client, or stop"]]
         },
         {
             title: "Timeline",

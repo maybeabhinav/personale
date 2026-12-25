@@ -48,6 +48,22 @@ class EvidenceTests : public AppTest {
 
     QJsonValue lastBody() const { return QJsonDocument::fromJson(m_server.writes.last().body)[0]; }
 
+    /** Three pauses in work for one client, one between two clients. The log has them as time away. */
+    void addPauses() {
+        const auto side = [](const char *client) { return QJsonObject{{"app", "zed"}, {"detail", "cart.ts"}, {"client", client}, {"project", QJsonValue()}}; };
+        const char *after[] = {"Globex", "Globex", "Globex", "Acme"};
+        for (int at = 0; at < 4; ++at) {
+            const QString from = QString("2026-01-05T1%1:00:00Z").arg(at), to = QString("2026-01-05T1%1:05:00Z").arg(at);
+            QJsonObject away{{"time", from.mid(11, 8)}, {"from", from}, {"to", to}, {"away", true}, {"client", QJsonValue()}, {"breakId", 70 + at}, {"seconds", 300}};
+            m_server.addedTime << away;
+            m_server.pauses << QJsonObject{{"id", 70 + at}, {"from", from}, {"to", to}, {"seconds", 300}, {"client", at < 3 ? QJsonValue("Globex") : QJsonValue()}, {"project", at == 1 ? QJsonValue("Shop") : QJsonValue()}, {"before", side("Globex")}, {"after", side(after[at])}};
+        }
+        evaluate("Api.changed()");
+        settle();
+    }
+
+    QJsonArray sentAnswers(int write) const { return QJsonDocument::fromJson(m_server.writes[write].body).array(); }
+
 private slots:
     /** The longest part is between two visits for Globex, and the other part follows one for Acme. */
     void aNeighbourNeverGetsTheTimeWithEnter() {
@@ -110,7 +126,7 @@ private slots:
         QVERIFY(m_server.writes.isEmpty());
         press(Qt::Key_0);
         QTRY_COMPARE(m_server.writes.size(), 1);
-        QCOMPARE(m_server.writes[0].path, "/api/clients/rules");
+        QCOMPARE(m_server.writes[0].path, "/api/clients/rules?dayStartHour=4");
         QCOMPARE(lastBody()["client"].toString() + "/" + lastBody()["scope"].toString() + "/" + lastBody()["keyword"].toString(), "Internal/project/website");
         press(Qt::Key_Z, Qt::ControlModifier);
         QTRY_COMPARE(m_server.writes.size(), 2);
@@ -230,6 +246,92 @@ private slots:
         evaluate("Api.changed()");
         QTRY_COMPARE(evaluate(hatched).toInt(), 0);
         QVERIFY(shownTexts().filter("no input").isEmpty());
+    }
+
+    void shortPausesAreOneItemThatCountsOnlyByAKey() {
+        addPauses();
+        QTRY_VERIFY(evaluate("list.entries.some(entry => entry.pauses)").toBool());
+        QCOMPARE(m_server.reads.filter("/api/clients/pauses").size(), 1);
+        QVERIFY(shownTexts().contains("4 short pauses") && shownTexts().contains(QString::fromUtf8("Review 1h 00m  ·  4 items")));
+        openReview();
+        evaluate("view.look(view.queue.find(entry => entry.pauses))");
+        settle();
+        QVERIFY(shownTexts().contains(QString::fromUtf8("Count 3 pauses  ·  15m for Globex and Globex · Shop")));
+        press(Qt::Key_1);
+        QVERIFY(m_server.writes.isEmpty());
+
+        press(Qt::Key_Return);
+        QCOMPARE(evaluate("view.entry.parts.map(pause => pause.id).join()").toString(), "73");
+        QTRY_COMPARE(m_server.writes.size(), 1);
+        QCOMPARE(m_server.writes[0].method + m_server.writes[0].path, "PUT/api/clients/pauses");
+        QCOMPARE(sentAnswers(0).size(), 3);
+        QCOMPARE(sentAnswers(0).at(1).toObject(), (QJsonObject{{"id", 71}, {"answer", "work"}, {"client", "Globex"}, {"project", "Shop"}}));
+        QCOMPARE(evaluate("toast.message").toString(), QString::fromUtf8("15m in 3 short pauses counts for Globex and Globex · Shop"));
+        settle();
+        press(Qt::Key_Z, Qt::ControlModifier);
+        QTRY_COMPARE(m_server.writes.size(), 2);
+        QCOMPARE(sentAnswers(1).size(), 3);
+        QVERIFY(sentAnswers(1).at(0)["answer"].isNull() && sentAnswers(1).at(0)["blocks"].isArray());
+        QTRY_COMPARE(evaluate("view.queue.find(entry => entry.pauses)?.parts.length ?? 0").toInt(), 4);
+
+        evaluate("view.look(view.queue.find(entry => entry.pauses))");
+        press(Qt::Key_0);
+        QVERIFY(!evaluate("view.queue.some(entry => entry.pauses)").toBool());
+        QTRY_COMPARE(m_server.writes.size(), 3);
+        QCOMPARE(sentAnswers(2).size(), 4);
+        QCOMPARE(sentAnswers(2).at(3).toObject(), (QJsonObject{{"id", 73}, {"answer", "break"}}));
+        QCOMPARE(evaluate("toast.message").toString(), "4 short pauses stay breaks");
+        settle();
+        QVERIFY(!evaluate("view.queue.some(entry => entry.pauses)").toBool());
+    }
+
+    void eachShortPauseCanHaveItsOwnAnswerWithOneUndo() {
+        m_server.rules << QJsonObject{{"id", 12}, {"client", "Acme"}, {"keyword", "acme"}};
+        addPauses();
+        evaluate("Settings.clientOrder = ['Globex', 'Acme']; list.select(list.entries.findIndex(entry => entry.pauses))");
+        press(Qt::Key_P);
+        QCOMPARE(evaluate("page + ' ' + view.parts.length + ' ' + view.partIndex").toString(), "review 4 0");
+        settle();
+        QVERIFY(shownTexts().contains("Globex before, Acme after") && shownTexts().contains("It was a break"));
+        press(Qt::Key_Return);
+        settle();
+        press(Qt::Key_2);
+        settle();
+        QCOMPARE(shownTexts().count("Globex before and after"), 1);
+        press(Qt::Key_K);
+        press(Qt::Key_1);
+        press(Qt::Key_0);
+        QCOMPARE(evaluate("view.partIndex").toInt(), 3);
+        press(Qt::Key_Return);
+        QTRY_VERIFY(evaluate("chooser.get().opened").toBool() && !evaluate("assignDialog.visible").toBool());
+        closeMenu();
+        press(Qt::Key_2);
+        QTRY_VERIFY(evaluate("view.opened === null && !view.queue.some(entry => entry.pauses)").toBool());
+        QCOMPARE(evaluate("toast.message").toString(), QString::fromUtf8("15m in 3 short pauses counts for Globex and Acme  ·  1 short pause stays a break"));
+        QTRY_COMPARE(evaluate("Api.writes").toInt(), 0);
+        const auto answers = [this] {
+            QStringList found;
+            for (const QJsonObject &answer : std::as_const(m_server.pauseAnswers))
+                found << answer["answer"].toString() + answer["client"].toString();
+            return found.join(' ');
+        };
+        QCOMPARE(answers(), "workGlobex workGlobex break workAcme");
+        press(Qt::Key_Z, Qt::ControlModifier);
+        QTRY_COMPARE(answers(), "");
+        QTRY_COMPARE(evaluate("view.queue.find(entry => entry.pauses)?.parts.length ?? 0").toInt(), 4);
+        QCOMPARE(m_server.writes.size(), 10);
+    }
+
+    void workThatComesBackEveryDayOffersARuleAndNeverChoosesIt() {
+        addItem({{"folder", "website"}, {"openDays", 6}});
+        openItem();
+        QTRY_VERIFY(evaluate("view.bar.rules.length > 0").toBool());
+        settle();
+        QVERIFY(shownTexts().contains("Unassigned on 6 of the last 14 days"));
+        QVERIFY(shownTexts().contains("50m on 31 days") && !evaluate("view.bar.always").toBool());
+        press(Qt::Key_1);
+        QTRY_COMPARE(m_server.writes.size(), 1);
+        QCOMPARE(m_server.writes[0].path, "/api/clients/blocks");
     }
 
     void aPlaceIsMarkedAsSharedWithUndo() {

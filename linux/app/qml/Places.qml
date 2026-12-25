@@ -20,20 +20,6 @@ Card {
         return place.openSeconds > 0 ? Format.duration(place.openSeconds) + " unassigned" : Format.list(clients)
     }
 
-    function map(place) {
-        Session.assignRequested({
-            heading: "Everything in “" + place.name + "”",
-            place: {
-                name: place.name,
-                shared: false
-            },
-            isPlace: true,
-            app: "",
-            detail: "",
-            once: false
-        })
-    }
-
     Query {
         id: query
         live: false
@@ -68,7 +54,7 @@ Card {
                 hint: "All of it counts for one client. Shows what it covers first"
                 compact: true
                 variant: "quiet"
-                onClicked: root.map(place.modelData)
+                onClicked: Session.assignRequested(Rules.wholePlace(place.modelData.name))
             }
             AppButton {
                 visible: place.modelData.state !== "mapped"

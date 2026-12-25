@@ -18,7 +18,7 @@ Item {
 
     readonly property bool isShown: isMany || !!entry
     readonly property bool isMany: (marks?.items.length ?? 0) > 0
-    readonly property var item: isMany || !entry || entry.away || entry.excluded || entry.point || entry.visits || entry.untouched || entry.group ? null : entry
+    readonly property var item: isMany || !entry || entry.away || entry.excluded || entry.point || entry.visits || entry.pauses || entry.untouched || entry.group ? null : entry
     readonly property string itemKey: item ? [Rules.itemKey(item), item.from].join("\n") : ""
     readonly property bool isTimed: !!item && Rules.isTimed(item)
     /** A row of many days that has no rule. Its days are in Activity. */
@@ -50,13 +50,16 @@ Item {
             return Entries.excludedText(entry)
         if (entry.untouched)
             return (entry.client ? "It counts for " + Session.fullName(entry.client, entry.project) + ". " : "It counts, but for nobody yet. ") + "If it was a break, " + Format.duration(entry.seconds) + " will not count"
+        if (entry.pauses)
+            return dayWork.nameOf(entry) + ", " + Format.duration(entry.seconds) + " in total, not in recorded time"
         if (entry.point)
             return "Activity at " + Format.timeOf(entry.from) + ", time not measured"
         return entry.away ? "Away " + Entries.timesOf(entry) + ", not in recorded time" : Format.plural(entry.count, "short visit", "short visits") + ", " + Format.duration(entry.seconds) + " in total"
     }
+    readonly property var countable: entry?.pauses ? Entries.pausesOfOne(entry) : []
     /** After each key, so the review can go on. */
     signal given
-    /** Enter on short visits. */
+    /** Shows the short visits, or the parts of the short pauses. */
     signal opened
 
     Layout.fillWidth: true
@@ -108,6 +111,11 @@ Item {
         const wanted = target ?? item
         if (isMany)
             Rules.assignMany(marks, client, project)
+        else if (wanted?.pause)
+            Entries.answerPauses([wanted], () => ({
+                        client: client,
+                        project: project
+                    }))
         else if (always && wanted)
             Rules.assignAlways(wanted, client, Rules.itemKey(wanted) === Rules.itemKey(item ?? {}) && !Given.isRuleWaiting ? rule : null, project)
         else if (wanted)
@@ -127,7 +135,7 @@ Item {
     function accept() {
         if (suggested)
             give(suggested.client, suggested.project ?? "")
-        else if (isMany)
+        else if (isMany || item?.pause)
             choose()
         else if (isByHand)
             Session.entryOpened(item)
@@ -138,6 +146,9 @@ Item {
             }) : item)
         else if (entry.untouched) {
             Entries.answerInput(entry, "there")
+            given()
+        } else if (countable.length) {
+            Entries.answerPauses(countable, pause => pause.suggestion)
             given()
         } else if (entry.away)
             Session.breakRequested(entry)
@@ -155,7 +166,10 @@ Item {
 
     /** Not client work, or a break or an action that needs nothing more. */
     function finish() {
-        if (isMany || item)
+        if (item?.pause) {
+            Entries.answerPauses([item], () => null)
+            given()
+        } else if (isMany || item)
             give(Session.internalClient)
         else if (canFinish) {
             if (entry.visits)
@@ -301,7 +315,7 @@ Item {
                 Choice {
                     visible: root.isOpen && root.item?.client !== Session.internalClient
                     keys: "0"
-                    text: Session.label(Session.internalClient)
+                    text: root.item?.pause ? "It was a break" : Session.label(Session.internalClient)
                     hint: root.scope
                     onClicked: root.finish()
                 }
@@ -320,7 +334,7 @@ Item {
                     onClicked: root.toggleScope()
                 }
                 Choice {
-                    visible: !root.isMany && !!root.item
+                    visible: !root.isMany && !!root.item && !root.item.pause
                     variant: "quiet"
                     keys: "M"
                     text: "More…"
@@ -329,17 +343,26 @@ Item {
                 }
                 Choice {
                     visible: !root.isMany && !!root.entry && (!root.item || root.isByHand)
+                    width: Math.min(implicitWidth, root.width)
                     keys: "Enter"
                     variant: root.isReview && !root.entry?.visits ? "primary" : ""
-                    text: root.isByHand ? "Show in Activity" : root.entry?.untouched ? "I was there" : root.entry?.away ? "Say what you did" : root.entry?.point ? "Add time…" : root.entry?.excluded ? "Restore" : "Show them"
+                    text: root.isByHand ? "Show in Activity" : root.entry?.untouched ? "I was there" : root.entry?.away ? "Say what you did" : root.entry?.point ? "Add time…" : root.entry?.excluded ? "Restore" : root.countable.length ? Entries.countText(root.countable) : root.entry?.pauses ? "Show each pause" : "Show them"
                     onClicked: root.accept()
                 }
                 Choice {
                     visible: root.canFinish
                     keys: "0"
                     variant: root.isReview && root.entry?.visits ? "primary" : ""
-                    text: root.entry?.away || root.entry?.untouched ? "It was a break" : root.entry?.point ? "Leave it without a time" : "Not client work"
+                    text: root.entry?.pauses ? "They were breaks" : root.entry?.away || root.entry?.untouched ? "It was a break" : root.entry?.point ? "Leave it without a time" : "Not client work"
                     onClicked: root.finish()
+                }
+                Choice {
+                    visible: !root.isReview && root.countable.length > 0
+                    variant: "quiet"
+                    keys: "P"
+                    text: "Parts"
+                    hint: "Give each pause to its own client"
+                    onClicked: root.opened()
                 }
                 Choice {
                     visible: root.isMany

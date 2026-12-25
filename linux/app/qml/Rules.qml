@@ -25,6 +25,21 @@ QtObject {
         return /^[~\/._-]*$/.test(place.name) ? null : place
     }
 
+    /** Stands for all work in a project or folder, without a time. */
+    function wholePlace(name) {
+        return {
+            heading: "Everything in “" + name + "”",
+            place: {
+                name: name,
+                shared: false
+            },
+            isPlace: true,
+            app: "",
+            detail: "",
+            once: false
+        }
+    }
+
     /** What can name the client besides the words: the whole project or folder first, then the thread. */
     function evidenceOf(item) {
         const place = placeOf(item)
@@ -78,8 +93,16 @@ QtObject {
                 rule: "rule “" + reason?.keyword + "”" + (item && reason?.keyword ? placeOfWords(item, reason.keyword) : ""),
                 project: "project “" + reason?.keyword + "”",
                 thread: "same thread",
-                block: "assigned by hand"
+                block: "assigned by hand",
+                personale: "Personale itself"
             })[reason?.kind] ?? ""
+    }
+
+    /** The day start decides which days the server looks at, so it is the one of the preview. */
+    function pathOf(id) {
+        return "/api/clients/rules" + (id ? "/" + id : "") + Format.query({
+            dayStartHour: Settings.dayStartHour
+        })
     }
 
     /** The item shows its new client at once, before the server has read the rule. */
@@ -90,7 +113,7 @@ QtObject {
             if (change.revision < 0)
                 done(true)
             else if (replaced)
-                Api.send("POST", "/api/clients/rules", [bodyOf(replaced)], done)
+                Api.send("POST", pathOf(), [bodyOf(replaced)], done)
             else
                 forgetRule(rule, done)
         }
@@ -98,7 +121,7 @@ QtObject {
             change.isTakenBack = true
             Given.put(moves.map(reversed), finish => Given.afterwards(change, () => undoRule(finish)), done, "undo")
         }
-        const change = Given.put(moves, finish => Api.send("POST", "/api/clients/rules", [rule], finish), (ok, answer) => {
+        const change = Given.put(moves, finish => Api.send("POST", pathOf(), [rule], finish), (ok, answer) => {
             if (!ok && !change.isTakenBack)
                 Session.takenOff(undo)
             Session.reply(done, ok, answer)
@@ -111,14 +134,14 @@ QtObject {
         Api.ask("GET", "/api/clients/rules", undefined, (ok, rules) => {
             const saved = ok ? rules.find(other => sameRule(other, rule)) : undefined
             if (saved)
-                act("/api/clients/rules/" + saved.id)
+                act(saved.id)
             else
                 done(ok)
         })
     }
 
     function forgetRule(rule, done) {
-        onSaved(rule, done, path => Api.send("DELETE", path, undefined, done))
+        onSaved(rule, done, id => Api.send("DELETE", "/api/clients/rules/" + id, undefined, done))
     }
 
     function forgetRules(rules, done) {
@@ -129,10 +152,10 @@ QtObject {
     }
 
     function replaceRule(old, rule, done) {
-        Api.send("PUT", "/api/clients/rules/" + old.id, rule, (ok, data) => {
+        Api.send("PUT", pathOf(old.id), rule, (ok, data) => {
             Session.reply(done, ok, data)
             if (ok)
-                Session.toast("Rule saved", done => onSaved(rule, done, path => Api.send("PUT", path, bodyOf(old), done)))
+                Session.toast("Rule saved", done => onSaved(rule, done, id => Api.send("PUT", pathOf(id), bodyOf(old), done)))
         })
     }
 
@@ -159,7 +182,7 @@ QtObject {
         Api.send("DELETE", "/api/clients/rules/" + rule.id, undefined, (ok, data) => {
             Session.reply(done, ok, data)
             if (ok)
-                Session.toast("Deleted " + textOf(rule) + " from " + Session.label(rule.client), done => Api.send("POST", "/api/clients/rules", [bodyOf(rule)], done))
+                Session.toast("Deleted " + textOf(rule) + " from " + Session.label(rule.client), done => Api.send("POST", pathOf(), [bodyOf(rule)], done))
         })
     }
 
@@ -168,7 +191,7 @@ QtObject {
                     client: name,
                     keyword: name
                 }))
-        Api.send("POST", "/api/clients/rules", rules, ok => {
+        Api.send("POST", pathOf(), rules, ok => {
             if (!ok)
                 return
             done?.()
@@ -586,7 +609,7 @@ QtObject {
                 project: project || null,
                 keyword: shown.keyword,
                 scope: shown.scope
-            }, shown.seconds, undefined, item)
+            }, shown.seconds, undefined, isTimed(item) ? item : undefined)
         else
             Session.assignRequested(Object.assign({}, item, {
                 newClient: client,
@@ -601,7 +624,7 @@ QtObject {
         const found = []
         let waiting = items.length
         let left = 0
-        const save = rules => Api.send("POST", "/api/clients/rules", rules.map(rule => bodyOf(Object.assign({}, rule, {
+        const save = rules => Api.send("POST", pathOf(), rules.map(rule => bodyOf(Object.assign({}, rule, {
                     client: client,
                     project: project
                 }))), ok => {

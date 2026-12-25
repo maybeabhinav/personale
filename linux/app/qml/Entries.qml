@@ -108,24 +108,91 @@ Item {
         return parts.map(timesOf).join(", ")
     }
 
-    /** "there" keeps the time and "break" excludes it. One undo puts the answer back that it had. */
-    function answerInput(time, answer) {
-        const put = (value, done) => Api.send("PUT", "/api/clients/no-input/" + time.id, {
-                answer: value
-            }, done)
+    /** "put" gives the value from before to its callback. One undo puts that back. */
+    function giveAnswers(answers, value, put, failed) {
         let before = null
         const undo = done => {
             change.isTakenBack = true
             Given.put([], finish => Given.afterwards(change, () => change.revision < 0 ? finish(true) : put(before, finish)), done, "undo")
         }
-        const change = Given.put([], finish => put(answer, (ok, data) => {
-                before = ok ? data.answer : null
+        const change = Given.put([], finish => put(value, (ok, data) => {
+                before = data
                 finish(ok, data)
             }), ok => {
             if (!ok && !change.isTakenBack)
-                Session.takenOff(undo)
-        }, "input" + time.id)
+                failed(undo)
+        }, "", answers)
+        return undo
+    }
+
+    /** "there" keeps the time and "break" excludes it. */
+    function answerInput(time, answer) {
+        const put = (value, done) => Api.send("PUT", "/api/clients/no-input/" + time.id, {
+                answer: value
+            }, (ok, data) => done(ok, ok ? data.answer : data))
+        const undo = giveAnswers({
+            ["input" + time.id]: true
+        }, answer, put, Session.takenOff)
         Session.toast(timesOf(time) + (answer === "break" ? " was a break  ·  " + Format.duration(time.seconds) + " does not count" : " stays in your recorded time"), undo)
+    }
+
+    /** Each pause goes to the client that "ownerOf" names, or stays a break. The pauses of one item have one message and one undo. */
+    function answerPauses(pauses, ownerOf) {
+        const answers = {}
+        const given = pauses[0].bundle?.given ?? {}
+        for (const pause of pauses) {
+            const owner = ownerOf(pause)
+            answers["pause" + pause.id] = {
+                client: owner?.client ?? null,
+                project: owner?.project || null,
+                isBreak: !owner
+            }
+            given[pause.id] = {
+                name: owner ? Session.fullName(owner.client, owner.project) : "",
+                seconds: pause.seconds
+            }
+        }
+        const undo = giveAnswers(answers, pauses.map(pause => {
+            const answer = answers["pause" + pause.id]
+            return answer.isBreak ? {
+                id: pause.id,
+                answer: "break"
+            } : {
+                id: pause.id,
+                answer: "work",
+                client: answer.client,
+                project: answer.project
+            }
+        }), (value, done) => Api.send("PUT", "/api/clients/pauses", value, done), undo => {
+            if (pauses[0].bundle)
+                pauses.forEach(pause => delete given[pause.id])
+            else
+                Session.takenOff(undo)
+        })
+        Session.toast(pausesText(Object.values(given)), pauses[0].bundle ? Rules.undoOf(pauses[0].bundle, undo) : undo)
+    }
+
+    /** The counted time first, then what stays as it was. */
+    function pausesText(given) {
+        const counted = given.filter(pause => pause.name)
+        const kept = given.length - counted.length
+        const time = counted.reduce((sum, pause) => sum + pause.seconds, 0)
+        return [counted.length ? Format.duration(time) + " in " + Format.plural(counted.length, "short pause", "short pauses") + " counts for " + Format.list([...new Set(counted.map(pause => pause.name))]) : "", kept ? Format.plural(kept, "short pause stays a break", "short pauses stay breaks") : ""].filter(part => part).join("  ·  ")
+    }
+
+    /** Those with the same client and project before and after them. */
+    function pausesOfOne(item) {
+        return item.parts.filter(pause => pause.suggestion)
+    }
+
+    function countText(pauses) {
+        const names = [...new Set(pauses.map(pause => Session.fullName(pause.suggestion.client, pause.suggestion.project)))]
+        return "Count " + Format.plural(pauses.length, "pause", "pauses") + "  ·  " + Format.duration(pauses.reduce((sum, pause) => sum + pause.seconds, 0)) + " for " + Format.list(names)
+    }
+
+    function sidesOf(pause, nameOf) {
+        const [before, after] = [pause.before, pause.after].map(nameOf)
+        return before === after ? before + " before and after" : before + " before, " + after + " after"
     }
 
     /** Visits of one window with less than a minute between them are one row. */
@@ -166,7 +233,7 @@ Item {
 
     /** The clients that are at most 15 minutes away from the longest time of an item. */
     function nearTo(entry, log) {
-        if (!entry || entry.visits || entry.group || entry.excluded || entry.untouched)
+        if (!entry || entry.visits || entry.pauses || entry.group || entry.excluded || entry.untouched)
             return ""
         const main = longestOf(entry)
         const isNear = (from, to) => Date.parse(to) >= Date.parse(from) && Date.parse(to) - Date.parse(from) <= 900000
@@ -179,7 +246,7 @@ Item {
 
     function placeOf(entry, log) {
         const near = nearTo(entry, log)
-        if (!entry || entry.visits || entry.away || entry.point || entry.untouched)
+        if (!entry || entry.visits || entry.pauses || entry.away || entry.point || entry.untouched)
             return Format.sentence(near)
         return [(entry.times?.length > 1 ? "Longest " : "") + timesOf(longestOf(entry)), near].filter(part => part).join(", ")
     }

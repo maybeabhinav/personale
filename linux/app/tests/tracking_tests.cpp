@@ -190,6 +190,54 @@ private slots:
         QTRY_COMPARE(evaluate("Tracking.kind").toString(), "recording");
     }
 
+    /** The file is private to the owner, so no text of it is ever shown. */
+    void refusedEventsAreCountedUntilTheOwnerDismissesThem() {
+        const QString folder = m_config.filePath(".local/state/personale");
+        QVERIFY(QDir().mkpath(folder));
+        QFile file(folder + "/unsent.jsonl.refused");
+        const auto refuse = [&](int events, int minute) {
+            QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Append) && file.write(QByteArray("[\"/api/events\",\"secret\"]\n").repeated(events)) > 0);
+            file.flush();
+            QVERIFY(file.setFileTime(QDateTime(QDate(2026, 1, 5), QTime(9, minute)), QFileDevice::FileModificationTime));
+            file.close();
+            evaluate("Desktop.countRefused()");
+        };
+        const auto notice = [this] { return evaluate("trackingBar.notice?.text ?? ''").toString(); };
+        QCOMPARE(notice(), "");
+        refuse(1, 0);
+        QCOMPARE(notice(), "1 event could not be stored. The server refused it, so some time can be missing.");
+        refuse(2, 1);
+        QCOMPARE(notice(), "3 events could not be stored. The server refused them, so some time can be missing.");
+        click("Dismiss", "trackingBar");
+        QCOMPARE(notice(), "");
+        QCOMPARE(QJsonDocument::fromJson(savedSettings())["refusedSeen"]["count"].toInt(), 3);
+        evaluate("Desktop.countRefused(); Settings.reload()");
+        QCOMPARE(notice(), "");
+        refuse(1, 2);
+        QVERIFY(notice().startsWith("4 events"));
+        QVERIFY(file.remove());
+        evaluate("Desktop.countRefused()");
+        QCOMPARE(notice(), "");
+    }
+
+    void personaleItselfIsNotClientWork() {
+        const QJsonObject reason{{"kind", "personale"}};
+        m_server.current = {{"app", "Personale"}, {"bundleId", "personale"}, {"client", "Internal"}, {"reason", reason}};
+        QJsonObject own = row("10:00", "10:20", "", {}, 1200);
+        own["app"] = "Personale";
+        own["bundleId"] = "personale";
+        own["client"] = "Internal";
+        own["reason"] = reason;
+        m_server.addedTime = {own};
+        m_server.isEmpty = true;
+        serverChanged();
+        QTRY_COMPARE(barTexts().mid(0, 2), (QStringList{QString::fromUtf8("Tracking · Not client work"), QString::fromUtf8("Personale  ·  Personale itself")}));
+        m_server.isEmpty = false;
+        openLog();
+        evaluate("Api.changed()");
+        QTRY_VERIFY(!shownTexts().filter(QString::fromUtf8("Not client work  ·  Personale itself")).isEmpty());
+    }
+
     void theWindowBeforePersonaleStaysTheSubject() {
         m_server.addedTime = {row("10:00", "10:20", "acme-shop", m_acme, 1200)};
         m_server.current = {{"app", "Personale"}, {"bundleId", "personale"}, {"client", QJsonValue()}, {"reason", QJsonValue()}};
@@ -306,7 +354,7 @@ private slots:
         QVERIFY(m_server.writes.isEmpty());
         press(Qt::Key_Return);
         QTRY_COMPARE(m_server.writes.size(), 1);
-        QCOMPARE(m_server.writes[0].path, "/api/clients/rules");
+        QCOMPARE(m_server.writes[0].path, "/api/clients/rules?dayStartHour=4");
         const QJsonValue rule = QJsonDocument::fromJson(m_server.writes[0].body)[0];
         QCOMPARE(rule["client"].toString() + "/" + rule["project"].toString() + "/" + rule["keyword"].toString(), "Acme/Site/acme-shop");
     }

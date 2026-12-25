@@ -6,7 +6,7 @@ TestCase {
   name: "Widget"
 
   readonly property var words: ({ hours: "%1h %2m", minutes: "%1m", paused: "Paused", pausedUntil: "Paused until %1", stopped: "Tracker stopped", silent: "Tracker silent", away: "Away", trackingFor: "Tracking · %1", error: "Server error",
-    byAnyRule: "by a rule", byRule: "rule “%1”", byProject: "project “%1”", byThread: "same thread", byHand: "assigned by hand", byWork: "working for %1", byFocus: "focus session", focusEnded: "Focus ended", focusLeft: "%1 left" })
+    byAnyRule: "by a rule", byRule: "rule “%1”", byProject: "project “%1”", byThread: "same thread", byHand: "assigned by hand", byWork: "working for %1", byFocus: "focus session", byPersonale: "Personale itself", focusEnded: "Focus ended", focusLeft: "%1 left" })
   readonly property string runningSession: '{"id":7,"status":"running","startedAt":"2026-12-24T03:50:00.123Z","targetSeconds":1500}'
 
   function t(key) { return words[key] }
@@ -101,6 +101,7 @@ TestCase {
       { tag: "block", current: { client: "Globex", reason: { kind: "block" } }, client: "Globex", why: "assigned by hand" },
       { tag: "work", current: { client: null, reason: { kind: "work" }, work: { client: "Acme" } }, client: "Acme", why: "working for Acme" },
       { tag: "focus", current: { client: null, reason: { kind: "focus" } }, client: "Umbrella", why: "focus session" },
+      { tag: "Personale", current: { client: "Internal", reason: { kind: "personale" } }, client: "Internal", why: "Personale itself" },
       { tag: "nobody", current: { client: null, reason: null }, client: "", why: "" }
     ]
   }
@@ -109,6 +110,12 @@ TestCase {
     compare(Logic.clientNow(data.current, { client: "Umbrella" }), data.client)
     compare(Logic.reasonText(data.current, t), data.why)
     compare(Logic.reasonKind(data.current, t), ["rule", "project"].includes(data.tag) ? "by a rule" : data.why)
+  }
+
+  function test_refused_events_are_counted_until_they_are_dismissed() {
+    const text = '["/api/events","secret"]\n'.repeat(3)
+    compare([Logic.eventsIn(""), Logic.eventsIn(text)], [0, 3])
+    compare([Logic.refusedEvents(0, undefined), Logic.refusedEvents(3, undefined), Logic.refusedEvents(3, { count: 3 }), Logic.refusedEvents(4, { count: 3 })], [0, 3, 0, 4])
   }
 
   function test_work_for_a_client() {

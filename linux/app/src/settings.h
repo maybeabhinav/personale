@@ -16,6 +16,7 @@ class Settings : public QObject {
     Q_PROPERTY(int remoteGapMinutes READ remoteGapMinutes WRITE setRemoteGapMinutes NOTIFY trackerSettingsChanged)
     Q_PROPERTY(bool remoteWork READ remoteWork WRITE setRemoteWork NOTIFY trackerSettingsChanged)
     Q_PROPERTY(QStringList ignoredApps READ ignoredApps WRITE setIgnoredApps NOTIFY trackerSettingsChanged)
+    Q_PROPERTY(QString privateWindows READ privateWindows WRITE setPrivateWindows NOTIFY trackerSettingsChanged)
     Q_PROPERTY(QStringList clientOrder READ clientOrder WRITE setClientOrder NOTIFY changed)
     Q_PROPERTY(QStringList keyOrder READ keyOrder WRITE setKeyOrder NOTIFY changed)
     Q_PROPERTY(bool billing READ billing WRITE setBilling NOTIFY changed)
@@ -28,6 +29,7 @@ class Settings : public QObject {
     Q_PROPERTY(int remindAtHour READ remindAtHour WRITE setRemindAtHour NOTIFY trackerSettingsChanged)
     Q_PROPERTY(QString business READ business WRITE setBusiness NOTIFY changed)
     Q_PROPERTY(QVariantMap answered READ answered WRITE setAnswered NOTIFY changed)
+    Q_PROPERTY(QVariantMap refusedSeen READ refusedSeen WRITE setRefusedSeen NOTIFY changed)
     Q_PROPERTY(int focusSeen READ focusSeen WRITE setFocusSeen NOTIFY changed)
     Q_PROPERTY(QString focusCheckedOn READ focusCheckedOn WRITE setFocusCheckedOn NOTIFY changed)
     Q_PROPERTY(bool focusHintSeen READ focusHintSeen WRITE setFocusHintSeen NOTIFY changed)
@@ -52,6 +54,8 @@ public:
     int remoteGapMinutes() const { return number("remoteGapMinutes", 10, 1, 60); }
     bool remoteWork() const { return m_values.value("remoteWork", true).toBool(); }
     QStringList ignoredApps() const { return m_values.value("ignoredApps").toStringList(); }
+    /** "count" keeps the time without a title, "skip" records nothing. */
+    QString privateWindows() const { return m_values.value("privateWindows").toString() == "skip" ? "skip" : "count"; }
     /** The clients in the order in which they came. It gives each its color. */
     QStringList clientOrder() const { return m_values.value("clientOrder").toStringList(); }
     /** The clients in the order of their number keys, if the owner changed it. */
@@ -66,6 +70,8 @@ public:
     int remindAtHour() const { return number("remindAtHour", 0, 0, 23); }
     QString business() const { return m_values.value("business").toString(); }
     QVariantMap answered() const { return m_values.value("answered").toMap(); }
+    /** The refused events that the owner knows: how many, and the time of their file. */
+    QVariantMap refusedSeen() const { return m_values.value("refusedSeen").toMap(); }
     int focusSeen() const { return m_values.value("focusSeen").toInt(); }
     QString focusCheckedOn() const { return m_values.value("focusCheckedOn").toString(); }
     bool focusHintSeen() const { return m_values.value("focusHintSeen").toBool(); }
@@ -91,6 +97,7 @@ public:
     void setRemoteGapMinutes(int value) { set("remoteGapMinutes", value); }
     void setRemoteWork(bool value) { set("remoteWork", value); }
     void setIgnoredApps(const QStringList &value) { set("ignoredApps", value); }
+    void setPrivateWindows(const QString &value) { set("privateWindows", value); }
     void setClientOrder(const QStringList &value) { set("clientOrder", value); }
     void setKeyOrder(const QStringList &value) { set("keyOrder", value); }
     void setBilling(bool value) { set("billing", value); }
@@ -103,6 +110,7 @@ public:
     void setRemindAtHour(int value) { set("remindAtHour", value); }
     void setBusiness(const QString &value) { set("business", value.trimmed()); }
     void setAnswered(const QVariantMap &value) { set("answered", value); }
+    void setRefusedSeen(const QVariantMap &value) { set("refusedSeen", value); }
     void setFocusSeen(int value) { set("focusSeen", value); }
     void setFocusCheckedOn(const QString &value) { set("focusCheckedOn", value); }
     void setFocusHintSeen(bool value) { set("focusHintSeen", value); }

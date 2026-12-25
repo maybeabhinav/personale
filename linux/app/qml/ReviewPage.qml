@@ -21,14 +21,16 @@ Page {
     /** The end is shown only when every change is saved and the server's answers hold it. */
     readonly property int shownNext: wide ? 10 : 5
     readonly property bool isDone: isThrough && day.isSettled
-    readonly property bool isItem: !!entry && !entry.away && !entry.visits && !entry.point && !entry.untouched
+    readonly property bool isItem: !!entry && !entry.away && !entry.visits && !entry.point && !entry.untouched && !entry.pauses
     /** In a high window the log around the item is below it. */
-    readonly property bool hasRoom: wide && height >= Theme.sized(800) && !opened && !!entry && !entry.visits
-    readonly property bool hasParts: isItem && entry.times?.length > 1
+    readonly property bool hasRoom: wide && height >= Theme.sized(800) && !opened && !!entry && !entry.visits && !entry.pauses
+    readonly property bool hasParts: !!entry?.pauses || isItem && entry?.times?.length > 1
     /** The item with its parts from the moment they were opened. All that is given to them has one undo. */
     property var opened: null
     property int partIndex: 0
-    readonly property var parts: [].concat(...(opened?.parts ?? []).map(part => day.log.filter(row => !row.away && Date.parse(row.from) <= Date.parse(part.from) && Date.parse(row.to) > Date.parse(part.from)).map(row => Object.assign({}, row, {
+    readonly property var parts: opened?.item.pauses ? opened.parts.map(pause => Object.assign({}, pause, Given.answerTo("pause" + pause.id), {
+            bundle: opened.bundle
+        })) : [].concat(...(opened?.parts ?? []).map(part => day.log.filter(row => !row.away && Date.parse(row.from) <= Date.parse(part.from) && Date.parse(row.to) > Date.parse(part.from)).map(row => Object.assign({}, row, {
                 from: part.from,
                 to: part.to,
                 seconds: part.seconds,
@@ -69,7 +71,7 @@ Page {
         visitRows.visible = false
         lastEntry = entry
     }
-    onPartsChanged: if (opened && parts.every(part => part.client))
+    onPartsChanged: if (opened && !parts.some(isOpen))
         Qt.callLater(closeParts)
 
     /** The first item of the last known data is only a proposal, until the server answers or the owner acts. */
@@ -97,11 +99,36 @@ Page {
     /** The next item, or the next part without a client, is there for the next key. */
     function moveOn() {
         hasStarted = true
-        const isOpen = (part, at) => !part.client && at !== partIndex
-        const next = parts.findIndex((part, at) => isOpen(part, at) && at > partIndex)
+        const isNext = (part, at) => isOpen(part) && at !== partIndex
+        const next = parts.findIndex((part, at) => isNext(part, at) && at > partIndex)
         if (opened)
-            showPart(next >= 0 ? next : Math.max(0, parts.findIndex(isOpen)))
+            showPart(next >= 0 ? next : Math.max(0, parts.findIndex(isNext)))
         keepShown()
+    }
+
+    /** What is known about the item besides its time. */
+    function noteOf(entry, part) {
+        if (part?.pause)
+            return Format.sentence(Entries.sidesOf(part, side => side.detail || side.app))
+        if (entry?.pauses)
+            return "Pauses of 3 to 10 minutes without a key or a mouse move"
+        if (!entry || !isItem && !entry.point)
+            return ""
+        const days = entry.openDays ? "Unassigned on " + entry.openDays + " of the last 14 days" : ""
+        return [days, Rules.evidence(entry)].filter(note => note).join(". ") || [Session.fullName(entry.client, entry.project), Rules.reasonText(entry.reason)].filter(note => note).join(", ")
+    }
+
+    function isOpen(part) {
+        return !part.client && !part.isBreak
+    }
+
+    /** From Today. */
+    function openPauses() {
+        hasStarted = true
+        opened = null
+        shown = "pauses"
+        if (entry?.pauses)
+            toggleParts()
     }
 
     function toggleParts() {
@@ -113,7 +140,7 @@ Page {
         partIndex = 0
         opened = {
             item: entry,
-            parts: day.openLog.filter(row => day.keyOf(row) === entryKey),
+            parts: entry.parts ?? day.openLog.filter(row => day.keyOf(row) === entryKey),
             bundle: {
                 given: {},
                 undo: null
@@ -235,7 +262,9 @@ Page {
             byClient: true
             log: day.log
             isLanes: false
-            marked: !root.entry ? [] : root.part ? [root.part] : root.entry.away || root.entry.point || root.entry.untouched ? [root.entry] : root.entry.times
+            marked: !root.entry ? [] : root.part ? [Object.assign({
+                        away: !!root.part.pause
+                    }, root.part)] : root.entry.away || root.entry.point || root.entry.untouched ? [root.entry] : root.entry.times
             onPicked: instant => Session.momentRequested(Session.date, instant)
             onOpened: (from, to) => Session.stretchRequested(Session.date, from, to)
         }
@@ -265,7 +294,7 @@ Page {
                     visible: root.hasParts
                     keys: "P"
                     text: "Parts"
-                    hint: "Give each part to its own client"
+                    hint: root.entry?.pauses ? "Give each pause to its own client" : "Give each part to its own client"
                     variant: "quiet"
                     compact: true
                     checked: !!root.opened
@@ -295,7 +324,7 @@ Page {
                 Label {
                     Layout.fillWidth: true
                     readonly property int count: root.entry?.times?.length ?? 0
-                    text: !root.entry ? "" : root.entry.point ? "Activity at " + Format.timeOf(root.entry.from) + ", time not measured  ·  " + Session.appName(root.entry) : Format.duration(root.entry.seconds) + (root.entry.visits ? " in total, each item under 2 minutes" : root.entry.away ? ", not in your recorded time" : root.entry.untouched ? " without input  ·  " + Session.nameOf(root.entry) : (count > 1 ? " in " + count + " parts" : "") + "  ·  " + Session.appName(root.entry))
+                    text: !root.entry ? "" : root.entry.point ? "Activity at " + Format.timeOf(root.entry.from) + ", time not measured  ·  " + Session.appName(root.entry) : Format.duration(root.entry.seconds) + (root.entry.visits ? " in total, each item under 2 minutes" : root.entry.away || root.entry.pauses ? ", not in your recorded time" : root.entry.untouched ? " without input  ·  " + Session.nameOf(root.entry) : (count > 1 ? " in " + count + " parts" : "") + "  ·  " + Session.appName(root.entry))
                     color: Theme.soft
                 }
                 Label {
@@ -308,7 +337,7 @@ Page {
                     Layout.fillWidth: true
                     visible: text !== ""
                     wrapMode: Text.WordWrap
-                    text: root.isItem || root.entry?.point ? Rules.evidence(root.entry) || [Session.fullName(root.entry.client, root.entry.project), Rules.reasonText(root.entry.reason)].filter(part => part).join(", ") : ""
+                    text: root.noteOf(root.entry, root.part)
                     color: Theme.muted
                 }
             }
@@ -342,7 +371,7 @@ Page {
                             id: partLine
                             readonly property string client: partRow.modelData.client ?? ""
                             name: Entries.timesOf(partRow.modelData)
-                            detail: client ? Session.fullName(client, partRow.modelData.project) : Format.sentence(Entries.nearTo(partRow.modelData, day.log))
+                            detail: partRow.modelData.isBreak ? "Break" : client ? Session.fullName(client, partRow.modelData.project) : partRow.modelData.pause ? Entries.sidesOf(partRow.modelData, side => Session.label(side.client) || "Unassigned") : Format.sentence(Entries.nearTo(partRow.modelData, day.log))
                             seconds: partRow.modelData.seconds
                             swatch: client ? Session.clientColor(client) : Theme.strongBorder
                             isSplit: Session.sharesColor(client)

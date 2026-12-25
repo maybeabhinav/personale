@@ -100,6 +100,22 @@ private slots:
         QVERIFY(evaluate("Session.day('/x')").toString().contains("dayStartHour=6"));
     }
 
+    void privateWindowsAreCountedOrNotRecorded() {
+        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "settings"));
+        evaluate("view.section = 'Privacy'");
+        const auto pick = [this](Qt::Key key) {
+            settle();
+            evaluate("(() => { const find = item => { if (item.visible && item.Accessible?.name === 'Private windows' && item.popup) return item; for (const child of item.children) { const found = find(child); if (found) return found } return null }; find(view).forceActiveFocus(Qt.TabFocusReason) })()");
+            press(key);
+            settle();
+            return QJsonDocument::fromJson(savedSettings())["privateWindows"].toString();
+        };
+        QVERIFY(shownTexts().contains("Count without title"));
+        QCOMPARE(pick(Qt::Key_Down), "skip");
+        QVERIFY(shownTexts().contains("Do not record"));
+        QCOMPARE(pick(Qt::Key_Up), "count");
+    }
+
     void theOldSwitchForDesktopColorsStillCounts() {
         QFile file(m_config.filePath("personale/settings.json"));
         QVERIFY(file.open(QIODevice::WriteOnly) && file.write(R"({"desktopColors":true})") > 0);

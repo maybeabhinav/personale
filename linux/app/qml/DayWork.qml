@@ -37,17 +37,45 @@ Item {
     readonly property bool ready: reportQuery.ready && logQuery.ready
     readonly property bool confirmed: reportQuery.confirmed && logQuery.confirmed
     /** Every change of this day is saved, and the answers on screen hold it. */
-    readonly property bool isSettled: ready && confirmed && !error && (!inputQuery.path || inputQuery.confirmed) && !Given.isWaiting(Session.date, Math.min(reportQuery.revision, logQuery.revision))
-    readonly property string error: reportQuery.error || logQuery.error || inputQuery.error
+    readonly property bool isSettled: ready && confirmed && !error && [inputQuery, pauseQuery].every(query => !query.path || query.confirmed) && !Given.isWaiting(Session.date, Math.min(reportQuery.revision, logQuery.revision))
+    readonly property string error: reportQuery.error || logQuery.error || inputQuery.error || pauseQuery.error
     readonly property var log: day.log
     readonly property var openLog: day.openLog
     readonly property var known: day.known
     readonly property var items: known.filter(item => item.seconds >= shortestItem)
     readonly property var breaks: log.filter(entry => entry.away && entry.seconds >= shortestBreak && !answered.includes(keyOf(entry)))
     /** Time that counts although nobody touched the computer for so long that the server wants an answer. */
-    readonly property var untouched: (inputQuery.data ?? []).filter(time => time.review && !Given.isAnswered(time.id, inputQuery.revision)).map(time => Object.assign({
+    readonly property var untouched: (inputQuery.data ?? []).filter(time => time.review && !Given.isAnswered("input" + time.id, inputQuery.revision)).map(time => Object.assign({
             untouched: true
         }, time))
+    /** All pauses of 3 to 10 minutes that nobody answered are one item. They are in no sum. The sides are copied, because an object inside an answer follows the next answer. */
+    readonly property var pauses: {
+        const parts = (pauseQuery.path && pauseQuery.data?.[0]?.parts || []).filter(pause => !Given.isAnswered("pause" + pause.id, pauseQuery.revision)).map(pause => Object.assign({}, pause, {
+                    pause: true,
+                    app: "",
+                    detail: "Short pause",
+                    client: null,
+                    before: Object.assign({}, pause.before),
+                    after: Object.assign({}, pause.after),
+                    suggestion: pause.client ? {
+                        client: pause.client,
+                        project: pause.project,
+                        why: "before and after"
+                    } : null
+                }))
+        return parts.length === 0 ? [] : [
+            {
+                pauses: true,
+                parts: parts,
+                seconds: sum(parts),
+                times: parts.map(pause => ({
+                            away: true,
+                            from: pause.from,
+                            to: pause.to
+                        }))
+            }
+        ]
+    }
     /** What was done on another device once. Its time is not known, so it is in no sum. */
     readonly property var points: log.filter(entry => entry.point && !answered.includes(keyOf(entry)))
     readonly property var answered: Settings.answered[Session.date] ?? []
@@ -68,8 +96,8 @@ Item {
         }
     }
     /** What is not an item of unassigned time. */
-    readonly property var others: [...untouched, ...breaks, ...points]
-    readonly property string othersText: textOf([[untouched.length, "time without input", "times without input"], [breaks.length, "break", "breaks"], [points.length, "action without a time", "actions without a time"]])
+    readonly property var others: [...untouched, ...breaks, ...pauses, ...points]
+    readonly property string othersText: textOf([[untouched.length, "time without input", "times without input"], [breaks.length, "break", "breaks"], [pauses[0]?.parts.length ?? 0, "short pause", "short pauses"], [points.length, "action without a time", "actions without a time"]])
     readonly property var open: [...items, ...others, ...(visits.count > 0 && visits.seconds > 0 ? [visits] : [])]
 
     readonly property real totalSeconds: report?.totalSeconds ?? 0
@@ -110,11 +138,15 @@ Item {
     }
 
     function nameOf(entry) {
-        return entry.visits ? Format.plural(entry.count, "short visit", "short visits") : entry.away ? "Away " + Entries.timesOf(entry) : entry.untouched ? "No input " + Entries.timesOf(entry) : Session.nameOf(entry)
+        return entry.visits ? Format.plural(entry.count, "short visit", "short visits") : entry.pauses ? Format.plural(entry.parts.length, "short pause", "short pauses") : entry.away ? "Away " + Entries.timesOf(entry) : entry.untouched ? "No input " + Entries.timesOf(entry) : Session.nameOf(entry)
     }
 
     /** A break that was a break, or an action that stays without a time. */
     function settle(entry) {
+        if (entry.pauses) {
+            Entries.answerPauses(entry.parts, () => null)
+            return
+        }
         if (entry.untouched) {
             Entries.answerInput(entry, "break")
             return
@@ -134,7 +166,7 @@ Item {
     }
 
     function keyOf(entry) {
-        return entry.visits ? "visits" : entry.away ? "away" + entry.from : entry.point ? "point" + entry.from : entry.untouched ? "untouched" + entry.id : Rules.itemKey(entry)
+        return entry.visits ? "visits" : entry.pauses ? "pauses" : entry.away ? "away" + entry.from : entry.point ? "point" + entry.from : entry.untouched ? "untouched" + entry.id : Rules.itemKey(entry)
     }
 
     Query {
@@ -154,5 +186,11 @@ Item {
         live: Session.date === Session.today
         waits: !Session.hasStarted
         path: root.log.some(entry => entry.noInput?.some(part => !part.answer)) ? Session.range("/api/clients/no-input", Session.date, Session.date) : ""
+    }
+    Query {
+        id: pauseQuery
+        live: Session.date === Session.today
+        waits: !Session.hasStarted
+        path: root.log.some(entry => entry.away && entry.seconds >= 180 && entry.seconds < root.shortestBreak) ? Session.range("/api/clients/pauses", Session.date, Session.date) : ""
     }
 }
