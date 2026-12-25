@@ -11,11 +11,13 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Instant;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
@@ -165,7 +167,7 @@ class EventServiceTest {
         Instant startedAt = Instant.parse("2026-03-07T10:00:00Z");
         AppSession active = new AppSession("Safari", "com.apple.Safari", null, startedAt);
         active.setId(1L);
-        when(repository.findActiveSession()).thenReturn(Optional.of(active));
+        when(repository.findSession("com.apple.Safari", startedAt)).thenReturn(Optional.of(active));
         when(repository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
         Instant closeTime = Instant.parse("2026-03-07T10:30:00Z");
@@ -177,28 +179,12 @@ class EventServiceTest {
     }
 
     @Test
-    void closeActiveSession_withMismatchedBundleId_doesNotClose() {
+    void closeActiveSession_ofAnUnknownSession_isRefused() {
         Instant startedAt = Instant.parse("2026-03-07T10:00:00Z");
-        AppSession active = new AppSession("Safari", "com.apple.Safari", null, startedAt);
-        active.setId(1L);
-        when(repository.findActiveSession()).thenReturn(Optional.of(active));
+        when(repository.findSession("com.apple.Terminal", startedAt)).thenReturn(Optional.empty());
 
-        Instant closeTime = Instant.parse("2026-03-07T10:30:00Z");
-        eventService.closeActiveSession(closeTime, "com.apple.Terminal", startedAt, null);
-
-        verify(repository, never()).save(any());
-    }
-
-    @Test
-    void closeActiveSession_withMismatchedStartTime_doesNotClose() {
-        Instant startedAt = Instant.parse("2026-03-07T10:00:00Z");
-        AppSession active = new AppSession("Safari", "com.apple.Safari", null, startedAt);
-        active.setId(1L);
-        when(repository.findActiveSession()).thenReturn(Optional.of(active));
-
-        Instant closeTime = Instant.parse("2026-03-07T11:30:00Z");
-        Instant wrongStartedAt = Instant.parse("2026-03-07T09:00:00Z");
-        eventService.closeActiveSession(closeTime, "com.apple.Safari", wrongStartedAt, null);
+        assertThatThrownBy(() -> eventService.closeActiveSession(startedAt.plusSeconds(1800), "com.apple.Terminal", startedAt, null))
+            .isInstanceOf(ResponseStatusException.class);
 
         verify(repository, never()).save(any());
     }

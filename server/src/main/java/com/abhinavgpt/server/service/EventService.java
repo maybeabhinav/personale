@@ -49,11 +49,6 @@ public class EventService {
     /** Null until the first event after a server start. */
     private volatile Instant lastEventAt;
 
-    private Instant cappedEnd(AppSession session, Instant proposedEnd) {
-        if (proposedEnd.isBefore(session.getStartedAt())) return session.getStartedAt();
-        return isTooLong(session, proposedEnd) ? lastSeen(session, proposedEnd, null) : proposedEnd;
-    }
-
     /** The last sign of life of the tracker in this session: its start, a new title, or what the tracker noted before it crashed. */
     private Instant lastSeen(AppSession session, Instant until, Instant aliveAt) {
         Instant start = session.getStartedAt();
@@ -110,38 +105,57 @@ public class EventService {
         log.warn("The end of {} (started {}) is not known, ended at {}", session.getAppName(), session.getStartedAt(), session.getEndedAt());
     }
 
-    /** A tracker that reports a window only once cannot say that a guess was too short. */
+    /**
+     * A session that would be too long misses an event, which can still come late, so its end stays a guess.
+     * A tracker that reports a window only once cannot say that a guess was too short.
+     */
     private void end(AppSession session, Instant proposedEnd) {
-        Instant end = cappedEnd(session, proposedEnd);
+        Instant end = ClientBlockService.latest(session.getStartedAt(), beforeNext(session, proposedEnd));
+        boolean isTooLong = isTooLong(session, end);
+        if (isTooLong) end = lastSeen(session, end, null);
         if (session.isEndGuessed() && session.getMaxSeconds() == null) end = ClientBlockService.earliest(end, session.getEndedAt());
-        session.setEndedAt(beforeNext(session, end));
-        session.setEndGuessed(false);
+        if (end.equals(session.getEndedAt()) && session.isEndGuessed() == isTooLong) return;
+        session.setEndedAt(end);
+        session.setEndGuessed(isTooLong);
         repository.save(session);
     }
 
     /**
-     * The tracker learns some minutes later that the last input was before the session, so what it reported since then does not count.
-     * It names the session that it closes. A close without a name for a tracked session comes from a tracker that has just started after a crash.
+     * A close without a name ends a session of a tracker that crashed, at its last sign of life. Without that sign the end is a guess.
+     * A close of a session whose start was refused is refused too, so the tracker keeps both and sends them again in order.
      */
     @Transactional
     public void closeActiveSession(Instant closedAt, String bundleId, Instant sessionStartedAt, Instant aliveAt) {
-        repository.findActiveSession().ifPresent(active -> {
-            boolean isNamed = bundleId != null && sessionStartedAt != null;
-            if (isNamed && !(bundleId.equals(active.getBundleId()) && sessionStartedAt.equals(active.getStartedAt()))) {
-                log.info("Rejecting stale close for {} (started {}), active is {} (started {})",
-                    bundleId, sessionStartedAt, active.getBundleId(), active.getStartedAt());
-                repository.findGuessedBefore(closedAt).filter(late -> bundleId.equals(late.getBundleId()) && sessionStartedAt.equals(late.getStartedAt()))
-                    .ifPresent(late -> end(late, closedAt));
-                return;
-            }
-            if (closedAt.isBefore(active.getStartedAt())) {
-                if (sessionStartedAt == null) return;
-                repository.findTrackedBetween(closedAt, active.getStartedAt()).forEach(earlier -> end(earlier, closedAt));
-            }
-            boolean isUnknown = !isNamed && active.getMaxSeconds() != null;
-            end(active, isUnknown ? lastSeen(active, closedAt, aliveAt) : closedAt);
-            log.info("Closed active session: {} at {}", active.getAppName(), active.getEndedAt());
+        if (bundleId != null && sessionStartedAt != null) {
+            close(repository.findSession(bundleId, sessionStartedAt).orElseThrow(
+                () -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "no session of " + bundleId + " started at " + sessionStartedAt)), closedAt);
+            return;
+        }
+        repository.findActiveSession().filter(session -> !closedAt.isBefore(session.getStartedAt())).ifPresent(session -> {
+            boolean isOpen = session.getEndedAt() == null;
+            if (session.getMaxSeconds() == null) end(session, closedAt);
+            else if (aliveAt == null && isOpen) guessEnd(session, closedAt);
+            else if (aliveAt != null && (isOpen || repository.findNextStart(session.getStartedAt()).isEmpty())) end(session, lastSeen(session, closedAt, aliveAt));
         });
+    }
+
+    /**
+     * The tracker learns some minutes later that the last input was before the session, so what it reported since then does not count.
+     * A single action on another device can still get the time up to the next one, which can come late. Only an away time from there ends it.
+     */
+    private void close(AppSession named, Instant closedAt) {
+        if (ActivityTimeService.isRemote(named) && closedAt.equals(named.getStartedAt())) {
+            if (named.getEndedAt() != null) return;
+            named.setEndedAt(closedAt);
+            named.setEndGuessed(true);
+            repository.save(named);
+            return;
+        }
+        if (closedAt.isBefore(named.getStartedAt())) {
+            repository.findTrackedBetween(closedAt, named.getStartedAt()).forEach(earlier -> end(earlier, closedAt));
+        }
+        end(named, closedAt);
+        log.info("Closed session: {} at {}", named.getAppName(), named.getEndedAt());
     }
 
     /** Only the parts that no away time covers yet. Away time that became offline work is still the same away time. */
@@ -149,6 +163,7 @@ public class EventService {
     public void recordIdleBlock(Instant start, Instant end, boolean isPause) {
         repository.findActiveSession().filter(session -> session.isEndGuessed() && session.getStartedAt().isBefore(start) && session.getEndedAt().isAfter(start))
             .ifPresent(session -> end(session, start));
+        repository.findTrackedFrom(start).forEach(session -> end(session, start));
         Instant at = start;
         for (AppSession known : repository.findSessionsOverlapping(start, end)) {
             if (!BreakService.isBreak(known) || known.getEndedAt() == null) continue;
@@ -171,7 +186,7 @@ public class EventService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "bundleId and timestamp are required");
         }
         Instant at = Instant.parse(event.timestamp());
-        if (titlePolicy.hidesApp(event.appName(), event.bundleId())) return;
+        if (titlePolicy.hidesApp(event.appName(), event.bundleId()) || titleEvents.isKnown(event.bundleId(), event.windowTitle(), at)) return;
         titleEvents.save(new TitleEvent(null, event.bundleId(), event.windowTitle(), event.enrichedContext(), event.threadId(), at));
     }
 
@@ -181,15 +196,14 @@ public class EventService {
         Instant eventTime = Instant.parse(event.timestamp());
         checkLongest(event.maxSeconds());
         var existing = repository.findActiveSession();
-        Optional<AppSession> point = existing.isEmpty() ? repository.findLastPoint(event.bundleId(), eventTime) : Optional.empty();
-        if (point.isPresent()) return goOn(point.get());
-        if (repository.hasSession(event.bundleId(), eventTime)) return existing.orElse(null);
+        Optional<AppSession> known = repository.findSession(event.bundleId(), eventTime);
+        if (known.isPresent()) return repeated(known.get());
         if (existing.isPresent()) {
             AppSession active = existing.get();
             boolean sameBundleId = event.bundleId() != null && event.bundleId().equals(active.getBundleId());
             boolean isSameWindow = sameBundleId && event.isPrivate() == active.isPrivateWindow();
             boolean tooClose = Math.abs(Duration.between(active.getStartedAt(), eventTime).getSeconds()) <= DEDUPE_WINDOW_SECONDS;
-            if (isSameWindow && tooClose) return active;
+            if (isSameWindow && tooClose && event.maxSeconds() == null) return active;
             boolean isLate = eventTime.isBefore(active.getStartedAt());
             if (isLate) return saveLate(event, eventTime);
             end(active, eventTime);
@@ -200,19 +214,25 @@ public class EventService {
         return repository.save(sessionOf(event, eventTime));
     }
 
-    /** The next action on another device came soon enough, so the time since the action before counts. */
-    private AppSession goOn(AppSession point) {
-        point.setEndedAt(null);
-        return repository.save(point);
+    /** The next action on another device came soon enough, so the time since the action before counts. When that is late, the next event ends it. */
+    private AppSession repeated(AppSession known) {
+        Instant start = known.getStartedAt();
+        if (!ActivityTimeService.isRemote(known) || !start.equals(known.getEndedAt())) {
+            repository.findGuessedBefore(start).ifPresent(before -> end(before, start));
+            return known;
+        }
+        boolean isLate = repository.readActiveSession().isPresent() || repository.findNextStart(start).isPresent();
+        known.setEndGuessed(isLate);
+        if (!isLate) known.setEndedAt(null);
+        return repository.save(known);
     }
 
     /** An event from before the newest session ends where the next one begins. When that is too long, the end is a guess until the next late event tells it. */
     private AppSession saveLate(AppSwitchEvent event, Instant eventTime) {
         repository.findGuessedBefore(eventTime).ifPresent(before -> end(before, eventTime));
         AppSession session = sessionOf(event, eventTime);
-        Instant next = repository.findNextStart(eventTime).orElse(eventTime);
-        end(session, next);
-        if (!isTooLong(session, next)) return session;
+        end(session, repository.findNextStart(eventTime).orElse(eventTime));
+        if (!ActivityTimeService.isRemote(session)) return session;
         session.setEndGuessed(true);
         return repository.save(session);
     }

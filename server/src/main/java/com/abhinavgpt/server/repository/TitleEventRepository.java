@@ -14,6 +14,12 @@ public interface TitleEventRepository extends CrudRepository<TitleEvent, Long> {
     @Query(value = "SELECT * FROM title_events WHERE timestamp >= :start AND timestamp < :end ORDER BY timestamp, id", rowMapperClass = RecordedRows.Titles.class)
     List<TitleEvent> findInWindow(@Param("start") Instant start, @Param("end") Instant end);
 
+    @Query("""
+        SELECT EXISTS (SELECT 1 FROM title_events
+        WHERE timestamp = :at AND bundle_id = :bundleId AND title IS NOT DISTINCT FROM CAST(:title AS text))
+        """)
+    boolean isKnown(@Param("bundleId") String bundleId, @Param("title") String title, @Param("at") Instant at);
+
     @Query("SELECT MAX(timestamp) FROM title_events WHERE bundle_id = :bundleId AND timestamp > :start AND timestamp <= :until")
     Optional<Instant> findLast(@Param("bundleId") String bundleId, @Param("start") Instant start, @Param("until") Instant until);
 

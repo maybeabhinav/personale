@@ -94,8 +94,8 @@ FOLDER_SECONDS = 0.5
 LOCAL_ACTION_SECONDS = 5
 ALIVE_SECONDS = 30
 REFUSED_SECONDS = 10 * 60
-MAX_PENDING_EVENTS = 20_000
 MAX_EVENTS_PER_FLUSH = 200
+MAX_FLUSH_SECONDS = 5
 MAX_PROCESSES = 100
 TERMINALS = frozenset(("foot", "kitty", "alacritty", "ghostty", "wezterm-gui", "konsole", "gnome-terminal-", "kgx", "ptyxis", "ptyxis-agent",
                        "xterm", "urxvt", "st", "tilix", "terminator", "xfce4-terminal", "rio", "warp", "contour"))
@@ -229,12 +229,24 @@ class Tracker:
         self.alive_at = 0
 
     def tick(self, now, window):
+        self.follow_clock(now)
         if self.idle_since is None:
             self.follow(now, window)
         else:
             self.skip_jump(now)
         self.last_tick = now
         self.report_alive(now)
+
+    def follow_clock(self, now):
+        """A clock that was set back must not take away the time before."""
+        if self.last_tick is not None and self.last_tick - now > SUSPEND_GAP_SECONDS:
+            self.close(self.last_tick)
+            self.closed_at, self.counts_from, self.last_tick = 0, now, now
+            self.no_input_since = self.no_input_since and now
+
+    def last_awake(self, now):
+        """After a sleep nobody has looked yet, so the last look counts."""
+        return now if self.last_tick is None or now - self.last_tick <= SUSPEND_GAP_SECONDS else self.last_tick
 
     def skip_jump(self, now):
         if self.last_tick is not None and now - self.last_tick > SUSPEND_GAP_SECONDS:
@@ -257,10 +269,6 @@ class Tracker:
             if now - self.last_tick >= IDLE_SECONDS:
                 self.idle_since = max(self.last_tick, self.closed_at)
                 self.resumed(now)
-        elif self.last_tick is not None and self.last_tick - now > SUSPEND_GAP_SECONDS:
-            self.close(self.last_tick)
-            self.closed_at, self.counts_from = 0, now
-            self.no_input_since = self.no_input_since and now
         if window is None:
             self.close(now)
         elif self.window is None or window[0] != self.window[0] or is_private(window) != is_private(self.window) or now - self.started_at > HEARTBEAT_SECONDS:
@@ -278,8 +286,7 @@ class Tracker:
             self.no_input_since = since
 
     def touched(self, now):
-        is_awake = self.last_tick is not None and 0 <= now - self.last_tick <= SUSPEND_GAP_SECONDS
-        self.report_no_input(now if is_awake else self.last_tick or 0)
+        self.report_no_input(self.last_awake(now))
         self.no_input_since = None
 
     def retitle(self, now, window):
@@ -377,8 +384,9 @@ class Tracker:
         return None if self.window is None else self.remote_at or self.last_tick
 
     def stop(self, now):
+        self.follow_clock(now)
         self.end_remote()
-        self.close(now)
+        self.close(self.last_awake(now))
         if self.idle_since is not None:
             self.is_pause = False
             self.away_until(now)
@@ -389,9 +397,8 @@ class Outbox:
         self.base_url = base_url
         self.path = path
         self.http = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-        self.pending = collections.deque(self.load(path), maxlen=MAX_PENDING_EVENTS)
-        self.on_disk = bool(self.pending)
-        self.changed = False
+        self.pending = collections.deque(self.load(path))
+        self.in_file = None if self.pending else 0
         self.online = True
         self.failing = None
         self.next_try = 0
@@ -409,6 +416,8 @@ class Outbox:
                 for line in file:
                     try:
                         path, body = json.loads(line)
+                        if not path.startswith("/api/"):
+                            raise ValueError(path)
                         events.append((path, body.encode()))
                     except (ValueError, TypeError, AttributeError):
                         damaged = True
@@ -422,29 +431,38 @@ class Outbox:
         return events
 
     def save(self):
-        if self.path is None or not self.changed or not (self.pending or self.on_disk):
-            return
-        self.changed = False
+        """The file holds the first `in_file` pending events. Later ones go to its end. None says that it must be written anew."""
         unsent = list(self.pending)
+        if self.path is None or self.in_file == len(unsent):
+            return
         try:
-            if unsent:
-                os.makedirs(os.path.dirname(self.path), exist_ok=True)
-                new = os.open(self.path + ".new", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-                with open(new, "w", encoding="utf-8") as file:
-                    file.writelines(json.dumps([path, body.decode()]) + "\n" for path, body in unsent)
-                    file.flush()
-                    os.fsync(file.fileno())
-                os.replace(self.path + ".new", self.path)
+            if not unsent:
+                with contextlib.suppress(FileNotFoundError):
+                    os.unlink(self.path)
+            elif self.in_file:
+                self.write(self.path, os.O_APPEND, unsent[self.in_file:])
             else:
-                os.unlink(self.path)
-            self.on_disk = bool(unsent)
+                os.makedirs(os.path.dirname(self.path), exist_ok=True)
+                self.write(self.path + ".new", os.O_TRUNC, unsent)
+                os.replace(self.path + ".new", self.path)
+            self.in_file = len(unsent)
         except OSError as error:
-            self.changed = True
+            self.in_file = None
             print(f"cannot keep unsent events: {error}", file=sys.stderr, flush=True)
+
+    @staticmethod
+    def write(name, how, events):
+        """All of the events or none, so that a full disk leaves no half line before the next one."""
+        lines = "".join(json.dumps([path, body.decode()]) + "\n" for path, body in events).encode()
+        with open(os.open(name, os.O_WRONLY | os.O_CREAT | how, 0o600), "ab", buffering=0) as file:
+            start = file.tell()
+            if file.write(lines) < len(lines):
+                os.ftruncate(file.fileno(), start)
+                raise OSError("the disk is full")
+            os.fsync(file.fileno())
 
     def add(self, path, payload):
         self.pending.append((path, json.dumps(payload).encode()))
-        self.changed = True
         self.wake.set()
 
     def flush(self, limit=MAX_EVENTS_PER_FLUSH):
@@ -454,8 +472,9 @@ class Outbox:
 
     def send(self, limit):
         self.take_refused_back()
+        until = time.monotonic() + MAX_FLUSH_SECONDS
         for _ in range(limit):
-            if not self.pending:
+            if not self.pending or time.monotonic() > until:
                 return
             event = self.pending[0]
             status = self.post(event)
@@ -481,7 +500,7 @@ class Outbox:
     def drop(self, event):
         with contextlib.suppress(ValueError):
             self.pending.remove(event)
-        self.changed = True
+        self.in_file = None
 
     def may_pass(self, event, status):
         """A server that calls the event a bad request will not change its mind. Every other refusal can be the fault of the server for a while."""
@@ -513,13 +532,11 @@ class Outbox:
         return True
 
     def set_aside(self, event, status):
-        path, body = event
-        print(f"backend rejected {path}: HTTP {status}", file=sys.stderr, flush=True)
+        print(f"backend rejected {event[0]}: HTTP {status}", file=sys.stderr, flush=True)
         if self.path is None:
             return True
         try:
-            with open(os.open(f"{self.path}.refused", os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600), "a", encoding="utf-8") as file:
-                file.write(json.dumps([path, body.decode()]) + "\n")
+            self.write(f"{self.path}.refused", os.O_APPEND, [event])
         except OSError as error:
             print(f"cannot keep a refused event: {error}", file=sys.stderr, flush=True)
             return False
@@ -530,14 +547,12 @@ class Outbox:
         if self.path is None or not os.path.exists(f"{self.path}.retry"):
             return
         refused = self.load(f"{self.path}.refused")
-        if len(refused) + len(self.pending) > MAX_PENDING_EVENTS:
-            return
         try:
             os.unlink(f"{self.path}.retry")
             self.pending.extendleft(reversed(refused))
-            self.changed = True
+            self.in_file = None
             self.save()
-            if refused and not self.changed:
+            if refused and self.in_file is not None:
                 os.unlink(f"{self.path}.refused")
         except OSError as error:
             print(f"cannot take the refused events back: {error}", file=sys.stderr, flush=True)
@@ -906,6 +921,7 @@ class Presence:
         self.last_error = None
 
     def update(self, now):
+        self.tracker.follow_clock(now)
         for source, is_idle in self.idle.changes():
             if is_idle:
                 if self.no_input_since is None:
@@ -914,6 +930,8 @@ class Presence:
                 if source == self.idle.PRESENCE:
                     self.tracker.idled(now - IDLE_SECONDS)
             elif source == self.idle.INPUT or not self.idle.has_input:
+                self.next_remote_check = 0
+                self.check_remote(now)
                 self.no_input_since = None
                 self.tracker.touched(now)
                 if not self.is_locked:
@@ -921,6 +939,7 @@ class Presence:
 
     def lock(self, now, is_locked):
         """Nobody works on a locked screen, also when a video keeps it on. The password is no work."""
+        self.tracker.follow_clock(now)
         was_locked, self.is_locked = self.is_locked, is_locked
         if is_locked:
             self.tracker.idled(now, is_locked=True)
@@ -1057,7 +1076,8 @@ def main():
             check_at = checked_at + (QUIET_POLL_SECONDS if events else POLL_SECONDS)
     finally:
         tracker.stop(time.time())
-        outbox.flush(limit=MAX_PENDING_EVENTS)
+        outbox.flush(limit=0)
+        outbox.flush()
         lock.close()
 
 

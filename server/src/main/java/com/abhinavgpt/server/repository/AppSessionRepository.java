@@ -50,24 +50,26 @@ public interface AppSessionRepository extends CrudRepository<AppSession, Long> {
     long countSessionsStartedSince(@Param("since") Instant since);
 
     @Query("""
-        SELECT EXISTS (SELECT 1 FROM app_sessions
-        WHERE started_at = :start AND kind = 'active' AND bundle_id IS NOT DISTINCT FROM CAST(:bundleId AS text))
+        SELECT * FROM app_sessions WHERE started_at = :start AND kind = 'active' AND bundle_id IS NOT DISTINCT FROM CAST(:bundleId AS text)
+        ORDER BY id LIMIT 1 FOR UPDATE
         """)
-    boolean hasSession(@Param("bundleId") String bundleId, @Param("start") Instant start);
-
-    /** A single action on another device that nothing recorded follows. */
-    @Query("""
-        SELECT * FROM app_sessions s WHERE started_at = :start AND ended_at = :start AND kind = 'active' AND bundle_id = CAST(:bundleId AS text)
-          AND bundle_id = 't3code-remote' AND NOT EXISTS (SELECT 1 FROM app_sessions later WHERE later.started_at > :start)
-        LIMIT 1
-        """)
-    Optional<AppSession> findLastPoint(@Param("bundleId") String bundleId, @Param("start") Instant start);
+    Optional<AppSession> findSession(@Param("bundleId") String bundleId, @Param("start") Instant start);
 
     /** Sessions before the given one. A clock that was fast leaves later ones, which stay. */
     @Query("SELECT * FROM app_sessions WHERE ended_at > :end AND ended_at <= :before AND kind = 'active' AND max_seconds IS NOT NULL")
     List<AppSession> findTrackedBetween(@Param("end") Instant end, @Param("before") Instant before);
 
-    @Query("SELECT MIN(started_at) FROM app_sessions WHERE started_at > :start")
+    /** Away time from the start of a session leaves it no time. */
+    @Query("""
+        SELECT * FROM app_sessions WHERE started_at = :start AND kind = 'active' AND max_seconds IS NOT NULL AND (ended_at IS DISTINCT FROM :start OR end_guessed)
+        """)
+    List<AppSession> findTrackedFrom(@Param("start") Instant start);
+
+    /** Where the next recorded time begins, for away time also at the same moment. A window that ended at its own start counts only while that end is a guess. */
+    @Query("""
+        SELECT MIN(started_at) FROM app_sessions
+        WHERE started_at >= :start AND (started_at > :start OR kind = 'idle') AND (ended_at IS DISTINCT FROM started_at OR end_guessed)
+        """)
     Optional<Instant> findNextStart(@Param("start") Instant start);
 
     @Query("SELECT MIN(started_at) FROM app_sessions WHERE started_at > :start AND ended_at IS DISTINCT FROM started_at")

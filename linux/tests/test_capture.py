@@ -5,6 +5,7 @@ import io
 import json
 import os
 import pty
+import resource
 import socket
 import subprocess
 import sys
@@ -69,6 +70,34 @@ class CaptureTest(unittest.TestCase):
         self.tracker.tick(6410, ("browser", "news"))
         self.assertEqual([(kind, p["timestamp"]) for kind, p in self.sent],
                          [("events", pt.iso(10000)), ("close", pt.iso(10010)), ("events", pt.iso(6410))])
+
+    def test_a_clock_that_is_set_back_right_before_a_break_a_lock_or_a_stop_takes_nothing_away(self):
+        idle = SimpleNamespace(PRESENCE=1, INPUT=2, has_input=True, changes=lambda: [(1, True)])
+        presence = pt.Presence(self.tracker, idle, None)
+        for end in (presence.update, lambda now: presence.lock(now, True), self.tracker.stop):
+            self.sent.clear()
+            self.tracker.__init__(self.tracker.send)
+            for now in range(10000, 10100, 10):
+                self.tracker.tick(now, ("editor", "acme"))
+            end(6500)
+            self.assertEqual([(kind, p["timestamp"]) for kind, p in self.sent if "timestamp" in p], [("events", pt.iso(10000)), ("close", pt.iso(10090))])
+
+    def test_a_stop_right_after_a_sleep_does_not_count_the_sleep(self):
+        self.tracker.tick(1000, ("editor", "acme"))
+        self.tracker.tick(1010, ("editor", "acme"))
+        self.tracker.stop(1200)
+        self.assertEqual(self.sent[-1][1]["timestamp"], pt.iso(1010))
+
+    def test_an_action_on_another_device_shortly_before_the_return_counts(self):
+        actions = [(1500, "work / acme"), (1745, "work / acme")]
+        idle = SimpleNamespace(PRESENCE=1, INPUT=2, has_input=True, changes=lambda: [(2, True), (1, True)])
+        presence = pt.Presence(self.tracker, idle, SimpleNamespace(actions_since=lambda since: [a for a in actions if a[0] > since]))
+        self.tracker.tick(1180, ("editor", "acme"))
+        presence.update(1190)
+        presence.check_remote(1740)
+        idle.changes = lambda: [(2, False), (1, False)]
+        presence.update(1748)
+        self.assertEqual([(kind, p["timestamp"]) for kind, p in self.sent if p.get("bundleId") == "t3code-remote"][-1], ("close", pt.iso(1745)))
 
     def test_a_title_with_a_running_clock_is_one_title(self):
         for now in range(1000, 1060):
@@ -319,6 +348,65 @@ class SendingTest(unittest.TestCase):
             outbox.flush()
             self.assertEqual([event["number"] for event in server.got], [1, 2, 5])
             self.assertEqual(os.listdir(folder), [])
+
+    def test_a_long_time_without_a_server_loses_nothing_and_writes_each_event_once(self):
+        with tempfile.TemporaryDirectory() as folder:
+            self.now = 5000
+            outbox = self.outbox(folder, "http://127.0.0.1:1")
+            path = Path(folder, "unsent.jsonl")
+            for number in range(20_100):
+                outbox.add("/api/events", {"number": number})
+            outbox.flush()
+            before = path.stat()
+            outbox.add("/api/events", {"number": 20_100})
+            outbox.flush()
+            self.assertEqual(path.stat().st_ino, before.st_ino)
+            self.assertLess(path.stat().st_size - before.st_size, 60)
+            kept = [json.loads(body)["number"] for _, body in pt.Outbox("http://127.0.0.1:1", str(path)).pending]
+            self.assertEqual(kept, list(range(20_101)))
+
+    def test_a_line_that_is_no_event_or_only_a_half_stops_nothing(self):
+        with tempfile.TemporaryDirectory() as folder, Answers(200) as server:
+            self.now = 5000
+            path = Path(folder, "unsent.jsonl")
+            path.write_text('"ab"\n[1, "{}"]\n["", "{}"]\n["/api/events", "{\\"number\\": 0}"]\n["/api/ev')
+            outbox = self.outbox(folder, "http://127.0.0.1:1")
+            outbox.add("/api/events", {"number": 1})
+            outbox.flush()
+            outbox = pt.Outbox(server.url, str(path))
+            outbox.flush()
+            self.assertEqual([event["number"] for event in server.got], [0, 1])
+
+    def test_a_full_disk_leaves_no_half_line(self):
+        with tempfile.TemporaryDirectory() as folder:
+            outbox = self.outbox(folder, "http://127.0.0.1:1")
+            event = ("/api/events", b'{"number": 1}')
+            self.assertTrue(outbox.set_aside(event, 400))
+            refused = Path(folder, "unsent.jsonl.refused")
+            soft, hard = resource.getrlimit(resource.RLIMIT_FSIZE)
+            resource.setrlimit(resource.RLIMIT_FSIZE, (refused.stat().st_size + 10, hard))
+            try:
+                self.assertFalse(outbox.set_aside(event, 400))
+            finally:
+                resource.setrlimit(resource.RLIMIT_FSIZE, (soft, hard))
+            self.assertTrue(outbox.set_aside(event, 400))
+            self.assertEqual(outbox.load(refused), [event] * 2)
+
+    def test_a_slow_server_does_not_keep_new_events_from_the_file(self):
+        with tempfile.TemporaryDirectory() as folder, Answers(200) as server:
+            self.now = 5000
+            outbox = self.outbox(folder, server.url)
+            post = outbox.post
+
+            def slow(event):
+                self.now += 1.9
+                outbox.add("/api/events", {"number": len(server.got) + 100})
+                return post(event)
+            outbox.post = slow
+            outbox.add("/api/events", {"number": 0})
+            outbox.flush()
+            self.assertLess(len(server.got), 5)
+            self.assertEqual(outbox.load(f"{folder}/unsent.jsonl"), list(outbox.pending))
 
     def test_a_second_tracker_waits_for_the_first(self):
         with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()):

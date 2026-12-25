@@ -383,11 +383,15 @@ public class ActivityTimeService {
     /** Single actions on another device, at one moment without a length, that no recorded or excluded time covers. */
     List<Span> points(LocalDate date, ZoneId zone, Instant now, int dayStartHour) {
         return perDay("points", List.of(date), zone, now, dayStartHour, (day, recorded, start, end) -> recorded.sessions().stream()
-            .filter(session -> REMOTE_ID.equals(session.getBundleId()) && session.getStartedAt().equals(session.getEndedAt())
+            .filter(session -> isRemote(session) && session.getStartedAt().equals(session.getEndedAt())
                 && !session.getStartedAt().isBefore(start) && session.getStartedAt().isBefore(end))
             .filter(session -> isUncovered(session.getStartedAt(), recorded))
             .map(session -> new Span(ownerAt(session, recorded.blocks()), session.getId(), session.getStartedAt(), session.getStartedAt()))
             .toList()).get(date);
+    }
+
+    static boolean isRemote(AppSession session) {
+        return REMOTE_ID.equals(session.getBundleId());
     }
 
     private static boolean isUncovered(Instant at, Recorded recorded) {

@@ -22,6 +22,7 @@ import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -201,6 +202,87 @@ class CaptureIntegrationTest {
         assertThat(totalSeconds()).as("the close of a late session").isEqualTo(600 + 240);
         openFor(300, "chat", at(10, 15));
         assertThat(JsonPath.<Boolean>read(get("/api/tracking/state"), "$.openSession")).as("no session waits for its end").isFalse();
+    }
+
+    /** An event was refused once and comes back after all others, alone or with the close of its session. */
+    @Test
+    void anEventThatComesBackLaterGivesTheSameDay() throws Exception {
+        List<ThrowingRunnable> day = List.of(
+            () -> openFor(300, "editor", at(10, 0)), () -> openFor(300, "editor", at(10, 4)), () -> openFor(300, "chat", at(10, 8)),
+            () -> closeOf("chat", at(10, 8), at(10, 9)), () -> close(at(10, 13)),
+            () -> openFor(300, "browser", at(10, 14)), () -> openFor(300, "editor", at(10, 18)),
+            () -> closeOf("editor", at(10, 18), at(10, 16)), () -> idle(at(10, 16), at(10, 40)),
+            () -> openFor(300, "editor", at(10, 40)), () -> closeOf("editor", at(10, 40), at(10, 43)));
+        for (int late = 0; late < day.size(); late++) {
+            setUp();
+            List<ThrowingRunnable> held = new ArrayList<>();
+            for (int i = 0; i < day.size(); i++) {
+                boolean isItsClose = !held.isEmpty() && List.of(3, 7, 10).contains(i) && late == i - 1;
+                if (i == late || isItsClose) held.add(day.get(i));
+                else day.get(i).run();
+            }
+            for (ThrowingRunnable event : held) event.run();
+            assertThat(totalSeconds()).as("event " + late).isEqualTo((9 + 2 + 3) * 60);
+            assertThat(countedTwice()).isZero();
+        }
+    }
+
+    interface ThrowingRunnable {
+        void run() throws Exception;
+    }
+
+    @Test
+    void aCloseOfASessionThatNeverStartedIsRefused() throws Exception {
+        var answer = mockMvc.perform(request(HttpMethod.POST, "/api/events/close").contentType(MediaType.APPLICATION_JSON)
+            .content("{\"timestamp\":\"%s\",\"bundleId\":\"editor\",\"sessionStartedAt\":\"%s\"}".formatted(at(10, 4), at(10, 0)))).andReturn().getResponse();
+        assertThat(answer.getStatus()).isEqualTo(400);
+    }
+
+    /** The user went away at 10:02. The tracker knew it at 10:05, after it had reported the window again at 10:04. */
+    @Test
+    void workOnAnotherDeviceRightAfterTheLastInputCounts() throws Exception {
+        openFor(300, "editor", at(10, 0));
+        openFor(300, "editor", at(10, 4));
+        closeOf("editor", at(10, 4), at(10, 2));
+        idle(at(10, 2), at(10, 3));
+        openFor(900, "t3code-remote", at(10, 3));
+        closeOf("t3code-remote", at(10, 3), at(10, 3));
+        openFor(900, "t3code-remote", at(10, 3));
+        closeOf("t3code-remote", at(10, 3), at(10, 9));
+        assertThat(totalSeconds()).isEqualTo(8 * 60);
+    }
+
+    @Test
+    void aSingleActionOnAnotherDeviceStaysAPointWhenItComesLate() throws Exception {
+        for (int late = 0; late < 3; late++) {
+            setUp();
+            if (late != 0) openFor(900, "t3code-remote", at(10, 3));
+            if (late == 2) closeOf("t3code-remote", at(10, 3), at(10, 3));
+            if (late != 2) idle(at(10, 3), at(10, 12));
+            openFor(300, "editor", at(10, 12));
+            closeOf("editor", at(10, 12), at(10, 14));
+            if (late == 0) openFor(900, "t3code-remote", at(10, 3));
+            if (late != 2) closeOf("t3code-remote", at(10, 3), at(10, 3));
+            else idle(at(10, 3), at(10, 12));
+            assertThat(totalSeconds()).as("late " + late).isEqualTo(120);
+        }
+    }
+
+    @Test
+    void aWindowThatIsBackWithinTwoSecondsIsANewSession() throws Exception {
+        Instant start = Instant.parse(at(10, 0));
+        openFor(300, "editor", start.toString());
+        openFor(300, "editor", start.plusSeconds(2).toString());
+        openFor(300, "chat", start.plusSeconds(1).toString());
+        closeOf("editor", start.plusSeconds(2).toString(), at(10, 2));
+        assertThat(totalSeconds()).isEqualTo(120);
+        assertThat(database.sql("SELECT SUM(duration_seconds) FROM app_sessions WHERE bundle_id = 'chat'").query(Integer.class).single()).isEqualTo(1);
+    }
+
+    @Test
+    void aTitleThatIsSentTwiceIsStoredOnce() throws Exception {
+        for (int i = 0; i < 2; i++) titleIn("editor", "y", null, at(10, 2));
+        assertThat(database.sql("SELECT COUNT(*) FROM title_events").query(Integer.class).single()).isEqualTo(1);
     }
 
     @Test
