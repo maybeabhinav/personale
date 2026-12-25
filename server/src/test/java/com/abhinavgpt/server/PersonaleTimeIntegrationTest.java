@@ -99,10 +99,10 @@ class PersonaleTimeIntegrationTest extends ApiIntegrationTest {
     @Test
     void aCommandIsNamedAfterItsFolderUnlessThatIsTheHomeFolder() throws Exception {
         window("10:00", "foot", "htop", "~");
-        window("10:25", "foot", "htop", "website: ~/code/website");
+        window("10:25", "foot", "htop", "lantern: ~/code/lantern");
         window("10:45", "editor", "notes.md");
         closeAt("10:55");
-        assertThat(sessionWork()).isEqualTo(Map.of("place", "website"));
+        assertThat(sessionWork()).isEqualTo(Map.of("place", "lantern"));
     }
 
     @Test
