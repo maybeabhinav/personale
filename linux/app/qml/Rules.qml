@@ -83,8 +83,10 @@ QtObject {
         return [...new Set(rows.map(row => Qt.formatDate(Format.parse(row.date), "ddd")))].join(", ")
     }
 
+    /** The server keeps one rule for the same words and the same app, never client work or not. */
     function sameRule(rule, other) {
-        return rule.keyword.toLowerCase() === other.keyword.toLowerCase() && (rule.app ?? "").toLowerCase() === (other.app ?? "").toLowerCase() && (rule.scope ?? "") === (other.scope ?? "")
+        const kindOf = one => isNever(one) ? "" : one.scope ?? ""
+        return rule.keyword.toLowerCase() === other.keyword.toLowerCase() && (rule.app ?? "").toLowerCase() === (other.app ?? "").toLowerCase() && kindOf(rule) === kindOf(other)
     }
 
     function bodyOf(rule) {
@@ -100,6 +102,8 @@ QtObject {
     function textOf(rule, item) {
         if (rule.scope === "thread")
             return rule.label ? "the thread “" + rule.label + "”" : "this thread"
+        if (isNever(rule))
+            return "“" + rule.keyword + " is never client work”"
         return (rule.scope === "project" ? "everything in " + (item?.threadId ? "project " : "") : "") + "“" + rule.keyword + "”"
     }
 
@@ -113,6 +117,7 @@ QtObject {
     function reasonText(reason, item) {
         return ({
                 rule: "rule “" + reason?.keyword + "”" + (item && reason?.keyword ? placeOfWords(item, reason.keyword) : ""),
+                never: "“" + reason?.keyword + "” is never client work",
                 project: "project “" + reason?.keyword + "”",
                 thread: "same thread",
                 block: "assigned by hand",
@@ -319,15 +324,13 @@ QtObject {
         return item.domain || (item.bundleId === "offline" ? "" : item.app ?? "")
     }
 
-    /** A rule with an app or a website as its own words. The server lets it win against the words of all clients. */
+    /** A rule for a whole app or website that the server lets win against the words of all clients. */
     function isNever(rule) {
-        return rule.client === Session.internalClient && !rule.scope && rule.keyword.toLowerCase() === rule.app?.toLowerCase()
+        return rule?.scope === "never"
     }
 
     function canBeNever(item) {
-        return wholeApp(item).length >= 2 && !isNever(ruleOf(item) ?? {
-            client: ""
-        })
+        return wholeApp(item).length >= 2 && !isNever(ruleOf(item))
     }
 
     function neverText(item) {
@@ -340,7 +343,7 @@ QtObject {
             newProject: "",
             choice: {
                 keyword: wholeApp(item),
-                scope: null
+                scope: "never"
             },
             once: false
         }))

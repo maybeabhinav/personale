@@ -136,9 +136,9 @@ public class ClientRuleUse {
         List<ClientRule> rivals = new ArrayList<>(others);
         rivals.removeIf(rule -> Objects.equals(rule.scope(), best.scope()) && rule.keyword().length() < best.keyword().length());
         String name = "“" + best.keyword() + "”";
+        if (best.isFor(ClientRule.NEVER)) return "All of " + name + " is not client work.";
         if (best.scope() != null) return "The rule for all of " + name + (others.isEmpty() ? " matches."
             : others.stream().anyMatch(rule -> best.scope().equals(rule.scope())) ? " names the longest part of the path." : " wins against words.");
-        if (ClientMatcher.isNeverClientWork(best)) return "All of " + name + " is not client work.";
         if (others.isEmpty()) return name + " is the only rule that matches.";
         if (rivals.isEmpty()) return name + " is the longest match.";
         if (rivals.stream().allMatch(rule -> rule.client().equalsIgnoreCase(best.client()))) return name + " matches first, the others name the same client.";

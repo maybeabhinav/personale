@@ -11,7 +11,7 @@ public record CurrentWork(@JsonUnwrapped ClientActivity activity, @JsonInclude(J
     /** Why the activity has its client. */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Reason(Kind kind, String keyword, Long ruleId) {
-        public enum Kind { rule, project, thread, block, work, focus, personale }
+        public enum Kind { rule, never, project, thread, block, work, focus, personale }
 
         public static Reason of(Kind kind) {
             return new Reason(kind, null, null);

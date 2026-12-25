@@ -404,7 +404,7 @@ private slots:
         QTRY_COMPARE(m_server.writes.size(), 1);
         const QJsonArray sent = QJsonDocument::fromJson(m_server.writes[0].body).array();
         QCOMPARE(m_server.writes[0].path, "/api/clients/rules?dayStartHour=4");
-        QCOMPARE(sent, (QJsonArray{QJsonObject{{"client", "Internal"}, {"project", QJsonValue()}, {"keyword", "foot"}, {"app", "foot"}, {"scope", QJsonValue()}}}));
+        QCOMPARE(sent, (QJsonArray{QJsonObject{{"client", "Internal"}, {"project", QJsonValue()}, {"keyword", "foot"}, {"app", "foot"}, {"scope", "never"}}}));
         QTRY_VERIFY(!evaluate("assignDialog.visible").toBool());
         QVERIFY(evaluate("toast.message").toString().startsWith(QString::fromUtf8("“foot” is never client work")));
         press(Qt::Key_Z, Qt::ControlModifier);
@@ -415,7 +415,53 @@ private slots:
     void aWebsiteIsNeverClientWorkByItsAddress() {
         evaluate("Rules.askNever({ app: 'Brave', bundleId: 'brave-browser', domain: 'youtube.com', detail: 'Talk', seconds: 60 })");
         QTRY_VERIFY(evaluate("assignDialog.get().opened").toBool());
-        QCOMPARE(evaluate("(rule => [rule.client, rule.keyword, rule.app, rule.scope].join())(assignDialog.get().rule(assignDialog.get().choice))").toString(), "Internal,youtube.com,youtube.com,");
+        QCOMPARE(evaluate("(rule => [rule.client, rule.keyword, rule.app, rule.scope].join())(assignDialog.get().rule(assignDialog.get().choice))").toString(), "Internal,youtube.com,youtube.com,never");
+    }
+
+    void theWholeAppWithNotClientWorkIsNoNeverRule() {
+        evaluate("assignDialog.get().show({ app: 'Chat', bundleId: 'com.example.Chat', detail: 'notes', newClient: 'Internal', choice: { keyword: 'Chat', scope: null } })");
+        QTRY_VERIFY(evaluate("assignDialog.get().opened && Object.keys(assignDialog.get().preview).length > 0").toBool());
+        const QStringList options = evaluate("(() => { const found = []; const walk = item => { if (item.effect !== undefined && item.visible) found.push(item.text); for (const child of item.children) walk(child) }; walk(assignDialog.get().contentItem); return found })()").toStringList();
+        QCOMPARE(options.filter("Chat"), (QStringList{"Time in Chat without a more exact rule", "Chat is never client work"}));
+        settle();
+        press(Qt::Key_Return);
+        QTRY_COMPARE(m_server.writes.size(), 1);
+        const QJsonObject wholeApp{{"client", "Internal"}, {"project", QJsonValue()}, {"keyword", "Chat"}, {"app", "com.example.Chat"}, {"scope", QJsonValue()}};
+        QCOMPARE(QJsonDocument::fromJson(m_server.writes[0].body).array(), QJsonArray{wholeApp});
+    }
+
+    void aNeverRuleOverAWholeAppRuleIsUndoneExactly() {
+        const QJsonObject wholeApp{{"client", "Internal"}, {"project", QJsonValue()}, {"keyword", "foot"}, {"app", "foot"}};
+        QJsonObject saved = wholeApp;
+        saved["id"] = 9;
+        m_server.rules << saved;
+        serverChanged();
+        QTRY_VERIFY(evaluate("Session.clientRules.some(rule => rule.id === 9)").toBool());
+        evaluate("Rules.askNever({ app: 'foot', bundleId: 'foot', detail: 'notes', seconds: 60 })");
+        QTRY_VERIFY(evaluate("assignDialog.get().opened && Object.keys(assignDialog.get().preview).length > 0").toBool());
+        settle();
+        press(Qt::Key_Return);
+        QTRY_COMPARE(m_server.writes.size(), 1);
+        QTRY_VERIFY(!evaluate("assignDialog.visible").toBool());
+        press(Qt::Key_Z, Qt::ControlModifier);
+        QTRY_COMPARE(m_server.writes.size(), 2);
+        QJsonObject back = wholeApp;
+        back["scope"] = QJsonValue();
+        QCOMPARE(m_server.writes[1].method, "POST");
+        QCOMPARE(QJsonDocument::fromJson(m_server.writes[1].body).array(), QJsonArray{back});
+    }
+
+    void aNeverRuleForAnotherClientIsAWholeAppRule() {
+        m_server.rules << QJsonObject{{"id", 9}, {"client", "Internal"}, {"project", QJsonValue()}, {"keyword", "foot"}, {"app", "foot"}, {"scope", "never"}};
+        serverChanged();
+        QTRY_VERIFY(evaluate("Session.clientRules.some(rule => rule.id === 9)").toBool());
+        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "rules"));
+        QTRY_VERIFY(shownTexts().contains(QString::fromUtf8("“foot is never client work”")));
+        evaluate("Session.ruleOpened(Session.clientRules.find(rule => rule.id === 9))");
+        QTRY_VERIFY(evaluate("assignDialog.get().opened && Object.keys(assignDialog.get().preview).length > 0").toBool());
+        QCOMPARE(evaluate("assignDialog.get().choice.scope").toString(), "never");
+        evaluate("(() => { const find = item => { if (item.pick && item.fill) return item; for (const child of item.children) { const found = find(child); if (found) return found } return null }; find(assignDialog.get().contentItem).pick('Globex') })()");
+        QTRY_COMPARE(evaluate("(rule => [rule.client, rule.keyword, rule.app, rule.scope].join())(assignDialog.get().rule(assignDialog.get().choice))").toString(), "Globex,foot,foot,");
     }
 
     void openDaysOfAWeekGetExactTimeWithOneUndo() {

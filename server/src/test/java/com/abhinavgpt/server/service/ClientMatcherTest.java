@@ -72,12 +72,15 @@ class ClientMatcherTest {
 
     @Test
     void anAppThatIsNeverClientWorkKeepsItsTitles() {
-        ClientRule never = rule(1, "Internal", "slack", "Slack");
+        ClientRule never = new ClientRule(1L, "Internal", null, "slack", "Slack", null, "never", null);
         ClientRule globex = rule(2, "Globex", "globex-api", null);
         ClientRule umbra = rule(3, "Umbra", "umbra", "slack");
         assertThat(match("Slack\nglobex-api and umbra", "Slack", never, globex, umbra)).isEqualTo("Internal");
         assertThat(match("Browser\nglobex-api on slack", "Browser", never, globex, umbra)).isEqualTo("Globex");
-        assertThat(match("Slack\nglobex-api", "Slack", rule(1, "Acme", "slack", "Slack"), globex)).isEqualTo("Globex");
+        for (ClientRule wholeApp : List.of(rule(1, "Acme", "slack", "Slack"), rule(1, "Internal", "slack", "Slack"), rule(1, "Internal", "slack", "com.example.Slack"))) {
+            assertThat(match("Slack\nglobex-api", wholeApp.app(), wholeApp, globex)).isEqualTo("Globex");
+            assertThat(match("Slack\nnotes", wholeApp.app(), wholeApp, globex)).isEqualTo(wholeApp.client());
+        }
     }
 
     private static List<String> both(String context, String title, ClientRule... rules) {

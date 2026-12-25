@@ -424,8 +424,8 @@ class CaptureIntegrationTest {
 
     @Test
     void openWorkGetsTheClientThatHadTheSameFolderBefore() throws Exception {
-        openIn("foot", "zsh", "website: ~/code/website", at(10, 0));
-        openIn("foot", "vim", "website: ~/code/website", at(11, 0));
+        openIn("foot", "zsh", "harbor: ~/code/harbor", at(10, 0));
+        openIn("foot", "vim", "harbor: ~/code/harbor", at(11, 0));
         close(at(11, 30));
         assertThat(get(REPORT)).doesNotContain("suggestion");
         give("Acme", at(10, 0), at(10, 40));
@@ -433,7 +433,7 @@ class CaptureIntegrationTest {
         give("Acme", at(10, 0), at(10, 50));
         for (String path : List.of("$.unmatched[0].suggestion", "$.unmatched[1].suggestion")) {
             assertThat(JsonPath.<Object>read(get(REPORT), path).toString())
-                .isEqualTo("{client=Acme, project=null, why=repo website, days=1, seconds=3000}");
+                .isEqualTo("{client=Acme, project=null, why=repo harbor, days=1, seconds=3000}");
         }
         assertThat(JsonPath.<List<String>>read(get(LOG), "$[*].suggestion.client")).containsExactly("Acme", "Acme");
         give("Globex", at(10, 50), at(11, 0));

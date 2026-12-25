@@ -20,7 +20,7 @@ Flow {
             compact: true
             hint: "Edit this rule"
             width: Math.min(implicitWidth, root.width)
-            text: (modelData.scope ? Format.sentence(Rules.textOf(modelData)) : modelData.keyword) + (modelData.project ? " → " + modelData.project : "") + (modelData.app ? " in " + Session.appName({
+            text: (modelData.scope ? Format.sentence(Rules.textOf(modelData)) : modelData.keyword) + (modelData.project ? " → " + modelData.project : "") + (modelData.app && !modelData.scope ? " in " + Session.appName({
                     app: modelData.app,
                     bundleId: modelData.app
                 }) : "")

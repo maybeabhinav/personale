@@ -86,7 +86,7 @@ Page {
                         Note {
                             Layout.fillWidth: true
                             textFormat: Text.StyledText
-                            text: [Session.fullName(row.modelData.client, row.modelData.project), row.modelData.app ? "only in " + Session.appName({
+                            text: [Session.fullName(row.modelData.client, row.modelData.project), row.modelData.app && !row.modelData.scope ? "only in " + Session.appName({
                                     app: row.modelData.app,
                                     bundleId: row.modelData.app
                                 }) : "", row.modelData.lastMatch ? "last match " + Format.shortDate(row.modelData.lastMatch) : ""].filter(part => part).map(Format.plain).join("&nbsp;&nbsp;·&nbsp; ") + (row.modelData.stale ? "&nbsp;&nbsp;·&nbsp; <font color='" + Theme.warning + "'>No match in 90 days</font>" : "")

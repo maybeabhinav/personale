@@ -170,6 +170,7 @@ class RealServerTest(unittest.TestCase):
         app = next(row["app"] for row in self.get(f"/api/clients/log?date={TODAY}") if "contract" in (row["detail"] or "").lower())
         self.undo("activity", never)
         self.check("activity", never + " F5", lambda before, after: "Globex" not in after[0] and ("Internal", app, app) in after[2])
+        self.assertEqual([rule["scope"] for rule in self.get("/api/clients/rules") if rule["client"] == "Internal"], ["never"])
 
     def test_the_parts_of_an_item_have_one_undo(self):
         self.in_t3_code(30, "website / Fix cart", "thread-1", length=9)

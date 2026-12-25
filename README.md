@@ -129,7 +129,7 @@ curl -X POST localhost:8696/api/clients/rules -H 'Content-Type: application/json
 curl 'localhost:8696/api/clients/report?from=2026-01-01&to=2026-01-31'
 ```
 
-Keywords match whole words, and the longest match wins. Of two rules with the same length, the one with an `app` wins. Set `app` to an app name, app id or website domain to limit a rule. When `client` is `Internal` and `keyword` and `app` are the same name, the whole app or website is never client work, whatever its titles say. The macOS app records a title only when you switch apps, so changes inside one app are split by client only on Linux and in the browser.
+Keywords match whole words, and the longest match wins. Of two rules with the same length, the one with an `app` wins. Set `app` to an app name, app id or website domain to limit a rule. With the scope `never`, the client `Internal` and the same name as `keyword` and `app`, the whole app or website is never client work, whatever its titles say. Without the scope such a rule counts only when no longer keyword matches. The macOS app records a title only when you switch apps, so changes inside one app are split by client only on Linux and in the browser.
 
 ## Browser Extension
 
@@ -178,12 +178,12 @@ The backend listens on 127.0.0.1 only, because the API has no login. Set `PERSON
 - `POST /api/events/browser` — Record a browser tab change. An empty `domain` says that the browser shows a page that is not reported. With `ended` the focus left the browser, which ends the page of the same `profile`, a random name of the browser profile. `version` is the version of the extension. The website of a page counts until the next event or another window, and only in windows of the same `browser`. `unknown` fits every browser.
 - `POST /api/events/title` — Record a title change inside the active app, with `threadId` as above
 - `GET /api/clients/rules` — List client rules
-- `POST /api/clients/rules` — Add or change client rules (a list). `scope` is `project` or `thread`, or absent for words. It answers 409 for a shared project. Send the `dayStartHour` of the preview as a query parameter, here and in `PUT`.
+- `POST /api/clients/rules` — Add or change client rules (a list). `scope` is `project`, `thread` or `never`, or absent for words. It answers 409 for a shared project. Send the `dayStartHour` of the preview as a query parameter, here and in `PUT`.
 - `POST /api/clients/rules/preview` — How much time a rule would add, from which clients, and in which `folders`. `lostSeconds` is time that loses its client. `tie` has the time and the rules of other clients that match too. `shared` says why a project cannot belong to one client. `conflict` is the saved rule that makes the server refuse this one, for example a rule for the whole project with this name of another client. It saves nothing.
 - `GET /api/clients/rules/use?today=` — Each rule with the time in the last 30 days that it decided, `lastMatch` in the last 90 days, `stale` if there was none, and `tie` with the time in the last 30 days that nobody got because rules of other clients match too. Time that was given to another client by hand is no match
 - `GET /api/clients/rules/test?text=&app=` — Which rule wins for a title, folder or address, and `why`, with the `choices` or the `others` that lose
 - `POST /api/clients/rules/offer` — After blocks were given to a client: a rule for this work, if the same folder, project, thread, site or title went to this client by hand on at least 3 of the last 60 days, or null. It is null when another client has any of it or when the rule would take time from another client. `PUT /api/clients/rules/offer/refused` stores or clears that the owner does not want it.
-- `PUT /api/clients/rules/{id}` — Replace a client rule. It answers 409 if another rule has the same keyword and app.
+- `PUT /api/clients/rules/{id}` — Replace a client rule. It answers 409 if another rule has the same keyword and app. A rule keeps its scope, but `never` can come and go: send it to keep it.
 - `DELETE /api/clients/rules/{id}` — Delete a client rule
 - `PUT /api/clients/blocks` — Give exact time ranges to a client, against the rules. A range without a client clears it. It returns the ranges it replaced, for undo.
 - `POST /api/clients/blocks/preview` — For one range with a client: its recorded `seconds`, the `conflicts` that belong to other clients now with the `reason`, and `apart`, the blocks that leave these parts alone. Send `apart` to `PUT /api/clients/blocks` to keep them, or the whole range to take them.

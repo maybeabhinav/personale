@@ -6,7 +6,7 @@ import org.springframework.data.relational.core.mapping.Table;
 
 import java.time.Instant;
 
-/** Without a scope the keyword is any word. With `project` it is the whole name of a project or folder, with `thread` the id of a T3 Code thread. */
+/** Without a scope the keyword is any word. With `project` it is the whole name of a project or folder, with `thread` the id of a T3 Code thread. With `never` a whole app or website is not client work, whatever its titles say. */
 @Table("client_rules")
 public record ClientRule(
     @Id Long id,
@@ -20,11 +20,16 @@ public record ClientRule(
 ) {
     public static final String PROJECT = "project";
     public static final String THREAD = "thread";
+    public static final String NEVER = "never";
     /** Not a stored rule: the default for time in Personale itself. */
     public static final String PERSONALE = "personale";
 
     public ClientRule(Long id, String client, String project, String keyword, String app, Instant createdAt) {
         this(id, client, project, keyword, app, createdAt, null, null);
+    }
+
+    public static boolean isForWords(String scope) {
+        return scope == null || scope.equals(NEVER);
     }
 
     public boolean isFor(String wanted) {

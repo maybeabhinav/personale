@@ -7,8 +7,10 @@ SaveDialog {
     canSave: !!split || once || !isRefused(choice)
     onConfirmed: save()
     property var item: ({})
-    /** Each has a keyword and a scope: a project or folder, a thread, or words. */
+    /** Each has a keyword and a scope: a project or folder, a thread, a whole app that is never client work, or words. */
     property var choices: []
+    readonly property bool isInternal: clientField.client === Session.internalClient
+    readonly property var offered: isInternal ? choices : choices.filter(choice => !Rules.isNever(choice))
     property var choice: ({
             keyword: "",
             scope: null
@@ -19,7 +21,7 @@ SaveDialog {
     property bool picked: false
     property int asked: 0
     readonly property bool isGeneral: appLimit === "" || !!editing
-    readonly property string wholeApp: editing ? "" : Rules.wholeApp(item)
+    readonly property string wholeApp: editing ? (Rules.isNever(editing) ? editing.keyword : "") : Rules.wholeApp(item)
     property var editing
     property bool once: false
     readonly property bool isDay: (item.times ?? []).length > 0
@@ -27,7 +29,7 @@ SaveDialog {
     /** The parts of the range that belong to others, until the owner decides about them. */
     property var split: null
     readonly property bool hasWords: !editing?.scope && !item.isPlace
-    readonly property bool hasEvidence: choices.some(choice => choice.scope)
+    readonly property bool hasEvidence: choices.some(choice => choice.scope && !Rules.isNever(choice))
     heading: editing ? "Edit rule" : item.heading || (isGeneral ? "New client rule" : Session.nameOf(item))
     detail: isGeneral ? "" : Session.appName(item) + (item.seconds ? "  ·  " + Format.duration(item.seconds) : "") + (item.client ? "  ·  Now " + Session.label(item.client) : "")
     readonly property var ruleNow: editing ? undefined : Rules.ruleOf(item)
@@ -47,7 +49,7 @@ SaveDialog {
                 scope: item.scope ?? null
             }
         ] : []
-        const known = item.isPlace ? Rules.evidenceOf(item) : [...own, ...Rules.evidenceOf(item), ...[...Rules.keywords(item), wholeApp].filter(word => word.length >= 2).map(wordsOf)]
+        const known = item.isPlace ? Rules.evidenceOf(item) : [...own, ...Rules.evidenceOf(item), ...[...Rules.keywords(item), wholeApp].filter(word => word.length >= 2).map(wordsOf), ...(wholeApp.length >= 2 ? [neverOf(wholeApp)] : [])]
         choices = known.filter((choice, at) => known.findIndex(other => idOf(other) === idOf(choice)) === at)
         choice = choices.find(known => item.choice && idOf(known) === idOf(item.choice)) ?? choices.find(choice => !isRefused(choice)) ?? wordsOf("")
         split = null
@@ -80,7 +82,7 @@ SaveDialog {
             scope: saved.scope ?? null,
             label: saved.label
         }
-        choices = saved.scope ? [choice] : []
+        choices = Rules.isNever(saved) ? [choice, wordsOf(saved.keyword)] : saved.scope ? [choice] : []
         clientField.fill(saved.client, saved.project)
         customField.text = saved.scope ? "" : saved.keyword
         appField.text = saved.app ?? ""
@@ -98,6 +100,13 @@ SaveDialog {
         }
     }
 
+    function neverOf(name) {
+        return {
+            keyword: name,
+            scope: "never"
+        }
+    }
+
     function idOf(choice) {
         return (choice.scope ?? "") + "\n" + choice.keyword
     }
@@ -107,7 +116,7 @@ SaveDialog {
             client: clientName() || "?",
             project: projectField.text.trim() || null,
             keyword: choice.keyword,
-            app: choice.scope ? null : isGeneral ? appField.text.trim() || null : choice.keyword === wholeApp ? wholeApp : onlyApp ? appLimit : null,
+            app: Rules.isNever(choice) ? choice.keyword : choice.scope ? null : isGeneral ? appField.text.trim() || null : onlyApp || choice.keyword === wholeApp ? appLimit : null,
             scope: choice.scope
         }
     }
@@ -121,7 +130,9 @@ SaveDialog {
     }
 
     function loadPreview() {
-        const candidates = [...choices, wordsOf(customField.text.trim())].filter((choice, at, all) => choice.keyword.length >= 2 && all.findIndex(other => idOf(other) === idOf(choice)) === at)
+        if (Rules.isNever(choice) && !isInternal)
+            choice = wordsOf(choice.keyword)
+        const candidates = [...offered, wordsOf(customField.text.trim())].filter((choice, at, all) => choice.keyword.length >= 2 && all.findIndex(other => idOf(other) === idOf(choice)) === at)
         if (!visible || candidates.length === 0)
             return
         const request = ++asked
@@ -137,8 +148,8 @@ SaveDialog {
             problem = ""
             if (picked && !isRefused(choice) || customField.text || editing)
                 return
-            const own = item.keyword ? choices.find(choice => choice.keyword === item.keyword) : undefined
-            choice = own ?? Rules.best(answers.filter(answer => answer.scope || answer.keyword !== wholeApp)) ?? choices.find(choice => !isRefused(choice)) ?? choice
+            const own = item.keyword ? offered.find(choice => choice.keyword === item.keyword) : undefined
+            choice = own ?? Rules.best(answers.filter(answer => !Rules.isNever(answer) && (answer.scope || answer.keyword !== wholeApp))) ?? offered.find(choice => !isRefused(choice)) ?? choice
         })
     }
 
@@ -157,7 +168,7 @@ SaveDialog {
             return Rules.refusalText(answer)
         if (!answer)
             return ""
-        if (item.keyword && choice.keyword !== item.keyword && answer.seconds === 0 && answer.matchedSeconds === 0)
+        if (item.keyword && idOf(choice) !== idOf(item) && answer.seconds === 0 && answer.matchedSeconds === 0)
             return item.scope ? "The rule it has now wins" : "“" + item.keyword + "” is longer and wins"
         const lost = editing && answer.lostSeconds > 0 ? Format.duration(answer.lostSeconds) + " loses its client" : ""
         return [Rules.figures({
@@ -398,7 +409,7 @@ SaveDialog {
             Layout.bottomMargin: Theme.tight
             Label {
                 Layout.fillWidth: true
-                text: root.hasEvidence ? "What always counts for this client" : "When the title or address contains"
+                text: root.hasEvidence || root.editing ? "What always counts for this client" : "When the title or address contains"
                 color: Theme.soft
             }
             Note {
@@ -406,10 +417,10 @@ SaveDialog {
             }
         }
         Repeater {
-            model: root.choices
+            model: root.offered
             KeywordOption {
                 required property var modelData
-                text: modelData.keyword === root.wholeApp && !modelData.scope ? clientField.client === Session.internalClient ? Rules.neverText(root.item) : "Time in " + Session.appName(root.item) + " without a more exact rule" : modelData.scope || !root.hasEvidence ? Format.sentence(Rules.textOf(modelData, root.item)) : "The words " + Rules.textOf(modelData)
+                text: Rules.isNever(modelData) ? Rules.neverText(root.item) : modelData.keyword === root.wholeApp && !modelData.scope ? "Time in " + Session.appName(root.item) + " without a more exact rule" : modelData.scope || !root.hasEvidence ? Format.sentence(Rules.textOf(modelData, root.item)) : "The words " + Rules.textOf(modelData)
                 effect: root.effect(modelData)
                 enabled: !root.isRefused(modelData)
                 checked: root.idOf(root.choice) === root.idOf(modelData)

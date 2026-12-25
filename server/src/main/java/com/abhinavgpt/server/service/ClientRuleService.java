@@ -47,7 +47,8 @@ public class ClientRuleService {
             String keyword = required("keyword", r.keyword());
             if (keyword.length() < 2) throw badRequest("keyword needs at least 2 characters");
             ClientRule rule = new ClientRule(null, ClientNames.clean(required("client", r.client())), optional("project", r.project()), keyword,
-                r.scope() == null ? optional("app", r.app()) : null, null, scopeOf(r), labelOf(r));
+                ClientRule.isForWords(scopeOf(r)) ? optional("app", r.app()) : null, null, r.scope(), labelOf(r));
+            check(rule);
             if (rule.isFor(ClientRule.PROJECT)) places.rejectIfShared(keyword, dayStartHour);
             List<ClientRule> saved = list();
             rejectIfRefused(rule, saved, null);
@@ -60,8 +61,14 @@ public class ClientRuleService {
 
     private static String scopeOf(ClientRuleRequest request) {
         String scope = request.scope();
-        if (scope == null || scope.equals(ClientRule.PROJECT) || scope.equals(ClientRule.THREAD)) return scope;
-        throw badRequest("scope must be " + ClientRule.PROJECT + " or " + ClientRule.THREAD);
+        if (ClientRule.isForWords(scope) || scope.equals(ClientRule.PROJECT) || scope.equals(ClientRule.THREAD)) return scope;
+        throw badRequest("scope must be " + ClientRule.PROJECT + ", " + ClientRule.THREAD + " or " + ClientRule.NEVER);
+    }
+
+    static void check(ClientRule rule) {
+        if (rule.isFor(ClientRule.NEVER) && !(ClientNames.NOT_CLIENT_WORK.equals(rule.client()) && rule.keyword().equalsIgnoreCase(rule.app()))) {
+            throw badRequest("scope " + ClientRule.NEVER + " needs the client " + ClientNames.NOT_CLIENT_WORK + " and the same name as keyword and app");
+        }
     }
 
     private String labelOf(ClientRuleRequest request) {
@@ -70,14 +77,14 @@ public class ClientRuleService {
 
     /** A word rule counts for the project with this name too, so a second rule for the same client is not needed. */
     static Optional<ClientRule> coveredBy(ClientRule rule, List<ClientRule> saved) {
-        return saved.stream().filter(other -> rule.scope() != null && other.scope() == null && isSame(other, rule)).findFirst();
+        return saved.stream().filter(other -> !ClientRule.isForWords(rule.scope()) && ClientRule.isForWords(other.scope()) && isSame(other, rule)).findFirst();
     }
 
     /** A new rule takes the place of a rule of its kind, but words and a whole project of two clients never replace each other. A changed rule takes the place of no other rule. */
     static Optional<ClientRule> refusedBy(ClientRule rule, List<ClientRule> saved, Long replaces) {
         if (replaces != null) return saved.stream().filter(other -> !other.id().equals(replaces) && isSame(other, rule)).findFirst();
         return coveredBy(rule, saved).filter(other -> !other.client().equals(rule.client()) || !Objects.equals(other.project(), rule.project()))
-            .or(() -> saved.stream().filter(other -> rule.scope() == null && other.scope() != null && isSame(other, rule) && !other.client().equals(rule.client())).findFirst());
+            .or(() -> saved.stream().filter(other -> ClientRule.isForWords(rule.scope()) && !ClientRule.isForWords(other.scope()) && isSame(other, rule) && !other.client().equals(rule.client())).findFirst());
     }
 
     private static void rejectIfRefused(ClientRule rule, List<ClientRule> saved, Long replaces) {
@@ -86,15 +93,21 @@ public class ClientRuleService {
         });
     }
 
-    /** A rule keeps its scope. */
+    /** A rule keeps its scope, but a rule for words can become one for an app that is never client work, and back. */
+    static String scopeAfter(ClientRule old, ClientRuleRequest request) {
+        return !ClientRule.isForWords(old.scope()) ? old.scope() : ClientRule.NEVER.equals(request.scope()) ? ClientRule.NEVER : null;
+    }
+
     @Transactional
     public ClientRule replace(Long id, ClientRuleRequest request, int dayStartHour) {
         ClientRule old = repo.findById(id)
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "rule not found"));
+        String scope = scopeAfter(old, request);
         ClientRule rule = new ClientRule(id, ClientNames.clean(required("client", request.client())), optional("project", request.project()),
-            required("keyword", request.keyword()), old.scope() == null ? optional("app", request.app()) : null, old.createdAt(), old.scope(),
+            required("keyword", request.keyword()), ClientRule.isForWords(scope) ? optional("app", request.app()) : null, old.createdAt(), scope,
             old.isFor(ClientRule.THREAD) ? threads.lastOf(request.keyword().trim()) : null);
         if (rule.keyword().length() < 2) throw badRequest("keyword needs at least 2 characters");
+        check(rule);
         if (rule.isFor(ClientRule.PROJECT) && !rule.keyword().equalsIgnoreCase(old.keyword())) places.rejectIfShared(rule.keyword(), dayStartHour);
         rejectIfRefused(rule, list(), id);
         return repo.save(rule);

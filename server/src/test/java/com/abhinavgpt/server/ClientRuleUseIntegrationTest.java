@@ -65,6 +65,42 @@ class ClientRuleUseIntegrationTest extends ApiIntegrationTest {
     }
 
     @Test
+    void aWholeAppRuleOfAnEarlierVersionGivesWayToWordsAndNeverClientWorkDoesNot() throws Exception {
+        work(1, 10, "slack", "globex-api review", null);
+        work(1, 11, "slack", "notes", null);
+        rule("Globex", "globex-api", null);
+        database.sql("INSERT INTO client_rules (client, project, keyword, app, scope, label) VALUES ('Internal', NULL, 'slack', 'slack', NULL, NULL)").update();
+        assertThat(secondsOf("Globex")).isEqualTo(1800);
+        assertThat(secondsOf("Internal")).isEqualTo(1800);
+        assertThat(testInSlack()).containsEntry("client", "Globex").containsEntry("why", "“globex-api” is the longest match.");
+
+        String wholeApp = "{\"client\":\"Internal\",\"keyword\":\"slack\",\"app\":\"slack\"}";
+        String never = "{\"client\":\"Internal\",\"keyword\":\"slack\",\"app\":\"slack\",\"scope\":\"never\"}";
+        assertThat(preview(wholeApp)).containsEntry("matchedSeconds", 1800).containsEntry("movedSeconds", 0);
+        assertThat(preview(never)).containsEntry("matchedSeconds", 3600).containsEntry("movedSeconds", 1800).containsEntry("movedFrom", List.of("Globex"));
+        String saved = call(200, "POST", "/api/clients/rules", "[" + never + "]");
+        assertThat(ApiIntegrationTest.<List<String>>value(saved, "$[?(@.client == 'Internal')].scope")).containsExactly("never");
+        assertThat(secondsOf("Globex")).isZero();
+        assertThat(secondsOf("Internal")).isEqualTo(3600);
+        assertThat(testInSlack()).containsEntry("client", "Internal").containsEntry("why", "All of “slack” is not client work.");
+        assertThat(ApiIntegrationTest.<List<String>>value(read("/api/clients/log?date=" + day(1)), "$[*].reason.kind")).containsOnly("never");
+
+        call(200, "POST", "/api/clients/rules", "[" + wholeApp + "]");
+        assertThat(secondsOf("Globex")).as("after undo").isEqualTo(1800);
+        call(400, "POST", "/api/clients/rules", "[" + never.replace("Internal", "Acme") + "]");
+        call(400, "POST", "/api/clients/rules", "[" + never.replace("\"app\":\"slack\",", "") + "]");
+    }
+
+    @Test
+    void aChangedRuleTakesOrLosesTheMark() throws Exception {
+        String never = "{\"client\":\"Internal\",\"keyword\":\"slack\",\"app\":\"slack\",\"scope\":\"never\"}";
+        int id = value(call(200, "POST", "/api/clients/rules", "[" + never + "]"), "$[0].id");
+        String acme = "{\"client\":\"Acme\",\"keyword\":\"slack\",\"app\":\"slack\"}";
+        assertThat(call(200, "PUT", "/api/clients/rules/" + id, acme)).contains("\"client\":\"Acme\"", "\"app\":\"slack\"").doesNotContain("scope");
+        assertThat(call(200, "PUT", "/api/clients/rules/" + id, never)).contains("\"app\":\"slack\"", "\"scope\":\"never\"");
+    }
+
+    @Test
     void theTestOfATextUsesTheMatcherOfTheReports() throws Exception {
         work(1, 10, "foot", "zsh", "acme-shop: ~/lab/acme-shop");
         rule("Acme", "acme", null);
@@ -132,6 +168,18 @@ class ClientRuleUseIntegrationTest extends ApiIntegrationTest {
 
     private static Map<String, Object> row(String json, String client) {
         return ApiIntegrationTest.<List<Map<String, Object>>>value(json, "$[?(@.client == '" + client + "')]").getFirst();
+    }
+
+    private int secondsOf(String client) throws Exception {
+        return (int) row(read("/api/clients/rules/use?today=" + TODAY), client).get("seconds");
+    }
+
+    private Map<String, Object> preview(String rule) throws Exception {
+        return value(call(200, "POST", "/api/clients/rules/preview", "{\"from\":\"%s\",\"to\":\"%s\",\"dayStartHour\":0,\"rules\":[%s]}".formatted(day(5), TODAY, rule)), "$[0]");
+    }
+
+    private Map<String, Object> testInSlack() throws Exception {
+        return value(read("/api/clients/rules/test?app=slack&text=globex-api review"), "$");
     }
 
     private Map<String, Object> test(String text) throws Exception {

@@ -23,11 +23,12 @@ public final class ClientMatcher {
 
     private record Entry(String keyword, String app, ClientRule rule) {
         boolean isAsGoodAs(Entry other) {
-            return !isWholeApp() && !other.isWholeApp() && keyword.length() == other.keyword.length() && (app == null) == (other.app == null);
+            return !isNever() && !other.isNever() && keyword.length() == other.keyword.length() && (app == null) == (other.app == null);
         }
 
-        boolean isWholeApp() {
-            return isNeverClientWork(rule);
+        /** The owner said this of a whole app or website, so no word in its titles changes it. */
+        boolean isNever() {
+            return rule.isFor(ClientRule.NEVER);
         }
     }
 
@@ -38,18 +39,13 @@ public final class ClientMatcher {
     public ClientMatcher(Collection<ClientRule> rules) {
         List<Entry> entries = rules.stream()
             .map(r -> new Entry(fold(r.keyword()), r.app() == null ? null : fold(r.app()), r))
-            .sorted(Comparator.comparing((Entry e) -> !e.isWholeApp()).thenComparing(e -> -e.keyword().length())
+            .sorted(Comparator.comparing((Entry e) -> !e.isNever()).thenComparing(e -> -e.keyword().length())
                 .thenComparing(e -> e.app() == null)
                 .thenComparing(e -> e.rule().id()))
             .toList();
-        words = entries.stream().filter(e -> e.rule().scope() == null).toList();
+        words = entries.stream().filter(e -> ClientRule.isForWords(e.rule().scope())).toList();
         places = entries.stream().filter(e -> e.rule().isFor(ClientRule.PROJECT)).toList();
         rules.stream().filter(r -> r.isFor(ClientRule.THREAD)).forEach(r -> threads.put(r.keyword(), r));
-    }
-
-    /** The owner said this of a whole app or website, so no word in its titles changes it. */
-    static boolean isNeverClientWork(ClientRule rule) {
-        return rule.scope() == null && rule.app() != null && rule.app().equalsIgnoreCase(rule.keyword()) && ClientNames.NOT_CLIENT_WORK.equals(rule.client());
     }
 
     /** The rule that decides, or one rule of each client when several match equally well. */

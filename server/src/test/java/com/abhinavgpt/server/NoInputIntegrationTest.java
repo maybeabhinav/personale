@@ -65,10 +65,13 @@ class NoInputIntegrationTest extends ApiIntegrationTest {
         String before = read(LOG);
         int id = value(read(LIST), "$[0].id");
         answer(id, "\"break\"");
+        assertThat(firstExclusion(id)).isNotNull().isEqualTo(
+            database.sql("SELECT id FROM exclusions WHERE reason = 'No input' ORDER BY started_at LIMIT 1").query(Long.class).single());
         assertThat(total()).isEqualTo(1800);
         assertThat(ApiIntegrationTest.<Integer>value(read(LIST), "$[0].seconds")).isEqualTo(3000);
         assertThat(ApiIntegrationTest.<List<String>>value(read(LOG), "$[?(@.excluded)].detail")).containsExactly("No input", "Lunch", "No input");
         assertThat(answer(id, "null")).isEqualTo("{\"id\":%d,\"answer\":\"break\"}".formatted(id));
+        assertThat(firstExclusion(id)).isNull();
         assertThat(read(LOG)).isEqualTo(before);
         assertThat(total()).isEqualTo(4800);
     }
@@ -79,6 +82,10 @@ class NoInputIntegrationTest extends ApiIntegrationTest {
         report(13, 15, 14, 0);
         assertThat(ApiIntegrationTest.<List<Boolean>>value(read(LIST), "$[*].review")).containsExactly(false, false);
         assertThat(ApiIntegrationTest.<List<Integer>>value(read(LIST), "$[*].seconds")).containsExactly(19 * 60, 15 * 60);
+    }
+
+    private Long firstExclusion(int id) {
+        return (Long) database.sql("SELECT exclusion_id FROM no_input_times WHERE id = ?").param(id).query().singleRow().get("exclusion_id");
     }
 
     private int total() throws Exception {

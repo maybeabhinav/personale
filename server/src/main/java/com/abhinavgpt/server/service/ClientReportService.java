@@ -372,9 +372,10 @@ public class ClientReportService {
 
     private ClientRulePreview preview(ClientRuleRequest request, Long replaces, List<ClientRule> saved, Map<Activity, Long> millis,
                                       Map<Activity, Set<LocalDate>> dates, Owners before, ClientRulePreview.Shared shared) {
-        String scope = saved.stream().filter(rule -> rule.id().equals(replaces)).findFirst().map(ClientRule::scope).orElse(request.scope());
+        String scope = saved.stream().filter(rule -> rule.id().equals(replaces)).findFirst().map(rule -> ClientRuleService.scopeAfter(rule, request)).orElse(request.scope());
         ClientRule wanted = new ClientRule(Long.MAX_VALUE, ClientNames.clean(request.client()), request.project(),
-            request.keyword().strip(), scope == null ? request.app() : null, null, scope, null);
+            request.keyword().strip(), ClientRule.isForWords(scope) ? request.app() : null, null, scope, null);
+        ClientRuleService.check(wanted);
         Optional<ClientRule> refused = ClientRuleService.refusedBy(wanted, saved, replaces);
         Optional<ClientRule> covered = replaces == null && refused.isEmpty() ? ClientRuleService.coveredBy(wanted, saved) : Optional.empty();
         ClientRule candidate = covered.orElse(wanted);

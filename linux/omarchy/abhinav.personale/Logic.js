@@ -176,12 +176,12 @@ function clientNow(current, focus) {
 
 /** The kind of reason without the words of a rule or the name of a project, for the bar that others can see. */
 function reasonKind(current, t) {
-  return ["rule", "project"].includes(current?.reason?.kind) ? t("byAnyRule") : reasonText(current, t)
+  return ["rule", "never", "project"].includes(current?.reason?.kind) ? t("byAnyRule") : reasonText(current, t)
 }
 
 function reasonText(current, t) {
   const reason = current?.reason
-  if (reason?.kind === "rule") return t("byRule").arg(oneLine(reason.keyword, 40))
+  if (["rule", "never"].includes(reason?.kind)) return t("byRule").arg(oneLine(reason.keyword, 40))
   if (reason?.kind === "project") return t("byProject").arg(oneLine(reason.keyword, 40))
   if (reason?.kind === "thread") return t("byThread")
   if (reason?.kind === "work") return t("byWork").arg(oneLine(current.work?.client ?? "", 40))

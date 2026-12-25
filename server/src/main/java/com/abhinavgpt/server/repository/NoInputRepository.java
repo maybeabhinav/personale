@@ -45,8 +45,9 @@ public class NoInputRepository {
         return database.sql(SELECT + "WHERE id = ? FOR UPDATE").param(id).query(Stored.class).optional();
     }
 
+    /** The first exclusion is stored here too, because earlier versions read only this one. */
     public void answer(long id, boolean wasThere) {
-        database.sql("UPDATE no_input_times SET was_there = ? WHERE id = ?").params(wasThere, id).update();
+        database.sql("UPDATE no_input_times SET was_there = ?, exclusion_id = (SELECT min(exclusion_id) FROM no_input_exclusions WHERE time_id = id) WHERE id = ?").params(wasThere, id).update();
     }
 
     public List<Long> findExclusions(long id) {
