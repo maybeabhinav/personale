@@ -330,6 +330,22 @@ class SendingTest(unittest.TestCase):
             self.assertEqual([event["number"] for event in server.got], list(range(30)))
             self.assertEqual(os.listdir(folder), [])
 
+    def test_a_sign_of_life_does_not_prove_that_the_server_stores_events(self):
+        failing = {0, 1, 2}
+        with tempfile.TemporaryDirectory() as folder, Answers(200, refused=failing) as server:
+            self.now = 5000
+            outbox = self.outbox(folder, server.url)
+            for number in range(3):
+                outbox.add("/api/events", {"number": number})
+            outbox.add("/api/events/close", {"timestamp": "2026-01-05T09:00:00Z"})
+            for self.now in (5000, 5601, 6202):
+                outbox.flush()
+            self.assertEqual([len(outbox.pending), os.listdir(folder)], [4, ["unsent.jsonl"]])
+            failing.clear()
+            server.got.clear()
+            outbox.flush()
+            self.assertEqual([event.get("number") for event in server.got], [0, 1, 2, None])
+
     def test_several_bad_events_in_a_row_are_kept_and_go_first_when_the_app_asks_again(self):
         bad = {1, 2}
         with tempfile.TemporaryDirectory() as folder, Answers(200, refused=bad, refusal=400) as server:

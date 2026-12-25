@@ -392,6 +392,12 @@ class Tracker:
             self.away_until(now)
 
 
+def is_sign_of_life(event):
+    """A close without a window stores nothing, so its answer does not say that the server can store."""
+    path, body = event
+    return path == "/api/events/close" and "bundleId" not in json.loads(body)
+
+
 class Outbox:
     def __init__(self, base_url, path=None):
         self.base_url = base_url
@@ -515,6 +521,8 @@ class Outbox:
         """An event is at fault only when a later one is stored while it still fails. Until then all of them wait in order."""
         refused = []
         for event in list(self.pending)[:MAX_EVENTS_PER_FLUSH]:
+            if refused and is_sign_of_life(event):
+                continue
             status = self.post(event)
             if status is None:
                 return False
