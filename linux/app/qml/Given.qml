@@ -144,7 +144,7 @@ Item {
 
     /** The report of one day with the changes that its answer does not hold yet. */
     function onReport(report, date, revision) {
-        const moves = [].concat(...changes.filter(change => change.date === date && change.revision > revision).map(change => change.moves))
+        const moves = [].concat(...changes.filter(change => change.revision > revision).map(change => change.moves.filter(move => (move.item.date ?? change.date) === date)))
         if (!report || moves.length === 0)
             return report
         const clients = report.clients.map(entry => Object.assign({}, entry))

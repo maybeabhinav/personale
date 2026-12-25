@@ -20,7 +20,7 @@ Page {
     }
 
     function tieText(tie) {
-        return Format.duration(tie.seconds) + " stays unassigned, " + Format.list(tie.rules.map(rule => Rules.textOf(rule) + " for " + Session.fullName(rule.client, rule.project))) + " matches equally well"
+        return Format.duration(tie.seconds) + " stays unassigned, " + Format.list(tie.rules.map(rule => Rules.textOf(rule) + " for " + Session.fullName(rule.client, rule.project))) + (tie.rules.length > 1 ? " match too" : " matches too")
     }
 
     Query {

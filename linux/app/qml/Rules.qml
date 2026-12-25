@@ -59,6 +59,30 @@ QtObject {
         return [item.app, item.bundleId, item.domain, item.detail, item.category, item.folder, item.threadId].join("\n")
     }
 
+    /** The same work can have another count in its title, or another category. */
+    function workOf(item) {
+        return [item.app, item.domain, item.folder, Session.title(item)].join("\n")
+    }
+
+    /** The times of this work without a client on each day of the week on screen, or null when a day could not be read. */
+    function askOpenDays(item, done) {
+        const [monday, work, known] = [Format.week(Session.date), workOf(item), Api.revision()]
+        const dates = [0, 1, 2, 3, 4, 5, 6].map(day => Format.addDays(monday, day)).filter(date => date <= Session.today)
+        const days = []
+        let waiting = dates.length
+        dates.forEach((date, at) => Api.ask("GET", Session.day("/api/clients/log", date), undefined, (ok, log) => {
+                days[at] = !ok ? null : Given.onLog(log, known).filter(row => !row.client && !row.away && !row.excluded && !row.point && workOf(row) === work && (row.threadId ?? "") === (item.threadId ?? "")).map(row => Object.assign({
+                        date: date
+                    }, row))
+                if (--waiting === 0)
+                    done(days.includes(null) ? null : [].concat(...days))
+            }))
+    }
+
+    function daysOf(rows) {
+        return [...new Set(rows.map(row => Qt.formatDate(Format.parse(row.date), "ddd")))].join(", ")
+    }
+
     function sameRule(rule, other) {
         return rule.keyword.toLowerCase() === other.keyword.toLowerCase() && (rule.app ?? "").toLowerCase() === (other.app ?? "").toLowerCase() && (rule.scope ?? "") === (other.scope ?? "")
     }
@@ -124,7 +148,7 @@ QtObject {
                 Session.takenOff(undo)
             Session.reply(done, ok, answer)
         }, "rule")
-        Session.toast(Format.sentence(textOf(rule, item)) + " counts for " + Session.fullName(rule.client, rule.project) + (seconds ? "  ·  " + Format.duration(seconds) + " in 12 months" : ""), undo)
+        Session.toast((isNever(rule) ? "“" + rule.keyword + "” is never client work" : Format.sentence(textOf(rule, item)) + " counts for " + Session.fullName(rule.client, rule.project)) + (seconds ? "  ·  " + Format.duration(seconds) + " in 12 months" : ""), undo)
     }
 
     /** A rule that was deleted and came back has another id, so an undo finds it by its words. */
@@ -225,10 +249,10 @@ QtObject {
         return "Shared: " + why + ". " + (item?.threadId ? "The thread decides." : "The title or the time decides.")
     }
 
-    /** A project cannot count for one client while its name is a rule of another. */
+    /** A project and the words of its name cannot count for two clients. */
     function refusalText(answer) {
         const other = answer?.conflict
-        return other ? "“" + other.keyword + "” already belongs to " + Session.fullName(other.client, other.project) : ""
+        return other ? "“" + other.keyword + "” already counts for " + Session.fullName(other.client, other.project) : ""
     }
 
     function isFree(answer) {
@@ -261,7 +285,7 @@ QtObject {
         return found ? Session.fullName(found.client, found.project) : ""
     }
 
-    /** The rules of several clients that match equally well. Nobody gets the time until the owner chooses. */
+    /** The rules of several clients that match. Nobody gets the time until the owner chooses. */
     function conflictOf(item) {
         return item?.client ? [] : item?.choices ?? []
     }
@@ -295,8 +319,37 @@ QtObject {
         return item.domain || (item.bundleId === "offline" ? "" : item.app ?? "")
     }
 
+    /** A rule with an app or a website as its own words. The server lets it win against the words of all clients. */
+    function isNever(rule) {
+        return rule.client === Session.internalClient && !rule.scope && rule.keyword.toLowerCase() === rule.app?.toLowerCase()
+    }
+
+    function canBeNever(item) {
+        return wholeApp(item).length >= 2 && !isNever(ruleOf(item) ?? {
+            client: ""
+        })
+    }
+
+    function neverText(item) {
+        return Session.appName(item) + " is never client work"
+    }
+
+    function askNever(item) {
+        Session.assignRequested(Object.assign({}, item, {
+            newClient: Session.internalClient,
+            newProject: "",
+            choice: {
+                keyword: wholeApp(item),
+                scope: null
+            },
+            once: false
+        }))
+    }
+
     function covered(items) {
         const [item] = items
+        if (item.date)
+            return Format.duration(Format.total(items)) + " of “" + Session.nameOf(item) + "” on " + daysOf(items)
         const what = items.length > 1 ? " in " + items.length + " rows" : item.visits ? " in " + Format.plural(item.count, "short visit", "short visits") : " of “" + Session.nameOf(item) + "”"
         return Format.duration(Format.total(items)) + what + " " + Session.dayName()
     }

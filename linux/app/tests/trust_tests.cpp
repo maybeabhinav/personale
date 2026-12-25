@@ -385,7 +385,7 @@ private slots:
         press(Qt::Key_A);
         QTRY_VERIFY(evaluate("view.bar.always && !!view.bar.rule").toBool());
         settle();
-        QVERIFY(seenTexts().contains("50m on 31 days") && seenTexts().contains("Assign always to"));
+        QVERIFY(seenTexts().contains("50m on 31 days") && seenTexts().contains("Assign always and the last 12 months to"));
         send(Qt::Key_1);
         static QStringList first;
         if (first.isEmpty())

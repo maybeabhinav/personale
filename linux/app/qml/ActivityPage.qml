@@ -79,8 +79,8 @@ Item {
     function occurrencesOf(row) {
         if (!row || row.away || row.excluded || row.point || row.group)
             return row?.entries ?? (row ? [row] : [])
-        const title = Session.title(row)
-        return worked.filter(entry => entry.app === row.app && entry.domain === row.domain && entry.folder === row.folder && Session.title(entry) === title)
+        const work = Rules.workOf(row)
+        return worked.filter(entry => Rules.workOf(entry) === work)
     }
 
     property var opened: ({})

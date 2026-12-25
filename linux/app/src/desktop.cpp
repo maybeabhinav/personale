@@ -225,15 +225,31 @@ void Desktop::readTextSize() {
     emit textSizeChanged();
 }
 
+QString Desktop::refusedPath() {
+    return QStandardPaths::writableLocation(QStandardPaths::GenericStateLocation) + "/personale/unsent.jsonl.refused";
+}
+
+static QString retryPath(const QString &refused) {
+    return refused.chopped(int(qstrlen("refused"))) + "retry";
+}
+
 void Desktop::countRefused() {
-    QFile file(QStandardPaths::writableLocation(QStandardPaths::GenericStateLocation) + "/personale/unsent.jsonl.refused");
+    QFile file(refusedPath());
     const QFileInfo info(file);
     const qint64 at = info.exists() ? info.lastModified().toMSecsSinceEpoch() : 0;
-    if (at == m_refusedAt)
+    const bool retries = at && QFile::exists(retryPath(file.fileName()));
+    if (at == m_refusedAt && retries == m_retriesRefused)
         return;
     m_refusedAt = at;
+    m_retriesRefused = retries;
     m_refusedEvents = file.open(QIODevice::ReadOnly) ? int(file.readAll().count('\n')) : 0;
     emit refusedChanged();
+}
+
+void Desktop::retryRefused() {
+    if (!QFile(retryPath(refusedPath())).open(QIODevice::WriteOnly))
+        emit failed("The tracker could not be asked to try again.");
+    countRefused();
 }
 
 void Desktop::readColors() {

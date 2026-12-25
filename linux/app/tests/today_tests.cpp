@@ -565,7 +565,7 @@ private slots:
         QTRY_VERIFY(evaluate("Session.clientsReady && !Session.hasNoRules && !view.isBlank").toBool());
         settle();
         m_server.reads.clear();
-        evaluate("Api.refresh(); Api.refreshLive()");
+        evaluate("Api.refreshLive()");
         QTRY_VERIFY(m_server.reads.size() > 2);
         settle();
         QVERIFY(!m_server.reads.contains("/api/events/browsers"));

@@ -407,10 +407,10 @@ Page {
                         readonly property bool isMissing: browsers.ready && browsers.data.length === 0
                         readonly property var step: browsers.ready && Session.clock ? Apps.extensionStep() : null
                         label: isMissing ? "Browser extension not connected" : "Browser extension"
-                        help: isMissing ? step?.help ?? "" : browsers.ready ? browsers.data.map(browser => browser.browser + ", last page " + Qt.formatDateTime(new Date(browser.lastAt), "d MMM, HH:mm")).join("  ·  ") : browsers.error ? "This could not be checked. " + browsers.error : "Checking…"
+                        help: isMissing ? step?.help ?? "" : browsers.ready ? (Tracking.extensionText ? Tracking.extensionText + "\n" : "") + browsers.data.map(browser => browser.browser + ", last page " + Qt.formatDateTime(new Date(browser.lastAt), "d MMM, HH:mm")).join("  ·  ") : browsers.error ? "This could not be checked. " + browsers.error : "Checking…"
                         also: "chrome brave firefox websites"
                         Repeater {
-                            model: (extension.step?.actions ?? []).filter(action => extension.isMissing || action.isFolder)
+                            model: (extension.step?.actions ?? []).filter(action => extension.isMissing || action.isFolder || Tracking.extensionText)
                             AppButton {
                                 required property var modelData
                                 text: modelData.text

@@ -32,18 +32,24 @@ Item {
     /** The time of the row, or a rule for all time that it matches. */
     property bool always: false
     property var rule: null
+    /** Exact time on each day of the week on screen, the step after the rules. Its rows are read when the owner comes to it. */
+    property bool isWeek: false
+    property var week: null
+    readonly property bool hasWeek: isTimed && isOpen && !isPart && !item.client && Format.week(Session.date) < Session.today
+    readonly property string weekText: !week ? "Reading the days…" : week.length ? Rules.daysOf(week) + "  ·  " + Format.duration(Format.total(week)) : "Nothing unassigned"
     /** What can count always, from the whole project to the words. A goes through them. */
     property var rules: []
     property var shared: null
     /** Why the server would refuse a rule that this row could have. */
     property string refusal
     property int asked: 0
-    readonly property string scope: !item ? "" : always ? "always" + (rule ? ", " + Rules.figures(rule) + "," : "") : isPart ? Entries.timesOf(item) + " (" + Format.duration(item.seconds) + ")" : Format.duration(item.seconds) + " " + Session.dayName()
+    property int askedWeek: 0
+    readonly property string scope: !item ? "" : isWeek ? weekText : always ? "always" + (rule ? ", " + Rules.figures(rule) + "," : "") : isPart ? Entries.timesOf(item) + " (" + Format.duration(item.seconds) + ")" : Format.duration(item.seconds) + " " + Session.dayName()
     readonly property string text: {
         if (isMany)
             return marks.items.length + " selected  ·  " + Format.duration(marks.seconds)
         if (item)
-            return !isOpen ? Session.billedText : [isReview ? Rules.conflictText(item) : reason.replace(/\.$/, ""), isTimed ? "Assign " + (always ? "always" : scope) + " to" : isByHand ? "Assigned by hand. Correct it in Activity" : "Make a rule that assigns “" + Session.nameOf(item) + "” to"].filter(part => part).join(". ")
+            return !isOpen ? Session.billedText : [isReview ? Rules.conflictText(item) : reason.replace(/\.$/, ""), isTimed ? "Assign " + (isWeek ? "the open days" : always ? (rule ? "always and the last 12 months" : "always") : scope) + " to" : isByHand ? "Assigned by hand. Correct it in Activity" : "Make a rule that assigns “" + Session.nameOf(item) + "” to"].filter(part => part).join(". ")
         if (!entry)
             return ""
         if (entry.excluded)
@@ -68,19 +74,26 @@ Item {
     implicitWidth: content.implicitWidth
 
     onItemKeyChanged: {
+        isWeek = false
         always = !isPart && !!Given.failureOf(item)?.isRule
         loadRules()
     }
-    onAlwaysChanged: if (always && rules.length === 0)
-        loadRules()
+    onAlwaysChanged: {
+        isWeek = isWeek && always
+        if (always && rules.length === 0)
+            loadRules()
+    }
+    onIsWeekChanged: loadWeek()
     onIsPartChanged: loadRules()
     onVisibleChanged: if (visible)
         loadRules()
     Connections {
         target: Api
         function onWritesChanged() {
-            if (root.visible && Api.writes === 0)
-                root.loadRules()
+            if (!root.visible || Api.writes > 0)
+                return
+            root.loadRules()
+            root.loadWeek()
         }
     }
 
@@ -106,6 +119,18 @@ Item {
             })
     }
 
+    function loadWeek() {
+        week = null
+        const request = ++askedWeek
+        if (isWeek)
+            Rules.askOpenDays(item, rows => {
+                if (request !== askedWeek)
+                    return
+                week = rows
+                always = rows !== null
+            })
+    }
+
     /** The figures of a rule are old while another rule is on its way, or when the row has changed since the choice. */
     function give(client, project, target) {
         const wanted = target ?? item
@@ -116,7 +141,13 @@ Item {
                         client: client,
                         project: project
                     }))
-        else if (always && wanted)
+        else if (isWeek && !week?.length) {
+            Session.toast(weekText, undefined)
+            return
+        } else if (isWeek && wanted) {
+            Rules.assignBlocks(week, client, undefined, project)
+            always = false
+        } else if (always && wanted)
             Rules.assignAlways(wanted, client, Rules.itemKey(wanted) === Rules.itemKey(item ?? {}) && !Given.isRuleWaiting ? rule : null, project)
         else if (wanted)
             Rules.assignClient(wanted, client, project)
@@ -135,7 +166,7 @@ Item {
     function accept() {
         if (suggested)
             give(suggested.client, suggested.project ?? "")
-        else if (isMany || item?.pause)
+        else if (isMany || isWeek || item?.pause)
             choose()
         else if (isByHand)
             Session.entryOpened(item)
@@ -187,13 +218,16 @@ Item {
             }))
             return
         }
-        const next = always && rule ? rules.findIndex(other => Rules.sameRule(other, rule)) + 1 : always ? rules.length || 1 : 0
-        always = next < Math.max(1, rules.length)
-        rule = rules[always ? next : 0] ?? null
+        const last = Math.max(1, rules.length)
+        const next = !always ? 0 : isWeek ? last + 1 : rule ? rules.findIndex(other => Rules.sameRule(other, rule)) + 1 : last
+        rule = rules[next] ?? rules[0] ?? null
+        isWeek = next === last && hasWeek
+        always = isWeek || next < last
     }
 
     function chooseRule(answer) {
         rule = answer
+        isWeek = false
         always = true
     }
 
@@ -239,8 +273,8 @@ Item {
                     visible: root.rules.length === 0
                     keys: "A"
                     text: "Always, with words you choose"
-                    checked: root.always
-                    onClicked: root.always = true
+                    checked: root.always && !root.isWeek
+                    onClicked: root.chooseRule(null)
                 }
                 Repeater {
                     model: root.rules
@@ -250,7 +284,7 @@ Item {
                         keys: index === 0 ? "A" : ""
                         text: (modelData.scope ? "Always, " : root.width > 520 ? "Always match " : "Always ") + Rules.textOf(modelData, root.item)
                         effect: Rules.figures(modelData)
-                        checked: root.always && !!root.rule && Rules.sameRule(root.rule, modelData)
+                        checked: root.always && !root.isWeek && !!root.rule && Rules.sameRule(root.rule, modelData)
                         onClicked: root.chooseRule(root.rules[index])
                     }
                 }
@@ -258,8 +292,15 @@ Item {
                     color: Theme.muted
                     font.pixelSize: Theme.small
                     Layout.leftMargin: Theme.wide
-                    visible: root.always
-                    text: !root.rule ? "Choose a client. You then see what the words cover before you save." : (Rules.takes(root.rule) ? "It takes " + Rules.takes(root.rule) + ". " : "") + (root.rule.scope ? Format.sentence(Rules.textOf(root.rule, root.item)) + " counts" : "Matches “" + root.rule.keyword + "”") + " in the last 12 months and from now on."
+                    visible: root.always && !root.isWeek && text !== ""
+                    text: !root.rule ? "Choose a client. You then see what the words cover before you save." : Rules.takes(root.rule) ? "It takes " + Rules.takes(root.rule) + "." : ""
+                }
+                KeywordOption {
+                    visible: root.always && root.hasWeek
+                    text: "Open days " + (Format.week(Session.today) === Format.week(Session.date) ? "this week" : "of that week")
+                    effect: root.isWeek ? root.weekText : ""
+                    checked: root.isWeek
+                    onClicked: root.isWeek = true
                 }
                 Paragraph {
                     color: Theme.muted
@@ -324,6 +365,13 @@ Item {
                     text: "Always…"
                     hint: "Makes a rule. Shows what it covers first"
                     onClicked: root.toggleScope()
+                }
+                Choice {
+                    visible: root.always && !!root.item && Rules.canBeNever(root.item)
+                    variant: "quiet"
+                    text: "Never client work…"
+                    hint: Rules.neverText(root.item ?? {}) + ". Shows what it covers first"
+                    onClicked: Rules.askNever(root.item)
                 }
                 Choice {
                     visible: !root.isMany && !!root.item && !root.item.pause

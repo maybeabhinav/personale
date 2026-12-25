@@ -130,6 +130,10 @@ private slots:
         settle();
         QVERIFY(shownTexts().contains("Always, this thread"));
         press(Qt::Key_A);
+        if (evaluate("view.bar.hasWeek").toBool()) {
+            QVERIFY(evaluate("view.bar.isWeek").toBool());
+            press(Qt::Key_A);
+        }
         QVERIFY(!evaluate("view.bar.always").toBool());
         press(Qt::Key_A);
         QVERIFY(m_server.writes.isEmpty());
@@ -184,7 +188,7 @@ private slots:
     /** The words of the project are a rule of Globex, so a rule for the whole project cannot be saved for another client. */
     void aRuleThatTheServerWouldRefuseIsNotOffered() {
         m_server.projectFigures = {{"conflict", QJsonObject{{"client", "Globex"}, {"project", QJsonValue()}, {"keyword", "website"}, {"ruleId", 1}}}};
-        const QString why = QString::fromUtf8("“website” already belongs to Globex");
+        const QString why = QString::fromUtf8("“website” already counts for Globex");
         addItem(thread(false));
         openItem();
         QTRY_COMPARE(evaluate("view.bar.rule?.keyword ?? ''").toString(), "thread-7");

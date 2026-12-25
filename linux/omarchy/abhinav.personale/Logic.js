@@ -194,7 +194,7 @@ function eventsIn(text) {
   return text.split("\n").length - 1
 }
 
-/** The events that the server refused, until the owner dismisses them in the app. */
+/** The events that could not be stored, until the owner dismisses them in the app. */
 function refusedEvents(count, seen) {
   return count > (seen?.count ?? 0) ? count : 0
 }

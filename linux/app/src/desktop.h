@@ -27,6 +27,7 @@ class Desktop : public QObject {
     Q_PROPERTY(bool busy READ busy NOTIFY servicesChanged)
     Q_PROPERTY(int refusedEvents READ refusedEvents NOTIFY refusedChanged)
     Q_PROPERTY(double refusedAt READ refusedAt NOTIFY refusedChanged)
+    Q_PROPERTY(bool retriesRefused READ retriesRefused NOTIFY refusedChanged)
     Q_PROPERTY(int applications READ applications NOTIFY applicationsChanged)
 
 public:
@@ -49,11 +50,15 @@ public:
     /** The size that “omarchy display text size” sets for the whole desktop. 12 is its default. */
     int textSize() const { return m_textSize; }
     void setAutostart(bool enabled);
-    /** The events that the server refused for good. The tracker keeps them in a file with one line for each. */
+    /** The events that could not be stored while later ones could. The tracker keeps them in a file with one line for each. */
     int refusedEvents() const { return m_refusedEvents; }
     /** When the last one came, in milliseconds. */
     double refusedAt() const { return double(m_refusedAt); }
+    /** The tracker has not taken them back yet. */
+    bool retriesRefused() const { return m_retriesRefused; }
     Q_INVOKABLE void countRefused();
+    /** An empty file asks the tracker to send them again. */
+    Q_INVOKABLE void retryRefused();
 
     Q_INVOKABLE void startTracker();
     Q_INVOKABLE void restartTracker() { systemctl({"restart", trackerUnit}); }
@@ -108,6 +113,7 @@ private:
     void indexApplications();
     QString knownIcon(const QString &name);
     void watch(const QStringList &paths);
+    static QString refusedPath();
     void readColors();
     void readTextSize();
     void followRounding();
@@ -125,6 +131,7 @@ private:
     int m_textSize = 12;
     int m_refusedEvents = 0;
     qint64 m_refusedAt = 0;
+    bool m_retriesRefused = false;
     QString m_hyprland;
     QLocalSocket m_events;
     QFileSystemWatcher m_themes;

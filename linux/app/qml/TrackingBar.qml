@@ -19,35 +19,33 @@ Rectangle {
     readonly property var notice: {
         if (Tracking.problem)
             return {
-                text: (Api.online ? "" : age) + Tracking.problem,
-                action: Tracking.remedy
+                text: (Api.online ? "" : age) + Tracking.problem
             }
         if (Settings.problem)
             return {
                 text: "The settings file has an error, so changes are not saved. " + Settings.path + ": " + Settings.problem,
-                action: "Open file",
-                run: () => Desktop.openUrl("file://" + Settings.path)
+                actions: [["Open file", () => Desktop.openUrl("file://" + Settings.path)]]
             }
-        if (Desktop.refusedEvents > 0 && Desktop.refusedAt > (Settings.refusedSeen.at ?? 0))
+        if (Desktop.refusedEvents > 0 && Desktop.refusedAt > (Settings.refusedSeen.at ?? 0)) {
+            const events = Format.plural(Desktop.refusedEvents, "event", "events")
             return {
-                text: Format.plural(Desktop.refusedEvents, "event", "events") + " could not be stored. The server refused " + (Desktop.refusedEvents === 1 ? "it" : "them") + ", so some time can be missing.",
-                action: "Dismiss",
-                run: () => Settings.refusedSeen = {
-                        at: Desktop.refusedAt,
-                        count: Desktop.refusedEvents
-                    }
+                text: Desktop.retriesRefused ? "The tracker tries again to store " + events + "." : events + " could not be stored yet, so some time can be missing.",
+                actions: [...(Desktop.retriesRefused ? [] : [["Try again", () => Desktop.retryRefused()]]), ["Dismiss", () => Settings.refusedSeen = {
+                                at: Desktop.refusedAt,
+                                count: Desktop.refusedEvents
+                            }]]
             }
+        }
         if (problem)
             return {
                 text: "This page could not refresh and shows older numbers. " + problem,
-                action: "Try again",
-                run: () => Api.refresh()
+                actions: [["Try again", () => Api.refresh()]]
             }
         return age ? {
-            text: age + "The server has not answered yet.",
-            action: ""
+            text: age + "The server has not answered yet."
         } : null
     }
+    readonly property var actions: notice?.actions ?? []
     readonly property color tint: Tracking.clientName && Tracking.isRecording ? (Tracking.client ? Theme.success : Theme.warning) : ["recording", "away", "starting", "waiting"].includes(Tracking.kind) ? Theme.muted : Theme.warning
 
     implicitHeight: Math.max(Theme.controlHeight, words.implicitHeight) + 2 * Theme.gap
@@ -55,6 +53,21 @@ Rectangle {
     Line {
         anchors.bottom: parent.bottom
         width: parent.width
+    }
+
+    /** In a narrow window they are below the message, so its words keep their width. */
+    component Actions: Row {
+        visible: root.actions.length > 0
+        spacing: Theme.snug
+        Repeater {
+            model: root.actions
+            AppButton {
+                required property var modelData
+                compact: !root.wide
+                text: modelData[0]
+                onClicked: modelData[1]()
+            }
+        }
     }
 
     RowLayout {
@@ -95,6 +108,17 @@ Rectangle {
                 visible: !root.notice && line !== ""
                 line: (Tracking.isRecording ? [Tracking.shownName, Tracking.why || (Tracking.client || !Tracking.shown ? "" : "No matching rule")].filter(part => part).join("  ·  ") : Tracking.kind === "paused" ? "New time is not recorded" : "")
             }
+            Note {
+                Layout.fillWidth: true
+                visible: !root.notice && text !== ""
+                text: Tracking.extensionText
+            }
+            Loader {
+                Layout.topMargin: Theme.tight
+                visible: active
+                active: !root.wide && root.actions.length > 0
+                sourceComponent: Actions {}
+            }
             HoverHandler {
                 id: hover
             }
@@ -103,13 +127,13 @@ Rectangle {
                 text: [root.notice?.text, ...(Tracking.isRecording ? [Session.nameOf(Tracking.shown ?? {}), [Tracking.clientName, Tracking.why].filter(part => part).join(", ")] : [])].filter(part => part).join("\n")
             }
         }
-        AppButton {
-            visible: !!root.notice?.run
-            text: root.notice?.action ?? ""
-            onClicked: root.notice.run()
+        Loader {
+            visible: active
+            active: root.wide && root.actions.length > 0
+            sourceComponent: Actions {}
         }
         AppButton {
-            visible: Tracking.isRecording && !!Tracking.shown && !root.notice?.run
+            visible: Tracking.isRecording && !!Tracking.shown && root.actions.length === 0
             readonly property bool isTight: root.width < 560 && FocusTimer.active
             glyph: isTight ? "pencil" : ""
             text: isTight ? "" : "Change"

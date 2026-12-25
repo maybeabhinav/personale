@@ -107,6 +107,9 @@ Item {
             focus: "focus session"
         })[reason.kind] ?? Rules.reasonText(reason)
 
+    /** The page of an old extension does not say if it is of Brave or of Chrome. */
+    readonly property string extensionText: browsers.data?.some(browser => browser.old) ? "Reload the extension in Brave or Chrome" : ""
+
     onIsQuietChanged: listen()
 
     function isPersonale(item) {
@@ -163,6 +166,13 @@ Item {
         live: false
         snapshot: false
         path: root.isSelf ? root.logPath() : ""
+    }
+    Query {
+        id: browsers
+        live: root.extensionText !== ""
+        snapshot: false
+        waits: !Session.hasStarted
+        path: "/api/events/browsers"
     }
     Connections {
         target: Session

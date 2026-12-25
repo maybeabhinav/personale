@@ -99,6 +99,8 @@ struct Answers {
     QJsonArray browsers;
     QJsonArray names;
     QJsonObject ruleTest;
+    /** The log of single days. The other days have the log of the start. */
+    QMap<QString, QJsonArray> logs;
     /** Fields that the preview of a rule for a project has besides its figures. */
     QJsonObject projectFigures;
 };
@@ -437,6 +439,8 @@ private:
         if (path == "/api/clients/timesheet/day")
             return R"([{"client":"Globex","project":"Shop","seconds":3000,"note":)" + (dayNote.isEmpty() ? QByteArray("null") : '"' + dayNote.toUtf8() + '"') + R"(,"descriptions":["secret title"],"raw":true,"billed":false},
                 {"client":"Globex","project":null,"seconds":600,"note":null,"descriptions":["old"],"raw":false,"billed":)" + (protectsBilled ? "true" : "false") + "}]";
+        if (const QString date = QUrlQuery(QUrl(request.path)).queryItemValue("date"); path == "/api/clients/log" && logs.contains(date))
+            return QJsonDocument(logs[date]).toJson();
         if (path == "/api/clients/log") {
             const auto entry = [](const char *from, const char *to, const char *app, const char *detail, int seconds) {
                 return QJsonObject{{"time", QString(from) + ":00"}, {"from", QString("2026-01-05T%1:00Z").arg(from)}, {"to", QString("2026-01-05T%1:00Z").arg(to)},

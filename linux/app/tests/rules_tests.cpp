@@ -77,10 +77,12 @@ private slots:
     void aTypedTextShowsTheRuleThatWins() {
         m_server.ruleTest = {{"as", "folder"}, {"client", "Globex"}, {"project", QJsonValue()}, {"reason", QJsonObject{{"kind", "rule"}, {"keyword", "globex"}, {"ruleId", 1}}}, {"why", "It is the longest match."}, {"choices", QJsonArray()},
             {"others", QJsonArray{QJsonObject{{"client", "Acme"}, {"project", QJsonValue()}, {"keyword", "api"}, {"ruleId", 3}}}}};
-        m_server.rules[0] = QJsonObject{{"id", 1}, {"client", "Globex"}, {"keyword", "globex"}, {"seconds", 0}, {"lastMatch", QJsonValue()}, {"stale", true}};
+        m_server.rules[0] = QJsonObject{{"id", 1}, {"client", "Globex"}, {"keyword", "globex"}, {"seconds", 0}, {"lastMatch", QJsonValue()}, {"stale", true},
+            {"tie", QJsonObject{{"seconds", 600}, {"rules", QJsonArray{QJsonObject{{"client", "Acme"}, {"project", QJsonValue()}, {"keyword", "api"}, {"scope", QJsonValue()}}}}}}};
         QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "rules"));
         evaluate("Api.changed()");
         QTRY_VERIFY(!shownTexts().filter("No match in 90 days").isEmpty());
+        QVERIFY(shownTexts().contains(QString::fromUtf8("10m stays unassigned, “api” for Acme matches too")));
         fillIn("view", "Test a title, folder or address", "~/globex");
         QTRY_VERIFY(shownTexts().contains(QString::fromUtf8("It is the longest match. Also matches: “api” for Acme.")));
         QVERIFY(shownTexts().contains("Read as a folder") && shownTexts().contains("Edit rule"));
@@ -384,6 +386,81 @@ private slots:
         evaluate("Rules.assignClient({ app: 'Zotero', bundleId: 'Zotero', detail: '', seconds: 60 }, 'Globex')");
         QTRY_VERIFY(evaluate("assignDialog.get().opened").toBool());
         QVERIFY(m_server.writes.isEmpty());
+    }
+
+    void neverClientWorkIsOneRuleAfterItsEffect() {
+        m_server.takenWord = "foot";
+        openReview();
+        press(Qt::Key_S);
+        QCOMPARE(evaluate("item.detail").toString(), "notes");
+        const QString never = evaluate("Rules.neverText(item)").toString() + QString::fromUtf8("…");
+        QVERIFY(rowMenu().contains(never));
+        pressInRowMenu(never.toUtf8());
+        QTRY_VERIFY(evaluate("assignDialog.get().opened && Object.keys(assignDialog.get().preview).length > 0").toBool());
+        QCOMPARE(evaluate("assignDialog.get().effect(assignDialog.get().choice)").toString(), "50m on 31 days, 30m from Acme");
+        QVERIFY(m_server.writes.isEmpty());
+        settle();
+        press(Qt::Key_Return);
+        QTRY_COMPARE(m_server.writes.size(), 1);
+        const QJsonArray sent = QJsonDocument::fromJson(m_server.writes[0].body).array();
+        QCOMPARE(m_server.writes[0].path, "/api/clients/rules?dayStartHour=4");
+        QCOMPARE(sent, (QJsonArray{QJsonObject{{"client", "Internal"}, {"project", QJsonValue()}, {"keyword", "foot"}, {"app", "foot"}, {"scope", QJsonValue()}}}));
+        QTRY_VERIFY(!evaluate("assignDialog.visible").toBool());
+        QVERIFY(evaluate("toast.message").toString().startsWith(QString::fromUtf8("“foot” is never client work")));
+        press(Qt::Key_Z, Qt::ControlModifier);
+        QTRY_COMPARE(m_server.writes.size(), 2);
+        QCOMPARE(m_server.writes[1].method + m_server.writes[1].path, "DELETE/api/clients/rules/2");
+    }
+
+    void aWebsiteIsNeverClientWorkByItsAddress() {
+        evaluate("Rules.askNever({ app: 'Brave', bundleId: 'brave-browser', domain: 'youtube.com', detail: 'Talk', seconds: 60 })");
+        QTRY_VERIFY(evaluate("assignDialog.get().opened").toBool());
+        QCOMPARE(evaluate("(rule => [rule.client, rule.keyword, rule.app, rule.scope].join())(assignDialog.get().rule(assignDialog.get().choice))").toString(), "Internal,youtube.com,youtube.com,");
+    }
+
+    void openDaysOfAWeekGetExactTimeWithOneUndo() {
+        const auto row = [](const char *day, const char *from, const char *to, const char *detail, const QJsonObject &fields = {}) {
+            QJsonObject row{{"time", from}, {"from", QString("%1T%2:00Z").arg(day, from)}, {"to", QString("%1T%2:00Z").arg(day, to)}, {"away", false}, {"app", "foot"}, {"bundleId", "foot"}, {"domain", QJsonValue()}, {"detail", detail},
+                {"category", "Code"}, {"client", QJsonValue()}, {"assigned", false}, {"seconds", 600}};
+            for (auto field = fields.constBegin(); field != fields.constEnd(); ++field)
+                row[field.key()] = field.value();
+            return row;
+        };
+        m_server.logs = {{"2026-01-05", {row("2026-01-05", "07:40", "07:50", "notes")}},
+            {"2026-01-06", {row("2026-01-06", "08:00", "08:10", "notes"), row("2026-01-06", "09:00", "09:10", "notes", {{"client", "Globex"}}), row("2026-01-06", "10:00", "10:10", "other"), row("2026-01-06", "11:00", "11:10", "notes", {{"category", "Other"}})}},
+            {"2026-01-07", {row("2026-01-07", "08:00", "08:10", "notes", {{"folder", "acme-shop"}}), row("2026-01-07", "09:00", "09:00", "notes", {{"point", true}, {"seconds", 0}})}},
+            {"2026-01-08", {row("2026-01-08", "08:00", "08:10", "notes", {{"threadId", "thread-7"}})}},
+            {"2026-01-09", {row("2026-01-09", "08:00", "08:10", "notes")}}, {"2026-01-10", {}}, {"2026-01-11", {}}};
+        openReview();
+        evaluate("Session.date = '2026-01-05'");
+        settle();
+        QTRY_VERIFY(evaluate("view.queue.some(entry => entry.detail === 'notes')").toBool());
+        evaluate("view.shown = Rules.itemKey(view.queue.find(entry => entry.detail === 'notes'))");
+        settle();
+        m_server.reads.clear();
+        press(Qt::Key_A);
+        settle();
+        QVERIFY(m_server.reads.filter("/api/clients/log").isEmpty());
+        press(Qt::Key_A);
+        QVERIFY(evaluate("view.bar.isWeek").toBool());
+        press(Qt::Key_1);
+        QVERIFY(m_server.writes.isEmpty());
+        settle();
+        QTRY_COMPARE(evaluate("view.bar.weekText").toString(), QString::fromUtf8("Mon, Tue, Fri  ·  40m"));
+        QCOMPARE(m_server.reads.filter("/api/clients/log").size(), 7);
+        press(Qt::Key_1);
+        QTRY_COMPARE(m_server.writes.size(), 1);
+        QStringList sent;
+        for (const QJsonValue &block : QJsonDocument::fromJson(m_server.writes[0].body).array())
+            sent << block["client"].toString() + ' ' + block["from"].toString() + ' ' + block["to"].toString();
+        QCOMPARE(m_server.writes[0].path, "/api/clients/blocks");
+        QCOMPARE(sent, (QStringList{"Globex 2026-01-05T07:40:00Z 2026-01-05T07:50:00Z", "Globex 2026-01-06T08:00:00Z 2026-01-06T08:10:00Z", "Globex 2026-01-06T11:00:00Z 2026-01-06T11:10:00Z", "Globex 2026-01-09T08:00:00Z 2026-01-09T08:10:00Z"}));
+        QVERIFY(evaluate("toast.message").toString().endsWith(QString::fromUtf8("on Mon, Tue, Fri counts for Globex")));
+        QCOMPARE(evaluate("Given.onReport({ clients: [], unmatched: [{ app: 'foot', bundleId: 'foot', domain: null, detail: 'notes', category: 'Code', seconds: 600 }], unmatchedSeconds: 600 }, '2026-01-05', -1).unmatchedSeconds").toInt(), 0);
+        settle();
+        press(Qt::Key_Z, Qt::ControlModifier);
+        QTRY_COMPARE(m_server.writes.size(), 2);
+        verifyCleared(4);
     }
 
     void aFailedSaveKeepsTheDialogOpen() {

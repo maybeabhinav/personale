@@ -103,12 +103,11 @@ SaveDialog {
     }
 
     function rule(choice) {
-        const isApp = onlyApp || choice.keyword === wholeApp
         return {
             client: clientName() || "?",
             project: projectField.text.trim() || null,
             keyword: choice.keyword,
-            app: choice.scope ? null : isGeneral ? appField.text.trim() || null : isApp ? appLimit : null,
+            app: choice.scope ? null : isGeneral ? appField.text.trim() || null : choice.keyword === wholeApp ? wholeApp : onlyApp ? appLimit : null,
             scope: choice.scope
         }
     }
@@ -410,7 +409,7 @@ SaveDialog {
             model: root.choices
             KeywordOption {
                 required property var modelData
-                text: modelData.keyword === root.wholeApp && !modelData.scope ? "Time in " + Session.appName(root.item) + " without a more exact rule" : modelData.scope || !root.hasEvidence ? Format.sentence(Rules.textOf(modelData, root.item)) : "The words " + Rules.textOf(modelData)
+                text: modelData.keyword === root.wholeApp && !modelData.scope ? clientField.client === Session.internalClient ? Rules.neverText(root.item) : "Time in " + Session.appName(root.item) + " without a more exact rule" : modelData.scope || !root.hasEvidence ? Format.sentence(Rules.textOf(modelData, root.item)) : "The words " + Rules.textOf(modelData)
                 effect: root.effect(modelData)
                 enabled: !root.isRefused(modelData)
                 checked: root.idOf(root.choice) === root.idOf(modelData)

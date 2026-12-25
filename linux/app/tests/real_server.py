@@ -161,9 +161,15 @@ class RealServerTest(unittest.TestCase):
         self.undo("clients", "/ Tab Tab Tab Return x F5 F5 Return")
 
     def test_the_rule_of_a_log_row_is_deleted_and_comes_back(self):
-        delete = "/ c o n t r a c t Return M " + "Down " * 4 + "Return"
+        delete = "/ c o n t r a c t Return M " + "Down " * 5 + "Return"
         self.undo("activity", delete)
         self.check("activity", delete + " F5", lambda before, after: "Globex" not in after[0] and after[2] == [("Acme", "acme", "")])
+
+    def test_an_app_is_never_client_work(self):
+        never = "/ c o n t r a c t Return M Down Down Return F5 F5 Return"
+        app = next(row["app"] for row in self.get(f"/api/clients/log?date={TODAY}") if "contract" in (row["detail"] or "").lower())
+        self.undo("activity", never)
+        self.check("activity", never + " F5", lambda before, after: "Globex" not in after[0] and ("Internal", app, app) in after[2])
 
     def test_the_parts_of_an_item_have_one_undo(self):
         self.in_t3_code(30, "website / Fix cart", "thread-1", length=9)
@@ -222,7 +228,7 @@ class RealServerTest(unittest.TestCase):
 
     def test_excluded_time_counts_nowhere_until_it_is_restored(self):
         total = lambda: self.get(f"/api/clients/report?from={TODAY}&to={TODAY}")["totalSeconds"]
-        exclude = "/ c o n t r a c t Return M " + "Down " * 5 + "Return F5 p r i v a t e Return"
+        exclude = "/ c o n t r a c t Return M " + "Down " * 6 + "Return F5 p r i v a t e Return"
         restore = "/ e x c l u d e d Return Return"
         before, recorded = self.state(), total()
         self.undo("activity", exclude)

@@ -205,9 +205,9 @@ private slots:
         const auto notice = [this] { return evaluate("trackingBar.notice?.text ?? ''").toString(); };
         QCOMPARE(notice(), "");
         refuse(1, 0);
-        QCOMPARE(notice(), "1 event could not be stored. The server refused it, so some time can be missing.");
+        QCOMPARE(notice(), "1 event could not be stored yet, so some time can be missing.");
         refuse(2, 1);
-        QCOMPARE(notice(), "3 events could not be stored. The server refused them, so some time can be missing.");
+        QCOMPARE(notice(), "3 events could not be stored yet, so some time can be missing.");
         click("Dismiss", "trackingBar");
         QCOMPARE(notice(), "");
         QCOMPARE(QJsonDocument::fromJson(savedSettings())["refusedSeen"]["count"].toInt(), 3);
@@ -215,9 +215,52 @@ private slots:
         QCOMPARE(notice(), "");
         refuse(1, 2);
         QVERIFY(notice().startsWith("4 events"));
-        QVERIFY(file.remove());
+
+        QFile retry(folder + "/unsent.jsonl.retry");
+        QFile other(folder + "/unsent.jsonl");
+        QVERIFY(other.open(QIODevice::WriteOnly) && other.write("waiting\n") > 0);
+        other.close();
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        const QByteArray before = file.readAll();
+        file.close();
+        click("Try again", "trackingBar");
+        QCOMPARE(QDir(folder).entryList(QDir::Files), (QStringList{"unsent.jsonl", "unsent.jsonl.refused", "unsent.jsonl.retry"}));
+        QCOMPARE(retry.size(), 0);
+        QVERIFY(file.open(QIODevice::ReadOnly) && file.readAll() == before);
+        file.close();
+        QCOMPARE(other.size(), 8);
+        QCOMPARE(notice(), "The tracker tries again to store 4 events.");
+        QVERIFY(retry.remove() && file.remove());
         evaluate("Desktop.countRefused()");
         QCOMPARE(notice(), "");
+        refuse(1, 3);
+        QCOMPARE(notice(), "1 event could not be stored yet, so some time can be missing.");
+        QVERIFY(other.remove() && file.remove());
+        evaluate("Desktop.countRefused()");
+        QCOMPARE(notice(), "");
+    }
+
+    void anOldExtensionIsNamedUntilItIsReloaded() {
+        const QString text = "Reload the extension in Brave or Chrome";
+        const auto isInBar = [&] { return evaluate("(() => { const has = item => item.visible && (item.text === '" + text + "' || [...item.children].some(has)); return has(trackingBar) })()").toBool(); };
+        const auto browser = [](bool isOld) { return QJsonArray{QJsonObject{{"browser", "chrome"}, {"lastAt", "2026-01-05T09:00:00Z"}, {"old", isOld}}}; };
+        m_server.browsers = browser(true);
+        QVERIFY(!isInBar());
+        serverChanged();
+        QVERIFY(isInBar() && evaluate("trackingBar.notice === null").toBool());
+        QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "settings"));
+        evaluate("view.section = 'System'");
+        settle();
+        QCOMPARE(shownTexts().filter(text).size(), 1);
+        evaluate("Session.show('today')");
+        m_server.browsers = browser(false);
+        evaluate("Api.refreshLive()");
+        settle();
+        QVERIFY(!isInBar());
+        m_server.reads.clear();
+        evaluate("Api.refreshLive()");
+        settle();
+        QVERIFY(!m_server.reads.contains("/api/events/browsers"));
     }
 
     void personaleItselfIsNotClientWork() {

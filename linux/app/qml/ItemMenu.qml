@@ -41,11 +41,11 @@ T.Popup {
                 text: text,
                 run: run
             })
-        const addClient = client => rows.push({
+        const addClient = (client, text, run) => rows.push({
                 glyph: "",
                 client: client,
-                text: Session.label(client),
-                run: () => Rules.assignClient(item, client)
+                text: text ?? Session.label(client),
+                run: run ?? (() => Rules.assignClient(item, client))
             })
         const isRecorded = !item.excluded
         const isBilled = Session.isBilled(item)
@@ -56,7 +56,9 @@ T.Popup {
         const isUntitled = Apps.isUntitled(item)
         const isIgnored = Apps.isIgnored(item)
         if (isOpen)
-            [...Session.quickClients.filter(name => name !== item.client).slice(0, 4), ...(item.client === Session.internalClient ? [] : [Session.internalClient])].forEach(addClient)
+            [...Session.quickClients.filter(name => name !== item.client).slice(0, 4), ...(item.client === Session.internalClient ? [] : [Session.internalClient])].forEach(client => addClient(client))
+        if (isOpen && Rules.canBeNever(item))
+            addClient(Session.internalClient, Rules.neverText(item) + "…", () => Rules.askNever(item))
         add(isOpen, "briefcase", "Assign to client…", () => Session.assignRequested(item))
         add(!!item.assigned && !isBilled, "x", "Follow the rules again", () => Rules.assignBlock(item.from, item.to, null, null))
         add(!!item.lastDate, "activity", "Show in Activity", () => Session.entryOpened(item))
