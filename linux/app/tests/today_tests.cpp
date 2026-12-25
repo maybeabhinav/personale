@@ -7,7 +7,7 @@ private slots:
     void aNumberKeyAssignsTheSelectedRowAndCtrlZTakesItBack() {
         QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "today"));
         QTRY_VERIFY(evaluate("list?.rows?.length > 0 && Session.quickClients.length > 0").toBool());
-        QTest::qWait(150);
+        settle();
         press(Qt::Key_1);
         QVERIFY(m_server.writes.isEmpty() && evaluate("item === null").toBool());
         press(Qt::Key_J);
@@ -34,7 +34,7 @@ private slots:
         serverChanged();
         QTRY_VERIFY(evaluate("FocusTimer.active").toBool());
         QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "focus"));
-        QTest::qWait(1200);
+        QTRY_VERIFY(evaluate("FocusTimer.remaining").toReal() < 1500);
         QVERIFY(evaluate("FocusTimer.remaining").toReal() > 1490);
         press(Qt::Key_Return, Qt::ControlModifier);
         QTRY_COMPARE(m_server.writes.size(), 1);
@@ -57,14 +57,14 @@ private slots:
         m_server.focusSessions = {m_server.focusSession("completed")};
         m_server.focusStartedAt = {};
         m_server.reads.clear();
-        QTest::qWait(60);
+        settle();
         evaluate("Api.refreshLive()");
         QTRY_COMPARE(evaluate("toast.message").toString(), "41m of the focus session counts for Globex");
         QVERIFY(!evaluate("FocusTimer.active").toBool());
         QVERIFY(m_server.reads.contains("/api/pomodoro?dayStartHour=4&date=" + evaluate(QString("Session.dayOf('%1')").arg(start.toString(Qt::ISODate))).toString()));
         QVERIFY(m_server.writes.isEmpty());
         evaluate("FocusTimer.showMissed(Session.today); Api.refreshLive()");
-        QTest::qWait(100);
+        settle();
         QCOMPARE(evaluate("toast.history.length").toInt(), history + 1);
         press(Qt::Key_Z, Qt::ControlModifier);
         QTRY_COMPARE(m_server.writes.size(), 1);
@@ -83,12 +83,12 @@ private slots:
         m_server.focusSessions = {missed};
         const int history = evaluate("toast.history.length").toInt();
         evaluate("FocusTimer.isWatched = false; FocusTimer.showMissed(Session.today)");
-        QTest::qWait(60);
+        settle();
         QCOMPARE(evaluate("toast.history.length").toInt(), history);
         evaluate("FocusTimer.isWatched = true; FocusTimer.showMissed(Session.today)");
         QTRY_COMPARE(evaluate("toast.history.length").toInt(), history + 1);
         evaluate("FocusTimer.showMissed(Session.today)");
-        QTest::qWait(60);
+        settle();
         QCOMPARE(evaluate("toast.history.length").toInt(), history + 1);
         QVERIFY(m_server.writes.isEmpty());
 
@@ -98,8 +98,6 @@ private slots:
         QTRY_COMPARE(evaluate("Settings.focusCheckedOn").toString(), day(0));
         QCOMPARE(m_server.reads.filter("/api/pomodoro?").size(), 1);
         QVERIFY(m_server.reads.filter("/api/pomodoro?")[0].contains("from=" + day(-4) + "&date=" + day(0)));
-        m_server.focusSessions = {};
-        m_server.given = {};
     }
 
     void workForAClientStartsStopsAndIsUndone() {
@@ -132,7 +130,7 @@ private slots:
         serverChanged();
         QTRY_COMPARE(evaluate("toast.message").toString(), "2h 00m of the work on 5 Jan counts for Globex");
         evaluate("Work.showLast()");
-        QTest::qWait(60);
+        settle();
         QCOMPARE(evaluate("toast.history.length").toInt(), history + 1);
         press(Qt::Key_Z, Qt::ControlModifier);
         QTRY_COMPARE(m_server.writes.size(), 1);
@@ -147,7 +145,7 @@ private slots:
         press(Qt::Key_Slash);
         QTRY_VERIFY(m_window->property("typing").toBool());
         press(Qt::Key_Return, Qt::ControlModifier | Qt::ShiftModifier);
-        QTest::qWait(60);
+        settle();
         QVERIFY(m_server.writes.isEmpty());
         press(Qt::Key_Escape);
         m_server.work = {};
@@ -204,9 +202,6 @@ private slots:
         QCOMPARE(evaluate("Session.date").toString(), "2026-01-06");
         m_window->resize(470, 700);
         QTRY_VERIFY(!evaluate(strip + ".visible").toBool());
-        m_window->resize(1280, 860);
-        m_server.openDays = {};
-        evaluate("Session.date = Session.today; Api.changed()");
     }
 
     void theReviewGoesToTheNextOpenDay() {
@@ -238,8 +233,6 @@ private slots:
         while (!evaluate("view.isDone").toBool())
             press(Qt::Key_S);
         QTRY_COMPARE(evaluate("list.currentGroup").toString(), "delivered");
-        m_server.openDays = {};
-        evaluate("Session.date = Session.today; Api.changed()");
     }
 
     void aReminderOpensTheReviewOfItsDay() {
@@ -271,7 +264,7 @@ private slots:
     void aRowKeepsItsFocusWhenNumbersChange() {
         QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "today"));
         QTRY_COMPARE(evaluate("list?.rows?.length ?? 0").toInt(), 2);
-        QTest::qWait(50);
+        settle();
         evaluate("list.select(0); list.currentRow.forceActiveFocus(Qt.TabFocusReason)");
         QTRY_VERIFY(evaluate("!!focused?.item").toBool());
         const QString before = evaluate("focused.item.detail").toString();
@@ -299,7 +292,7 @@ private slots:
         QVERIFY(evaluate("item === null && !!view.bar.entry?.away").toBool());
         press(Qt::Key_S);
         QTRY_VERIFY(evaluate("view.isDone && view.unsettled === 3").toBool());
-        QTest::qWait(60);
+        settle();
         QCOMPARE(shownTexts().filter("Finished").size(), 0);
         QVERIFY(shownTexts().contains("1h 00m unassigned"));
         QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "today"));
@@ -334,13 +327,13 @@ private slots:
         for (int i = 0; i < 3; ++i)
             press(Qt::Key_S);
         m_window->resize(1280, 430);
-        QTest::qWait(80);
+        settle();
         evaluate("view.contentY = 600");
         press(Qt::Key_0);
-        QTest::qWait(60);
+        settle();
         QVERIFY(m_server.writes.isEmpty());
         m_window->resize(1280, 860);
-        QTest::qWait(80);
+        settle();
         QCOMPARE(evaluate("[view.entry.visits, view.entry.count, view.entry.seconds].join()").toString(), "true,2,90");
         press(Qt::Key_0);
         QTRY_COMPARE(m_server.writes.size(), 1);
@@ -374,7 +367,7 @@ private slots:
         press(Qt::Key_Return);
         QTRY_COMPARE(m_server.writes.size(), 1);
         QTRY_VERIFY(!evaluate("Session.hasNoRules").toBool());
-        QTest::qWait(60);
+        settle();
         QCOMPARE(evaluate("activeFocusItem.Accessible.name").toString(), "Hourly rate of acme");
         fillIn("view", "Your business", "Jane Doe");
         fillIn("view", "Hourly rate of acme", "95");
@@ -390,12 +383,6 @@ private slots:
         QVERIFY(evaluate("Settings.setupStarted && !Settings.setupDone").toBool());
         evaluate("Settings.askAfterMinutes = 15");
         QTRY_VERIFY(evaluate("Settings.setupDone").toBool() && !shownTexts().contains("Get started"));
-        evaluate("Settings.business = ''; Settings.billing = false; Settings.askAfterMinutes = 0; Settings.setupStarted = false");
-        m_server.browsers = {};
-        m_server.names = {};
-        m_server.rules = rules;
-        serverChanged();
-        evaluate("Settings.clientOrder = []");
     }
 
     /** The first item has two parts. Both are given and corrected, and one undo takes all of it back. */
@@ -408,7 +395,7 @@ private slots:
         const QString first = evaluate("view.entryKey").toString();
         press(Qt::Key_P);
         QCOMPARE(evaluate("view.parts.length").toInt(), 2);
-        QTest::qWait(60);
+        settle();
         QVERIFY(!shownTexts().filter("(40m) to").isEmpty());
         press(Qt::Key_A);
         QVERIFY(!evaluate("view.bar.always").toBool());
@@ -437,9 +424,6 @@ private slots:
         press(Qt::Key_P);
         press(Qt::Key_Escape);
         QTRY_VERIFY(evaluate("page === 'review' && !!view.bar.rule").toBool());
-        m_server.rules.removeLast();
-        evaluate("Settings.clientOrder = []; toast.history = []");
-        serverChanged();
     }
 
     void whatWasDeliveredGoesToTheLineOfItsDay() {
@@ -469,9 +453,6 @@ private slots:
         press(Qt::Key_Z, Qt::ControlModifier);
         QTRY_COMPARE(m_server.writes.size(), 2);
         QCOMPARE(QJsonDocument::fromJson(m_server.writes[1].body)["note"].toString(), "");
-        m_server.newItem.clear();
-        serverChanged();
-        evaluate("view.passed = []");
     }
 
     void aSavedDescriptionIsClearedAndNeverSavedUnchanged() {
@@ -487,7 +468,7 @@ private slots:
         press(Qt::Key_Return);
         press(Qt::Key_Return);
         QTRY_VERIFY(!m_window->property("typing").toBool());
-        QTest::qWait(60);
+        settle();
         QVERIFY(m_server.writes.isEmpty());
         press(Qt::Key_Return);
         QTRY_VERIFY(m_window->property("typing").toBool());
@@ -496,18 +477,16 @@ private slots:
         press(Qt::Key_Return);
         QTRY_COMPARE(m_server.writes.size(), 1);
         QCOMPARE(QJsonDocument::fromJson(m_server.writes[0].body)["note"].toString("missing"), "");
-        m_server.dayNote.clear();
-        evaluate("Api.changed(); view.passed = []");
     }
 
     void aFinishedSetupAsksForNoBrowsers() {
         QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "today"));
         QTRY_VERIFY(evaluate("Session.clientsReady && !Session.hasNoRules && !view.isBlank").toBool());
-        QTest::qWait(60);
+        settle();
         m_server.reads.clear();
         evaluate("Api.refresh(); Api.refreshLive()");
         QTRY_VERIFY(m_server.reads.size() > 2);
-        QTest::qWait(60);
+        settle();
         QVERIFY(!m_server.reads.contains("/api/events/browsers"));
     }
 
@@ -516,31 +495,30 @@ private slots:
         const auto overdue = [this] { return shownTexts().filter("overdue"); };
         QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "today"));
         QTRY_VERIFY(!evaluate("view.isBlank").toBool());
-        QTest::qWait(60);
+        settle();
         QCOMPARE(overdue(), QStringList());
         m_server.invoiceSums = {QJsonObject{{"currency", "€"}, {"open", 1200}, {"overdue", 300}, {"openCount", 2}, {"overdueCount", 1}}};
         m_server.reads.clear();
         evaluate("Api.refresh()");
         QTRY_VERIFY(overdue().contains("1 invoice overdue  ·  € 300.00"));
         evaluate("Api.refreshLive()");
-        QTest::qWait(60);
+        settle();
         QCOMPARE(m_server.reads.filter("/api/invoices").size(), 1);
         m_server.invoiceSums = {};
         evaluate("Api.refresh()");
         QTRY_COMPARE(overdue(), QStringList());
-        evaluate("Settings.billing = false");
     }
 
     void aKeyFirstShowsARowOutsideTheWindow() {
         QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "today"));
         QTRY_VERIFY(evaluate("list?.rows?.length > 0").toBool());
         m_window->resize(700, 430);
-        QTest::qWait(150);
+        settle();
         evaluate("list.select(0)");
-        QTest::qWait(60);
+        settle();
         evaluate("view.contentY = 0");
         press(Qt::Key_1);
-        QTest::qWait(100);
+        settle();
         QVERIFY(m_server.writes.isEmpty());
         QVERIFY(evaluate("view.contentY > 0").toBool());
         press(Qt::Key_1);
@@ -553,9 +531,8 @@ private slots:
     void startFocusIsVisibleInASmallWindow() {
         QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "focus"));
         m_window->resize(800, 640);
-        QTest::qWait(120);
+        settle();
         QVERIFY(evaluate("(() => { const find = item => { if (item.visible && item.text === 'Start focus' && item.iconSpace !== undefined) return item; for (const child of item.children) { const found = find(child); if (found) return found } return null }; const button = find(view); return button.mapToItem(view, 0, button.height).y <= view.height })()").toBool());
-        m_window->resize(1280, 860);
     }
 
     void aReviewOpenedWithOldDataStartsWithTheFirstItemOfTheServer() {
@@ -569,19 +546,16 @@ private slots:
             QTRY_VERIFY(evaluate("view.isConfirmed").toBool());
             m_server.newItem = R"({"app":"zed","bundleId":"zed","domain":null,"detail":"cart.ts","category":"Code","seconds":9000},)";
             evaluate("Api.changed()");
-            QTest::qWait(60);
+            settle();
             evaluate(QString("Session.date = '2026-01-05'; view.keepShown(); %1").arg(then));
             QVERIFY(!evaluate("view.isConfirmed").toBool());
             QTRY_COMPARE(evaluate("view.queue.length + view.passed.length").toInt(), count + 1);
-            QTest::qWait(60);
+            settle();
         };
         reopen("");
         QCOMPARE(evaluate("view.entry.detail").toString(), "cart.ts");
         reopen("view.skip()");
         QCOMPARE(evaluate("view.entry.detail").toString(), "notes");
-        m_server.newItem.clear();
-        evaluate("Session.date = Session.today; Api.changed()");
-        QTest::qWait(60);
     }
 
     void theReviewNeverSavesARuleWithOldFigures() {
@@ -631,10 +605,8 @@ private slots:
         const QJsonObject note = QJsonDocument::fromJson(m_server.writes[0].body).object();
         QCOMPARE(note["note"].toString(), "cart");
         QCOMPARE(note["date"].toString(), day);
-        QTest::qWait(100);
+        settle();
         QCOMPARE(m_server.writes.size(), 1);
-        evaluate("Session.date = Session.today; view.passed = []");
-        m_server.notes = {};
     }
 
     void aTimeOnTheTimelineChoosesItsItem() {
@@ -645,7 +617,6 @@ private slots:
         press(Qt::Key_Escape);
         evaluate("view.pick(Qt.formatTime(new Date('2026-01-05T09:05:00Z'), 'HH:mm:ss'))");
         QCOMPARE(evaluate("page").toString(), "activity");
-        evaluate("list.leave()");
     }
 
     void itemsThatDifferOnlyInTheirProgramKeepTheirOwnTime() {

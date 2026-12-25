@@ -17,12 +17,10 @@ private slots:
         QTRY_COMPARE(m_server.writes.size(), 1);
         QCOMPARE(m_server.writes[0].path, "/api/clients/rules");
         QCOMPARE(QJsonDocument::fromJson(m_server.writes[0].body).array().first()["keyword"].toString(), "Q3 plan");
-        QTest::qWait(100);
+        settle();
         press(Qt::Key_Z, Qt::ControlModifier);
         QTRY_COMPARE(m_server.writes.size(), 2);
         QCOMPARE(m_server.writes[1].path, "/api/clients/rules/2");
-        m_server.rules.removeLast();
-        serverChanged();
     }
 
     /** The server offers a rule after the third day by hand. It is never asked by an undo or by a key that gave nothing. */
@@ -32,12 +30,12 @@ private slots:
             openReview();
             press(Qt::Key_1);
             QTRY_COMPARE(m_server.offersAsked.size(), 1);
-            QTest::qWait(60);
+            settle();
         };
         const auto takeBack = [this] {
             press(Qt::Key_Z, Qt::ControlModifier);
             QTRY_COMPARE(evaluate("Api.writes").toInt(), 0);
-            QTest::qWait(60);
+            settle();
             QCOMPARE(m_server.offersAsked.size(), 1);
             m_server.offersAsked.clear();
             m_server.writes.clear();
@@ -74,7 +72,6 @@ private slots:
         QVERIFY(!bodyOf(m_server.writes[2])["refused"].toBool(true));
         QTRY_COMPARE(evaluate("Api.writes").toInt(), 0);
         takeBack();
-        m_server.offer = {};
     }
 
     void aTypedTextShowsTheRuleThatWins() {
@@ -93,7 +90,6 @@ private slots:
         QTRY_VERIFY(!shownTexts().contains("Read as a folder"));
         QCOMPARE(m_server.ruleTexts.size(), 1);
         m_server.rules[0] = QJsonObject{{"id", 1}, {"client", "Globex"}, {"keyword", "globex"}};
-        serverChanged();
     }
 
     void aNumberOpensAClientWhenNoRowIsChosen() {
@@ -109,8 +105,6 @@ private slots:
         press(Qt::Key_1);
         QTRY_VERIFY(evaluate("assignDialog.visible").toBool());
         QCOMPARE(evaluate("list.client").toString(), "");
-        evaluate("assignDialog.get().close(); list.leave()");
-        QTRY_VERIFY(!evaluate("assignDialog.visible").toBool());
     }
 
     void theRuleOfALogRowIsDeletedAndComesBack() {
@@ -130,10 +124,6 @@ private slots:
         QTRY_COMPARE(m_server.writes.size(), 2);
         const QJsonValue back = QJsonDocument::fromJson(m_server.writes[1].body)[0];
         QCOMPARE(back["keyword"].toString() + "/" + back["client"].toString() + "/" + back["project"].toString() + "/" + back["app"].toString(), "globex/Globex/API/foot");
-        m_server.addedTime = {};
-        m_server.rules = {QJsonObject{{"id", 1}, {"client", "Globex"}, {"keyword", "globex"}}};
-        evaluate("list.leave(); toast.history = []; Session.date = Session.today; Api.changed()");
-        QTest::qWait(60);
     }
 
     void aRuleWithoutFiguresOpensTheDialog() {
@@ -142,8 +132,6 @@ private slots:
         press(Qt::Key_1);
         QTRY_VERIFY(evaluate("assignDialog.get().opened && !assignDialog.get().once").toBool());
         QVERIFY(m_server.writes.isEmpty());
-        evaluate("assignDialog.get().close()");
-        QTRY_VERIFY(!evaluate("assignDialog.visible").toBool());
     }
 
     void severalRulesShowTheirFiguresBeforeTheyAreSaved() {
@@ -154,8 +142,6 @@ private slots:
         QTRY_VERIFY(evaluate("chooser.get().opened").toBool());
         QVERIFY(m_server.writes.isEmpty());
         QCOMPARE(evaluate("chooser.get().options[0].detail").toString(), "50m on 31 days");
-        evaluate("chooser.get().close(); list.marks.clear()");
-        QTRY_VERIFY(!evaluate("chooser.visible").toBool());
     }
 
     void aRuleThatTakesTimeFromAnotherClientAsksFirst() {
@@ -167,8 +153,6 @@ private slots:
         press(Qt::Key_1);
         QTRY_VERIFY(evaluate("assignDialog.visible").toBool());
         QVERIFY(m_server.writes.isEmpty());
-        evaluate("assignDialog.get().close()");
-        QTRY_VERIFY(!evaluate("assignDialog.visible").toBool());
     }
 
     void aCategoryChangeIsUndoneToTheEarlierCategory() {
@@ -178,7 +162,7 @@ private slots:
         QTRY_COMPARE(evaluate("item?.detail").toString(), "notes");
         evaluate("Apps.assignCategory(item, 'Other')");
         QTRY_COMPARE(m_server.writes.size(), 1);
-        QTest::qWait(50);
+        settle();
         press(Qt::Key_Z, Qt::ControlModifier);
         QTRY_COMPARE(m_server.writes.size(), 2);
         QCOMPARE(QJsonDocument::fromJson(m_server.writes[1].body).array().first()["category"].toString(), "Code");
@@ -208,8 +192,6 @@ private slots:
         evaluate("assignDialog.get().show({ app: '', detail: '' })");
         QTRY_VERIFY(evaluate("assignDialog.visible").toBool());
         QVERIFY(evaluate("assignDialog.get().isGeneral && Object.keys(assignDialog.get().preview).length === 0").toBool());
-        evaluate("assignDialog.get().close()");
-        QTRY_VERIFY(!evaluate("assignDialog.visible").toBool());
     }
 
     void aClientKeepsItsNumber() {
@@ -237,7 +219,7 @@ private slots:
         QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "today"));
         QTRY_VERIFY(evaluate("list?.rows?.length > 0").toBool());
         evaluate("list.select(0)");
-        QTest::qWait(60);
+        settle();
         press(Qt::Key_Return);
         QTRY_VERIFY(evaluate("assignDialog.get().opened").toBool());
         for (const QChar letter : typed)
@@ -273,8 +255,6 @@ private slots:
         evaluate("Rules.assignClient({ app: 'foot', detail: 'globex api', client: 'Globex', seconds: 60 }, 'Acme')");
         QTRY_VERIFY(evaluate("assignDialog.get().opened").toBool());
         QVERIFY(m_server.writes.isEmpty());
-        evaluate("assignDialog.get().close()");
-        QTRY_VERIFY(!evaluate("assignDialog.visible").toBool());
     }
 
     void aRowAssignedByHandStaysAnExactTime() {
@@ -316,18 +296,15 @@ private slots:
         evaluate("assignDialog.get().show({ app: 'foot', bundleId: 'foot', detail: 'a rather long name of a branch in some project', newClient: 'Globex' })");
         const QString option = "(() => { const find = item => { if (item.effect !== undefined && item.text.includes('rather long')) return item; for (const child of item.children) { const found = find(child); if (found) return found } return null }; return find(assignDialog.get().contentItem) })()";
         QTRY_VERIFY(evaluate(option + "?.effect.includes('from Acme')").toBool());
-        QTest::qWait(60);
+        settle();
         QVERIFY(evaluate("(() => { const walk = item => (item.truncated !== true) && [...item.children].every(walk); return walk(" + option + ") })()").toBool());
-        evaluate("assignDialog.get().close()");
-        QTRY_VERIFY(!evaluate("assignDialog.visible").toBool());
-        m_server.takenWord = "notes";
     }
 
     void everyClientBarHasTheSameScale() {
         evaluate("Session.date = Session.today");
         QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "clients"));
         QTRY_VERIFY(evaluate("!!view?.report").toBool());
-        QTest::qWait(60);
+        settle();
         QCOMPARE(evaluate("(() => { const found = []; const walk = item => { if (!item.visible) return; if (item.value !== undefined && item.fill !== undefined) found.push(item.value.toFixed(3)); for (const child of item.children) walk(child) }; walk(view); return found })()").toStringList().mid(0, 2), QStringList({"0.500", "0.500"}));
     }
 
@@ -337,9 +314,6 @@ private slots:
         press(Qt::Key_Tab);
         press(Qt::Key_Space);
         QTRY_COMPARE(evaluate("assignDialog.get().clientName()").toString(), "Globex");
-        QTest::qWait(300);
-        evaluate("assignDialog.get().close()");
-        QTRY_VERIFY(!evaluate("assignDialog.visible").toBool());
     }
 
     void notClientWorkIsNeverShownAsAClient() {
@@ -351,27 +325,21 @@ private slots:
         QTRY_VERIFY(evaluate("assignDialog.get().opened").toBool());
         QCOMPARE(evaluate("assignDialog.get().clientName()").toString(), "Internal");
         QVERIFY(!evaluate("assignDialog.get().isNewClient").toBool());
-        evaluate("assignDialog.get().close()");
-        QTRY_VERIFY(!evaluate("assignDialog.visible").toBool());
-        m_server.rules.removeLast();
-        serverChanged();
     }
 
     void aKeyNeverClaimsAWholeApp() {
         evaluate("Rules.assignClient({ app: 'Zotero', bundleId: 'Zotero', detail: '', seconds: 60 }, 'Globex')");
         QTRY_VERIFY(evaluate("assignDialog.get().opened").toBool());
         QVERIFY(m_server.writes.isEmpty());
-        evaluate("assignDialog.get().close()");
-        QTRY_VERIFY(!evaluate("assignDialog.visible").toBool());
     }
 
     void aFailedSaveKeepsTheDialogOpen() {
         evaluate("assignDialog.get().show({ app: 'foot', detail: 'notes', newClient: 'Globex' })");
         QTRY_VERIFY(evaluate("assignDialog.get().opened").toBool());
-        QTest::qWait(100);
+        settle();
         m_server.broken = true;
         press(Qt::Key_Return);
-        QTest::qWait(200);
+        settle();
         QVERIFY(evaluate("assignDialog.get().opened && !assignDialog.get().saving && assignDialog.get().clientName() === 'Globex'").toBool());
         m_server.broken = false;
         press(Qt::Key_Return);
@@ -384,7 +352,6 @@ private slots:
         const QString color = evaluate("String(Session.clientColor('Globex'))").toString();
         evaluate("Settings.clientOrder = ['Zeta', 'Globex', 'Beta']");
         QCOMPARE(evaluate("String(Session.clientColor('Globex'))").toString(), color);
-        evaluate("Settings.clientOrder = []");
     }
 
     void aSelectedRowGetsAnExactTimeWithOneKey() {
@@ -410,8 +377,6 @@ private slots:
         QTRY_VERIFY(evaluate("assignDialog.get().opened && Object.keys(assignDialog.get().preview).length > 0").toBool());
         QCOMPARE(evaluate("assignDialog.get().keyword").toString(), "globex");
         QVERIFY(evaluate("assignDialog.get().choices.some(choice => choice.keyword === 'foot')").toBool());
-        evaluate("assignDialog.get().close()");
-        QTRY_VERIFY(!evaluate("assignDialog.visible").toBool());
     }
 
     void theReservedNameIsAlwaysNotClientWork() {
@@ -428,7 +393,7 @@ private slots:
             return evaluate(QString("(() => { const find = item => { if (item.selectionStart !== undefined && item.Accessible.name === 'Project') return item; for (const child of item.children) { const found = find(child); if (found) return found } return null }; return find(%1.get().contentItem).text })()").arg(dialog)).toString();
         };
         evaluate("assignDialog.get().show({ app: 'foot', bundleId: 'foot', detail: 'x y z', newClient: 'Globex', newProject: 'Shop' })");
-        QTest::qWait(60);
+        settle();
         QCOMPARE(project("assignDialog"), "Shop");
         fill("assignDialog", "Client", "Acme");
         QCOMPARE(project("assignDialog"), "");
@@ -436,7 +401,7 @@ private slots:
         fill("assignDialog", "Client", "Acme Inc");
         QCOMPARE(project("assignDialog"), "Site");
         evaluate("assignDialog.get().close(); breakDialog.get().show({ breakId: 5, from: '2026-01-05T09:10:00Z', to: '2026-01-05T09:20:00Z', client: 'Globex', project: 'Shop' })");
-        QTest::qWait(60);
+        settle();
         QCOMPARE(project("breakDialog"), "Shop");
         fill("breakDialog", "Client", "Acme");
         QCOMPARE(project("breakDialog"), "");
@@ -451,7 +416,7 @@ private slots:
         press(Qt::Key_A, Qt::ControlModifier);
         press(Qt::Key_Backspace);
         press(Qt::Key_Return);
-        QTest::qWait(150);
+        settle();
         QVERIFY(m_server.writes.isEmpty());
         press(Qt::Key_Return);
         QTRY_COMPARE(m_server.writes.size(), 1);

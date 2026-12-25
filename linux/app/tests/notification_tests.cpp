@@ -17,16 +17,16 @@ class NotificationTests : public AppTest {
     void end(const char *status) {
         m_server.focusSessions = {m_server.focusSession(status)};
         m_server.focusStartedAt = {};
-        QTest::qWait(60);
+        settle();
         evaluate("Api.refreshLive()");
         QTRY_VERIFY(!evaluate("FocusTimer.active").toBool());
-        QTest::qWait(100);
+        settle();
     }
 
     void hideWithSession() {
         evaluate("close()");
         QTRY_VERIFY(!m_window->isVisible());
-        QTest::qWait(60);
+        settle();
     }
 
 private slots:
@@ -40,23 +40,13 @@ private slots:
         evaluate("FocusTimer.hasFocus = false; Settings.focusHintSeen = true");
     }
 
-    void cleanup() {
-        m_server.focusStartedAt = {};
-        m_server.focusEndedAt = {};
-        m_server.focusSessions = {};
-        m_server.brokenRead.clear();
-        evaluate("leaving = false; quitting = false; show(); requestActivate(); Api.refresh()");
-        QTRY_VERIFY(!evaluate("FocusTimer.active").toBool());
-        AppTest::cleanup();
-    }
-
     void aFullSessionIsAnnouncedOnceWithoutItsWords() {
         run(1500);
         end("completed");
         QCOMPARE(m_sent->size(), 1);
         QCOMPARE(m_sent->at(0), (QVariantList{"Focus session finished", "25 min recorded."}));
         evaluate("Api.refresh(); Api.refreshLive()");
-        QTest::qWait(100);
+        settle();
         QCOMPARE(m_sent->size(), 1);
     }
 
@@ -77,7 +67,7 @@ private slots:
         evaluate("FocusTimer.end(false)");
         m_server.focusStartedAt = {};
         QTRY_VERIFY(!evaluate("FocusTimer.active || FocusTimer.ending").toBool());
-        QTest::qWait(60);
+        settle();
         QCOMPARE(m_sent->size(), 0);
     }
 
@@ -85,7 +75,7 @@ private slots:
         run(1500);
         m_server.focusSessions = {m_server.focusSession("completed")};
         run(10);
-        QTest::qWait(100);
+        settle();
         QCOMPARE(m_sent->size(), 0);
     }
 
@@ -102,11 +92,11 @@ private slots:
         m_server.focusStartedAt = {};
         evaluate(QString("Settings.serverUrl = 'http://localhost:%1'").arg(m_server.serverPort()));
         QTRY_VERIFY(evaluate("FocusTimer.isKnown && !FocusTimer.active").toBool());
-        QTest::qWait(150);
+        settle();
         QCOMPARE(m_sent->size(), 0);
         evaluate("Settings.serverUrl = ''");
         QTRY_VERIFY(evaluate("FocusTimer.isKnown").toBool());
-        QTest::qWait(100);
+        settle();
         QCOMPARE(m_sent->size(), 0);
     }
 
@@ -137,7 +127,7 @@ private slots:
         QCOMPARE(m_sent->at(0).at(0).toString(), "Focus continues");
         evaluate("show()");
         hideWithSession();
-        QTest::qWait(60);
+        settle();
         QCOMPARE(m_sent->size(), 1);
     }
 

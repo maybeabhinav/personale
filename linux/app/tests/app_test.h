@@ -8,6 +8,7 @@
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQmlExpression>
+#include <QQuickItem>
 #include <QQuickStyle>
 #include <QQuickWindow>
 #include <QTcpServer>
@@ -28,20 +29,12 @@ inline void collectWarnings(QtMsgType type, const QMessageLogContext &, const QS
         warnings << message;
 }
 
-class FakeServer : public QTcpServer {
-public:
-    struct Request {
-        QString method, path;
-        QByteArray body;
-    };
-    QList<Request> writes;
-    /** What the app said about the switch. It is not in the writes. */
-    QStringList billingSwitch;
-    bool protectsBilled = false;
-    QList<QJsonObject> pricings;
-    QStringList reads;
+/** The requests of the app that have no full answer yet. The live push has none. */
+int openRequests();
+
+/** What the server says. Each test starts with these values. */
+struct Answers {
     QString heldPath;
-    QList<std::function<void()>> held;
     /** Every answer waits until release(). */
     bool isSlow = false;
     /** The writes with this text in their body get a server error, or no answer at all. */
@@ -55,11 +48,9 @@ public:
     QDateTime focusEndedAt;
     /** Reads of this path get a server error. */
     QString brokenRead;
-    int focusId = 7;
     QJsonArray focusSessions;
     QJsonObject work;
     QJsonObject lastWork;
-    int workId = 0;
     QJsonArray given;
     /** Fields that replace those of the current window. */
     QJsonObject current;
@@ -90,9 +81,6 @@ public:
     int unwrittenDays = 0;
     QJsonArray rules{QJsonObject{{"id", 1}, {"client", "Globex"}, {"keyword", "globex"}}};
 
-    /** The open connections of the live push, and all that were ever made. */
-    QList<QPointer<QTcpSocket>> listeners;
-    int listenerCount = 0;
     bool hasPush = true;
     /** What another client has in any range, with the parts that are free. */
     QJsonObject rangePreview{{"seconds", 600}, {"conflicts", QJsonArray()}, {"apart", QJsonArray()}};
@@ -101,13 +89,42 @@ public:
     QJsonObject untouched;
     /** The rule that the server offers after a change by hand, and what it was asked and told about it. */
     QJsonObject offer;
-    QList<QJsonObject> offersAsked;
     QJsonArray browsers;
     QJsonArray names;
     QJsonObject ruleTest;
-    QStringList ruleTexts;
     /** Fields that the preview of a rule for a project has besides its figures. */
     QJsonObject projectFigures;
+};
+
+class FakeServer : public QTcpServer, public Answers {
+public:
+    struct Request {
+        QString method, path;
+        QByteArray body;
+    };
+    struct Held {
+        QPointer<QTcpSocket> socket;
+        QByteArray reply;
+        void operator()() const {
+            if (socket)
+                socket->write(reply);
+        }
+    };
+    QList<Request> writes;
+    /** What the app said about the switch. It is not in the writes. */
+    QStringList billingSwitch;
+    bool protectsBilled = false;
+    QList<QJsonObject> pricings;
+    QStringList reads;
+    QStringList ruleTexts;
+    QList<QJsonObject> offersAsked;
+    QList<Held> held;
+    int focusId = 7;
+    int workId = 0;
+
+    /** The open connections of the live push, and all that were ever made. */
+    QList<QPointer<QTcpSocket>> listeners;
+    int listenerCount = 0;
 
     int openListeners() const {
         return int(std::count_if(listeners.cbegin(), listeners.cend(), [](const auto &socket) { return socket && socket->state() == QAbstractSocket::ConnectedState; }));
@@ -152,6 +169,16 @@ public:
         isSlow = false;
         for (const auto &send : std::exchange(held, {}))
             send();
+    }
+
+    /** The answers that a test holds back from a request that the app still waits for. */
+    int heldAnswers() const {
+        return int(std::count_if(held.cbegin(), held.cend(), [](const Held &answer) { return answer.socket && answer.socket->state() == QAbstractSocket::ConnectedState; }));
+    }
+
+    void forget() {
+        static_cast<Answers &>(*this) = {};
+        release();
     }
 
     static QString startOf(int item) { return QDateTime(QDate(2026, 1, 5), QTime(7, 0), QTimeZone::UTC).addSecs(item * 600).toString(Qt::ISODate); }
@@ -228,7 +255,7 @@ private:
         if (request.method == "GET")
             reads << request.path;
         if (isSlow || request.method == "GET" && request.path == heldPath)
-            held << [socket = QPointer(socket), reply] { if (socket) socket->write(reply); };
+            held << Held{socket, reply};
         else
             socket->write(reply);
     }
@@ -538,6 +565,7 @@ protected:
     std::unique_ptr<QQmlApplicationEngine> m_engine;
     QQuickWindow *m_window = nullptr;
     bool m_hasBilling = false;
+    QByteArray m_settings;
 
     void press(Qt::Key key, Qt::KeyboardModifiers modifiers = Qt::NoModifier) { QTest::keyClick(m_window, key, modifiers); }
 
@@ -546,8 +574,112 @@ protected:
         return query.evaluate();
     }
 
+    /** The app has no more connections than these. The next request waits in the app. */
+    static constexpr int connections = 7;
+
+    /** Nothing of the app is on its way: no request, no short wait of a timer, no change that is not drawn. An answer that the test holds back does not count. */
+    void settle() {
+        const auto isIdle = [this] {
+            const int held = m_server.heldAnswers();
+            return (openRequests() == held || held + m_server.openListeners() == connections) && !hasShortWait();
+        };
+        QSignalSpy frames(m_window, &QQuickWindow::frameSwapped);
+        do {
+            for (const QDeadlineTimer end(10000); !isIdle(); QTest::qWait(1))
+                QVERIFY2(!end.hasExpired(), qPrintable(QString("%1 requests are open").arg(openRequests())));
+            if (!m_window->isExposed())
+                return;
+            m_window->update();
+            QVERIFY(frames.wait());
+        } while (!isIdle());
+    }
+
+    /** A field or a page waits this long before it asks the server. */
+    bool hasShortWait() {
+        QList<QObject *> found{m_window};
+        for (const char *name : {"Session", "Work", "FocusTimer"})
+            found << m_engine->singletonInstance<QObject *>("Personale", name);
+        QSet<QObject *> seen;
+        while (!found.isEmpty()) {
+            QObject *object = found.takeLast();
+            if (!object || seen.contains(object))
+                continue;
+            seen << object;
+            if (object->inherits("QQmlTimer")) {
+                if (object->property("running").toBool() && !object->property("repeat").toBool() && object->property("interval").toInt() <= 300)
+                    return true;
+                continue;
+            }
+            found << object->children();
+            if (const auto *item = qobject_cast<QQuickItem *>(object))
+                for (QQuickItem *child : item->childItems())
+                    found << child;
+        }
+        return false;
+    }
+
+    QString settingsPath() const { return m_config.filePath("personale/settings.json"); }
+
+    QByteArray savedSettings() const {
+        QFile file(settingsPath());
+        return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+    }
+
+    /** The state that each test starts with: Today with nothing chosen, no dialog, no undo, and the settings of the start. */
+    void startAgain() {
+        m_server.forget();
+        QTRY_VERIFY(evaluate("Api.online").toBool());
+        settle();
+        QFile settings(settingsPath());
+        QVERIFY(settings.open(QIODevice::WriteOnly) && settings.write(m_settings) == m_settings.size());
+        settings.close();
+        evaluate("for (const popup of [chooser, assignDialog, breakDialog, excludeDialog, timesheet, profile, shortcuts, menu]) if (popup.visible) popup.made.close()");
+        QTRY_VERIFY(!evaluate("hasPopup").toBool());
+        evaluate("leaving = false; quitting = false; show(); requestActivate(); Settings.reload(); Tracking.patience = 15000");
+        if (QFile::exists(m_config.filePath("units")))
+            forgetTracker();
+        m_window->resize(1280, 860);
+        evaluate("Session.tick(); Session.date = Session.today; Session.summaries = {}; Given.changes = []; Entries.renewed = {}; toast.steps = []; toast.forget(); toast.message = ''");
+        evaluate(R"((() => {
+            const pages = Array.from({ length: stages.count }, (_, at) => stages.itemAt(at).item).filter(page => page)
+            const start = { pane: "log", span: "month", anchor: "", month: "", days: 30, by: "focus", section: "Tracking", part: "apps", showsAll: false, passed: [], visited: [], contentY: 0 }
+            for (const page of pages) {
+                page.showAll?.()
+                for (const name of Object.keys(start))
+                    if (page[name] !== undefined)
+                        page[name] = start[name]
+                if (page.opened !== undefined)
+                    page.opened = page.pane === undefined ? null : {}
+                if (page.list?.client !== undefined)
+                    Object.assign(page.list, { client: "", project: undefined, showsSmall: false })
+                if (page.bar)
+                    page.bar.always = false
+                const walk = item => {
+                    if (item.isWhole !== undefined && item.clear)
+                        item.clear()
+                    if (item.isWhole !== undefined && item.toggleWhole)
+                        item.isWhole = false
+                    if (item.isUsed !== undefined)
+                        item.isUsed = item.isNeeded
+                    if (item.byClient !== undefined && item.isOpen !== undefined)
+                        item.isOpen = false
+                    for (const child of item.children)
+                        walk(child)
+                }
+                walk(page)
+            }
+            Session.dateChanged()
+            Session.show("today")
+            view.forceActiveFocus()
+            Api.changed()
+        })())");
+        settle();
+        QTRY_VERIFY(evaluate("Session.clientsReady && !view.isBlank").toBool());
+    }
+
     void openReview() {
         QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "review"));
+        settle();
         QTRY_VERIFY(evaluate("!!view?.queue && !view.isBlank").toBool());
         evaluate("view.passed = []; view.shown = ''; view.keepShown()");
         QTRY_VERIFY(evaluate("view.isDone || view.entryKey !== ''").toBool());
@@ -566,16 +698,17 @@ protected:
         m_server.billingRows = rows;
         m_server.billingTotals = totals;
         QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "billing"));
-        QTest::qWait(60);
+        settle();
         evaluate("Api.changed()");
         QTRY_VERIFY(!evaluate("view.isBlank").toBool());
         QTRY_COMPARE(evaluate("view.billing.rows.length").toInt(), rows.size());
-        QTest::qWait(60);
+        settle();
     }
 
     QStringList menuLabels() { return evaluate("chooser.get().options.map(option => option.label)").toStringList(); }
 
     QStringList rowMenu() {
+        settle();
         press(Qt::Key_M);
         const bool isOpen = QTest::qWaitFor([this] { return evaluate("menu.get().opened").toBool(); });
         return isOpen ? evaluate("(() => { const found = []; const walk = item => { if (!item.visible) return; if (item.hasMark !== undefined) found.push(item.text); for (const child of item.children) walk(child) }; walk(menu.get().contentItem); return found })()").toStringList() : QStringList();
@@ -591,13 +724,13 @@ protected:
     void openLog() {
         QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "activity"));
         evaluate("Session.date = '2026-01-05'");
+        settle();
         QTRY_VERIFY(evaluate("list?.count > 1").toBool());
-        QTest::qWait(60);
     }
 
     void selectInLog(const QString &condition) {
         evaluate(QString("list.select(view.log.findIndex(row => %1))").arg(condition));
-        QTest::qWait(20);
+        settle();
     }
 
     QStringList takeCommands() {
@@ -653,7 +786,7 @@ protected:
     }
 
     void click(const char *name, const char *area = "timesheet.get().contentItem") {
-        QTest::qWait(80);
+        settle();
         const QPointF at = evaluate(QString("(() => { const find = item => { if (item.visible && item.text === '%1' && (item.cursorPosition !== undefined || item.checked !== undefined)) return item; for (const child of item.children) { const found = find(child); if (found) return found } return null }; const item = find(%2); const at = item.mapToItem(null, item.width / 2, item.height / 2); return Qt.point(at.x, at.y) })()").arg(name, area)).toPointF();
         QTest::mouseClick(m_window, Qt::LeftButton, {}, at.toPoint());
     }
@@ -661,7 +794,7 @@ protected:
     void openTimesheet() {
         evaluate("timesheet.get().show('Globex', undefined, '2026-01-01', '2026-01-31', 'January 2026', false)");
         QTRY_COMPARE(evaluate("timesheet.get().rows.length").toInt(), m_server.unwrittenDays ? m_server.unwrittenDays : 2);
-        QTest::qWait(100);
+        settle();
     }
 
     void closeTimesheet() {
@@ -675,8 +808,9 @@ protected:
     }
 
     void serverChanged() {
-        QTest::qWait(60);
+        settle();
         evaluate("Api.refresh()");
+        settle();
     }
 
     void choose(const char *text) {
@@ -711,7 +845,7 @@ protected slots:
         qputenv("PATH", m_config.path().toUtf8() + ":" + qgetenv("PATH"));
         if (m_hasBilling) {
             QDir(m_config.path()).mkpath("personale");
-            QFile settings(m_config.filePath("personale/settings.json"));
+            QFile settings(settingsPath());
             QVERIFY(settings.open(QIODevice::WriteOnly) && settings.write(R"({"billing":true})") > 0);
         }
         QQuickStyle::setStyle("Basic");
@@ -721,8 +855,14 @@ protected slots:
         m_engine->load(QUrl("qrc:/Personale/Main.qml"));
         QVERIFY2(!m_engine->rootObjects().isEmpty(), qPrintable(warnings.join('\n')));
         m_window = qobject_cast<QQuickWindow *>(m_engine->rootObjects().constFirst());
+        for (QObject *timer : m_window->findChildren<QObject *>())
+            if (timer->inherits("QQmlTimer") && timer->property("interval").toInt() >= 20000)
+                delete timer;
         m_window->requestActivate();
         QVERIFY(QTest::qWaitForWindowActive(m_window));
+        QTRY_VERIFY(evaluate("Session.hasStarted && Settings.focusCheckedOn === Session.today").toBool());
+        settle();
+        m_settings = savedSettings();
     }
 
     void init() {
@@ -730,5 +870,8 @@ protected slots:
         m_server.writes.clear();
     }
 
-    void cleanup() { QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n'))); }
+    void cleanup() {
+        startAgain();
+        QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
+    }
 };

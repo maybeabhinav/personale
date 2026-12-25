@@ -18,7 +18,7 @@ class SwitchTests : public AppTest {
     void open(const char *page) {
         QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, page));
         QTRY_VERIFY(evaluate("!!view && !view.isBlank").toBool());
-        QTest::qWait(80);
+        settle();
     }
 
 private slots:
@@ -34,20 +34,19 @@ private slots:
         }
         open("clients");
         evaluate("view.openClient('Globex')");
-        QTest::qWait(80);
+        settle();
         QCOMPARE(moneyWords(textsIn("contentItem")), QStringList());
         open("billing");
         QCOMPARE(m_window->property("page").toString(), "clients");
         QCOMPARE(moneyRequests(), QStringList());
         QVERIFY(evaluate("stages.itemAt(pages.indexOf('billing')).item === null").toBool());
-        m_server.invoiceSums = {};
     }
 
     void noDialogShowsOrLoadsMoney() {
         for (const char *show : {"profile.get().show('Globex')", "profile.get().show('')", "shortcuts.get().open()", "assignDialog.get().show({ app: 'foot', detail: 'notes' })", "breakDialog.get().add()",
                  "excludeDialog.get().show({ from: '2026-01-05T09:00:00Z', to: '2026-01-05T09:10:00Z' })", "timesheet.get().show('Globex', undefined, '2026-01-01', '2026-01-31', 'January 2026', true)"}) {
             evaluate(show);
-            QTest::qWait(120);
+            settle();
             const QByteArray dialog = QByteArray(show).split('.').first() + ".get()";
             QVERIFY2(evaluate(dialog + ".opened").toBool(), show);
             QCOMPARE(moneyWords(textsIn(dialog + ".contentItem")).join(" | "), "");
@@ -69,7 +68,6 @@ private slots:
             "\"2026-01-05\",\"\",\"Cart fix, Call, \"\"launch\"\"\",\"1.11\"\n\"2026-01-06\",\"Shop\",\"Shop\",\"0.44\"\n\"Total\",\"\",\"\",\"1.57\"\n"));
         press(Qt::Key_Return);
         QTRY_VERIFY(evaluate("timesheet.get().saved").toString().endsWith(".csv"));
-        closeTimesheet();
     }
 
     void theExportOfAllClientsHasHoursAndDescriptions() {
@@ -85,7 +83,7 @@ private slots:
 
     void aClientIsSavedWithTheTermsItHad() {
         evaluate("profile.get().show('Globex')");
-        QTest::qWait(60);
+        settle();
         fill("profile", "Hours per month", "40");
         press(Qt::Key_Return);
         QTRY_COMPARE(m_server.writes.size(), 1);
@@ -97,7 +95,7 @@ private slots:
     void theServerHearsTheSwitchOnlyWhenItsOwnIsAnother() {
         const QString on = "PUT {\"enabled\":true}", off = "PUT {\"enabled\":false}";
         QTRY_VERIFY(m_server.reads.contains("/api/settings/billing"));
-        QTest::qWait(60);
+        settle();
         QCOMPARE(m_server.billingSwitch, QStringList());
         const int history = evaluate("toast.history.length").toInt();
         evaluate("Settings.billing = true");
@@ -136,9 +134,6 @@ private slots:
         QTRY_COMPARE(totals(), 600);
         evaluate("list.show('Globex', '')");
         QTRY_COMPARE(totals(), 3600);
-        evaluate("list.project = undefined; list.client = ''");
-        m_server.openDays = {};
-        evaluate("Api.changed()");
     }
 
     void aRefusalNamesTheSwitch() {
@@ -156,9 +151,6 @@ private slots:
         m_server.refusedPath.clear();
         openTimesheet();
         QVERIFY(!textsIn("timesheet.get().contentItem").contains(text) && !evaluate("timesheet.get().rows.some(row => row.isFixed)").toBool());
-        closeTimesheet();
-        m_server.billedPeriod = {};
-        evaluate("Api.changed()");
     }
 
     void theSwitchBringsBillingBackWithoutARestart() {
@@ -176,7 +168,6 @@ private slots:
         open("clients");
         QCOMPARE(moneyWords(shownTexts()), QStringList());
         QVERIFY(evaluate("stages.itemAt(pages.indexOf('billing')).item === null").toBool());
-        m_server.billingRows = {};
     }
 };
 

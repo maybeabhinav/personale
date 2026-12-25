@@ -1,9 +1,26 @@
 #include <QGuiApplication>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
 #include <QTemporaryDir>
 #include <QtQml/qqmlextensionplugin.h>
 #include <QtTest>
 
+#include "api.h"
+
 Q_IMPORT_QML_PLUGIN(PersonalePlugin)
+
+/** The network of the app is private and has no other name. */
+QNetworkAccessManager &networkOf(Api &api);
+template <QNetworkAccessManager Api::*network>
+struct Opened {
+    friend QNetworkAccessManager &networkOf(Api &api) { return api.*network; }
+};
+template struct Opened<&Api::m_network>;
+
+int openRequests() {
+    const auto replies = networkOf(*Api::instance()).findChildren<QNetworkReply *>(Qt::FindDirectChildrenOnly);
+    return int(std::count_if(replies.cbegin(), replies.cend(), [](const QNetworkReply *reply) { return !reply->isFinished() && reply->url().path() != "/api/live"; }));
+}
 
 std::unique_ptr<QObject> startTests();
 std::unique_ptr<QObject> todayTests();

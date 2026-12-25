@@ -27,17 +27,10 @@ class TrackingTests : public AppTest {
         evaluate("Api.changed()");
     }
 
-    void removeFolders() {
-        m_server.addedTime = {};
-        m_server.newItem.clear();
-        evaluate("Api.changed()");
-        QTest::qWait(60);
-    }
-
     void open(const char *page) {
         QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, page));
         QTRY_VERIFY(evaluate("!!view && !view.isBlank").toBool());
-        QTest::qWait(80);
+        settle();
     }
 
     QStringList barTexts() {
@@ -105,8 +98,6 @@ private slots:
         evaluate("assignDialog.get().close()");
         QTRY_VERIFY(!evaluate("assignDialog.visible").toBool());
         QVERIFY(m_server.writes.isEmpty());
-        m_server.current = {};
-        serverChanged();
     }
 
     void aSilentTrackerIsShownUntilItReportsAgain() {
@@ -116,12 +107,12 @@ private slots:
         serverChanged();
         QTRY_VERIFY(evaluate("Tracking.isQuiet").toBool());
         evaluate("Api.refreshLive()");
-        QTest::qWait(60);
+        settle();
         QCOMPARE(evaluate("Tracking.kind").toString(), "recording");
         evaluate("Tracking.patience = 0; Api.refreshLive()");
         m_server.silentSeconds = 841;
         evaluate("Api.refreshLive()");
-        QTest::qWait(60);
+        settle();
         evaluate("Api.refreshLive()");
         QTRY_COMPARE(evaluate("trackingBar.notice?.text").toString(), "The tracker has sent nothing for 14m. New time may be missing.");
         QCOMPARE(barTexts().first(), "Tracker silent");
@@ -140,7 +131,6 @@ private slots:
         QTRY_VERIFY(evaluate("trackingBar.notice === null && Tracking.kind === 'recording'").toBool());
         evaluate("Tracking.patience = 15000");
         QTRY_VERIFY(!evaluate("Desktop.busy").toBool());
-        forgetTracker();
     }
 
     void eachStateOfTheTrackerHasItsWords() {
@@ -153,7 +143,7 @@ private slots:
         const QDateTime now = QDateTime::currentDateTime();
         pauseUntil(now.addSecs(4500));
         QTRY_COMPARE(state(), "Paused until " + now.addSecs(4500).toString("HH:mm") + " |  | Resume");
-        QTest::qWait(60);
+        settle();
         QCOMPARE(barTexts().mid(0, 3), (QStringList{"Paused until " + now.addSecs(4500).toString("HH:mm"), "New time is not recorded", "Resume"}));
         pauseUntil(now.addSecs(-600));
         QTRY_COMPARE(state(), "Tracker stopped | The tracker stopped. New time is not recorded. | Start tracker");
@@ -169,7 +159,6 @@ private slots:
         QTRY_COMPARE(state().replace(QRegularExpression("Showing[^.]+\\. "), ""), "Server not reachable | Cannot reach http://127.0.0.1:1. New time is kept until it returns. | Try again");
         evaluate("Settings.serverUrl = ''");
         QTRY_COMPARE(state(), "Tracking |  | ");
-        forgetTracker();
     }
 
     void aTrackerThatNeverReportedIsNotAway() {
@@ -185,7 +174,6 @@ private slots:
         m_server.current = {};
         serverChanged();
         QTRY_COMPARE(evaluate("Tracking.kind").toString(), "recording");
-        forgetTracker();
     }
 
     void aSleepStartsTheWaitForAReportAgain() {
@@ -200,7 +188,6 @@ private slots:
         m_server.silentSeconds = 3;
         serverChanged();
         QTRY_COMPARE(evaluate("Tracking.kind").toString(), "recording");
-        forgetTracker();
     }
 
     void theWindowBeforePersonaleStaysTheSubject() {
@@ -223,12 +210,12 @@ private slots:
         open("today");
         addFolders();
         QTRY_COMPARE(evaluate("list.rows.length").toInt(), 4);
-        QTest::qWait(60);
+        settle();
         QVERIFY(shownTexts().contains(QString::fromUtf8("zsh · acme-shop")));
         QVERIFY(shownTexts().contains(QString::fromUtf8("zsh · globex-api")));
         QVERIFY(shownTexts().contains(QString::fromUtf8("Kitty  ·  Acme · Site, as on 6 days: repo acme-shop")));
         evaluate("list.select(list.rows.findIndex(row => row.folder === 'acme-shop')); view.reveal(list.currentRow)");
-        QTest::qWait(60);
+        settle();
         press(Qt::Key_Return);
         QTRY_COMPARE(m_server.writes.size(), 1);
         QCOMPARE(m_server.writes[0].path, "/api/clients/blocks");
@@ -245,7 +232,6 @@ private slots:
         QCOMPARE(m_server.writes.size(), 2);
         press(Qt::Key_Escape);
         QVERIFY(!evaluate("view.bar.always").toBool());
-        removeFolders();
     }
 
     void allSuggestionsOfADayAreOneStepWithOneUndo() {
@@ -253,16 +239,16 @@ private slots:
         openReview();
         QTRY_COMPARE(evaluate("view.suggestions.length").toInt(), 2);
         openReview();
-        QTest::qWait(60);
+        settle();
         QVERIFY(shownTexts().contains(QString::fromUtf8("Accept 2 suggestions  ·  50m")));
         QVERIFY(shownTexts().contains(QString::fromUtf8("Acme · Site")));
         m_window->resize(800, 430);
-        QTest::qWait(80);
+        settle();
         press(Qt::Key_Return, Qt::ShiftModifier);
-        QTest::qWait(80);
+        settle();
         QVERIFY(m_server.writes.isEmpty() && evaluate("view.contentY > 0").toBool());
         m_window->resize(1280, 860);
-        QTest::qWait(80);
+        settle();
         press(Qt::Key_Return, Qt::ShiftModifier);
         QTRY_COMPARE(m_server.writes.size(), 1);
         QStringList given;
@@ -276,10 +262,8 @@ private slots:
         press(Qt::Key_S);
         QCOMPARE(evaluate("view.suggestions.length").toInt(), 1);
         press(Qt::Key_Return, Qt::ShiftModifier);
-        QTest::qWait(60);
+        settle();
         QCOMPARE(m_server.writes.size(), 2);
-        evaluate("view.passed = []");
-        removeFolders();
     }
 
     void aFolderBecomesARuleAfterItsFiguresAreShown() {
@@ -290,7 +274,7 @@ private slots:
         QCOMPARE(evaluate("item.folder").toString(), "acme-shop");
         QTRY_COMPARE(evaluate("view.bar.rule?.keyword ?? ''").toString(), "acme-shop");
         press(Qt::Key_A);
-        QTest::qWait(60);
+        settle();
         QVERIFY(shownTexts().contains(QString::fromUtf8("Always, everything in “acme-shop”")) && shownTexts().contains("50m on 31 days"));
         QVERIFY(m_server.writes.isEmpty());
         press(Qt::Key_Return);
@@ -298,8 +282,6 @@ private slots:
         QCOMPARE(m_server.writes[0].path, "/api/clients/rules");
         const QJsonValue rule = QJsonDocument::fromJson(m_server.writes[0].body)[0];
         QCOMPARE(rule["client"].toString() + "/" + rule["project"].toString() + "/" + rule["keyword"].toString(), "Acme/Site/acme-shop");
-        m_server.rules.removeLast();
-        removeFolders();
     }
 
     void aFolderNameIsNotRepeatedAndABareOneIsNoWord() {
@@ -312,7 +294,7 @@ private slots:
         openLog();
         addFolders();
         QTRY_COMPARE(evaluate("view.log.filter(row => row.app === 'kitty').map(row => row.folder).join()").toString(), "acme-shop,globex-api,acme-shop");
-        QTest::qWait(60);
+        settle();
         QVERIFY(!shownTexts().filter(QString::fromUtf8("Kitty  ·  Acme · Site?")).isEmpty());
         selectInLog("row.folder === 'acme-shop'");
         QCOMPARE(evaluate("view.occurrencesOf(item).length").toInt(), 2);
@@ -321,8 +303,6 @@ private slots:
         const QJsonArray blocks = QJsonDocument::fromJson(m_server.writes[0].body).array();
         QCOMPARE(blocks.size(), 1);
         QCOMPARE(blocks[0]["client"].toString() + blocks[0]["from"].toString(), "Acme2026-01-05T11:00:00Z");
-        evaluate("list.leave(); Session.date = Session.today");
-        removeFolders();
     }
 
     void aRefusedUndoOfAnEntrySaysWhyAndLeavesTheOthers() {
@@ -334,7 +314,6 @@ private slots:
         QTRY_COMPARE(evaluate("toast.message").toString(), "Not undone. The time is taken now");
         press(Qt::Key_Z, Qt::ControlModifier);
         QTRY_COMPARE(evaluate("toast.message").toString(), "Undone: First");
-        m_server.refusedPath.clear();
     }
 };
 

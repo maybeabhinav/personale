@@ -10,17 +10,11 @@ class TrustTests : public AppTest {
         m_server.owners.clear();
         evaluate("Session.date = Session.today; toast.history = []; Api.changed()");
         QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "review"));
+        settle();
         QTRY_COMPARE(evaluate("view?.queue?.length ?? 0").toInt(), count);
         evaluate("view.shown = ''; view.keepShown()");
         QTRY_VERIFY(evaluate("Session.quickClients.join() === 'Globex' && view.entry.detail === 'item 1'").toBool());
-        QTest::qWait(60);
-    }
-
-    void closeItems() {
-        m_server.itemCount = 0;
-        m_server.owners.clear();
-        evaluate("toast.history = []; toast.hide(); Given.changes = []; Api.changed()");
-        QTRY_COMPARE(evaluate("Api.writes").toInt(), 0);
+        settle();
     }
 
     QStringList startsOfWrites() const {
@@ -49,6 +43,17 @@ class TrustTests : public AppTest {
         return evaluate(QString("(() => { const bar = %1; const lane = Math.max(0, bar.lanes.findIndex(lane => lane.name === '%3')); const at = bar.mapToItem(contentItem, bar.at(bar.hourOf('%2')), bar.barsTop + lane * bar.pitch + bar.laneHeight / 2); return Qt.point(at.x, at.y) })()").arg(m_bar, instant, lane)).toPointF().toPoint();
     }
 
+    /** Two hours for Globex with one short visit for Acme, then an hour of visits that change the client every 20 seconds. */
+    void openVisits() {
+        m_server.addedTime = {visit(QTime(10, 0), 3600, "Globex"), visit(QTime(11, 0), 30, "Acme"), visit(QTime(11, 0, 30), 3570, "Globex")};
+        for (int at = 0; at < 180; ++at)
+            m_server.addedTime << visit(QTime(13, 0).addSecs(at * 20), 20, at % 2 ? "Acme" : "Globex");
+        openLog();
+        evaluate("Api.changed()");
+        QTRY_VERIFY(evaluate("view.log.length > 20 || view.recorded.length > 180").toBool());
+        settle();
+    }
+
 private slots:
     void tenFastKeysWithARefusedFourth() {
         openItems(10);
@@ -58,7 +63,7 @@ private slots:
             press(Qt::Key_1);
         QCOMPARE(evaluate("view.queue.length").toInt(), 0);
         QCOMPARE(evaluate("Api.writes").toInt(), 10);
-        QTest::qWait(60);
+        settle();
         QVERIFY(seenTexts().contains(QString::fromUtf8("Saving 10 changes…")));
         QVERIFY(seenTexts().filter("Finished").isEmpty() && !evaluate("view.isDone").toBool());
         QCOMPARE(m_server.writes.size(), 1);
@@ -71,7 +76,7 @@ private slots:
         QCOMPARE(startsOfWrites(), expected);
         QCOMPARE(m_server.owners.size(), 9);
         QTRY_COMPARE(evaluate("view.queue.map(item => item.detail).join()").toString(), "item 4");
-        QTest::qWait(60);
+        settle();
         QVERIFY(!evaluate("view.isDone").toBool() && seenTexts().filter("Finished").isEmpty());
         QCOMPARE(evaluate("view.bar.suggested.client").toString(), "Globex");
         QVERIFY(seenTexts().contains("Not saved for Globex. The server had an error."));
@@ -82,7 +87,6 @@ private slots:
         press(Qt::Key_Return);
         QTRY_VERIFY(seenTexts().contains("Finished"));
         QCOMPARE(m_server.owners.size(), 10);
-        closeItems();
     }
 
     void anUndoTakesBackTheLastKeyWhileWritesWait() {
@@ -102,7 +106,6 @@ private slots:
         QCOMPARE(m_server.owners[FakeServer::startOf(1)].toString(), "Globex");
         QTRY_COMPARE(evaluate("view.queue.map(item => item.detail).sort().join()").toString(), "item 3,item 4");
         QCOMPARE(evaluate("toast.history.length").toInt(), 2);
-        closeItems();
     }
 
     void anOldListNeverBringsAnAssignedItemBack() {
@@ -119,9 +122,8 @@ private slots:
         }
         m_server.release();
         QTRY_COMPARE(evaluate("Api.writes").toInt(), 0);
-        QTest::qWait(60);
+        settle();
         QCOMPARE(evaluate("view.queue.map(item => item.detail).join()").toString(), "item 2,item 3");
-        closeItems();
     }
 
     void aServerThatIsGoneGetsNoMoreWrites() {
@@ -137,10 +139,9 @@ private slots:
         QVERIFY2(evaluate("toast.message").toString().startsWith("4 changes are not saved: The connection to the server broke."), qPrintable(evaluate("toast.message").toString()));
         m_server.lostWrite.clear();
         QTRY_VERIFY(evaluate("Api.online").toBool());
-        QTest::qWait(60);
+        settle();
         press(Qt::Key_Return, Qt::ShiftModifier);
         QTRY_COMPARE(m_server.owners.size(), 5);
-        closeItems();
     }
 
     void aBreakInTheConnectionHasOneMessageAndOnlyTheSentWriteIsInDoubt() {
@@ -155,14 +156,13 @@ private slots:
         QCOMPARE(evaluate("toast.message").toString(), "3 changes are not saved: The connection to the server broke. One of them was sent, so look if it was saved. Try again.");
         evaluate("Session.summaries = {}");
         QTRY_VERIFY(evaluate("Api.online").toBool());
-        QTest::qWait(60);
     }
 
     void fastKeysOnTodayAndActivityTakeTheRowsThatAreShown() {
         openItems(6);
         QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "today"));
         QTRY_VERIFY(evaluate("list?.rows?.length === 6").toBool());
-        QTest::qWait(60);
+        settle();
         m_server.isSlow = true;
         press(Qt::Key_J);
         for (int key = 0; key < 3; ++key)
@@ -174,7 +174,7 @@ private slots:
 
         QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "activity"));
         QTRY_VERIFY(evaluate("list?.count === 6 && view.log[3].client === 'Globex'").toBool());
-        QTest::qWait(60);
+        settle();
         m_server.isSlow = true;
         for (int row = 0; row < 3; ++row) {
             press(Qt::Key_J);
@@ -183,8 +183,6 @@ private slots:
         QCOMPARE(evaluate("view.log.map(row => row.client).join()").toString(), "Internal,Internal,Internal,Globex,Globex,Globex");
         m_server.release();
         QTRY_COMPARE(m_server.owners.size(), 6);
-        evaluate("list.leave()");
-        closeItems();
     }
 
     void aPageThatWaitsNeverLooksEmptyOrComplete_data() {
@@ -212,31 +210,23 @@ private slots:
 
         m_server.broken = true;
         evaluate("Settings.serverUrl = ''");
-        QTest::qWait(400);
+        settle();
         const QStringList seen = seenTexts();
         QVERIFY2(seen.filter(untrue).isEmpty(), qPrintable(seen.filter(untrue).join(" | ")));
         QVERIFY2(!seen.filter(QRegularExpression("the database is not available")).isEmpty(), qPrintable(seen.join(" | ")));
         m_server.broken = false;
         evaluate("Api.refresh()");
         QTRY_VERIFY(!evaluate("!!view.isBlank").toBool());
-        QTest::qWait(60);
     }
 
     void aServerErrorIsASentenceForTheOwner() {
         m_server.brokenWrite = "Other";
         evaluate("Apps.assignCategory({ app: 'foot', category: 'Code' }, 'Other')");
         QTRY_COMPARE(evaluate("toast.message").toString(), "The category was not changed. The server had an error. Try again.");
-        m_server.brokenWrite.clear();
     }
 
     void aShortVisitIsNeverDrawnInTheColorOfItsNeighbour() {
-        m_server.addedTime = {visit(QTime(10, 0), 3600, "Globex"), visit(QTime(11, 0), 30, "Acme"), visit(QTime(11, 0, 30), 3570, "Globex")};
-        for (int at = 0; at < 180; ++at)
-            m_server.addedTime << visit(QTime(13, 0).addSecs(at * 20), 20, at % 2 ? "Acme" : "Globex");
-        openLog();
-        evaluate("Api.changed()");
-        QTRY_VERIFY(evaluate("view.log.length > 20 || view.recorded.length > 180").toBool());
-        QTest::qWait(100);
+        openVisits();
         const auto pieceAt = [this](const char *instant, const char *lane = "") {
             return evaluate(QString("(bar => { const hour = bar.hourOf('%1'); const piece = bar.pieces.find(piece => bar.lanes[piece.lane].name === '%3' && piece.start <= hour && piece.end > hour); return !piece ? 'nothing' : piece.isMixed ? 'mixed' : piece.isCrowded ? 'visits' : piece.block.name })(%2)").arg(instant, m_bar, lane)).toString();
         };
@@ -260,7 +250,7 @@ private slots:
 
         m_window->resize(470, 700);
         QTRY_COMPARE(evaluate(m_bar + ".lanes.length").toInt(), 1);
-        QTest::qWait(100);
+        settle();
         QCOMPARE(pieceAt("2026-01-05T10:30:00Z"), "Globex");
         QCOMPARE(pieceAt("2026-01-05T11:30:00Z"), "Globex");
         QCOMPARE(pieceAt("2026-01-05T11:00:15Z"), "Acme");
@@ -273,6 +263,7 @@ private slots:
 
     /** Two hours of work that ended at 09:54 have most of the width at any time of the day. */
     void anEveningWithoutWorkDoesNotSqueezeTheMorning() {
+        openLog();
         const auto hours = [this](double now, double first, double last) {
             return evaluate(QString("(bar => { const range = bar.fitted(%2, %3, %1); return range.start + ' ' + range.end })(%4)").arg(now).arg(first).arg(last).arg(m_bar)).toString();
         };
@@ -288,6 +279,7 @@ private slots:
     }
 
     void theTimelineFitsTheHoursWithTime() {
+        openVisits();
         const auto range = [this] { return evaluate("(bar => bar.clock(bar.from) + ' ' + bar.hours)(" + m_bar + ")").toString(); };
         const QString fitted = QDateTime(QDate(2026, 1, 5), QTime(7, 0), QTimeZone::UTC).toLocalTime().toString("HH:mm:ss") + " 7";
         QCOMPARE(range(), fitted);
@@ -306,6 +298,9 @@ private slots:
     }
 
     void aMixedStretchIsNeverEditedAsOne() {
+        openVisits();
+        m_window->resize(470, 700);
+        settle();
         const QPoint start = pointAt("2026-01-05T13:20:00Z"), end = pointAt("2026-01-05T13:40:00Z");
         QTest::mousePress(m_window, Qt::LeftButton, {}, start);
         for (int step = 1; step <= 10; ++step)
@@ -317,7 +312,7 @@ private slots:
         QTRY_VERIFY(!evaluate(m_bar + ".isZoomed").toBool());
         m_window->resize(1280, 860);
         QTRY_VERIFY(evaluate(m_bar + ".isLanes").toBool());
-        QTest::qWait(60);
+        settle();
 
         QTest::mouseClick(m_window, Qt::LeftButton, {}, pointAt("2026-01-05T13:30:10Z", "Acme"));
         QTRY_VERIFY(evaluate(m_bar + ".isZoomed && " + m_bar + ".hours <= 4").toBool());
@@ -325,18 +320,15 @@ private slots:
         for (int zoom = 0; zoom < 3; ++zoom)
             press(Qt::Key_Plus);
         QTRY_COMPARE(evaluate(m_bar + ".hours").toReal(), 1);
-        QTest::qWait(60);
+        settle();
         m_window->resize(470, 700);
-        QTest::qWait(100);
+        settle();
         QTest::mouseClick(m_window, Qt::LeftButton, {}, pointAt("2026-01-05T13:30:10Z"));
-        QTest::qWait(60);
+        settle();
         QVERIFY(evaluate("list.currentIndex < 0 && view.log.some(row => row.detail === 'v133000')").toBool());
         press(Qt::Key_1);
-        QTest::qWait(60);
+        settle();
         QVERIFY(m_server.writes.isEmpty());
-        m_window->resize(1280, 860);
-        m_server.addedTime = {};
-        evaluate("Session.date = Session.today; Api.changed()");
     }
 
     void theSmallestClientsShareOneRowUntilItIsOpened() {
@@ -356,8 +348,6 @@ private slots:
         QTRY_VERIFY(lanes().contains("Globex") && lanes().contains("Acme") && lanes().contains("Show less"));
         QVERIFY(evaluate("view.lane === null").toBool());
         evaluate(m_bar + ".isOpen = false");
-        m_server.addedTime = {};
-        evaluate("Session.date = Session.today; Api.changed()");
     }
 
     void theAssignBarSendsTheSameFromEachPage_data() {
@@ -371,7 +361,7 @@ private slots:
         openItems(3);
         QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, page));
         QTRY_VERIFY(evaluate("!view.isBlank && !!view.list").toBool());
-        QTest::qWait(60);
+        settle();
         const auto choose = [&] {
             evaluate(page == "review" ? "view.shown = Rules.itemKey(view.queue.find(row => row.detail === 'item 2'))" : page == "today" ? "list.select(list.rows.findIndex(row => row.detail === 'item 2'))" : "list.select(view.log.findIndex(row => row.detail === 'item 2'))");
             QCOMPARE(evaluate("item?.detail ?? ''").toString(), "item 2");
@@ -387,14 +377,14 @@ private slots:
             press(Qt::Key_Z, Qt::ControlModifier);
             QTRY_COMPARE(m_server.writes.size(), before + 2);
             QTRY_COMPARE(evaluate("Api.writes").toInt(), 0);
-            QTest::qWait(60);
+            settle();
             choose();
         };
         send(Qt::Key_1);
         send(Qt::Key_0);
         press(Qt::Key_A);
         QTRY_VERIFY(evaluate("view.bar.always && !!view.bar.rule").toBool());
-        QTest::qWait(60);
+        settle();
         QVERIFY(seenTexts().contains("50m on 31 days") && seenTexts().contains("Assign always to"));
         send(Qt::Key_1);
         static QStringList first;
@@ -405,7 +395,6 @@ private slots:
         m_server.rules = {m_server.rules.first()};
         if (page == "activity")
             evaluate("list.leave()");
-        closeItems();
     }
 };
 

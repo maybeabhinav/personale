@@ -8,7 +8,7 @@
 #   app        open the Linux app (builds and installs it if stale)
 #   build      rebuild the app and backend jar
 #   logs       tail the backend log
-#   install    autostart at login (launchd on macOS, systemd on Linux)
+#   install    autostart at login (launchd on macOS, systemd on Linux), and the browser extension on Linux
 #   uninstall  remove the autostart entries
 #   setup      one-time bootstrap: deps check + secret-scan hooks
 #   daylog     write yesterday's activity summary into the Obsidian daily note
@@ -41,6 +41,7 @@ TRACKER="$REPO_ROOT/linux/personale_tracker.py"
 TRACKER_LOG="${XDG_STATE_HOME:-$HOME/.local/state}/personale-tracker.log"
 LINUX_APP_DIR="$REPO_ROOT/linux/app"
 LINUX_APP="$HOME/.local/bin/personale-app"
+EXTENSION_HOME="${XDG_DATA_HOME:-$HOME/.local/share}/personale/extension"
 SYSTEMD_USER="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
 OMARCHY_WIDGET="${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/plugins/abhinav.personale"
 if [[ $IS_LINUX -eq 1 ]]; then BACKEND_LOG="${XDG_STATE_HOME:-$HOME/.local/state}/personale-backend.log"; fi
@@ -212,9 +213,20 @@ build_linux_app() {
   ok "App installed: $LINUX_APP"
 }
 
+build_extension() {
+  if command -v node >/dev/null && node --disable-warning=ExperimentalWarning "$REPO_ROOT/extension/build.mjs" "$EXTENSION_HOME"; then
+    ok "Browser extension built: $EXTENSION_HOME"
+  else
+    warn "The browser extension was not built. It needs Node.js 22.13 or newer. Install it, then run: personale install"
+  fi
+}
+
 cmd_app() {
   [[ $IS_LINUX -eq 1 ]] || { open_app; return; }
-  if linux_app_is_stale; then build_linux_app || return 1; fi
+  if linux_app_is_stale; then
+    build_linux_app || return 1
+    build_extension
+  fi
   setsid -f "$LINUX_APP" "$@" >/dev/null 2>&1
 }
 
@@ -263,6 +275,7 @@ install_linux() {
   systemctl --user enable --now personale-backend.service personale-tracker.service || return 1
   ok "Installed. The backend and the tracker start at login."
   if linux_app_is_stale; then build_linux_app; fi
+  build_extension
   if command -v omarchy >/dev/null; then add_omarchy_widget; fi
   info "Logs: journalctl --user -u personale-backend -u personale-tracker"
 }
@@ -273,6 +286,9 @@ uninstall_linux() {
   systemctl --user daemon-reload
   ok "Services removed"
   [[ -f "$LINUX_APP_DIR/build/install_manifest.txt" ]] && xargs -d '\n' rm -f <"$LINUX_APP_DIR/build/install_manifest.txt" && ok "App removed"
+  if [[ -d "$EXTENSION_HOME" ]]; then
+    rm -r "$EXTENSION_HOME" && ok "Browser extension removed. Remove it in the browser too"
+  fi
   if [[ -L "$OMARCHY_WIDGET" ]]; then
     info "Remove the bar widget with: omarchy plugin remove abhinav.personale"
   fi

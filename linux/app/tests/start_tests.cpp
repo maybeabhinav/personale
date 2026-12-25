@@ -5,6 +5,17 @@ class StartTests : public AppTest {
     Q_OBJECT
 
 private slots:
+    void eachPathIsRequestedOnceAtStart() {
+        QTRY_VERIFY(evaluate("Session.clientsReady && !view.isBlank").toBool());
+        QVERIFY(m_server.reads.contains("/api/tracking/state"));
+        const qsizetype later = m_server.reads.indexOf(QRegularExpression("/api/(categories|clients/projects|clients/billed|tracking-rules|tracking/state|settings/billing|.*unmatchedLimit=0)$"));
+        QVERIFY2(later > 0 && later <= 8, qPrintable(m_server.reads.join('\n')));
+        QVERIFY(m_server.reads.filter("/api/clients/apps").isEmpty());
+        QVERIFY(m_server.reads.filter("from=" + evaluate("Session.lastYear().from").toString()).isEmpty());
+        QCOMPARE(m_server.billingSwitch, QStringList());
+        QCOMPARE(m_server.reads.size(), QSet<QString>(m_server.reads.cbegin(), m_server.reads.cend()).size());
+    }
+
     /** The clock goes from 2 to 3 on 29 March and from 3 to 2 on 25 October. */
     void theDayBeginsAtTheHourOfTheWallClock() {
         const QByteArray zone = qgetenv("TZ");
@@ -20,19 +31,6 @@ private slots:
         zone.isNull() ? qunsetenv("TZ") : qputenv("TZ", zone);
         tzset();
         evaluate("Date.timeZoneUpdated(); Session.tick()");
-    }
-
-    void eachPathIsRequestedOnceAtStart() {
-        QTRY_VERIFY(evaluate("Session.clientsReady && !view.isBlank").toBool());
-        QTest::qWait(200);
-        QTRY_VERIFY(m_server.reads.contains("/api/tracking/state"));
-        QTest::qWait(400);
-        const qsizetype later = m_server.reads.indexOf(QRegularExpression("/api/(categories|clients/projects|clients/billed|tracking-rules|tracking/state|settings/billing|.*unmatchedLimit=0)$"));
-        QVERIFY2(later > 0 && later <= 8, qPrintable(m_server.reads.join('\n')));
-        QVERIFY(m_server.reads.filter("/api/clients/apps").isEmpty());
-        QVERIFY(m_server.reads.filter("from=" + evaluate("Session.lastYear().from").toString()).isEmpty());
-        QCOMPARE(m_server.billingSwitch, QStringList());
-        QCOMPARE(m_server.reads.size(), QSet<QString>(m_server.reads.cbegin(), m_server.reads.cend()).size());
     }
 
     void appsArriveFromALateIndexAndAreKnownAtTheNextStart() {
@@ -52,7 +50,6 @@ private slots:
         Desktop next;
         QSignalSpy changed(&next, &Desktop::applicationsChanged);
         QCOMPARE(next.app("dev.acme.Notes", "", 0), known);
-        QTest::qWait(300);
         QTRY_VERIFY(next.known());
         QCOMPARE(changed.size(), 0);
         QVERIFY(file.remove());
@@ -70,10 +67,9 @@ private slots:
             m_window->resize(size);
             QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, page));
             QTRY_COMPARE(m_window->property("page").toString(), page);
-            QTest::qWait(120);
+            settle();
             QVERIFY2(evaluate("view.contentItem ? view.contentItem.children[0].width <= view.width : true").toBool(), "page is wider than the window");
         }
-        m_window->resize(1280, 860);
     }
 
     void aSettingIsSavedAndUsedInRequests() {
@@ -98,11 +94,10 @@ private slots:
         m_window->resize(470, 700);
         for (const char *page : {"today", "activity", "clients", "rules", "focus", "insights", "settings", "categories", "review"}) {
             QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, page));
-            QTest::qWait(80);
+            settle();
             const QString wide = evaluate("(() => { const find = item => { if (item.isStacked !== undefined && item.isTimed !== undefined) return item; for (const child of item.children) { const found = find(child); if (found) return found } return null }; const header = find(view); const right = Math.max(...[...header.children].filter(child => child.visible).map(child => child.x + child.width)); return header.height + ' ' + (right <= header.width + 9) })()").toString();
             QVERIFY2(wide.section(' ', 0, 0).toDouble() <= 76 && wide.endsWith("true"), qPrintable(QString(page) + " " + wide));
         }
-        m_window->resize(1280, 860);
     }
 
     void aBrokenSettingsFileIsNeverOverwritten() {
@@ -123,8 +118,6 @@ private slots:
         QVERIFY(evaluate("Settings.problem").toString().isEmpty());
         QCOMPARE(evaluate("Settings.ignoredApps[0]").toString(), "vault");
         QCOMPARE(evaluate("Settings.idleMinutes").toInt(), 3);
-        evaluate("Settings.focusMinutes = 25");
-        evaluate("Settings.ignoredApps = []");
     }
 
     void theAppRecoversWhenTheServerReturns() {
@@ -148,7 +141,6 @@ private slots:
         m_server.broken = false;
         serverChanged();
         QTRY_VERIFY(!evaluate("unreachable.visible").toBool());
-        evaluate("Session.date = Session.today");
     }
 
     void cardsNeverOverlapOrLeaveThePage_data() {
@@ -163,7 +155,7 @@ private slots:
         QTRY_COMPARE(m_window->property("page").toString(), page);
         for (const QSize size : {QSize(2560, 1440), QSize(1920, 1080), QSize(1280, 860), QSize(1000, 700), QSize(420, 700)}) {
             m_window->resize(size);
-            QTest::qWait(120);
+            settle();
             const QString wrong = evaluate(R"((() => {
                 const cards = []
                 const outside = []
@@ -191,12 +183,11 @@ private slots:
             })())").toString();
             QVERIFY2(wrong.isEmpty(), qPrintable(QString::number(size.width()) + ": " + wrong));
         }
-        m_window->resize(1280, 860);
     }
 
     void anAnswerFromBeforeAWriteNeverReplacesTheStateAfterIt() {
         const QString path = "/api/clients/rules";
-        QTest::qWait(60);
+        settle();
         QCOMPARE(evaluate("Session.clientRules.length").toInt(), m_server.rules.size());
         m_server.reads.clear();
         m_server.heldPath = path;
@@ -208,20 +199,19 @@ private slots:
         evaluate("Api.send('POST', '/api/clients/rules', [{ client: 'Late', keyword: 'late' }])");
         QTRY_COMPARE(evaluate("Session.clientRules.length").toInt(), before + 1);
         m_server.held.takeFirst()();
-        QTest::qWait(60);
+        settle();
         QCOMPARE(evaluate("Session.clientRules.length").toInt(), before + 1);
         QCOMPARE(m_server.reads.count(path), 2);
         m_server.rules.removeLast();
         evaluate("Api.changed()");
         QTRY_COMPARE(evaluate("Session.clientRules.length").toInt(), before);
-        evaluate("Settings.clientOrder = []");
     }
 
     void aHiddenPageAsksOnceWhenItIsShownAgain() {
         const auto overviews = [this] { return m_server.reads.filter("/api/insights/overview").size(); };
         const auto open = [this](const char *page) {
             QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, page));
-            QTest::qWait(80);
+            settle();
         };
         open("insights");
         open("today");
@@ -229,7 +219,7 @@ private slots:
         evaluate("Api.refresh()");
         evaluate("Api.refreshLive()");
         evaluate("Api.changed()");
-        QTest::qWait(80);
+        settle();
         QVERIFY(!m_server.reads.isEmpty());
         QCOMPARE(overviews(), 0);
         open("insights");
@@ -247,14 +237,14 @@ private slots:
         open("today");
         evaluate("Session.date = '2026-01-07'");
         QTRY_VERIFY(evaluate("view.isConfirmed ?? !view.isBlank").toBool());
-        QTest::qWait(60);
+        settle();
         evaluate("Api.changed()");
         open("review");
         evaluate("Session.date = '2026-01-07'");
         QVERIFY(!evaluate("view.isConfirmed").toBool());
         open("today");
         evaluate("Session.date = '2026-01-07'");
-        QTest::qWait(100);
+        settle();
         evaluate("Session.show('review')");
         QVERIFY(evaluate("view.isConfirmed").toBool());
         evaluate("Session.date = Session.today");
@@ -265,7 +255,7 @@ private slots:
         const QString path = QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + "/snapshot";
         const QString server = evaluate("Api.baseUrl").toString();
         QVERIFY(path.startsWith(m_config.path()));
-        QTest::qWait(60);
+        settle();
         evaluate("Api.changed()");
         QTRY_VERIFY(!QFile::exists(path));
         QTRY_VERIFY(QFile::exists(path));
@@ -286,7 +276,7 @@ private slots:
 
     void aSnapshotIsShownWithItsTimeWhenTheServerIsDown() {
         QMetaObject::invokeMethod(m_window, "open", Q_ARG(QVariant, "today"));
-        QTest::qWait(60);
+        settle();
         const QString report = evaluate("Session.range('/api/clients/report', Session.date, Session.date, { unmatchedLimit: 100 })").toString();
         const QString server = "http://127.0.0.1:1";
         const QDateTime at = QDateTime::currentDateTime().addSecs(-60);
@@ -306,7 +296,6 @@ private slots:
         QVERIFY(!evaluate("unreachable.visible").toBool());
         evaluate("Settings.serverUrl = ''");
         QTRY_VERIFY(evaluate("Api.online && trackingBar.notice === null && Session.clientRules[0].client === 'Globex'").toBool());
-        evaluate("Settings.clientOrder = []");
     }
 
     void rowsAreInsertedOnceAndUpdatedInPlace() {

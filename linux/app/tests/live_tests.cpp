@@ -25,14 +25,13 @@ private slots:
         QCOMPARE(reads("/api/clients/current"), 1);
         QCOMPARE(m_server.reads.size(), QSet<QString>(m_server.reads.cbegin(), m_server.reads.cend()).size());
         QCOMPARE(reads("/api/clients/rules") + reads("/api/categories") + reads("/api/clients/names"), 0);
-        m_server.current = {};
     }
 
     void tenChangesInASecondAskTwice() {
         waitForPush();
         for (int change = 0; change < 10; ++change) {
             m_server.push();
-            QTest::qWait(70);
+            QTest::qWait(20);
         }
         QTest::qWait(1500);
         QCOMPARE(reads("/api/clients/current"), 2);
@@ -46,10 +45,9 @@ private slots:
         m_server.heldPath.clear();
         m_server.current = {{"detail", "globex later"}};
         m_server.push();
-        QTest::qWait(60);
+        settle();
         m_server.held.takeFirst()();
         QTRY_COMPARE(evaluate("Tracking.current.detail").toString(), "globex later");
-        m_server.current = {};
     }
 
     void aWriteDuringAPushKeepsItsResult() {
@@ -65,7 +63,7 @@ private slots:
         QTRY_COMPARE(evaluate("view.report.unmatchedSeconds").toInt(), 0);
         m_server.held.takeFirst()();
         for (int look = 0; look < 12; ++look) {
-            QTest::qWait(100);
+            settle();
             QCOMPARE(evaluate("view.report.unmatchedSeconds").toInt(), 0);
         }
         m_server.isAssigned = false;
@@ -93,7 +91,7 @@ private slots:
     void withoutAPushTheAppPollsAndComesBack() {
         waitForPush();
         evaluate("Api.poll(); Api.poll()");
-        QTest::qWait(60);
+        settle();
         QVERIFY(reads("/api/clients/current") <= 1);
 
         m_server.hasPush = false;
@@ -103,7 +101,7 @@ private slots:
         for (int look = 1; look <= 2; ++look) {
             evaluate("Api.poll()");
             QTRY_COMPARE(reads("/api/clients/current"), look);
-            QTest::qWait(60);
+            settle();
         }
         QVERIFY(evaluate("Api.online").toBool());
 
@@ -111,7 +109,6 @@ private slots:
         m_server.current = {{"detail", "globex missed"}};
         QTRY_VERIFY(evaluate("Api.isLive").toBool());
         QTRY_COMPARE(evaluate("Tracking.current.detail").toString(), "globex missed");
-        m_server.current = {};
     }
 
     void anotherAddressGetsTheConnection() {
