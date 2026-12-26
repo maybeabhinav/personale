@@ -134,12 +134,15 @@ public class ClientRuleUse {
         if (winner.isEmpty()) return "No rule matches.";
         ClientRule best = winner.get();
         List<ClientRule> rivals = new ArrayList<>(others);
+        boolean hasFallback = rivals.removeIf(rule -> rule.isFor(ClientRule.FALLBACK));
         rivals.removeIf(rule -> Objects.equals(rule.scope(), best.scope()) && rule.keyword().length() < best.keyword().length());
         String name = "“" + best.keyword() + "”";
         if (best.isFor(ClientRule.NEVER)) return "All of " + name + " is not client work.";
+        if (best.isFor(ClientRule.FALLBACK)) return name + " matches, and nothing names a client.";
         if (best.scope() != null) return "The rule for all of " + name + (others.isEmpty() ? " matches."
             : others.stream().anyMatch(rule -> best.scope().equals(rule.scope())) ? " names the longest part of the path." : " wins against words.");
         if (others.isEmpty()) return name + " is the only rule that matches.";
+        if (hasFallback && others.stream().allMatch(rule -> rule.isFor(ClientRule.FALLBACK))) return name + " names a client. That wins against a rule for the rest.";
         if (rivals.isEmpty()) return name + " is the longest match.";
         if (rivals.stream().allMatch(rule -> rule.client().equalsIgnoreCase(best.client()))) return name + " matches first, the others name the same client.";
         if (rivals.stream().noneMatch(rule -> isWholeWord(rule, activity))) return name + " matches a whole word. That wins against a part of a word.";

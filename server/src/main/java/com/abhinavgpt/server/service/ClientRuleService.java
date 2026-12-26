@@ -62,7 +62,7 @@ public class ClientRuleService {
     private static String scopeOf(ClientRuleRequest request) {
         String scope = request.scope();
         if (ClientRule.isForWords(scope) || scope.equals(ClientRule.PROJECT) || scope.equals(ClientRule.THREAD)) return scope;
-        throw badRequest("scope must be " + ClientRule.PROJECT + ", " + ClientRule.THREAD + " or " + ClientRule.NEVER);
+        throw badRequest("scope must be " + ClientRule.PROJECT + ", " + ClientRule.THREAD + ", " + ClientRule.NEVER + " or " + ClientRule.FALLBACK);
     }
 
     static void check(ClientRule rule) {
@@ -95,7 +95,8 @@ public class ClientRuleService {
 
     /** A rule keeps its scope, but a rule for words can become one for an app that is never client work, and back. */
     static String scopeAfter(ClientRule old, ClientRuleRequest request) {
-        return !ClientRule.isForWords(old.scope()) ? old.scope() : ClientRule.NEVER.equals(request.scope()) ? ClientRule.NEVER : null;
+        if (!ClientRule.isForWords(old.scope()) || old.isFor(ClientRule.FALLBACK)) return old.scope();
+        return ClientRule.NEVER.equals(request.scope()) ? ClientRule.NEVER : null;
     }
 
     @Transactional

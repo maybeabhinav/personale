@@ -13,7 +13,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 
-/** Who owns an activity: an exact time first, then the rules, then the client that the rules gave to the same thread under another title. Time in Personale that has none of them is not client work. */
+/** Who owns an activity: an exact time first, then the rules, then the client that the rules gave to the same thread under another title, then the fallback rules. Time in Personale that has none of them is not client work. */
 final class Owners implements Function<Activity, Optional<ClientRule>> {
 
     private static final int MAX_KNOWN = 40_000;
@@ -23,12 +23,14 @@ final class Owners implements Function<Activity, Optional<ClientRule>> {
 
     private final List<ClientRule> rules;
     private final ClientMatcher matcher;
+    private final ClientMatcher fallback;
     private final Map<String, ClientRule> threads = new HashMap<>();
     private final Map<Activity, List<ClientRule>> known = new ConcurrentHashMap<>();
 
     Owners(List<ClientRule> rules, Map<String, Set<Activity>> titles) {
         this.rules = rules;
-        this.matcher = new ClientMatcher(rules);
+        this.matcher = new ClientMatcher(rules.stream().filter(rule -> !rule.isFor(ClientRule.FALLBACK)).toList());
+        this.fallback = new ClientMatcher(rules.stream().filter(rule -> rule.isFor(ClientRule.FALLBACK)).toList());
         titles.forEach((thread, names) -> clientOf(names).ifPresent(rule -> threads.put(thread, rule)));
     }
 
@@ -90,6 +92,7 @@ final class Owners implements Function<Activity, Optional<ClientRule>> {
         if (activity.client() != null) return List.of(new ClientRule(null, activity.client(), activity.project(), null, null, null));
         List<ClientRule> found = matcher.match(activity);
         if (found.isEmpty() && activity.threadId() != null && threads.containsKey(activity.threadId())) found = List.of(threads.get(activity.threadId()));
+        if (found.isEmpty() && almost(activity).isEmpty()) found = fallback.match(activity);
         return found.size() == 1 && !activity.isOpenFor(found.getFirst()) ? List.of() : found;
     }
 

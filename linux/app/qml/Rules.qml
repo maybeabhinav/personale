@@ -85,7 +85,7 @@ QtObject {
 
     /** The server keeps one rule for the same words and the same app, never client work or not. */
     function sameRule(rule, other) {
-        const kindOf = one => isNever(one) ? "" : one.scope ?? ""
+        const kindOf = one => isNever(one) || one.scope === "fallback" ? "" : one.scope ?? ""
         return rule.keyword.toLowerCase() === other.keyword.toLowerCase() && (rule.app ?? "").toLowerCase() === (other.app ?? "").toLowerCase() && kindOf(rule) === kindOf(other)
     }
 
@@ -104,6 +104,8 @@ QtObject {
             return rule.label ? "the thread “" + rule.label + "”" : "this thread"
         if (isNever(rule))
             return "“" + rule.keyword + " is never client work”"
+        if (rule.scope === "fallback")
+            return "“" + rule.keyword + "” when no client matches"
         return (rule.scope === "project" ? "everything in " + (item?.threadId ? "project " : "") : "") + "“" + rule.keyword + "”"
     }
 
@@ -118,6 +120,7 @@ QtObject {
         return ({
                 rule: "rule “" + reason?.keyword + "”" + (item && reason?.keyword ? placeOfWords(item, reason.keyword) : ""),
                 never: "“" + reason?.keyword + "” is never client work",
+                fallback: "“" + reason?.keyword + "”, no client matches",
                 project: "project “" + reason?.keyword + "”",
                 thread: "same thread",
                 block: "assigned by hand",

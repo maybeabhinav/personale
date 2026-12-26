@@ -92,6 +92,24 @@ class ClientRuleUseIntegrationTest extends ApiIntegrationTest {
     }
 
     @Test
+    void aFallbackRuleGetsOnlyTheTimeThatNoClientHas() throws Exception {
+        work(1, 9, "editor", "my-agency / planning", null);
+        work(1, 10, "editor", "my-agency / globex review", null);
+        work(1, 11, "editor", "my-agency / globexx review", null);
+        rule("Globex", "globex", null);
+        String fallback = "{\"client\":\"Agency\",\"keyword\":\"my-agency\",\"scope\":\"fallback\"}";
+        assertThat(preview(fallback)).containsEntry("seconds", 1800).containsEntry("movedSeconds", 0).containsEntry("lostSeconds", 0).doesNotContainKey("tie");
+        rule("Agency", "my-agency", "fallback");
+        assertThat(secondsOf("Agency")).isEqualTo(1800);
+        assertThat(secondsOf("Globex")).isEqualTo(1800);
+        assertThat(ApiIntegrationTest.<List<String>>value(read("/api/clients/log?date=" + day(1)), "$[?(@.client == 'Agency')].reason.kind")).containsOnly("fallback");
+        assertThat(test("my-agency / planning")).containsEntry("client", "Agency").containsEntry("why", "“my-agency” matches, and nothing names a client.");
+        assertThat(test("my-agency / globex")).containsEntry("client", "Globex").containsEntry("why", "“globex” names a client. That wins against a rule for the rest.");
+        int id = ApiIntegrationTest.<List<Integer>>value(read("/api/clients/rules"), "$[?(@.client == 'Agency')].id").getFirst();
+        assertThat(call(200, "PUT", "/api/clients/rules/" + id, "{\"client\":\"Studio\",\"keyword\":\"my-agency\"}")).contains("\"scope\":\"fallback\"");
+    }
+
+    @Test
     void aChangedRuleTakesOrLosesTheMark() throws Exception {
         String never = "{\"client\":\"Internal\",\"keyword\":\"slack\",\"app\":\"slack\",\"scope\":\"never\"}";
         int id = value(call(200, "POST", "/api/clients/rules", "[" + never + "]"), "$[0].id");
